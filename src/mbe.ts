@@ -33,7 +33,7 @@ export function delim<S,P,T>() {
   return <K extends string>(tag:K)=>(dspan:S,spacing:P,delimited:T)=>({tag,token:null,decl:null,dspan,spacing,delimited,seq:null,span:null,ident:null});
 }
 export {as_open_token_kind,as_close_token_kind,TokenKind} from "../output/rustc_ast/src/token.partial";
-export {tag} from "./parse-compat";
+export {tag,Triple} from "./parse-compat";
 
 class Location<K,V> {
   constructor(readonly tag:K,readonly data:V){}

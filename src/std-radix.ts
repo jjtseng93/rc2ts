@@ -11,9 +11,7 @@ export function usize(x:bigint){
   return v;
 }
 export function panic():never{return fail("explicit panic");}
-export function assert_eq<T>(a:T,b:T){
-  if(!Bun.deepEquals(a,b))throw Error("assertion failed: left == right");
-}
+export {assert_eq} from "./std-deep";
 type ErrorKind="Empty"|"InvalidDigit"|"PosOverflow";
 function parse(text:string,base:number,max:bigint):Result<bigint,ErrorKind>{
   if(!Number.isInteger(base)||base<2||base>36)throw RangeError("radix must lie in [2, 36]");

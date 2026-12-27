@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 678／2,277 檔通過，其中 677 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 680／2,277 檔通過，其中 679 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 678 份（29.78%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 628 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 17 份、`rustc_lint` 15 份、`rustc_middle` 11 份、`rustc_mir_dataflow` 7 份、`rustc_mir_transform` 6 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_attr_ir` 4 份、`rustc_codegen_ssa` 4 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_session` 4 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_ast` 3 份、`rustc_parse` 2 份、`rustc_macros` 2 份、`rustc_passes` 2 份、`rustc_codegen_llvm` 1 份、`rustc_index` 1 份、`rustc` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_passes` 1 份、`rustc_driver_impl` 1 份、`rustc_pattern_analysis` 1 份、`rustc_builtin_macros` 1 份、`rustc_metadata` 1 份、`rustc_ast_lowering` 1 份、`rustc_windows_rc` 1 份、`rustc_thread_pool` 1 份、`rustc_driver` 1 份、`rustc_incremental` 1 份、`rustc_mir_build` 1 份、`rustc_expand` 1 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_error_codes` 1 份、`rustc_hir` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 680 份（29.86%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 630 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 17 份、`rustc_lint` 15 份、`rustc_middle` 11 份、`rustc_mir_dataflow` 7 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_mir_transform` 6 份、`rustc_feature` 4 份、`rustc_session` 4 份、`rustc_borrowck` 4 份、`rustc_codegen_ssa` 4 份、`rustc_ast` 4 份、`rustc_attr_ir` 4 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_passes` 2 份、`rustc_parse` 2 份、`rustc_macros` 2 份、`rustc_driver_impl` 1 份、`rustc_builtin_macros` 1 份、`rustc_pattern_analysis` 1 份、`rustc_metadata` 1 份、`rustc_driver` 1 份、`rustc_lint_defs` 1 份、`rustc` 1 份、`rustc_interface` 1 份、`rustc_windows_rc` 1 份、`rustc_index` 1 份、`rustc_ast_passes` 1 份、`rustc_codegen_llvm` 1 份、`rustc_ast_lowering` 1 份、`rustc_abi` 1 份、`rustc_thread_pool` 1 份、`rustc_expand` 1 份、`rustc_incremental` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份、`rustc_mir_build` 1 份、`rustc_hir` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4720,6 +4720,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 符號索引、雙向資料流與單檔執行 | 2 | 672 |
 | 語言項目、Cranelift 建置工具與空方法 | 3 | 675 |
 | 診斷建構、詞法預期集合與 MIR 投影鏈 | 3 | 678 |
+| 呼叫慣例名稱、詞元流測試和 parser 的 Native AOT | 2 | 680 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6776,3 +6777,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [預期詞元集合](output/rustc_parse/src/parser/token_type.ts) 63.59%。數字列舉有 114 個成員，依巨集規則順序建立 107 種配對。例子中 `exp!(Pin)` 第一條規則對應 `KwMut`，完整翻譯保留 `exp.Pin()` 呼叫並回傳新物件。上游的 `from_u32` 與 `is_keyword` 缺少 SymPin 和 SymBikeshed 分支，沿用原本的 panic。既有 parser 片段的 API 保持相容。
 - [還原解參照鏈](output/rustc_mir_dataflow/src/un_derefer.ts) 61.28%。從 map 移出舊鏈並保留最後一個位置，迭代借用切片時區分記錄和元素兩種陣列。JIT 和 Native AOT 都測過多層投影、空切片及越界。
 - arm64、x64 各 678／2,277 份通過，前批 675 份分數不變。另有 1,588 份待支援、7 份低於相似度門檻、4 份 cfg 未啟用。整檔建置失敗、AOT causes 都是 0。片段和其輔助模組不重複計數。
+
+### 呼叫慣例名稱、詞元流測試和 parser 的 Native AOT
+
+- [標準化 ABI](output/rustc_abi/src/canon_abi.ts) 原始 60.47%。逐一核對 23 種呼叫慣例，由宣告式巨集的展開產生名稱表，保留有資料的變體及格式化失敗傳遞。只涵蓋預設字串顯示，未增加欄寬或填補規則。`ExternAbi.as_str` 是輔助投影。
+- [TokenStream 迭代測試](output/rustc_ast/src/tokenstream/tests.ts) 63.16%。沿用真正的 `token_alone`、`iter` 與 `size_hint`。單一私有測試在直接執行時啟動，匯入模組不會觸發測試。元組上下界用 Bun.deepEquals 比較，錯誤上界也會使斷言失敗。
+- **已解決**　完整測試曾有 1,559／1,560 項通過。單獨編譯 parser 呼叫端時，Bun 無法辨識優先序上界的兩次讀取及詞元欄位，共 3 個 causes。現在遞迴呼叫共用同一個上界類別，進入比較前確認數值，並區分單欄位與其他形狀。巨集編譯與比對兩邊都先辨認 lexer 產生的 Triple，再比對 DocComment。只改其中一端，其他入口仍會出現 causes。
+- 兩個 Linux 目標設定各通過 680／2,277 份，先前 678 份及分數均保留。另有 1,586 份待支援、7 份相似度不足、4 份 cfg 未啟用。建置失敗和整檔 AOT causes 皆為 0。原生 Termux 的 136 個編譯器與呼叫端入口也都為 0 causes。

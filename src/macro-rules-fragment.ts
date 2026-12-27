@@ -172,12 +172,13 @@ function repetitions(t:Tokens,source:string[]) {
   const doc=cases.indexOf("DocComment"),a=cases.lastIndexOf("mbe",doc),z=top(cases,"=>",a);
   const del=b.indexOf("Delimited")-2,vis=b.indexOf("check_redundant_vis_repetition");
   check(doc>0 && del>0 && vis>0,b);
+  check(cases.slice(a,z).join("")==="mbe::TokenTree::Token(t@Token{kind:DocComment(..),..})",cases.slice(a,z));
   source.push([...empty.head,"{",...empty.body.slice(0,end+2),...rest.slice(0,arms+1),...cases.slice(a,z+1),"{","}",...keep,...rest.slice(groupEnd(rest,arms)-1),"}","}"].join(" "),[...checkSeq.head,"{",...b.slice(0,top(b,"{",top(b,"{")+1)+1),...b.slice(del,vis),...b.slice(top(b,";",vis)+1),"}"].join(" "));
   return [`function is_empty_token_tree(sess: Session, seq: mbe.SequenceRepetition): boolean {
     if (seq.separator !== null) return false;
     let is_empty = true;
     for (let tt of seq.tts) {
-        if (tt.tag === "Token" && tag(tt.token.kind) === token.DocComment) continue;
+        if (tt.tag === "Token" && tt.token.kind instanceof Triple && tt.token.kind.tag === token.DocComment) continue;
         if (tt.tag === "Sequence") {
             let sub_seq = tt.seq;
             if (sub_seq.kleene.op === mbe.KleeneOp.${ops[1]} || sub_seq.kleene.op === mbe.KleeneOp.${ops[2]}) continue;
@@ -292,7 +293,7 @@ export async function macroRulesFragment(input?:string) {
   check(func && func[1]==="{",def.body);
   const members=parts(expander.body).filter(p=>["node_id","name","span","transparency","rules","macro_rules"].includes(p[0])).flatMap(p=>[...p,","]);
   source.push(def.head.join(" ")+" { "+func.join(" ")+" }",expander.head.join(" ")+" { "+members.join(" ")+" }");
-  const out=['import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser, AstFragment, AstFragmentKind, ensure_complete_parse, parse_ast_fragment, name } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
+  const out=['import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, Triple, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser, AstFragment, AstFragmentKind, ensure_complete_parse, parse_ast_fragment, name } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
     'export class MacroRule {','    constructor(public tag: "Func", public '+fields(func.slice(2,-1)).join(", public ")+') {}','}',"",
     "export interface MacroRulesMacroExpander {",...fields(members).map(f=>"    "+f.replace(": bool",": boolean")+","),"}","",
     ...tracker(t,source),...expansion(t,source),...matching(t,source),...compile(t,source),""];

@@ -1,3 +1,4 @@
+import {nestedEnumDisplay} from "./nested-enum-display";
 import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
@@ -55,6 +56,12 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.recordIndex&&tokens.includes("Display")&&tokens.includes("enum")&&tokens.includes("match")&&tokens.includes("fmt")){
+    const ready=configuredItems(tokens,resolveUse.cfg??hostCfg());
+    if(!ready.inactive){
+      try{return nestedEnumDisplay(ready.tokens,resolveUse.recordIndex());}catch(e){if(!(e instanceof SyntaxError))throw e;}
+    }
+  }
   if(resolveUse?.recordIndex&&tokens.includes("TokenKind")&&tokens.includes("len_utf8")&&tokens.includes("static")&&tokens.includes("Lexer")){
     const ready=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
     if(!ready.inactive)return lexerTables(ready.tokens,resolveUse.recordIndex());

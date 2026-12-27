@@ -1,4 +1,5 @@
 import {internTests} from "./intern-tests";
+import {streamTests} from "./stream-tests";
 import {pathVectorTests} from "./path-vector-tests";
 import {radixTests} from "./radix-tests";
 import {byteWrapperTests} from "./byte-wrapper-tests";
@@ -246,6 +247,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   }
   if(p.tests.some(t=>t.checks.some(a=>a.name==="for"||a.args[0]?.[2]==="parse")))
     return recordTests(resolver.recordIndex(),p,names,compat);
+  const streams=streamTests(resolver.recordIndex().scope,p);
+  if(streams)return streams;
   const ctx=new TestExpressions(resolver.recordIndex(),p.uses,names);
   if(p.tests.some(t=>t.checks.some(a=>a.binding&&a.args[0][1]==="{")&&t.checks.some(a=>a.args[0].includes("to_string"))))
     return displayRecordCases(ctx.index,p,compat,(row,ty)=>ctx.expression(row,ty).code);

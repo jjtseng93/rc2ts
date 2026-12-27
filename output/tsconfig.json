@@ -338,17 +338,32 @@
       "rustc_abi": [
         "./rustc_abi/src/lib.enums.ts"
       ],
+      "rustc_abi::ArmCall": [
+        "./rustc_abi/src/canon_abi.ts"
+      ],
+      "rustc_abi::CanonAbi": [
+        "./rustc_abi/src/canon_abi.ts"
+      ],
       "rustc_abi::ExternAbi": [
         "./rustc_abi/src/extern_abi.types.d.ts"
       ],
+      "rustc_abi::InterruptKind": [
+        "./rustc_abi/src/canon_abi.ts"
+      ],
       "rustc_abi::Size": [
         "./rustc_abi/src/lib.types.d.ts"
+      ],
+      "rustc_abi::X86Call": [
+        "./rustc_abi/src/canon_abi.ts"
       ],
       "rustc_abi/@records.Target": [
         "./rustc_abi/src/lib.records.Target.ts"
       ],
       "rustc_abi/canon_abi/@records.Target": [
         "./rustc_abi/src/canon_abi.records.Target.ts"
+      ],
+      "rustc_abi/extern_abi/@ExternAbi.as_str": [
+        "./rustc_abi/src/extern_abi.ExternAbi.as_str.ts"
       ],
       "rustc_arena": [
         "./@deps/compiler/rustc_arena.exports.d.ts"
@@ -3237,6 +3252,10 @@
   },
   "rc2ts": {
     "fallbackOwners": {
+      "rustc_abi::ArmCall": "./rustc_abi/src/lib.ts",
+      "rustc_abi::CanonAbi": "./rustc_abi/src/lib.ts",
+      "rustc_abi::InterruptKind": "./rustc_abi/src/lib.ts",
+      "rustc_abi::X86Call": "./rustc_abi/src/lib.ts",
       "rustc_attr_ir::CanonicalSymbol": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::EncodeCrossCrate": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::GenericRequirement": "./rustc_attr_ir/src/lib.ts",
@@ -11902,6 +11921,9 @@
       ]
     },
     "dependencyUsers": {
+      "./rustc_abi/src/canon_abi.ts": [
+        "rustc_abi/extern_abi/@ExternAbi.as_str"
+      ],
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
       ],
@@ -14647,6 +14669,7 @@
       ]
     },
     "compatUsers": [
+      "./rustc_abi/src/canon_abi.ts",
       "./rustc_ast/src/attr/version.ts",
       "./rustc_ast/src/expand/allocator.ts",
       "./rustc_ast/src/expand/typetree.ts",
@@ -15212,6 +15235,7 @@
       "./rustc_span/src/analyze_source_file/tests.ts"
     ],
     "lexerUsers": [
+      "./rustc_ast/src/tokenstream/tests.ts",
       "./rustc_parse/src/lexer/unicode_chars.ts",
       "./rustc_parse/src/parser/token_type.ts"
     ],

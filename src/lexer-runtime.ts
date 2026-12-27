@@ -7,3 +7,8 @@ export {TokenPair,Span,BytePos,utf8} from "./token-compat";
 export {Chars,type Option,type str,type char,type usize} from "./compat";
 export type static_str=import("./compat").str<"static">;
 export const Pos={from_usize(n:number){return n>>>0;}};
+export {TokenStream} from "../output/rustc_ast/src/tokenstream.partial";
+export {TokenKind} from "../output/rustc_ast/src/token.partial";
+export {Some,None} from "./compat";
+export {DUMMY_SP} from "./token-compat";
+export {assert_eq} from "./std-deep";

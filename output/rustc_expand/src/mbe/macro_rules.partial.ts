@@ -1,4 +1,4 @@
-import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser, AstFragment, AstFragmentKind, ensure_complete_parse, parse_ast_fragment, name } from "../../../../src/rules";
+import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, Triple, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser, AstFragment, AstFragmentKind, ensure_complete_parse, parse_ast_fragment, name } from "../../../../src/rules";
 
 export class MacroRule {
     constructor(public tag: "Func", public lhs: Locs<MatcherLoc>, public lhs_span: Span, public rhs: mbe.TokenTree) {}
@@ -183,7 +183,7 @@ function is_empty_token_tree(sess: Session, seq: mbe.SequenceRepetition): boolea
     if (seq.separator !== null) return false;
     let is_empty = true;
     for (let tt of seq.tts) {
-        if (tt.tag === "Token" && tag(tt.token.kind) === token.DocComment) continue;
+        if (tt.tag === "Token" && tt.token.kind instanceof Triple && tt.token.kind.tag === token.DocComment) continue;
         if (tt.tag === "Sequence") {
             let sub_seq = tt.seq;
             if (sub_seq.kleene.op === mbe.KleeneOp.ZeroOrMore || sub_seq.kleene.op === mbe.KleeneOp.ZeroOrOne) continue;

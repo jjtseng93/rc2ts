@@ -10,16 +10,16 @@ import {attributes,type RecordScope} from "./record-index";
 import {shape} from "./record-repetitions";
 import {need} from "./traversal-model";
 
-function unitTokens(scope:RecordScope){
+export function unitTokens(scope:RecordScope,source=["rustc_ast","token"],local="tok"){
   const b=scope.find(["TokenKind"]);
   need(b?.kind==="enum"&&b.name==="TokenKind"&&b.owner.id==="rustc_ast::token","unresolved token enum");
   const d=decl(b);
   const units=new Set(parts(d.row.slice(d.start+3,-1)).map(e=>e.slice(attributes(e).end))
     .filter(e=>e.length===1).map(e=>e[0]));
   return (name:string)=>{
-    const path=scope.variant(["rustc_ast","token",name]);
+    const path=scope.variant([...source,name]);
     need(units.has(name)&&path?.name===b.name&&path.owner===b.owner&&path.variant===name,"expected unit token");
-    return "tok."+memberName(name);
+    return local+"."+memberName(name);
   };
 }
 

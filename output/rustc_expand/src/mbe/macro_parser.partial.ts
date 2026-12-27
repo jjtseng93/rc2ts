@@ -1,5 +1,5 @@
 import { Cow, ControlFlow, Rc, Parser, Tracker, Option, Some, None, Positions, NamedMatch, NamedMatches, NamedParseResult, MatchedSeq, MatchedSingle, sequence, Success, Failure, Ambiguity, debug_assert, token_name_eq, nonterminal_may_begin_with } from "../../../../src/matcher";
-import { DelimSpan, Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, tag, as_open_token_kind, as_close_token_kind } from "../../../../src/mbe";
+import { DelimSpan, Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, Triple, as_open_token_kind, as_close_token_kind } from "../../../../src/mbe";
 import { KleeneOp, TokenTree } from "../mbe.partial";
 
 export const MatcherLoc = {
@@ -19,7 +19,7 @@ export function compute_locs(matcher: Vec<TokenTree>): Locs<MatcherLoc> {
             switch (tt.tag) {
                 case "Token": {
                     let token = tt.token;
-                    if (tag(token.kind) !== TokenKind.DocComment) {
+                    if (!(token.kind instanceof Triple) || token.kind.tag !== TokenKind.DocComment) {
                         locs.push(MatcherLoc.Token({ token: token }));
                     }
                     break;

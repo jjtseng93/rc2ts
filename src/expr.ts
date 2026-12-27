@@ -31,11 +31,14 @@ export {kw} from "../output/rustc_span/src/symbol.partial";
 export {LitKind} from "../output/rustc_ast/src/token.partial";
 export {type Spanned} from "./ast";
 export function respan<T>(span:SourceSpan,node:T){return {span,node};}
-export type Bound<T>={value:T,excluded:boolean}|null;
+class Limit<T> {
+  constructor(readonly value:T,readonly excluded:boolean){}
+}
+export type Bound<T>=Limit<T>|null;
 export const Bound={
   Unbounded:null,
-  Included<T>(value:T){return {value,excluded:false};},
-  Excluded<T>(value:T){return {value,excluded:true};}
+  Included<T>(value:T){return new Limit(value,false);},
+  Excluded<T>(value:T){return new Limit(value,true);}
 };
 export {tag} from "./token-compat";
 // Preserve the (Span, ExprKind) pair as a known class across recursive calls.

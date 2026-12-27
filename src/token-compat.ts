@@ -133,6 +133,8 @@ export function tag(kind:Tagged) {
   // Bun Native AOT needs separate reads for each token payload layout.
   if (kind instanceof Triple) return kind.tag;
   if (kind instanceof TokenPair) return kind.tag;
+  // Keep unary payloads separate from structural pairs passed by callers.
+  if ("value" in kind) return kind.tag;
   return kind.tag;
 }
 

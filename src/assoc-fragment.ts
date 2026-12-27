@@ -36,7 +36,7 @@ export function assocMethods(impl:string[],source:string[]){
   if(operators.map(a=>a.pattern[2]).join()!=="Binary,AssignOp,Assign")throw SyntaxError("operator arms");
   const lines=["let parsed_something = false;","self.expected_token_types.insert(TokenType.Operator);",
     "for (;;) {","    let op = self.check_assoc_op();","    if (!op) break;",
-    "    let lhs_span = self.interpolated_or_expr_span(lhs);","    let prec = op.node.precedence();",
+    "    let lhs_span = self.interpolated_or_expr_span(lhs);","    let prec = Number(op.node.precedence());",
     "    if (min_prec && (min_prec.excluded ? prec <= min_prec.value : prec < min_prec.value)) break;",
     "    parsed_something = true;","    self.bump();",
     '    if (op.node.is_comparison() && lhs.kind.tag === "Binary" && "node" in lhs.kind.one && bin_is_comparison(lhs.kind.one.node))',
@@ -84,7 +84,7 @@ export function assocMethods(impl:string[],source:string[]){
     ["self.bump();","let { span, expr } = self.parse_expr_prefix_common(lo);","return new Unary(span, self.mk_unary(op, expr));"]);
   method("interpolated_or_expr_span","(expr: Expr): Span",select(get("interpolated_or_expr_span"),
     "match self.prev_token.kind { token::NtIdent(..) | token::NtLifetime(..) => self.prev_token.span,", "_ => expr.span, }"),
-    ["let kind = self.prev_token.kind;",'if (tag(kind) === token.NtIdent || tag(kind) === token.NtLifetime) return self.prev_token.span;', "return expr.span;"]);
+    ["let kind = tag(self.prev_token.kind);",'if (kind === token.NtIdent || kind === token.NtLifetime) return self.prev_token.span;', "return expr.span;"]);
   const tuple=get("parse_expr_tuple_parens");
   method("parse_expr_tuple_parens","(): PResult<Box<Expr>>",select(tuple,
     "let lo = self.token.span; self.expect(exp!(OpenParen))?; let (es,trailing_comma) =",

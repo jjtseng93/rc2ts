@@ -25,6 +25,7 @@ test("macro compiler follows upstream diagnostics",async()=>{
   const input=await Bun.file("compiler/rustc_expand/src/mbe/macro_rules.rs").text();
   const changed=await macroRulesFragment(input.replace("expected right-hand side of macro rule","missing right-hand side of macro rule"));
   expect(changed.ts).toContain("missing right-hand side of macro rule");
+  await expect(macroRulesFragment(input.replace("t @ Token { kind: DocComment(..)", "t @ Token { kind: Literal(..)"))).rejects.toThrow();
 });
 
 test("compile ordered function rules and preserve byte spans",()=>{
@@ -89,7 +90,7 @@ test("separators and nested repetition keep capture groups independent",()=>{
 });
 
 test("reject empty repetition and stop on ambiguity before fallback",()=>{
-  for(const bad of ["($()*)=>{}","($($($x:tt)*)+)=>{}","([$()?])=>{}"])
+  for(const bad of ["($()*)=>{}","($($($x:tt)*)+)=>{}","([$()?])=>{}","($(/** 測試🦀 */)*)=>{}","($(/// 名字🍓\n/// 🥭\n)+)=>{}"])
     expect(()=>compile(bad)).toThrow("repetition matches empty token tree");
   class Track extends NoopTracker {
     ambiguities=0;

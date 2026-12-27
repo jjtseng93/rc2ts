@@ -55,7 +55,7 @@ function statements(t:Tokens):string[] {
       const at=top(t,"{",i),end=groupEnd(t,at);
       const test=t.slice(i,at).join("");
       if(test==="if!matches!(token,Token{kind:DocComment(..),..})")
-        lines.push("if (tag(token.kind) !== TokenKind.DocComment) {");
+        lines.push("if (!(token.kind instanceof Triple) || token.kind.tag !== TokenKind.DocComment) {");
       else {
         const pair=test.match(/^ifletSome\((\w+)\)=([\w.]+)$/);
         check(pair,t.slice(i,at));
@@ -140,7 +140,7 @@ export async function macroParserFragment(input?:string) {
   const path="rustc_expand/src/mbe/macro_parser",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),def=item(t,"enum","MatcherLoc"),locs=item(t,"fn","compute_locs"),decls=item(t,"fn","count_metavar_decls");
   const source=[...macroUses(t,["Cow","ControlFlow","Rc","Parser","Tracker","DocComment","NonterminalKind","Token","TokenKind","Ident","Span","KleeneOp","TokenTree"]),...[def,locs,decls].map(m=>m.tokens.join(" "))];
-  const out=['import { DelimSpan, Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, tag, as_open_token_kind, as_close_token_kind } from "'+modulePath(target,resolve(import.meta.dir,"mbe"))+'";',
+  const out=['import { DelimSpan, Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, Triple, as_open_token_kind, as_close_token_kind } from "'+modulePath(target,resolve(import.meta.dir,"mbe"))+'";',
     'import { KleeneOp, TokenTree } from "../mbe.partial";',"",...locations(def.body),"",...compute(locs.body),"",...count(decls.body),""];
   const methods=matcher(t,source,modulePath(target,resolve(import.meta.dir,"matcher")));
   out.unshift(methods[0]);

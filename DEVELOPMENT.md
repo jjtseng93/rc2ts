@@ -1677,3 +1677,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 比對診斷、預期詞元和借用切片
 
 執行 `bun test ./tests/{diagnostic-methods,slice-iterator,expectation-table,token-type-fragment,host-iterator,trait-diagnostic}.test.ts --timeout 300000`。診斷測試使用獨立的 tracing 巨集原始碼驗證事件展開。測試會改動錯誤碼、方法、變數和迭代來源，並確認錯誤的輸入無法翻譯。預期集合涵蓋 u128 所有位元、重複的巨集規則及上游未處理的列舉值。
+
+### 重測運算子、文件註解及巨集比對
+
+執行 `bun test ./tests/{nested-display,display-record,stream-fragment,stream-tests,token-fragment,macro-rules-fragment,parse-fragment,parser-fragment,expr-fragment,driver-entry}.test.ts --timeout 300000`。原生 Termux 與 Linux PRoot 各通過 63 項。使用 `bun tests/native-audit.ts tests/{mbe,parser,expr,driver,cursor,rules}-aot.ts src/rustc.ts` 單獨核對 7 個入口。AOT 會隨整個呼叫圖改變推斷，只檢查單一入口容易遺漏其他路徑。

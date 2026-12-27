@@ -32,7 +32,7 @@ export class Parser extends Base {
             let op = self.check_assoc_op();
             if (!op) break;
             let lhs_span = self.interpolated_or_expr_span(lhs);
-            let prec = op.node.precedence();
+            let prec = Number(op.node.precedence());
             if (min_prec && (min_prec.excluded ? prec <= min_prec.value : prec < min_prec.value)) break;
             parsed_something = true;
             self.bump();
@@ -89,8 +89,8 @@ export class Parser extends Base {
     }
     interpolated_or_expr_span(expr: Expr): Span {
         let self = this;
-        let kind = self.prev_token.kind;
-        if (tag(kind) === token.NtIdent || tag(kind) === token.NtLifetime) return self.prev_token.span;
+        let kind = tag(self.prev_token.kind);
+        if (kind === token.NtIdent || kind === token.NtLifetime) return self.prev_token.span;
         return expr.span;
     }
     parse_expr_tuple_parens(): PResult<Box<Expr>> {
