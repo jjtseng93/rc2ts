@@ -103,7 +103,7 @@ function program(tokens:Row,scope:RecordScope){
       const a=shape(r.slice(0,13),"impl Drop for @name { fn drop(&mut self) {");
       need(a&&ctx.guards.has(a.name)&&!dropped.has(a.name)&&groupEnd(r,12)===r.length-1,"invalid destructor");
       dropped.add(a.name);
-      out.push("class "+a.name+" extends Drop {\n    drop() {\n"+indent(indent(ctx.emit(r.slice(13,-2),new Map(),true)))+"\n    }\n}");
+      out.push("class "+a.name+" extends Drop<"+a.name+"> {\n    drop() {\n"+indent(indent(ctx.emit(r.slice(13,-2),new Map(),true)))+"\n    }\n}");
     }else if(k==="macro_rules"){
       need(r[1]==="!"&&r[3]==="{"&&groupEnd(r,3)===r.length,"invalid macro");
       const name=declare(r[2]);macros.add(name);

@@ -105,7 +105,7 @@ export function scanProjection(m:Module,types:Module,name:string){
   const declaration="export interface "+r+" { "+pos+": "+p+", "+bytes+": u8 }";
   // pop() exposes the actual element on Native AOT, even when the caller
   // freezes the returned array. Restore it unless it was the EOF sentinel.
-  const code=`export function ${name}(text: string): [${p}[], ${r}[]] {
+  const code=`export function ${name}(text: string): { _0: ${p}[], _1: ${r}[] } {
     const ${h.src} = as_bytes(text);
     let ${h.lines} = [${p}.from_u32(0)];
     let ${h.chars}: ${r}[] = [];
@@ -116,7 +116,7 @@ export function scanProjection(m:Module,types:Module,name:string){
         assert(${h.end} >= ${h.last});
         if (${h.last} !== ${h.end}) ${h.lines}.push(${h.last});
     }
-    return [${h.lines}, ${h.chars}];
+    return { _0: ${h.lines}, _1: ${h.chars} };
 }
 
 export function ${s.scan}(${s.src}: Bytes, ${s.len}: usize, ${s.offset}: ${p}, ${s.lines}: ${p}[], ${s.chars}: ${r}[]): usize {
@@ -144,5 +144,5 @@ export function ${s.scan}(${s.src}: Bytes, ${s.len}: usize, ${s.offset}: ${p}, $
   const imported=p==="RelativeBytePos"?p:"RelativeBytePos as "+p;
   const ts='import { as_bytes, Bytes, '+imported+', assert, usize, u8 } from "@rc2ts/flow";\n\n'+declaration+"\n\n"+code+"\n";
   const report=checkSimilarity(name+" UTF-8",input,ts);
-  return {h,code,functions:[...entry.row,...scalar].join(" "),ts,report};
+  return {h,s,route,code,functions:[...entry.row,...scalar].join(" "),ts,report};
 }

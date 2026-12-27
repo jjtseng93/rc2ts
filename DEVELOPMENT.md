@@ -1633,3 +1633,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 借用迭代器、索引範圍與清理順序
 
 執行 `bun test ./tests/{index-range,index-locations,indexed-records,ordered-module,guard,trait-iterator,trait-vector,trait-mapped,trait-return,trait-match,trait-guard,trait-family,trait-mapping,trait-options,records-attributes,walk-collect,linked-module}.test.ts --timeout 300000`。核對錯誤訊息與位置、迭代器耗用次數、跨過索引上限與正常返回和 panic 兩條路徑的清理順序。另跑 `bun tests/native-audit.ts src/rustc.ts tests/{trait-iterator,trait-guard,trait-vector,trait-match,trait-return,trait-mapped,trait-mapping,trait-family,trait-options,indexed-records}-aot.ts`。
+
+### 完整 UTF-8 掃描、LEB128 與跨模組走訪
+
+執行 `bun test ./tests/{byte-dispatch,utf8-scan,source-file-fragment,source-map-fragment,parser-fragment,unwind-module,guard,leb-cli,integer-traits,index-locations,walk-collect,index-range,ordered-module,host-words}.test.ts --timeout 300000`。Linux 可先執行 `ulimit -c 0`。再跑 `bun tests/native-audit.ts src/rustc.ts tests/{byte-dispatch,utf8-scan,parser,leb-cli,trait-iterator,indexed-records}-aot.ts`。整樹比較應檢查 analyze_source_file.features.ts 是否反映實際目標，分別對 ARM64 和 x64 執行 UTF-8 邊界測試，不能把目標選擇視為執行主機已經更換。

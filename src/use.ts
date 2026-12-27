@@ -134,7 +134,7 @@ export type ResolveUse = {
   predicate?:(parents:Use[],receiver:Use,method:string,args:string[])=>string[]|undefined;
   supertrait?:(binding:Use,basis:Use)=>"translated"|"accessor"|undefined;
   localIndex?: (path:string[],args:string[])=>{
-    name:string; constants:Map<string,string>; associated:ReadonlyMap<string,IndexConstant>; emit:()=>string;
+    name:string; max:string; constants:Map<string,string>; associated:ReadonlyMap<string,IndexConstant>; emit:()=>string;
   }|undefined;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordLiteral?:(path:string[],nested:string[],uses:Use[],frames:Use[][])=>ReadonlyMap<string,string>|undefined;

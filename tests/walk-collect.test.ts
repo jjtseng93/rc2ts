@@ -8,6 +8,9 @@ import {BTreeSet} from "../src/ordered-map";
 import {configuredItems,hostCfg,rustTokens} from "../src/rust";
 import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
+import {linkedVisitor} from "../src/walk-lists";
+import {Lists,successors} from "../src/collection-lists";
+import {newtype_index} from "../src/collection-ordered";
 import {walkingCollector} from "../src/walk-collect";
 import {buildProbe} from "./native-audit";
 
@@ -26,11 +29,10 @@ test("ordered copy keys compare by value, including independently constructed du
 
 // Test the provider and consumer together, including nested Option and
 // tuple patterns, projection indexes, duplicate uses and InlineAsm output.
-const mixed=`
+const bodyFixture=`
 import type {InlineAsmRegOrRegClass} from "types/rustc_target/asm";
 import type {InlineAsmMacro,UnwindAction} from "types/rustc_middle/mir/syntax";
 import type {InlineAsmOptions} from "types/rustc_ast/ast";
-import {find} from "./rustc_borrowck/src/diagnostics/find_all_local_uses";
 import {Body,Local,SourceInfo,Span,Ty,TyConst,Place,RETURN_PLACE} from "@/rustc_middle/mir/walk";
 import {OwnedVec} from "@rc2ts/collections";
 const span={} as Span,ty={} as Ty<unknown>,source_info=SourceInfo.outermost(span);
@@ -59,6 +61,9 @@ const body:Body<unknown>={
    ]}}
  }))
 };
+`;
+const mixed=bodyFixture+`
+import {find} from "./rustc_borrowck/src/diagnostics/find_all_local_uses";
 function signature(local:Local){
  const result=find(body,local),ids:string[]=[];
  for(const p of result)ids.push(Number(p.block)+"/"+Number(p.statement_index));
@@ -68,6 +73,44 @@ if(signature(one)!=="0/0,0/1,0/2,0/4,1/0,1/1,1/2,1/4")throw Error("ordered uniqu
 if(signature(other)!=="0/2,0/3,1/2,1/3,1/4")throw Error("filtered local");
 if(signature(RETURN_PLACE)!=="0/4")throw Error("terminator");
 `;
+
+const lists=bodyFixture+`
+import {LocalUseMap} from "./rustc_borrowck/src/type_check/liveness/local_use_map";
+import {DenseLocationMap} from "./rustc_mir_dataflow/src/points";
+import {Iterator,IndexedRows} from "@rc2ts/collections";
+import {BasicBlock} from "rustc_middle/mir/@Locations";
+const statements=[];
+for(const block of body.basic_blocks){
+ const n=block.statements.length;
+ statements.push({statements:{len(){return n;}}});
+}
+const points=DenseLocationMap.new({basic_blocks:new IndexedRows(statements,BasicBlock)});
+const uses=LocalUseMap.build(new Iterator([one,other]),points,body);
+if([...uses.defs(one)].join()!=="9,6,5,1,0")throw Error("missing definition at point zero");
+if([...uses.uses(one)].join()!=="9,9,9,7,6,2,1")throw Error("duplicate use");
+if([...uses.defs(other)].join()!=="9,8,3")throw Error("StorageDead");
+if([...uses.uses(other)].join()!=="7,2")throw Error("unrelated local");
+if([...uses.drops(other)].length||[...uses.uses(RETURN_PLACE)].length)throw Error("unselected");
+const empty=LocalUseMap.build(new Iterator<Local>([]),points,body);
+if([...empty.defs(one)].length)throw Error("empty selection");
+`;
+
+test("node keys, separate nullable head vectors and resumable successor chains",()=>{
+  const nodes=Lists.new<number,{value:number}>(newtype_index<number>(0));
+  expect(nodes.push({value:1})).toBe(0);
+  expect(()=>nodes.push({value:2})).toThrow();
+  expect(()=>nodes.at(-1)).toThrow();
+  const heads=Lists.from_elem<number,number|null>(null,[0]),other=heads.clone();
+  heads.set(0,0);
+  expect(heads.at(0)).toBe(0);
+  expect(other.at(0)).toBeNull();
+  let steps=0;
+  const chain=successors<number>(2,n=>{steps++;return n===0?null:n-1;}).map(n=>n);
+  expect(steps).toBe(0);
+  for(const x of chain){expect(x).toBe(2);break;}
+  expect([...chain]).toEqual([1,0]);
+  expect([...chain]).toEqual([]);
+});
 
 for(const arch of ["arm64","x64"] as const)test("full immutable MIR traversal and ordered collector on "+arch,async()=>{
   const root=join(import.meta.dir,"../compiler"),dir=mkdtempSync(join(tmpdir(),"mir-walk-"));
@@ -110,18 +153,41 @@ for(const arch of ["arm64","x64"] as const)test("full immutable MIR traversal an
     traits[start]="super_body";
     expect(render(src)).toBe(ts);
     await Bun.write(target,ts);
-    await idx.writePaths(new Map([[file,ts]]),true);
+    const tree=new Map([[file,ts]]),modules:string[]=[];
+    for(const id of ["rustc_mir_dataflow/src/points","rustc_borrowck/src/def_use","rustc_borrowck/src/type_check/liveness/local_use_map"]){
+      const src=join(root,id+".rs"),out=idx.target(src),rs=readFileSync(src,"utf8");
+      const resolver=idx.resolver(src,out,dep=>tree.get(dep),true),code=translate(rs,out,resolver);
+      expect(similarity(rs,code)).toBeGreaterThanOrEqual(.60);
+      await Bun.write(out,code);tree.set(src,code);modules.push(out);
+      if(rs.includes("successors(")){
+        const run=(s:string)=>linkedVisitor(configuredItems(rustTokens(s,"docs"),resolver.cfg!).tokens,resolver);
+        expect(run(rs.replaceAll("first_def_at","定義").replaceAll("first_use_at","使用")))
+          .toContain(".定義.at(local)");
+        for(const change of [
+          rs.replace("index].next","index].point_index"),
+          rs.replace("contains(local)","contains(other)"),
+          rs.replace("point_from_location(location)","entry_point(location)"),
+          rs.replace("DefUse::Use","DefUse::Drop"),
+          rs.replace("first_appearance = Some","first_appearance = None"),
+        ])expect(()=>run(change)).toThrow();
+      }
+    }
+    await idx.writePaths(tree,true);
     const config=join(dir,"tsconfig.json"),paths=JSON.parse(readFileSync(config,"utf8")).compilerOptions.paths;
     const walk=resolve(dir,paths["@/rustc_middle/mir/visit/walk"][0]);
     const provider=readFileSync(walk,"utf8");
     expect(provider).toContain("this.visit_local(");
     expect(provider).toContain("this.visit_terminator(");
+    expect(provider).toContain("NonUse(data:NonUseContext)");
+    expect(provider).toContain("AscribeUserTy: (v3: Variance)");
     const entry=join(dir,"check.ts");
     await Bun.write(entry,mixed);
-    for(const path of [target,walk,resolve(dir,paths["@/rustc_middle/mir/walk"][0]),entry]){
+    const chains=join(dir,"chains.ts");
+    await Bun.write(chains,lists);
+    for(const path of [target,walk,resolve(dir,paths["@/rustc_middle/mir/walk"][0]),entry,...modules,chains]){
       const {probe,causes,log}=buildProbe(dir,path,config);
       if(causes)throw Error(path+"\n"+log);
-      if(path===entry)for(const cmd of [[process.execPath,entry],[probe]]){
+      if(path===entry||path===chains)for(const cmd of [[process.execPath,entry],[probe]]){
         const run=Bun.spawnSync(cmd,{cwd:dir});
         if(run.exitCode!==0)throw Error(run.stderr.toString());
         expect(run.exitCode).toBe(0);

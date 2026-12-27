@@ -1,3 +1,4 @@
+import {indexBrand} from "./index-type";
 // A body exposes MIR blocks through Deref<IndexSlice>. Check that view,
 // both index expansions and the key type of every vector independently.
 import {implementationItems} from "./associated-impl-syntax";
@@ -371,8 +372,8 @@ export function locationTable(tokens:Row,r:ResolveUse){
     lines.push(...notes(at+d.row.length),"");
   }
   const spec=ctx.provide(mir,"Locations",[
-    'import { Index as Idx, IndexedRows, newtype_index } from '+quote(collections)+';',
-    'export type BasicBlock = Idx<'+quote(mir.id+"::BasicBlock")+'>;',
+    'import { IndexedRows, newtype_index } from '+quote(collections)+';',
+    'export type BasicBlock = number & '+indexBrand(mir.id+"::BasicBlock")+';',
     'export const BasicBlock = newtype_index<BasicBlock>('+block.max+');',
     'export type Location = { block: BasicBlock; statement_index: number };',
     'export interface Body { basic_blocks: IndexedRows<BasicBlock, { statements: { len(): number } }> }',''

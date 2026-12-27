@@ -512,13 +512,13 @@ const TyContext = { LocalDecl: variant("LocalDecl"), UserTy: variant("UserTy"), 
 
 export type PlaceContext = Cases<{ NonMutatingUse: [NonMutatingUseContext], MutatingUse: [MutatingUseContext], NonUse: [NonUseContext] }>;
 
-const PlaceContext = { NonMutatingUse: variant("NonMutatingUse"), MutatingUse: variant("MutatingUse"), NonUse: variant("NonUse") };
+const PlaceContext = { NonMutatingUse(data:NonMutatingUseContext){return {tag:"NonMutatingUse",data} as const;}, MutatingUse(data:MutatingUseContext){return {tag:"MutatingUse",data} as const;}, NonUse(data:NonUseContext){return {tag:"NonUse",data} as const;} };
 
 enum NonUseContextKind { StorageLive, StorageDead, StorageAlloc, VarDebugInfo, BackwardIncompatibleDropHint }
 
-type NonUseContext = NonUseContextKind | Cases<{ AscribeUserTy: [Variance] }>;
+type NonUseContext = NonUseContextKind | { v3: Variance };
 
-const NonUseContext = { AscribeUserTy: variant("AscribeUserTy") };
+const NonUseContext = { AscribeUserTy: (v3: Variance) => ({v3}) };
 
 enum MutatingUseContext { Store, SetDiscriminant, AsmOutput, Call, Yield, Drop, Borrow, RawBorrow, Projection }
 

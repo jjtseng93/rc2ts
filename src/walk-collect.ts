@@ -9,7 +9,7 @@ import type {Row} from "./item-syntax";
 import {decl,members,method} from "./receiver-types";
 import {indent} from "./record-code";
 import {recordFields,typeName} from "./record-fields";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordBinding} from "./record-index";
 import {metadata,requireShape,type Capture} from "./record-repetitions";
 import {recordInitializer} from "./record-syntax";
 import {groupEnd} from "./rust";
@@ -90,13 +90,7 @@ function orderedCollector(tokens:Row,ctx:RecordIndex){
   need(!names.size,"incomplete collector imports");
   const locals=[a.body,a.filter,a.v,a.routine,a.struct,a.set,"compare"];
   need(new Set(locals).size===locals.length,"conflicting collector name");
-  const w=setup(ctx,trait,a),c=new WalkBody(ctx,w);
-  c.visit(a.entry);
-  const {data:inputs,visit,spec}=render(c),visitor=moduleSpec(trait.owner)+"/walk";
-  checkSimilarity(root.id+"::walk",inputs.source,inputs.ts);
-  checkSimilarity(trait.owner.id+"::walk",visit.source,visit.ts);
-  ctx.provide(root,"walk",inputs.ts,spec);
-  ctx.provide(trait.owner,"walk",visit.ts,visitor);
+  const {spec,visitor}=publishWalker(ctx,trait,a);
   const pre=f.d.vis?"export ":"";
   const func=substitute(`function @routine(@body: @bodyType<unknown>, @filter: @index): @set<@location> {
     let @v = new @struct({ ${values.join(", ")} });
@@ -117,4 +111,16 @@ export function walkingCollector(tokens:Row,index:()=>RecordIndex){
   if(!tokens.includes("BTreeSet")||!tokens.includes("impl")||!tokens.includes("insert"))return;
   try{return orderedCollector(tokens,index());}
   catch(e){if(!(e instanceof SyntaxError))throw e;}
+}
+
+export function publishWalker(ctx:RecordIndex,trait:RecordBinding,a:Capture){
+  const w=setup(ctx,trait,a),c=new WalkBody(ctx,w);
+  const root=w.root;
+  c.visit(a.entry);
+  const {data:inputs,visit,spec}=render(c),visitor=moduleSpec(trait.owner)+"/walk";
+  checkSimilarity(root.id+"::walk",inputs.source,inputs.ts);
+  checkSimilarity(trait.owner.id+"::walk",visit.source,visit.ts);
+  ctx.provide(root,"walk",inputs.ts,spec);
+  ctx.provide(trait.owner,"walk",visit.ts,visitor);
+  return {spec,visitor};
 }

@@ -1,7 +1,7 @@
 import {usize,Iterator} from "./collection-map";
 import type {Idx} from "./indexed-storage";
 export class Key<N extends Idx>{
-  constructor(private readonly max:number){}
+  constructor(readonly max:number){}
   new(n:usize){if(n>this.max)throw RangeError("index out of range");return usize(n) as N;}
 }
 export const Usize=new Key<number>(Number.MAX_SAFE_INTEGER),U32=new Key<number>(4294967295);
@@ -63,11 +63,11 @@ export class Indices<K extends number,T extends number>{
     }};
   }
   at(i:number){
-    if(this.key.new(i)>=this.size)throw RangeError("out of bounds");
+    if(typeof i!=="number"||this.key.new(Number(i))>=this.size)throw RangeError("out of bounds");
     return this.raw[Number(i)] as T;
   }
   set(i:K,n:T){
-    if(this.key.new(i)>=this.size)throw RangeError("out of bounds");
+    if(typeof i!=="number"||this.key.new(Number(i))>=this.size)throw RangeError("out of bounds");
     this.raw[Number(i)]=n;
   }
   push(n:T){

@@ -170,3 +170,4 @@ export declare namespace std.fmt {
   export type Formatter=import("./display-record").Formatter;
   export type Result=import("./display-record").Result;
 }
+export * from "./host-byte-lanes";

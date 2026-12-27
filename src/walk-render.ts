@@ -78,10 +78,22 @@ function contexts(c:WalkBody){
     const b=c.names.get(name)!.b,choices=enumChoices(b),cases:Row=[],factory:Row=[],variants:Row=[];
     const type=(r:Row)=>show(c.read(b.owner,r));
     source.push(decl(b).row.join(" "));
+    const mixed=[...choices.values()].some(v=>!v.tuple&&!v.fields);
     for(const [k,v] of choices){
       if(v.tuple||v.fields){
+        need(!v.tuple||v.tuple.length===1,"unary context");
         const t=v.fields?"{ "+[...v.fields.values()].map(f=>f.name+": "+type(f.type)).join(", ")+" }":type(v.tuple![0]);
-        cases.push(k+": ["+t+"]");factory.push(k+': variant('+JSON.stringify(k)+')');
+        // Keep the original ordinal in a mixed enum's payload key.
+        // Named constructors expose a stable shape to native callers.
+        if(mixed){
+          const slot="v"+[...choices.keys()].indexOf(k);
+          cases.push("{ "+slot+": "+t+" }");
+          factory.push(k+": ("+slot+": "+t+") => ({"+slot+"})");
+        }else{
+          cases.push(k+": ["+t+"]");
+          factory.push(name===w.a.context?k+'(data:'+t+'){return {tag:'+JSON.stringify(k)+',data} as const;}':
+            k+': variant('+JSON.stringify(k)+')');
+        }
       }else variants.push(k);
     }
     const pre=name===w.a.context?"export ":"";
@@ -89,7 +101,7 @@ function contexts(c:WalkBody){
       const unit=cases.length?name+"Kind":name;
       code.push("enum "+unit+" { "+variants.join(", ")+" }");
       if(cases.length){
-        code.push("type "+name+" = "+unit+" | Cases<{ "+cases.join(", ")+" }>;");
+        code.push("type "+name+" = "+unit+" | "+cases.join(" | ")+";");
         code.push("const "+name+" = { "+factory.join(", ")+" };");
       }
     }else{

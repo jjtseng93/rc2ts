@@ -28,6 +28,20 @@ export class Word {
     if(x>this.MAX)return {ok:false,error:new TryFromIntError("PosOverflow")};
     return {ok:true,value:x};
   }
+  cast(x:bigint){return this.signed?BigInt.asIntN(this.BITS,x):BigInt.asUintN(this.BITS,x);}
+  wrapping_add(x:bigint,y:bigint){return this.cast(x+y);}
+  wrapping_mul(x:bigint,y:bigint){return this.cast(x*y);}
+  shl(x:bigint,n:bigint){
+    if(n<0n||n>=BigInt(this.BITS))throw RangeError("attempt to shift left with overflow");
+    return this.cast(x<<n);
+  }
+  wrapping_shl(x:bigint,n:bigint){return this.cast(x<<(n&BigInt(this.BITS-1)));}
+  from_le_bytes(bytes:import("./host-byte-ptr").Bytes){
+    if(bytes.end-bytes.start!==this.BITS/8)throw RangeError("wrong byte length");
+    let x=0n;
+    for(let i=bytes.end;i>bytes.start;)x=x<<8n|BigInt(bytes.data[--i]);
+    return this.cast(x);
+  }
   check(x:bigint):bigint {
     if(typeof x!=="bigint"||x<this.MIN||x>this.MAX)throw RangeError("integer out of range");
     return x;

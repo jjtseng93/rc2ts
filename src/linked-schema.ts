@@ -22,7 +22,7 @@ export function verifyEvent(scope:RecordScope,key:string,args:Row){
   c.need(crate,"::","event","!","(","target",":","module_path","!","(",")",",",crate,"::","Level","::","DEBUG",",",...args,")");
   c.done();
 }
-function api(b:RecordBinding,name:string){
+export function api(b:RecordBinding,name:string){
   let match:Row|undefined;
   for(const {row,open,trait} of implementations(b)){
     if(trait.length)continue;

@@ -6560,7 +6560,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           indexInputs.get(record.expansion)!==JSON.stringify([path,args])) return;
       const index=indexType(record.name,record.expansion);
       if (!index || [...index.constants.keys()].some(id=>scope.names.get(id)?.expansion!==record.expansion)) return;
-      return {name:index.name,constants:index.constants,associated:scope.indexMembers?.get(index.name) ?? new Map(),emit:()=>{
+      return {name:index.name,max:index.max,constants:index.constants,associated:scope.indexMembers?.get(index.name) ?? new Map(),emit:()=>{
         const {spec}=indexProvider(file,record,index,path);
         if (publicScope(scope)) register(resolve(file),rustPath(scope,index.name),resolve(file));
         return spec;

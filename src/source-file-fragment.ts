@@ -54,7 +54,7 @@ function constructorMethod(impl:Tokens,selected:Set<string>,source:string[]) {
   }
   check(b.slice(stop,init).join("")==="let(lines,multibyte_chars)=analyze_source_file::analyze_source_file(&src);",b.slice(stop,init));
   check(members.find(p=>p[0]==="lines")?.join("")==="lines:FreezeLock::frozen(SourceFileLines::Lines(lines))",b);
-  code.push("        let [lines, multibyte_chars] = analyze_source_file(src.str);");
+  code.push("        let { _0: lines, _1: multibyte_chars } = analyze_source_file.analyze_source_file(src.str);");
   code.push("        return new SourceFile("+members.map(p=>
     expr(p.length===1?p:p.slice(2))).join(", ")+");","    }");
   return code;
@@ -133,8 +133,10 @@ export async function sourceFileFragment(input?:string) {
   const members=parts(def.body).filter(p=>selected.has(p[1])).flatMap(p=>[...p,","]);
   const size=impl.body.slice(0,top(impl.body,";")+1);
   check(size.slice(0,-2).join("")==="constMAX_FILE_SIZE:u32=u32::MAX-",size);
-  const source=[multi.tokens.join(" "),pos.tokens.join(" "),def.head.join(" ")+" { "+members.join(" ")+" }",impl.head.join(" ")+" {",size.join(" ")];
-  const out=['import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, as_bytes, Bytes, FreezeLock, SourceFileLines} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',"",
+  const moduleDecl=t.findIndex((id,i)=>id==="mod"&&t[i+1]==="analyze_source_file"&&t[i+2]===";");
+  check(moduleDecl>=0,["mod","analyze_source_file"]);
+  const source=[t.slice(moduleDecl,moduleDecl+3).join(" "),multi.tokens.join(" "),pos.tokens.join(" "),def.head.join(" ")+" { "+members.join(" ")+" }",impl.head.join(" ")+" {",size.join(" ")];
+  const out=['import * as analyze_source_file from "./analyze_source_file";','import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, FreezeLock, SourceFileLines} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',"",
     "export interface MultiByteChar { "+fields(multi.body).join(", ")+" }",
     "export interface NormalizedPos { "+fields(pos.body).join(", ")+" }","",
     "export class SourceFile {","    static get MAX_FILE_SIZE() { return u32.MAX - "+size.at(-2)+"; }",
@@ -160,16 +162,11 @@ export async function sourceFileFragment(input?:string) {
   out.push("}","",...normalize(t,source),"");
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
-  const emitted=ts+"\n"+projection.code+"\n";
-  // Check the final file too. The scanner's output record is already
-  // included in the SourceFile projection, so count it only once.
-  const combined=checkSimilarity(path+".partial.ts",[...source,projection.functions].join("\n"),emitted);
-  return {target,ts:emitted,report,scanReport:projection.report,combined};
+  return {target,ts,report,scanReport:projection.report};
 }
 if(import.meta.main) {
-  const {target,ts,report,scanReport,combined}=await sourceFileFragment();
+  const {target,ts,report,scanReport}=await sourceFileFragment();
   console.log(report);
   console.log(scanReport);
-  console.log(combined);
   await Bun.write(target,ts);
 }

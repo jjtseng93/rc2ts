@@ -8,6 +8,7 @@ import {MethodSyntax} from "./method-syntax";
 import {typeName} from "./record-fields";
 import {shape} from "./record-repetitions";
 import {hostCfg,itemEnd} from "./rust";
+import type {RecordScope} from "./record-index";
 import type {ResolveUse} from "./use";
 
 const methods=new Map([["+","wrapping_add"],["-","wrapping_sub"],["*","wrapping_mul"]]);
@@ -18,7 +19,7 @@ function check(x:unknown):asserts x{
 function operation(rules:Rule[],types:Row,trait:string,method:string){
   const expanded=expandImports(rules,types);
   check(expanded&&types.length);
-  let at=0,body="";
+  let at=0,body="",operator="";
   for(const type of types){
     const end=itemEnd(expanded,at),row=expanded.slice(at,end);
     at=end;
@@ -46,17 +47,20 @@ function operation(rules:Rule[],types:Row,trait:string,method:string){
       "    }",
       "});",
     ].join("\n");
-    check(!body||body===next);body=next;
+    check(!body||body===next);body=next;operator=op;
   }
   check(at===expanded.length);
-  return body;
+  return {body,operator};
 }
 
 export function integerTraits(tokens:Row,resolver:ResolveUse){
   if(!resolver.recordIndex||!tokens.includes("macro_rules")||!tokens.includes("trait")||!tokens.includes("debug_assertions"))return;
+  return integerProgram(tokens,resolver.recordIndex().scope,resolver.cfg??hostCfg())?.ts;
+}
+
+export function integerProgram(tokens:Row,scope:RecordScope,flags:ReadonlySet<string>){
   const row=tokens.filter(t=>!t.startsWith("//"));
   if(row[0]!=="pub"||row[1]!=="trait")return;
-  const scope=resolver.recordIndex().scope,flags=resolver.cfg??hostCfg();
   check(scope.prelude("cfg")&&!scope.macro(["cfg"])&&flags.has("target_pointer_width=64"));
   const notes=new Map<number,Row>();
   let n=0;
@@ -68,6 +72,7 @@ export function integerTraits(tokens:Row,resolver:ResolveUse){
   const out=['import { Self, Ops, Ty } from "@rc2ts/host";',""],calls:Row=[];
   const used=new Set(["Ops","Self","Ty","ts","cfg"]);
   const c=new MethodSyntax(row);
+  const traits=new Map<string,{operator:string;types:Row;method:string}>();
   const definitions=new Map<string,{rules:Rule[];trait:string;method:string;slot:number}>();
   function name(){
     const key=typeName(c.take());
@@ -100,10 +105,11 @@ export function integerTraits(tokens:Row,resolver:ResolveUse){
     check(def);definitions.delete(macro);
     c.need("!");const types=c.group("{");
     check(types.every(t=>integer.test(t)&&scope.primitive(t))&&new Set(types).size===types.length);
-    const code=operation(def.rules,types,def.trait,def.method);
-    out[def.slot]="const "+macro+" = (ts: Ops) => "+code;
+    const {body,operator}=operation(def.rules,types,def.trait,def.method);
+    traits.set(def.trait,{operator,types,method:def.method});
+    out[def.slot]="const "+macro+" = (ts: Ops) => "+body;
     calls.push("export const "+def.trait+" = "+macro+"(Ops("+JSON.stringify(types.join(" "))+", "+Number(flags.has("debug_assertions"))+"));");
   }
   comments(calls);check(!definitions.size&&!notes.size&&calls.length);
-  return [...out,...calls,""].join("\n");
+  return {ts:[...out,...calls,""].join("\n"),traits};
 }

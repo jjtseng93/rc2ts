@@ -12,7 +12,7 @@ import { black_box, unwind as panic, named, forward, AtomicU32, Ordering, Drop, 
 
 const DROPS: AtomicU32 = AtomicU32.new(0);
 
-class Guard extends Drop {
+class Guard extends Drop<Guard> {
     drop() {
         DROPS.fetch_add(1, Ordering.Relaxed);
     }

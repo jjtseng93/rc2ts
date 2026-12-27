@@ -61,6 +61,7 @@ export type IndexSlice<I extends number,T extends number>=Indices<I,T>;
 // Only unsigned integer entries are accepted. -1 denotes an absent
 // element in storage and is decoded to None on every public read.
 export class Nullable<I extends number,T extends number>{
+  clone(){const out=new Nullable<I,T>(this.data.length);out.data.set(this.data);return out;}
   private data:Float64Array;
   private constructor(n:number){this.data=new Float64Array(n);}
   static from_elem_n<I extends number,T extends number>(v:null|T,n:number){

@@ -1,3 +1,5 @@
+import {byteDispatch} from "./byte-dispatch";
+import {unwindModule} from "./unwind-module";
 import {stringMatches} from "./string-match";
 import {radixModule} from "./radix-module";
 import {collectionView} from "./collection-view";
@@ -9,6 +11,8 @@ import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
 import {flagSetModule} from "./payload-flag-set";
 import {integerTraits} from "./integer-traits";
+import {wordCodec} from "./word-codec";
+import {codecTests} from "./word-codec-tests";
 import {flagRecords} from "./payload-flag-record";
 import {localInputModule} from "./input-data";
 import {inputModule} from "./input-module";
@@ -17,6 +21,7 @@ import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
 import {filterVisitor} from "./filter-visitors";
+import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
 import {selectingVisitor} from "./visitor-select";
@@ -205,6 +210,10 @@ export class InactiveCfgError extends SyntaxError {
 // cannot establish coverage for the source hidden behind cfg.
 export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./program-args").ProgramRuntime): string {
   const {tokens:configured,inactive}=configuredItems(input,resolveUse.cfg ?? hostCfg());
+  if(resolveUse.recordIndex&&input.includes("cfg_select")&&input.includes("as_chunks")&&input.includes("target_feature")){
+    const vector=byteDispatch(source,resolveUse.recordIndex,resolveUse.cfg??hostCfg());
+    if(vector)return vector;
+  }
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
   if(resolveUse.recordIndex&&resolveUse.cRuntimePath&&tokens.includes("SmallVec")&&tokens.includes("from_bytes_with_nul_unchecked")&&tokens.includes("Deref"))
@@ -218,6 +227,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(strings)return strings;
     const operations=integerTraits(tokens,resolveUse);
     if(operations)return operations;
+    const codec=wordCodec(tokens,resolveUse);
+    if(codec)return codec;
+    const codecSuite=codecTests(tokens,resolveUse);
+    if(codecSuite)return codecSuite;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
     const sequences=sequenceFunctions(tokens,resolveUse);
@@ -246,8 +259,14 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(mapping)return mapping;
     const values=traitValuesModule(tokens,resolveUse.recordIndex,source);
     if(values)return values;
+    const lists=linkedVisitor(tokens,resolveUse);
+    if(lists)return lists;
     const walker=walkingCollector(tokens,resolveUse.recordIndex);
     if(walker)return walker;
+    if(tokens.includes("AssertUnwindSafe")&&tokens.includes("catch_unwind")){
+      const boundary=unwindModule(tokens,resolveUse.recordIndex().scope);
+      if(boundary)return boundary;
+    }
     const collecting=collectingVisitor(tokens,resolveUse.recordIndex);
     if(collecting)return collecting;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);

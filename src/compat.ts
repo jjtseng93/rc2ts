@@ -477,6 +477,7 @@ import {Zipped} from "./zip";
 import {from_utf8} from "./std-utf8";
 export {Utf8Error,as_u8,ByteInputs} from "./std-utf8";
 export const std = {
+  process: {abort():never { return process.abort(); }},
   str: {from_utf8},
   iter: {
     zip<A,B>(left:readonly A[],right:readonly B[]){
@@ -980,4 +981,4 @@ export function panic_debug(pattern:string,...args:string[]):never {
   throw Error(text);
 }
 export {SymbolIndexMap, type Iterator} from "./symbol-index";
-export {Drop,forward,named,thread,unwind} from "./unwind";
+export {type Send,AssertUnwindSafe,Drop,forward,named,thread,unwind} from "./unwind";

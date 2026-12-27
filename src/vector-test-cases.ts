@@ -88,13 +88,18 @@ export function vectorTestCases(tokens:Row,ctx:RecordIndex){
     i=after+1;
   }
   need(names.size);
-  const spec=ctx.provide(f.owner,"scan",api.ts);
+  // Prefer the actual module when available. An isolated test fixture
+  // can still derive the scalar implementation from its Rust parent.
+  const loaded=ctx.load(f.owner);
+  const signature=api.ts.split("\n").find(s=>s.startsWith("export function "+h.fn+"("));
+  need(!loaded||signature&&loaded.split("\n").includes(signature));
+  const spec=loaded?ctx.link(f.owner):ctx.provide(f.owner,"scan",api.ts);
   return [
     'import { '+h.fn+' } from '+JSON.stringify(spec)+';',
     'import { assert_deep_eq as assert_eq } from "@rc2ts/flow";',"",
     ...tokens.filter(x=>x.startsWith("//")),
     'export function '+macro+'(testCase: { '+h.id+': string, '+h.input+': string, '+h.left+': number[], '+h.right+': [number, number][] }) {',
-    '    const ['+h.a+', '+h.b+'] = '+h.fn+'(testCase.'+h.input+');',
+    '    const { _0: '+h.a+', _1: '+h.b+' } = '+h.fn+'(testCase.'+h.input+');',
     '    const '+h.expected+' = testCase.'+h.left+';',
     '    assert_eq('+h.a+', '+h.expected+', testCase.'+h.id+');',
     '    const '+h.records+' = testCase.'+h.right+'.map((['+h.pos+', '+h.bytes+']) => ({ '+h.pos+', '+h.bytes+' }));',

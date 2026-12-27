@@ -189,3 +189,4 @@ export function variant<K extends string>(tag:K){
   return <T>(data:T)=>({tag,data});
 }
 export type Payloads<F> = { [K in keyof F]: F[K] extends [infer T] ? {tag:K,payload:T} : never }[keyof F];
+export {Lists,successors} from "./collection-lists";
