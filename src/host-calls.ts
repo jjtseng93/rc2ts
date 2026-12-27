@@ -6,6 +6,7 @@ import {ref,sameType,type Ref} from "./record-schema";
 import {cfgMatches,groupEnd,identifierName,identifierToken} from "./rust";
 import {decodeRustString} from "./unescape";
 import {HostTypes} from "./host-types";
+import {rowMethod} from "./host-rows";
 
 export type Value=Expression&{writable?:boolean};
 export function value(type:string|Ref,code:string,writable=false):Value{
@@ -39,6 +40,11 @@ export class HostCalls {
   private macro(id:string,args:Row[]):Value{
     if(this.ctx.locations&&!args.length&&["file","line","column"].includes(id)&&this.ctx.scope.prelude(id))
       return value(id==="file"?"str":"u32",this.ctx.locations.macro(id));
+    if(id==="eprintln"&&args.length===2&&args[0].length===1){
+      const pattern=stringToken(args[0][0]);
+      if(pattern!==undefined&&pattern.split("{}").length===2&&!/[{}]/.test(pattern.replace("{}","")))
+        return value("void",this.ctx.prelude(id)+"("+JSON.stringify(pattern)+", "+text(this.expr(args[1]))+")");
+    }
     if(id==="assert_eq"&&args.length===2){
       const a=this.expr(args[0]),b=this.expr(args[1],a.type);
       if(!["str","u32","bool","char"].includes(a.type.name)&&!(a.type.name==="Option"&&a.type.args[0].name==="u32"))
@@ -68,7 +74,7 @@ export class HostCalls {
       const normalized=pattern.replace(/\{([\p{ID_Start}_]\p{ID_Continue}*)?\}/gu,(_,key)=>{
         const v=key?this.locals.get(key):args[n]&&this.expr(args[n++]);
         if(!v)throw SyntaxError("missing format value");
-        values.push(expect(v,"str","String","IoError"));
+        values.push(expect(v,"str","String","StringRef","IoError"));
         return "{}";
       });
       if(n!==args.length||/[{}]/.test(normalized.replaceAll("{}","")))throw SyntaxError("unsupported format string");
@@ -124,6 +130,18 @@ export class HostCalls {
       if(name==="current_exe"&&!args.length&&this.ctx.cfg.has("unix"))
         return value(ref("View",[ref("HostPath")]),raw+"()");
       if(name==="set_var"&&args.length===2)return value("void",raw+"("+args.map(a=>text(this.expr(a))).join(", ")+")");
+    }
+    if(this.ctx.rows&&owner.length===1&&args.length===1){
+      const id=this.ctx.imports.get(owner[0]),external=this.ctx.scope.find(path)?.external;
+      if(id==="fs"&&name==="read_to_string"&&external==="std::fs::read_to_string"){
+        const p=args[0].length===1?stringToken(args[0][0]):undefined;
+        if(p===undefined||!p||p.includes("\0")||p.startsWith("/"))throw SyntaxError("expected a regular local input file");
+        this.ctx.used=true;
+        return value("Read",raw+"("+JSON.stringify(p)+")");
+      }
+      if(id==="process"&&name==="exit"&&external==="std::process::exit"&&args[0].length===1&&
+         /^\d+$/.test(args[0][0])&&Number(args[0][0])<256)
+        return value("never",raw+"("+Number(args[0][0])+")");
     }
     const b=owner.length&&this.ctx.scope.find(owner);
     if(!b||!b.external)throw SyntaxError("unsupported host call "+raw);
@@ -224,6 +242,8 @@ export class HostCalls {
     if(this.pure&&(!["str","String","OsString","View"].includes(type.name)||
        !["is_empty","trim","contains","to_owned","to_string","to_str","is_some_and","starts_with","clone"].includes(name)))
       throw SyntaxError("unsupported adapter call "+name);
+    if(this.ctx.rows&&["Read","Text","Rows","RowVec"].includes(type.name))
+      return rowMethod(this.ctx,this.locals,v,name,args);
     if(type.name==="Iterator"&&v.writable&&name==="next"&&!args.length)
       return value(ref("Option",type.args),code+".next()");
     if(type.name==="Location"&&!args.length&&["file","line","column"].includes(name))
@@ -293,6 +313,8 @@ export class HostCalls {
       if(inputs)return value("Command",code+"."+name+"("+inputs.join(", ")+")",true);
     }
     if(type.name==="Path"&&name==="to_owned"&&!args.length)return value("PathBuf",this.ctx.use("Path")+".to_owned("+code+")");
+    if(type.name==="StringRef"&&name==="starts_with"&&args.length===1)
+      return value("bool",code+".startsWith("+expect(this.expr(args[0]),"str","char")+")");
     if(type.name==="String"||type.name==="str"){
       if(this.ctx.generators&&type.name==="String"&&name==="clear"&&v.writable&&!args.length)
         return value("void",code+' = ""');

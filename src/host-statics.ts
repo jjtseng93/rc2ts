@@ -79,7 +79,7 @@ export class Initializer {
     return this.table.variant(expected,targets[0]);
   }
 
-  render(row:Row,origin="crate"){
+  render(row:Row,origin="crate",exported=true){
     const {owner,index:{scope},fields,defaults,required,name}=this.table;
     const a=attributes(row),uses:Directives={uses:[],modules:[]};
     if(a.attrs.length&&(a.attrs.some(attr=>!metadataAttribute(attr))||row[a.end]!=="use"))
@@ -106,7 +106,7 @@ export class Initializer {
       }else options.push(f.key+": "+code);
     }
     if(options.length)args.push("{ "+options.join(", ")+" }");
-    return "export const "+this.id+" = new "+name+"("+args.join(", ")+");";
+    return (exported?"export ":"")+"const "+this.id+" = new "+name+"("+args.join(", ")+");";
   }
 }
 

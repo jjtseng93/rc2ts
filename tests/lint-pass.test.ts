@@ -21,6 +21,8 @@ class Span {
 }
 const pass=new FunctionCastsAsInteger();
 const first=pass.get_lints(),other=FunctionCastsAsInteger.lint_vec();
+const repeated:typeof first=FunctionCastsAsInteger.lint_vec();
+if(other===repeated||other[0]!==repeated[0])throw Error("static vector identity");
 if(first===other||first.length!==1||first.pop()!==FUNCTION_CASTS_AS_INTEGER||other[0]!==FUNCTION_CASTS_AS_INTEGER||pass.get_lints().length!==1)throw Error("vector");
 console.log(pass.name(),other[0].name,other[0].desc);
 const from:hir.Expr={hir_id:2,span:new Span(1,5),kind:{tag:"Path"}};
@@ -50,6 +52,7 @@ test("visitor lint expansion resolves its own crate, propagates tags and preserv
     for(const arch of ["arm64","x64"]){
       const index=moduleIndex(root,out,hostCfg(arch)),target=index.target(file),resolveUse=index.resolver(file,target,()=>undefined,true);
       const ts=translate(source,target,resolveUse);
+      expect(ts).not.toContain("static lint_vec");
       expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
       if(previous)expect(ts).toBe(previous);
       previous=ts;

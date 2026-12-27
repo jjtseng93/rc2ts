@@ -31,7 +31,6 @@ export const MULTIPLE_SUPERTRAIT_UPCASTABLE = new Lint("MULTIPLE_SUPERTRAIT_UPCA
 
 export class MultipleSupertraitUpcastable extends declare_lint_pass<Lint> implements LateLintPass {
     constructor() { super("MultipleSupertraitUpcastable", [MULTIPLE_SUPERTRAIT_UPCASTABLE]); }
-    static lint_vec() { return new MultipleSupertraitUpcastable().get_lints(); }
     check_item(cx: LateContext, item: hir.Item) {
         let def_id = item.owner_id.to_def_id();
         // NOTE(nbdd0121): use `dyn_compatibility_violations` instead of `is_dyn_compatible` because

@@ -6,6 +6,7 @@ export class declare_lint_pass<L> {
   constructor(id:string,lints:readonly L[]){this.#id=id;this.#lints=lints;}
   name(){return this.#id;}
   get_lints(){return this.#lints.slice();}
+  static lint_vec<L>(this:new()=>declare_lint_pass<L>):L[]{return new this().get_lints();}
 }
 
 // Byte offsets are u32 values, independent of UTF-16 code unit counts.

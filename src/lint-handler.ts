@@ -38,7 +38,7 @@ export abstract class Diagnostics {
       shape(a,"derive(@trait)",{trait:expected?"Subdiagnostic":"Diagnostic"})),"diagnostic record");
     const open=d.row.indexOf("{",d.start);
     need(open>=0&&groupEnd(d.row,open)===d.row.length&&row[1]==="{"&&groupEnd(row,1)===row.length,"record");
-    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic","suggestion_part","label"].includes(a[0]));
+    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic","suggestion_part","label","note"].includes(a[0]));
     const data=recordInitializer(row.slice(2,-1),fields.keys());
     need(!data.base,"complete diagnostic");
     const types:Row=[],entries:Row=[];

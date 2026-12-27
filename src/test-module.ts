@@ -12,9 +12,11 @@ import {typeName} from "./record-fields";
 import {attributes,type RecordIndex} from "./record-index";
 import {groupEnd,identifierToken} from "./rust";
 import {caseFunctions} from "./case-predicates";
+import {displayRecordCases} from "./display-record-tests";
 import {textHeader,textScalars} from "./scalar-text";
 import {readDirective,type Directives,type ResolveUse,type Use} from "./use";
 import {SetCalls} from "./payload-set-calls";
+import {splitRecordTests} from "./split-record";
 
 type Assertion={name:string;binding?:string;args:Row[];comments:Row};
 export type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
@@ -188,6 +190,8 @@ class TestExpressions {
 
 export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  const splits=splitRecordTests(tokens,resolver);
+  if(splits)return splits;
   if(tokens.includes("macro_rules")){
     const cases=vectorTestCases(tokens,resolver.recordIndex());
     if(cases)return cases;
@@ -210,6 +214,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(p.tests.some(t=>t.checks.some(a=>a.name==="for"||a.args[0]?.[2]==="parse")))
     return recordTests(resolver.recordIndex(),p,names,compat);
   const ctx=new TestExpressions(resolver.recordIndex(),p.uses,names);
+  if(p.tests.some(t=>t.checks.some(a=>a.binding&&a.args[0][1]==="{")&&t.checks.some(a=>a.args[0].includes("to_string"))))
+    return displayRecordCases(ctx.index,p,compat,(row,ty)=>ctx.expression(row,ty).code);
   const tests=p.tests.map(test=>{
     ctx.sets.locals.clear();
     const checks=test.checks.flatMap(a=>ctx.assertion(a));

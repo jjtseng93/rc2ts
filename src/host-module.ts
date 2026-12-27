@@ -18,7 +18,7 @@ function stop(row:Row,i:number,token:string){
 
 type Block={code:string;type?:Ref};
 
-function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expression:boolean,yields?:Ref):Block{
+function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expression:boolean,yields?:Ref,tail=false):Block{
   if(expression&&row.includes("return"))throw SyntaxError("nonlocal return in a conditional expression");
   const open=stop(row,1,"{"),end=groupEnd(row,open),calls=new HostCalls(ctx,locals);
   const nested=new Map(locals),condition=row.slice(1,open);
@@ -34,7 +34,7 @@ function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expres
     prefix="let "+id+" = "+input+";\n";
     test=id+" !== "+(ok?"undefined":"null");
   }else test=checked(calls.expr(condition),"bool");
-  const mode=expression?"infer":"unit";
+  const mode=tail?"function":expression?"infer":"unit";
   const yes=block(ctx,nested,row.slice(open+1,end-1),result,mode,yields);
   let body="if ("+test+") {\n"+indent(yes.code)+"\n}";
   if(end!==row.length){
@@ -42,7 +42,7 @@ function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expres
     const no=block(ctx,new Map(locals),row.slice(end+2,-1),result,mode,yields);
     if(expression&&(!yes.type||!no.type||!sameType(yes.type,no.type)))throw SyntaxError("incompatible branches");
     body+=" else {\n"+indent(no.code)+"\n}";
-  }else if(expression)throw SyntaxError("missing else expression");
+  }else if(expression||tail)throw SyntaxError("missing else expression");
   if(expression)return {code:"(() => {\n"+indent(prefix+body)+"\n})()",type:yes.type};
   return {code:prefix?"{\n"+indent(prefix+body)+"\n}":body};
 }
@@ -134,7 +134,9 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
       if(row[end]==="else")end=groupEnd(row,end+1);
       const part=row.slice(i,end).filter((t,j)=>j>open-i||!t.startsWith("//"));
       out.push(...row.slice(i+1,open).filter(t=>t.startsWith("//")));
-      out.push(branch(ctx,locals,part,result,false,yields).code);
+      const tail=end===row.length&&result.name!=="void"&&mode==="function"&&!yields;
+      out.push(branch(ctx,locals,part,result,false,yields,tail).code);
+      if(tail)returned=true;
       i=end;
       if(row[i]===";")i++;
       continue;
@@ -206,6 +208,7 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
 
 function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordIndex,cfg?:ReadonlySet<string>,entry=false,includes?:Includes,source?:HostSource):Emitted|undefined{
   const ctx=new HostTypes(index.scope,parsed.uses,index.env,cfg);
+  ctx.rows=parsed.items.some(d=>d.row.includes("read_to_string")&&d.row.includes("lines"));
   ctx.generators=entry&&!source&&!includes&&parsed.items.some(i=>i.row.includes("gen"));
   if(source){
     const locations=[...ctx.imports].filter(([,name])=>name==="Location");
@@ -267,9 +270,9 @@ export function hostModule(tokens:Row,index:()=>RecordIndex,cfg?:ReadonlySet<str
       if(parsed)return emit(parsed,index(),cfg,entry,undefined,source)?.ts;
       return;
     }
-    if(!entry&&tokens.includes("struct")&&tokens.includes("impl")&&tokens.includes("PathBuf"))
+    if(!entry&&tokens.includes("struct")&&tokens.includes("impl")&&(tokens.includes("PathBuf")||tokens.includes("Result")))
       return hostRecords(tokens,index(),cfg);
-    if(!generators&&!tokens.includes("var")&&!tokens.includes("Command"))return;
+    if(!generators&&!tokens.includes("var")&&!tokens.includes("Command")&&!tokens.includes("read_to_string"))return;
     const includes=entry&&tokens.includes("include")?includedFunctions(tokens,index(),parsed=>emit(parsed,index(),cfg)):undefined;
     const parsed=recordItems(includes?.tokens??tokens);
     if(parsed)return emit(parsed,index(),cfg,entry,includes)?.ts;

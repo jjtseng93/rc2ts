@@ -13,7 +13,7 @@ const paths=new Map([
   ["core::panic::location::Location","Location"],
   ["std::os::unix::process::CommandExt","CommandExt"],
   ["std::ffi::OsString","OsString"],["std::ffi::os_str::OsString","OsString"],
-  ["std::env","env"],["std::path","path"],["std::process","process"],
+  ["std::fs","fs"],["std::env","env"],["std::path","path"],["std::process","process"],
   ["std::path::Path","Path"],["std::path::PathBuf","PathBuf"],
   ["std::process::Command","Command"],["std::process::Stdio","Stdio"],
 ]);
@@ -25,6 +25,7 @@ export class HostTypes {
   readonly functions=new Map<string,Signature>();
   readonly locals=new Set<string>();
   used=false;
+  rows=false;
   generators=false;
   locations?:CallerSites;
   constructor(readonly scope:RecordScope,uses:Use[],readonly env:ReadonlyMap<string,string>,
@@ -102,6 +103,11 @@ export class HostTypes {
       const name=path[0],container=name==="Vec"||name==="Option";
       if(start!==(name==="str"?1:0)||params.length!==Number(container))
         throw SyntaxError("invalid host type "+name);
+      if(this.rows&&name==="Vec"){
+        if(!this.scope.prelude(name))throw SyntaxError("shadowed Vec");
+        this.use("RowVec","Vec");
+        return ref("RowVec",params.map(arg=>this.read(arg)));
+      }
       this.prelude(name);
       const args=params.map(arg=>this.read(arg));
       if(name==="Option"&&args[0].name==="Option")throw SyntaxError("nested option requires a tag");

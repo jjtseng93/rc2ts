@@ -37,7 +37,6 @@ export const UNQUALIFIED_LOCAL_IMPORTS = new Lint("UNQUALIFIED_LOCAL_IMPORTS", L
 
 export class UnqualifiedLocalImports extends declare_lint_pass<Lint> implements LateLintPass {
     constructor() { super("UnqualifiedLocalImports", [UNQUALIFIED_LOCAL_IMPORTS]); }
-    static lint_vec() { return new UnqualifiedLocalImports().get_lints(); }
     check_item(cx: LateContext, item: hir.Item) {
         if (!("Use" in item.kind)) return;
         let { prefix: path } = item.kind.Use;

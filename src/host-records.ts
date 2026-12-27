@@ -1,3 +1,4 @@
+import {factories} from "./host-factory";
 // PathBuf values taking part in path operations use the same immutable
 // HostPath view as current_exe(). Its lexical join preserves Rust separators.
 // Record construction is explicit, so AOT can follow field initialization.
@@ -162,7 +163,8 @@ export function hostRecords(tokens:Row,index:RecordIndex,cfg?:ReadonlySet<string
     tail.length=0;i=next;
   }
   const ctx=new HostTypes(index.scope,directives.uses,index.env,cfg);
-  if(!ctx.cfg.has("unix")||ctx.imports.size!==1)return;
+  const factory=!ctx.imports.size&&tokens.includes("Result");
+  if(!factory&&(!ctx.cfg.has("unix")||ctx.imports.size!==1))return;
   for(const [alias,name] of ctx.imports){
     if(name!=="PathBuf")return;
     // A process argument may stay a string. A record calling Path::join
@@ -199,7 +201,7 @@ export function hostRecords(tokens:Row,index:RecordIndex,cfg?:ReadonlySet<string
     if(!d?.fields||!body.length)return;
     d.methods.push(body);
   }
-  const out=records.render();
+  const out=factory?factories(ctx,records.defs.values()):records.render();
   if(!ctx.used)return;
   return [...header,ctx.render(),"",out.join("\n"),...tail,""].join("\n");
 }

@@ -25,7 +25,6 @@ export const FUNCTION_CASTS_AS_INTEGER = new Lint("FUNCTION_CASTS_AS_INTEGER", L
 /// Lint for casts of functions into integers.
 export class FunctionCastsAsInteger extends declare_lint_pass<Lint> implements LateLintPass {
     constructor() { super("FunctionCastsAsInteger", [FUNCTION_CASTS_AS_INTEGER]); }
-    static lint_vec() { return new FunctionCastsAsInteger().get_lints(); }
     check_expr(cx: LateContext, expr: hir.Expr) {
         if (!("Cast" in expr.kind)) return;
         let [cast_from_expr, cast_to_expr] = expr.kind.Cast;

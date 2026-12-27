@@ -42,7 +42,6 @@ export const UNIT_BINDINGS = new Lint("UNIT_BINDINGS", Level.Allow, "binding is 
 
 export class UnitBindings extends declare_lint_pass<Lint> implements LateLintPass {
     constructor() { super("UnitBindings", [UNIT_BINDINGS]); }
-    static lint_vec() { return new UnitBindings().get_lints(); }
     check_local(cx: crate.LateContext, local: hir.LetStmt) {
         // Suppress warning if user:
         // - explicitly ascribes a type to the pattern

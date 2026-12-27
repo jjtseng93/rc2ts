@@ -473,6 +473,9 @@
       "rustc_attr_parsing/target_checking/@Policy": [
         "./rustc_attr_parsing/src/target_checking.Policy.ts"
       ],
+      "rustc_codegen_cranelift::BackendConfig": [
+        "./rustc_codegen_cranelift/src/config.ts"
+      ],
       "rustc_codegen_cranelift/linkage/@imports": [
         "./rustc_codegen_cranelift/src/linkage.imports.ts"
       ],
@@ -652,6 +655,9 @@
       ],
       "rustc_data_structures/graph/@traversal": [
         "./rustc_data_structures/src/graph/mod.traversal.ts"
+      ],
+      "rustc_data_structures/profiling/@display": [
+        "./rustc_data_structures/src/profiling.display.ts"
       ],
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
@@ -1277,6 +1283,9 @@
       "rustc_lint_defs/builtin": [
         "./rustc_lint_defs/src/builtin.ts"
       ],
+      "rustc_lint/enum_intrinsics_non_enums/@imports": [
+        "./rustc_lint/src/enum_intrinsics_non_enums.imports.ts"
+      ],
       "rustc_lint/nonstandard_style/@case": [
         "./rustc_lint/src/nonstandard_style.case.ts"
       ],
@@ -1420,6 +1429,9 @@
       ],
       "rustc_session::Session": [
         "./rustc_session/src/session.types.d.ts"
+      ],
+      "rustc_session/config/native_libs/@split": [
+        "./rustc_session/src/config/native_libs.split.ts"
       ],
       "rustc_span": [
         "./@deps/compiler/rustc_span.exports.d.ts"
@@ -2018,6 +2030,9 @@
       "type:rustc_lint_defs::ToolOptions": [
         "./rustc_lint_defs/src/lib.types.d.ts"
       ],
+      "type:rustc_lint::enum_intrinsics_non_enums::@inputs": [
+        "./rustc_lint/src/@enum_intrinsics_non_enums.d.ts"
+      ],
       "type:rustc_lint::function_cast_as_integer::@inputs": [
         "./rustc_lint/src/@function_cast_as_integer.d.ts"
       ],
@@ -2569,6 +2584,7 @@
   "rc2ts": {
     "fallbackOwners": {
       "rustc_attr_ir::EncodeCrossCrate": "./rustc_attr_ir/src/lib.ts",
+      "rustc_codegen_cranelift::BackendConfig": "./rustc_codegen_cranelift/src/lib.ts",
       "rustc_codegen_ssa::traits::AbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::ArgAbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::AsmBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -3329,6 +3345,10 @@
       ],
       "./rustc_lint_defs/src/builtin.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
+      "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input",
+        "type:rustc_lint::enum_intrinsics_non_enums::@inputs"
       ],
       "./rustc_lint/src/function_cast_as_integer.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
@@ -6584,6 +6604,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_lint/src/function_cast_as_integer.ts": [
         {
           "module": "rustc_ast/attr/version",
@@ -9148,6 +9177,9 @@
       "./rustc_data_structures/src/graph/iterate/tests.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
+      "./rustc_data_structures/src/profiling/tests.ts": [
+        "rustc_data_structures/profiling/@display"
+      ],
       "./rustc_expand/src/diagnostics.ts": [
         "rustc_lexer/@char"
       ],
@@ -9162,6 +9194,10 @@
       ],
       "./rustc_lint_defs/src/builtin.ts": [
         "rustc_lint_defs/@Lint.statics"
+      ],
+      "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
+        "rustc_lint/enum_intrinsics_non_enums/@imports",
+        "rustc_lint_defs/@Lint.pass"
       ],
       "./rustc_lint/src/function_cast_as_integer.ts": [
         "rustc_lint_defs/@Lint.pass"
@@ -9222,6 +9258,9 @@
         "@/rustc_middle/mir/syntax/TerminatorKind",
         "@/rustc_mir_transform",
         "@/rustc_session/config"
+      ],
+      "./rustc_session/src/config/native_libs/tests.ts": [
+        "rustc_session/config/native_libs/@split"
       ],
       "./rustc_span/src/analyze_source_file/tests.ts": [
         "rustc_span/analyze_source_file/@scan"
@@ -11461,6 +11500,7 @@
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
+      "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_data_structures/src/small_c_str/tests.ts",
       "./rustc_data_structures/src/thousands/mod.ts",
       "./rustc_data_structures/src/thousands/tests.ts",
@@ -11473,6 +11513,7 @@
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_interface/src/diagnostics.ts",
+      "./rustc_lint/src/enum_intrinsics_non_enums.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
       "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
@@ -11932,6 +11973,7 @@
       "./rustc_type_ir/src/solve/inspect.ts"
     ],
     "flowUsers": [
+      "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
@@ -11942,6 +11984,7 @@
     "hostUsers": [
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
+      "./rustc_codegen_cranelift/build_system/config.ts",
       "./rustc_codegen_cranelift/build_system/path.ts",
       "./rustc_codegen_cranelift/build_system/rustc_info.ts",
       "./rustc_codegen_cranelift/build_system/shared_utils.ts",
@@ -11951,6 +11994,7 @@
       "./rustc_codegen_cranelift/scripts/cargo-clif.ts",
       "./rustc_codegen_cranelift/scripts/rustc-clif.ts",
       "./rustc_codegen_cranelift/scripts/rustdoc-clif.ts",
+      "./rustc_codegen_cranelift/src/config.ts",
       "./rustc_codegen_gcc/example/track-caller-attribute.ts",
       "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
       "./rustc_codegen_gcc/tests/run/compare_bytes_signed_len.ts",
@@ -11959,7 +12003,8 @@
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
-      "./rustc_metadata/src/foreign_modules.ts"
+      "./rustc_metadata/src/foreign_modules.ts",
+      "./rustc_session/src/config/native_libs/tests.ts"
     ],
     "collectionUsers": [
       "./rustc_attr_ir/src/encode_cross_crate.ts",

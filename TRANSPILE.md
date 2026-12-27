@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 592／2,277 檔通過，其中 591 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 597／2,277 檔通過，其中 596 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 592 份（26.00%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 542 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 25 份、`rustc_attr_parsing` 20 份、`rustc_codegen_cranelift` 11 份、`rustc_middle` 10 份、`rustc_data_structures` 10 份、`rustc_lint` 7 份、`rustc_type_ir` 4 份、`rustc_structures` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 3 份、`rustc_span` 2 份、`rustc_attr_ir` 2 份、`rustc_error_codes` 1 份、`rustc_metadata` 1 份、`rustc_driver_impl` 1 份、`rustc_mir_dataflow` 1 份、`rustc_hir` 1 份、`rustc_next_trait_solver` 1 份、`rustc_mir_build` 1 份、`rustc_incremental` 1 份、`rustc_lint_defs` 1 份、`rustc_macros` 1 份、`rustc_ast_lowering` 1 份、`rustc_pattern_analysis` 1 份、`rustc_ast_passes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_expand` 1 份、`rustc_codegen_llvm` 1 份、`rustc_interface` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 597 份（26.22%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 547 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 25 份、`rustc_attr_parsing` 20 份、`rustc_codegen_cranelift` 13 份、`rustc_data_structures` 11 份、`rustc_middle` 10 份、`rustc_lint` 8 份、`rustc_type_ir` 4 份、`rustc_structures` 3 份、`rustc_mir_transform` 3 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_span` 2 份、`rustc_expand` 1 份、`rustc_codegen_llvm` 1 份、`rustc_pattern_analysis` 1 份、`rustc_lint_defs` 1 份、`rustc_mir_dataflow` 1 份、`rustc_ast_passes` 1 份、`rustc_mir_build` 1 份、`rustc_metadata` 1 份、`rustc_codegen_ssa` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_lowering` 1 份、`rustc_session` 1 份、`rustc_error_codes` 1 份、`rustc_driver_impl` 1 份、`rustc_macros` 1 份、`rustc_hir` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4701,6 +4701,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 圖的鄰接表、Unicode 命名與匯入 lint | 3 | 586 |
 | 圖走訪與跨模組 Debug 實作 | 2 | 588 |
 | 圖走訪測試、C 字串、名稱解析與屬性模式 | 4 | 592 |
+| 設定檔、環境選項、格式化、分割與 lint 方法 | 5 | 597 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6614,3 +6615,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [C 字串](output/rustc_data_structures/src/small_c_str.ts) 60.30%，[測試](output/rustc_data_structures/src/small_c_str/tests.ts) 66.11%。以 UTF-8 位元組計算內嵌容量並包含結尾 NUL。保留內部 NUL 失敗與不可變借用語意，未推廣至一般 C 指標 ABI。預期 panic 的案例須由 Rust panic 觸發，其他 JS 錯誤直接向外傳遞。
 - [non_exhaustive](output/rustc_attr_parsing/src/attributes/non_exhaustive.ts) 60.54%。檢查借用的替代模式是否共用同一綁定，保留兩層條件、any 短路及診斷標籤。另修正外部 crate 與葉節點同名時的路徑重複解析，分別測試有無 registry 的情況。
 - ARM64、x64 目標設定各通過 592／2,277。1,668 份語法或依賴未支援，13 份相似度不足，4 份 cfg 停用。在 Linux ARM64 上逐檔進行 Native AOT，兩組的建置失敗與 causes 均為 0。1,653 份檔案的 bun check、13 個入口的 AOT 及 27 項相關測試通過。測試中的不可變 crate 索引改由同一組變異案例共用，保留每次獨立解析，已重跑先前超時的整份測試。
+
+## 2026-12-28 · 設定檔、環境選項與診斷
+
+- [建置設定檔](output/rustc_codegen_cranelift/build_system/config.ts) 61.95%。保留讀檔、逐行 map、filter、collect 與條件內的元組遮蔽。主機以 Bun.mmap 讀一般檔案並嚴格解碼 UTF-8，保留 BOM、尾端單獨 CR、空行與 Rust 空白字元規則。僅接受已驗證可完整消費的純轉換。
+- [後端設定](output/rustc_codegen_cranelift/src/config.ts) 62.79%。同名介面與 namespace 承接欄位和關聯函式。保留環境變數的 Result 分支、空參數、內層迴圈及第一個錯誤。Bun.env 在 JS 讀取前可能已將無效的 OS 位元組換成 U+FFFD，因此目前支援範圍是 Unicode 環境字串。有效的替代字元與 emoji 照原樣保留。
+- [profiling 測試](output/rustc_data_structures/src/profiling/tests.ts) 64.87%，[函式庫名稱測試](output/rustc_session/src/config/native_libs/tests.ts) 79.63%。Display 與連續 split_once 的私有來源分別以片段驗證。前者只在保證不失敗的字串目的地使用直接寫入，後者保留空段、缺值和內層綁定。
+- [列舉內建函式 lint](output/rustc_lint/src/enum_intrinsics_non_enums.ts) 60.27%。使用固定位置解構參數，巨集展開的 lint_vec 方法由共用基底提供，原有六個呼叫端的相似度均提升。
+- ARM64、x64 目標設定各通過 597／2,277。1,663 份語法或依賴未支援，13 份相似度不足，4 份 cfg 停用。在 Linux ARM64 上逐檔進行 Native AOT，兩組的建置失敗與 causes 均為 0。45 項測試、1,392 個斷言和 1,678 份檔案的 bun check 通過。19 個入口均為 0 causes。

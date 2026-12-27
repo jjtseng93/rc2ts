@@ -26,7 +26,6 @@ export const AMBIGUOUS_NEGATIVE_LITERALS = new Lint("AMBIGUOUS_NEGATIVE_LITERALS
 
 export class Precedence extends declare_lint_pass<Lint> implements EarlyLintPass {
     constructor() { super("Precedence", [AMBIGUOUS_NEGATIVE_LITERALS]); }
-    static lint_vec() { return new Precedence().get_lints(); }
     check_expr(cx: EarlyContext, expr: Expr) {
         if (expr.kind.tag !== ExprKind.Unary || expr.kind.op !== UnOp.Neg) return;
         let operand = expr.kind.operand;

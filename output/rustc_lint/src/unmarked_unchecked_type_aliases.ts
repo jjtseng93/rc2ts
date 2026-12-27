@@ -28,7 +28,6 @@ export const UNMARKED_UNCHECKED_TYPE_ALIASES = new Lint("UNMARKED_UNCHECKED_TYPE
 
 export class UnmarkedUncheckedTypeAliases extends declare_lint_pass<Lint> implements crate.LateLintPass {
     constructor() { super("UnmarkedUncheckedTypeAliases", [UNMARKED_UNCHECKED_TYPE_ALIASES]); }
-    static lint_vec() { return new UnmarkedUncheckedTypeAliases().get_lints(); }
     check_item(cx: crate.LateContext, item: hir.Item) {
         if (item.kind.tag !== "TyAlias") return;
         let def_id = item.owner_id.to_def_id();

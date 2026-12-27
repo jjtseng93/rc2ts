@@ -1,3 +1,4 @@
+import {text} from "./host-text";
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";
 export {env,HostPath,OsString,expect,extend} from "./host-exec";
@@ -78,27 +79,23 @@ class TextView{
 }
 export function borrow(text:str){return new TextView(text);}
 export const str={
-  trim(text:str){
-    // ECMAScript additionally trims U+FEFF and omits U+0085. All Unicode
-    // White_Space scalars currently fit in one UTF-16 code unit.
-    if(!text.includes("\u0085")&&!text.includes("\uFEFF"))return text.trim();
-    let lo=0,hi=text.length;
-    while(lo<hi&&/\p{White_Space}/u.test(text[lo]))lo++;
-    while(lo<hi&&/\p{White_Space}/u.test(text[hi-1]))hi--;
-    return text.slice(lo,hi);
-  },
+  trim:text.trim,
   to_string(text:str){return text;},
   to_owned(text:str){return text;},
   contains(text:str,pattern:str){return text.includes(pattern);},
   is_empty(text:str){return text==="";},
-  split_once(text:str,pattern:str):[str,str]|null{
-    const i=text.indexOf(pattern);
-    return i<0?null:[text.slice(0,i),text.slice(i+pattern.length)];
-  },
+  split_once:text.split_once,
   split(text:str,pattern:str){
     return new Iter(pattern?text.split(pattern):["",...text,""]);
   },
 };
+
+// Two independent fields can become optional in different arms of a
+// split_once match. Keep both tuple slots, including empty string values.
+export function match<T,A,B,C,D>(v:T|null,arms:{Some:(x:T)=>[A,B];None:()=>[C,D]}):[A|C,B|D]{
+  return v===null?arms.None():arms.Some(v);
+}
+export {quoted} from "./host-numbers";
 
 // Keep text and subprocess results at distinct allocation sites. Combining
 // their payloads in one generic class loses the output record's AOT type.
@@ -172,7 +169,7 @@ export class Command implements CommandExt{
     }catch(error){return new OutputResult(undefined,error);}
   }
 }
-const processApi={Command,Stdio};
+const processApi={Command,Stdio,exit(code:number):never{return process.exit(code);}};
 export {processApi as process};
 export const std={env,process:processApi,path};
 
@@ -191,3 +188,6 @@ export function and_then<T,U>(value:T|null,next:(value:T)=>U|null):U|null{
   return value===null?null:next(value);
 }
 export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmetic";
+export {fs,RowVec,pair,eprintln} from "./host-lines";
+export {match_env,panic_env} from "./host-exec";
+export {type Result,Ok,Err} from "./compat";

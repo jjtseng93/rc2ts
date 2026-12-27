@@ -52,7 +52,7 @@ export function from_fn(body:(out:Display)=>void){
 }
 // Match str::fmt(Debug) and char::escape_debug_ext, including the two
 // printable halfwidth marks that are also Unicode grapheme extenders.
-function quoted(text:string){
+export function quoted(text:string){
   let result='"';
   for(const c of text){
     if(c==='"'||c==="\\")result+="\\"+c;

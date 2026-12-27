@@ -1597,3 +1597,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 圖走訪測試、C 字串與屬性模式
 
 執行 `bun test tests/{collection-record,body-format,byte-wrapper,traversal*,module-prefix,indexed-records,trait-match,trait-control,trait-guard,unicode-case}.test.ts --timeout 300000`。檢查共用圖 provider、迭代終止、UTF-8 容量邊界、內部 NUL、預期 panic 和借用模式短路。改動 use 前綴解析時，涵蓋 crate 與匯入的巨集同名、不同命名空間，以及鎖定 registry 前後的解析。
+
+### UTF-8 設定讀取與參數
+
+執行 `bun test tests/{host-lines,host-factory,host-std,host-exec,host-include,host-records,host-iterator,host-statics,split-record,display-record,lint-*,traversal*}.test.ts --timeout 300000`。檔案測試要區分空檔、遺失、無效 UTF-8、BOM、CRLF 與最後一行的單獨 CR。環境變數要分辨缺少、空值及有效的 U+FFFD。Bun 交給 JS 前已轉碼的無效 OS 位元組無法還原。從暫存目錄啟動時要指定產生的 tsconfig，讓 JIT 與 Native 執行相同程式。

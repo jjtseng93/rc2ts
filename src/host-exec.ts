@@ -1,4 +1,4 @@
-import {env as runtimeEnv} from "./compat";
+import {env as runtimeEnv,type Ok,type Err} from "./compat";
 
 // Bun exposes UTF-8 process arguments as JS strings. A mutable OsString
 // appends into its own binding. A path keeps Unix lexical separators until
@@ -66,7 +66,9 @@ class ArgsOs {
     return args;
   }
 }
+export enum VarError{NotPresent,NotUnicode}
 export const env={
+  VarError,
   var:runtimeEnv.var,
   consts:{DLL_PREFIX:"lib",DLL_SUFFIX:process.platform==="darwin"?".dylib":".so"},
   current_exe(){return new PathResult(new HostPath(process.execPath));},
@@ -82,3 +84,18 @@ export function expect<T>(value:T|null,message:string):T{
   return value;
 }
 export function extend<T>(dest:T[],src:readonly T[]){for(const item of src)dest.push(item);}
+
+// Each Result arm has a distinct callback signature and capture set.
+// Bun.env exposes JS strings. A malformed JS string cannot be returned
+// as Rust UTF-8. U+FFFD itself remains a valid Unicode scalar.
+export function match_env<T>(value:string|undefined,
+  ok:[typeof Ok,(arg:string)=>T],
+  missing:[typeof Err,VarError.NotPresent,()=>T],
+  unicode:[typeof Err,VarError.NotUnicode,(arg:string)=>T]):T{
+  if(value===undefined)return missing[2]();
+  if(!String.prototype.isWellFormed.call(value))return unicode[2](value);
+  return ok[1](value);
+}
+export function panic_env(template:string,arg:string):never{
+  throw Error(template.replace("{:?}",()=>JSON.stringify(arg)));
+}

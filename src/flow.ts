@@ -163,3 +163,10 @@ export function instrument<T,R>(name:string,field:string,fn:(arg:T)=>R){
     return value;
   };
 }
+
+export {type Option} from "./std-checked";
+export {f64,implDisplay,write,matchOption,Ok} from "./display-record";
+export declare namespace std.fmt {
+  export type Formatter=import("./display-record").Formatter;
+  export type Result=import("./display-record").Result;
+}
