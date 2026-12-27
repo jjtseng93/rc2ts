@@ -347,6 +347,9 @@
       "rustc_ast::util::unicode::TEXT_FLOW_CONTROL_CHARS": [
         "./rustc_ast/src/util/unicode.ts"
       ],
+      "rustc_ast::VariantData": [
+        "./rustc_ast/src/ast.VariantData.tags.ts"
+      ],
       "rustc_ast::visit::AssocCtxt": [
         "./rustc_ast/src/visit.AssocCtxt.ts"
       ],
@@ -382,6 +385,9 @@
       ],
       "rustc_attr_ir::lint::LintCheckKind": [
         "./rustc_attr_ir/src/lint.ts"
+      ],
+      "rustc_attr_ir::target::AstTarget": [
+        "./rustc_attr_ir/src/target.AstTarget.tags.ts"
       ],
       "rustc_attr_ir::target::Target": [
         "./rustc_attr_ir/src/target.Target.ts"
@@ -445,6 +451,12 @@
       ],
       "rustc_attr_parsing/attributes/no_link/@imports": [
         "./rustc_attr_parsing/src/attributes/no_link.imports.ts"
+      ],
+      "rustc_attr_parsing/attributes/non_exhaustive/@diagnostics": [
+        "./rustc_attr_parsing/src/attributes/non_exhaustive.diagnostics.ts"
+      ],
+      "rustc_attr_parsing/attributes/non_exhaustive/@imports": [
+        "./rustc_attr_parsing/src/attributes/non_exhaustive.imports.ts"
       ],
       "rustc_attr_parsing/attributes/pin_v2/@sym": [
         "./rustc_attr_parsing/src/attributes/pin_v2.sym.ts"
@@ -599,6 +611,12 @@
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
       ],
+      "rustc_data_structures::small_c_str": [
+        "./rustc_data_structures/src/small_c_str.ts"
+      ],
+      "rustc_data_structures::small_c_str::SmallCStr": [
+        "./rustc_data_structures/src/small_c_str.ts"
+      ],
       "rustc_data_structures::thousands": [
         "./rustc_data_structures/src/thousands/mod.ts"
       ],
@@ -631,6 +649,9 @@
       ],
       "rustc_data_structures::union_find::UnionFind": [
         "./rustc_data_structures/src/union_find.ts"
+      ],
+      "rustc_data_structures/graph/@traversal": [
+        "./rustc_data_structures/src/graph/mod.traversal.ts"
       ],
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
@@ -1823,6 +1844,9 @@
       "type:rustc_attr_parsing::attributes::no_link::@inputs": [
         "./rustc_attr_parsing/src/attributes/@no_link.d.ts"
       ],
+      "type:rustc_attr_parsing::attributes::non_exhaustive::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@non_exhaustive.d.ts"
+      ],
       "type:rustc_attr_parsing::attributes::path::@inputs": [
         "./rustc_attr_parsing/src/attributes/@path.d.ts"
       ],
@@ -2940,6 +2964,19 @@
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::no_link::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/non_exhaustive.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_ast::attr::version::RustcVersion",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::non_exhaustive::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
@@ -5078,6 +5115,71 @@
           "source": "type:rustc_span::span_encoding::Span",
           "name": "Span",
           "local": "Span"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/non_exhaustive.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
         }
       ],
       "./rustc_attr_parsing/src/attributes/path.ts": [
@@ -8739,6 +8841,9 @@
       "./rustc_attr_parsing/src/attributes/no_link.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
+      "./rustc_attr_parsing/src/attributes/non_exhaustive.ts": [
+        "enum:rustc_span::hygiene::Transparency"
+      ],
       "./rustc_attr_parsing/src/attributes/path.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
@@ -8943,6 +9048,18 @@
         "rustc_attr_parsing::attributes::NoArgsAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
+      "./rustc_attr_parsing/src/attributes/non_exhaustive.ts": [
+        "rustc_ast::VariantData",
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::AstTarget",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/non_exhaustive/@diagnostics",
+        "rustc_attr_parsing/attributes/non_exhaustive/@imports",
+        "rustc_attr_parsing::attributes::NoArgsAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
       "./rustc_attr_parsing/src/attributes/path.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/target",
@@ -9027,6 +9144,9 @@
       "./rustc_codegen_cranelift/src/linkage.ts": [
         "rustc_codegen_cranelift/linkage/@imports",
         "rustc_codegen_cranelift/linkage/@prelude"
+      ],
+      "./rustc_data_structures/src/graph/iterate/tests.ts": [
+        "rustc_data_structures/graph/@traversal"
       ],
       "./rustc_expand/src/diagnostics.ts": [
         "rustc_lexer/@char"
@@ -11317,6 +11437,7 @@
       "./rustc_attr_parsing/src/attributes/must_use.ts",
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",
       "./rustc_attr_parsing/src/attributes/no_link.ts",
+      "./rustc_attr_parsing/src/attributes/non_exhaustive.ts",
       "./rustc_attr_parsing/src/attributes/path.ts",
       "./rustc_attr_parsing/src/attributes/pin_v2.ts",
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts",
@@ -11340,6 +11461,7 @@
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
+      "./rustc_data_structures/src/small_c_str/tests.ts",
       "./rustc_data_structures/src/thousands/mod.ts",
       "./rustc_data_structures/src/thousands/tests.ts",
       "./rustc_data_structures/src/unhash.ts",
@@ -11851,6 +11973,7 @@
       "./rustc_attr_parsing/src/attributes/must_use.ts",
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",
       "./rustc_attr_parsing/src/attributes/no_link.ts",
+      "./rustc_attr_parsing/src/attributes/non_exhaustive.ts",
       "./rustc_attr_parsing/src/attributes/path.ts",
       "./rustc_attr_parsing/src/attributes/pin_v2.ts",
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts",
@@ -11861,6 +11984,7 @@
       "./rustc_attr_parsing/src/attributes/traits.ts",
       "./rustc_attr_parsing/src/attributes/transparency.ts",
       "./rustc_data_structures/src/graph/iterate/mod.ts",
+      "./rustc_data_structures/src/graph/iterate/tests.ts",
       "./rustc_data_structures/src/graph/tests.ts",
       "./rustc_data_structures/src/union_find.ts",
       "./rustc_data_structures/src/union_find/tests.ts",
@@ -11889,7 +12013,9 @@
       "./rustc_codegen_gcc/tests/run/static.ts",
       "./rustc_codegen_gcc/tests/run/static_alloc_shapes.ts",
       "./rustc_codegen_gcc/tests/run/structs.ts",
-      "./rustc_codegen_gcc/tests/run/switchint_128bit.ts"
+      "./rustc_codegen_gcc/tests/run/switchint_128bit.ts",
+      "./rustc_data_structures/src/small_c_str.ts",
+      "./rustc_data_structures/src/small_c_str/tests.ts"
     ]
   }
 }

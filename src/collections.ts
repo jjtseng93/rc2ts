@@ -173,3 +173,4 @@ export {Iter} from "./collection-map";
 export {Vector,Stack,Lifo,Flags,IndexSlice,ControlFlow,fmt} from "./collection-traversal";
 export {assert,None,Some,type Option as Optional} from "./compat";
 export {debug_fmt,write_debug} from "./debug-format";
+export {check,format} from "./collection-traversal";

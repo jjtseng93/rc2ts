@@ -428,7 +428,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
       return render(values,routed.lines,lines,false);
     }
   }
-  if(group&&values.hooks&&!impls.some(p=>p.types.size)){
+  if(group&&values.hooks&&!impls.some(p=>p.types.size)&&!values.inputs.guarded){
     const exports=group.prelude(values.functions,values.constructors);
     if(exports){
       const compact=render(values,exports.lines,lines,false);

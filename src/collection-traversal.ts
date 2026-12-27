@@ -83,3 +83,11 @@ export namespace fmt {
     finish(){return "{"+this.values.join(", ")+"}";}
   }
 }
+export function check(value:Iterable<number>|string,expected:number[]|string){
+  if(!Bun.deepEquals(typeof value==="string"?value:[...value],expected))throw Error("assertion failed");
+}
+export function format(spec:string,value?:fmt.Debug):string{
+  if(spec==="{:?}"&&value)return value.fmt(new fmt.Formatter());
+  if(value||/[{}]/.test(spec.replaceAll("{{","").replaceAll("}}","")))throw SyntaxError("invalid format");
+  return spec.replaceAll("{{","{").replaceAll("}}","}");
+}

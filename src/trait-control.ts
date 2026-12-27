@@ -1,3 +1,4 @@
+import {guard} from "./trait-guard";
 import {thinVector} from "./trait-constants";
 import {symbolChoice} from "./trait-vector";
 // Control flow for verified associated functions. A test, a loop, or
@@ -122,6 +123,7 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
   const {v,locals,value,builtin,aliases,cells}=ctx;
   let i=0;
   while(i<body.length){
+    if(body[i]==="if"&&body[i+1]==="let"){i=guard(ctx,body,i,lines);continue;}
     if(body[i]==="if"||body[i]==="for"){
       const iteration=body[i]==="for",open=before(body,i+1,"{"),end=groupEnd(body,open);
       const block=body.slice(open+1,end-1);

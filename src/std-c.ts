@@ -1,7 +1,8 @@
 // C entry points need the shared types, without loading an unrelated host
 // API or changing the hot Option match function used by the TS compiler.
 export type {i128,u128} from "./abi-integer";
-export type {u8,u16,u32,u64,usize,i8,i16,i32,i64,isize,str,ref,mut} from "./compat";
+export {ffi,Str,Deref,SmallVec,IntoIterator,Vec,u8,type bool,panic,should_panic} from "./c-bytes";
+export type {u16,u32,u64,usize,i8,i16,i32,i64,isize,str,ref,mut} from "./compat";
 
 // Read-only byte strings and the argv vector passed to a C entry point.
 // A pointer is never exposed as a numeric JS address.

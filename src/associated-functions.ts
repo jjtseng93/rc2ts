@@ -266,6 +266,13 @@ export function hasStaticMethod(ts:string,owner:string,name:string,arity:number)
       while (t[body]===".") body+=2;
       if (t[body]==="<") body=list(t,body)?.next ?? body;
     }
+    if (t[body]==="implements") {
+      do {
+        body+=2;
+        while(t[body]===".")body+=2;
+        if(t[body]==="<")body=list(t,body)?.next??body;
+      } while(t[body]===",");
+    }
     if (t[body]!=="{") return false;
     const stop=groupEnd(t,body)-1;
     for (let j=body+1;j<stop;j++) {

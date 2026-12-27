@@ -120,6 +120,8 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
     if(globs.length!==1||!functions.size||!constructors.size||optional&&!symbols?.size)return;
     const keep:string[]=[],reexports:string[]=[],values:string[]=[],names:string[]=[];
     const explicit=new Map<string,string[]>();
+    const leading=new Set(uses.slice(0,uses.indexOf(globs[0])).map(u=>u.local));
+    let split=0;
     for(const id of direct){
       const entry=imports.get(id);
       if(!entry)continue;
@@ -128,6 +130,7 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
       const ids=explicit.get(spec)??[];
       if(!entry.value&&!types.get(entry.spec)?.includes(id))return;
       ids.push((entry.value?"":"type ")+id);
+      if(!explicit.has(spec)&&leading.has(id))split++;
       explicit.set(spec,ids);
     }
     for(const [spec,list] of explicit)keep.push("import { "+list.join(", ")+" } from "+JSON.stringify(spec)+";");
@@ -170,8 +173,9 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
     }
     const key="imports";
     const from=" from "+JSON.stringify(ctx.relative(ctx.scope,key))+";";
-    const lines=[...keep,"import { "+names.join(", ")+" }"+from];
-    return {lines,names,namespace:(id:string)=>[...keep,"import * as "+id+from],publish(factories=new Map<string,string>()){
+    const withGlob=(line:string)=>[...keep.slice(0,split),line+from,...keep.slice(split)];
+    const lines=withGlob("import { "+names.join(", ")+" }");
+    return {lines,names,namespace:(id:string)=>withGlob("import * as "+id),publish(factories=new Map<string,string>()){
       ctx.provide(ctx.scope,key,[...reexports,...values,...factories.values(),""].join("\n"));
     }};
   }

@@ -1,3 +1,4 @@
+import {byteWrapper} from "./byte-wrapper";
 import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
 import {lintPass} from "./lint-pass";
@@ -193,6 +194,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const {tokens:configured,inactive}=configuredItems(input,resolveUse.cfg ?? hostCfg());
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
+  if(resolveUse.recordIndex&&resolveUse.cRuntimePath&&tokens.includes("SmallVec")&&tokens.includes("from_bytes_with_nul_unchecked")&&tokens.includes("Deref"))
+    return byteWrapper(tokens,resolveUse.recordIndex().scope,resolveUse.cRuntimePath).ts;
   if(!inactive){
     const callbacks=callbackMacros(tokens);
     if(callbacks)return callbacks;

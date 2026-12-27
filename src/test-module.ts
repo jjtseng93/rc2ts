@@ -1,7 +1,9 @@
+import {byteWrapperTests} from "./byte-wrapper-tests";
 // A unit-test module is executable when invoked directly. Importing it must
 // have no side effects. Only verified Rust bindings may become TS imports.
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {recordTests} from "./record-tests";
+import {traversalTests} from "./traversal-tests";
 import {vectorTestCases} from "./vector-test-cases";
 import {functionHeader,outside,parameter,parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
@@ -190,6 +192,12 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
     const cases=vectorTestCases(tokens,resolver.recordIndex());
     if(cases)return cases;
   }
+  if(tokens.includes("collect")&&tokens.includes("use")){
+    const traversal=traversalTests(tokens,resolver);
+    if(traversal)return traversal;
+  }
+  const bytes=byteWrapperTests(tokens,resolver,compat);
+  if(bytes)return bytes;
   const p=readTests(tokens);
   if(!p)return;
   const names=new Set(["test",...p.macros,"ToString"]);

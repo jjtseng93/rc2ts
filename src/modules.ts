@@ -2559,7 +2559,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const u of scope.uses) {
       if (u.glob || u.extern || u.selfImport || u.local!==name || name==="_") continue;
       const local=scope.macroUses?.get(u);
-      const owner=u.path.length===1 ? scope : follow(scope,u.path.slice(0,-1),seen,false,true)?.def.module;
+      const owner=u.path.length===1 ? scope : follow(scope,importPath(scope,u).slice(0,-1),seen,false,true)?.def.module;
       const item=local ? reference(local) : owner && lookup(owner,u.path.at(-1)!,seen,"macro");
       if (!item || !visible(item,scope)) continue;
       if (selected) throw new SyntaxError("重複名稱 "+name);
@@ -2608,6 +2608,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (names.conflicts?.has(slot)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
     return names[slot];
   }
+  function externalPrefix(scope:Scope,name:string){
+    const c=scope.crate;
+    return c.edition!=="2015"&&(c.dependencies.has(name)||c.imports.has(name)||externAvailable(c,name));
+  }
+  // A same-named import must resolve the leaf at its origin. Reusing
+  // the cached prefix can otherwise look for a third dep in dep::dep.
+  function importPath(scope:Scope,u:Use){
+    const name=u.local;
+    if(u.extern||u.glob||u.selfImport||u.path.length!==2||u.path[0]!==name||u.path[1]!==name||
+       !externalPrefix(scope,name)||scope.names.has(name)||child(scope,name)||
+       scope.uses.filter(other=>!other.glob&&other.local===name).length!==1)return u.path;
+    return ["",...u.path];
+  }
   function lookupName(scope: Scope, name: string, next: Set<string>,prefix:boolean): Resolved | undefined {
     expandDeclarations(scope,next);
     const sub = child(scope, name);
@@ -2634,7 +2647,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const names:ImportNames={};
     for (const u of explicit) {
       const local = !prefix && scope.macroUses?.get(u);
-      const item = local ? reference(local) : follow(scope,u.path,next,u.extern,prefix || u.selfImport);
+      const item = local ? reference(local) : follow(scope,importPath(scope,u),next,u.extern,prefix || u.selfImport);
       if (!item || (u.selfImport && !hasTypeName(item))) continue;
       bindName(names,name,rebind(scope,name,u.vis,item),u.selfImport ? "self" : "named");
     }
@@ -2842,7 +2855,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // always uses the module, even inside a re-export of that function.
         const prefix = asPrefix || parts.length>0;
         current = lookup(scope,first,seen,prefix);
-        if (prefix && current?.def.kind==="macro") current=undefined;
+        // A value or macro does not occupy the prefix namespace. Without
+        // source for a dependency, a same-named leaf in dep::{dep, Item}
+        // is opaque. Keep dep::dep as a leaf, but never feed that synthetic
+        // path back into its own prefix and invent dep::dep::Item.
+        if (prefix && current && (current.def.kind==="macro" ||
+            externalPrefix(scope,first)&&
+            (!hasTypeName(current) || current.def.external?.length===2 && current.def.external[1]===first &&
+              current.def.external[0]===(scope.crate.imports.get(first)??first) &&
+              scope.uses.some(u=>!u.glob&&!u.selfImport&&u.local===first&&u.path.length===2&&
+                u.path[0]===first&&u.path[1]===first)))) current=undefined;
         const local = scope.localMacros.get(first);
         if (!current && local && !prefix) current = reference(local);
       }
@@ -2904,6 +2926,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const binding of frame) {
         if (binding.local!==first || first==="_" || binding===u || binding.glob) continue;
         const item=source(binding,i);
+        if(prefix&&item?.def.external&&binding.path.length===2&&binding.path[0]===first&&binding.path[1]===first&&
+           !binding.selfImport&&externalPrefix(scope,first))continue;
         if (item) bindName(names,first,binding.selfImport ? {...item,blockSelf:true} : item,binding.selfImport ? "self" : "named");
       }
       const explicit=prefix ? names.type : names.value ?? names.type ?? names.macro;
@@ -2926,7 +2950,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function imported(scope:Scope,u:Use,frames:Use[][]=[],cache=new Map<Use,BlockSources>(),asPrefix=false):Resolved|undefined {
     const prefix=asPrefix || u.glob || !!u.selfImport;
     let item=frames.length ? blockBinding(scope,u,frames,cache,prefix || u.path.length>1) : undefined;
-    if (!item) item=follow(scope,u.path,undefined,u.extern,prefix);
+    if (!item) item=follow(scope,frames.length ? u.path : importPath(scope,u),undefined,u.extern,prefix);
     else for (let i=1;i<u.path.length;i++) {
       item=member(item,u.path[i],new Set(),prefix || i+1<u.path.length,scope);
       if (!item) return;

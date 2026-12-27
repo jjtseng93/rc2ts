@@ -59,6 +59,14 @@ export type ${b.name}${types(signature)} = ${base}{ readonly [$rustType]: readon
 
 export class InputContracts{
   private items=new Map<string,Item>();
+  private additional=new Map<string,string[]>();
+  get guarded(){return this.additional.size>0;}
+  requirements(b:RecordBinding,fields:string[]){
+    this.item(b);
+    const key=id(b);
+    if(this.additional.has(key))throw SyntaxError("conflicting conditional input");
+    this.additional.set(key,fields);
+  }
   private alternatives=new Map<string,ReadonlyMap<string,Type|undefined>>();
   variants(b:RecordBinding,types:ReadonlyMap<string,Type|undefined>){
     if(b.kind!=="enum"||!types.size)throw SyntaxError("expected input alternatives");
@@ -227,7 +235,7 @@ export class InputContracts{
   refinement(b:RecordBinding,use:(b:RecordBinding,args?:Type[])=>string,seen=new Set<string>(),regions:Type[]=[],local?:(b:RecordBinding)=>string|undefined):string{
     const item=this.items.get(id(b));
     if(!item)return "";
-    const lines:string[]=[];
+    const lines:string[]=[...this.additional.get(id(b))??[]];
     const key=id(b),branches=this.alternatives.get(key);
     if(seen.has(key))throw SyntaxError("recursive input contract "+key);
     const actual=new Map<string,Type>();

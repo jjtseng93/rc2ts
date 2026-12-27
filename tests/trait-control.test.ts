@@ -36,8 +36,9 @@ test("iterator item borrows, let-else and mutable references are checked at each
   const out=mkdtempSync(join(tmpdir(),"rc2ts-trait-control-"));
   try{
     const file=join(src,path),rs=read(file);
+    // The crate tree is immutable. Resolve each mutated function with its own resolver.
+    const index=moduleIndex(src,out,undefined,undefined,undefined,[],undefined,undefined,new Map([["CFG_RELEASE","測試🍊"]]));
     const run=(source:string)=>{
-      const index=moduleIndex(src,out,undefined,undefined,undefined,[],undefined,undefined,new Map([["CFG_RELEASE","測試🍊"]]));
       const dest=index.target(file),resolver=index.resolver(file,dest,input=>{
         try{return output(relative(src,input).replace(/\.rs$/,".ts"));}catch{return;}
       },true);

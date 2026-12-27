@@ -1593,3 +1593,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 圖走訪與跨模組 Debug
 
 執行 `bun test tests/{body-*,collection-record,traversal,indexed-records}.test.ts --timeout 300000`。圖走訪應使用真正翻譯出的測試圖及獨立訪問者，檢查重複邊、已拜訪位元與提前終止。結構化 Debug 只接受已確認的 Debug 實作和純位置或具名捕捉。以可在指定片段失敗的 writer 驗證呼叫順序與錯誤身分，避免先把所有欄位格式化才寫入。
+
+### 圖走訪測試、C 字串與屬性模式
+
+執行 `bun test tests/{collection-record,body-format,byte-wrapper,traversal*,module-prefix,indexed-records,trait-match,trait-control,trait-guard,unicode-case}.test.ts --timeout 300000`。檢查共用圖 provider、迭代終止、UTF-8 容量邊界、內部 NUL、預期 panic 和借用模式短路。改動 use 前綴解析時，涵蓋 crate 與匯入的巨集同名、不同命名空間，以及鎖定 registry 前後的解析。
