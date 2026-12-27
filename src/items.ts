@@ -1,3 +1,4 @@
+import {collectionView} from "./collection-view";
 import {byteWrapper} from "./byte-wrapper";
 import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
@@ -26,6 +27,7 @@ import {enumTraitConversion} from "./enum-trait-conversion";
 import {derivedData} from "./derived-data";
 import {indexedRecords} from "./indexed-records";
 import {collectionRecord} from "./collection-record";
+import {indexedConst} from "./indexed-const";
 import {traversal} from "./traversal";
 import {boundImpl} from "./associated-impl-bound";
 import {scalarTrait} from "./associated-impl-scalar";
@@ -249,6 +251,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(array)return array;
     const traversalOutput=traversal(tokens,resolveUse.recordIndex);
     if(traversalOutput)return traversalOutput;
+    const constOutput=indexedConst(tokens,resolveUse.recordIndex);
+    if(constOutput)return constOutput;
+    const view=collectionView(tokens,resolveUse);
+    if(view)return view;
     const collection=collectionRecord(tokens,resolveUse.recordIndex);
     if(collection)return collection;
     const indexed=indexedRecords(tokens,resolveUse);

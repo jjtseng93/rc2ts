@@ -17,7 +17,7 @@ export function signature(s:RecordScope|undefined,syntax:string){
 }
 // Discriminants come from the cfg-selected AST declaration, including
 // variants the visitor does not match. Reject explicit discriminants.
-export function variantTags(owner:RecordScope,name:string){
+export function variantTags(owner:RecordScope,name:string,alias=name){
   const d=owner.source().items.get(name);
   need(d&&d.row[d.start]==="enum",name);
   const variants=parts(d.row.slice(d.row.indexOf("{")+1,-1),true).map(row=>{
@@ -25,7 +25,7 @@ export function variantTags(owner:RecordScope,name:string){
     need(row.length===1||(["(","{"].includes(row[1])&&groupEnd(row,1)===row.length),"variant "+name);
     return {name,docs:[]};
   });
-  return unitEnum(name,variants);
+  return unitEnum(alias,variants);
 }
 export abstract class Diagnostics {
   readonly diags=new Map<string,string>();
@@ -38,7 +38,7 @@ export abstract class Diagnostics {
       shape(a,"derive(@trait)",{trait:expected?"Subdiagnostic":"Diagnostic"})),"diagnostic record");
     const open=d.row.indexOf("{",d.start);
     need(open>=0&&groupEnd(d.row,open)===d.row.length&&row[1]==="{"&&groupEnd(row,1)===row.length,"record");
-    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic","suggestion_part","label","note"].includes(a[0]));
+    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic","suggestion_part","label","note","suggestion"].includes(a[0]));
     const data=recordInitializer(row.slice(2,-1),fields.keys());
     need(!data.base,"complete diagnostic");
     const types:Row=[],entries:Row=[];

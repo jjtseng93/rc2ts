@@ -1601,3 +1601,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### UTF-8 設定讀取與參數
 
 執行 `bun test tests/{host-lines,host-factory,host-std,host-exec,host-include,host-records,host-iterator,host-statics,split-record,display-record,lint-*,traversal*}.test.ts --timeout 300000`。檔案測試要區分空檔、遺失、無效 UTF-8、BOM、CRLF 與最後一行的單獨 CR。環境變數要分辨缺少、空值及有效的 U+FFFD。Bun 交給 JS 前已轉碼的無效 OS 位元組無法還原。從暫存目錄啟動時要指定產生的 tsconfig，讓 JIT 與 Native 執行相同程式。
+
+### const 泛型圖、索引集合與連結器參數
+
+執行 `bun test ./tests/{collection-view,collection-record,command-args,indexed-*,traversal*,lint-*,host-factory}.test.ts --timeout 300000`。索引集合要測試值相等但物件身分不同的鍵、重複值、遺失項、空向量、平行游標及複製身分。泛型圖要覆蓋兩個方向與逐項驗證的失敗時機。連結器命令列只驗證參數建構，不執行連結器。

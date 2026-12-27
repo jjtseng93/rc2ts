@@ -19,12 +19,12 @@ export function indexResult(row:Row,associated:ReadonlySet<string>,scope:RecordS
   throw SyntaxError("unverified index projection "+row.join(" "));
 }
 
-export function indexSignature(m:Method,scope:RecordScope,associated:ReadonlySet<string>){
+export function indexSignature(m:Method,scope:RecordScope,associated:ReadonlySet<string>,key?:string){
   if(m.receiver!=="shared"||m.generics.length||m.predicates.length||m.decl.vis||
      m.decl.row[m.decl.start]!=="fn"||m.decl.attrs.some(a=>!metadataAttribute(a)))
     throw SyntaxError("expected a read-only index method");
   const args=m.params.map(p=>{
-    if(indexResult(p.type,associated,scope)!=="usize")throw SyntaxError("expected an index argument");
+    if(p.type.join("")!==key&&indexResult(p.type,associated,scope)!=="usize")throw SyntaxError("expected an index argument");
     return typeName(p.name)+": usize";
   });
   const result=indexResult(m.result,associated,scope);
@@ -37,7 +37,7 @@ export class IndexContracts {
   readonly bindings=new Map<string,RecordBinding>();
   private current=new Set<string>();
   constructor(readonly scope:RecordScope,readonly glob:Row){}
-  add(name:string,impl:Declaration[]){
+  add(name:string,impl:Declaration[],key?:string){
     const b=this.scope.find([name]);
     if(!b||b.kind!=="trait"||!b.owner.local||b.name!==name||!sameBinding(this.scope.find([...this.glob,name]),b)||
        this.bindings.has(name))throw SyntaxError("unverified local collection trait "+name);
@@ -68,7 +68,7 @@ export class IndexContracts {
     }
     const methods:Method[]=[];
     for(const item of impl){
-      const alias=shape(item.row.slice(item.start),"type @key=usize;");
+      const alias=shape(item.row.slice(item.start),"type @key=@type;",{type:key??"usize"});
       if(alias){
         if(item.attrs.length||item.vis||!slots.delete(alias.key)||this.current.has(alias.key))
           throw SyntaxError("unknown associated type "+alias.key);
@@ -77,7 +77,7 @@ export class IndexContracts {
       }
       const f=method(item),m=f&&req.get(f.name);
       if(!f?.body||!m||f.params.length!==m.params.length||this.current.has(f.name)||
-        indexSignature(f,this.scope,local).result!==indexSignature(m,b.owner,local).result)
+        indexSignature(f,this.scope,local,key).result!==indexSignature(m,b.owner,local).result)
         throw SyntaxError("invalid collection trait method");
       this.current.add(f.name);req.delete(f.name);methods.push(f);
     }

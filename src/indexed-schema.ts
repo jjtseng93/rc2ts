@@ -191,3 +191,26 @@ export function indexedModel(tokens:Row,scope:RecordScope){
   const header="export class "+name+params+" extends "+name+"Data<"+key+"> {";
   return {scope,name,key,index,table,vec,entry,element,supported,snapshot,scalars,types,imports,methods,ty,used,names,params,header,plan};
 }
+
+// A growable vector uses a checked key before pushing each entry. Validate
+// that the source actually does this, including the default addition method.
+export function growableStorage(vec:RecordBinding,idx:RecordBinding){
+  const supported=indexedStorage(vec,idx);
+  const [i,t]=formals(vec).params;
+  const key=decl(idx),api=members(key.row,key.row.indexOf("{",key.start));
+  const push=operation(vec,"push"),pop=operation(vec,"pop"),alloc=operation(vec,"with_capacity");
+  const read=operation(vec,"as_slice"),slice=vec.owner.find([read.body![0]]);
+  const next=slice&&operation(slice,"next_index");
+  const storage=shape(read.body!,"@slice::from_raw(&self.@raw)");
+  if(!storage||![...api].some(d=>shape(d.row.slice(d.start),"fn plus(self,@n:usize)->Self {Self::new(self.index()+@n)}"))||
+    !next||next.receiver!=="shared"||next.params.length||next.result.join("")!==i[0]||
+    !shape(next.body!,"@i::new(self.len())",{i:i[0]})||
+    push.receiver!=="mut"||push.result.join("")!==i[0]||push.params.length!==1||push.params[0].type.join("")!==t[0]||
+    !shape(push.body!,"let @key=self.next_index(); self.@raw.push(@v); @key",{v:push.params[0].name,raw:storage.raw})||
+    pop.receiver!=="mut"||pop.params.length||!shape(pop.result,"Option<@t>",{t:t[0]})||
+    !shape(pop.body!,"self.@raw.pop()",{raw:storage.raw})||
+    alloc.receiver||alloc.params.length!==1||alloc.params[0].type.join("")!=="usize"||alloc.result.join("")!=="Self"||
+    !shape(alloc.body!,"@vec::from_raw(Vec::with_capacity(@n))",{vec:vec.name,n:alloc.params[0].name}))
+    throw SyntaxError("unverified indexed vector operations");
+  return supported;
+}

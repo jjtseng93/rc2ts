@@ -1341,6 +1341,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const signatureFiles=new Map<string,string>();
   const namespaceRequests=new Map<string,Set<EnumNamespace>>();
   const runtimeCompatUsers=new Set<string>();
+  const inputCollectionUsers=new Set<string>();
   const indexInputs=new WeakMap<NonNullable<SymbolDef["expansion"]>,string>();
   const indexAliases=new Map<string,string>();
   const enumPaths=generatedImports(out,"enum:");
@@ -7020,6 +7021,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       inputs(dep,content){
         if(!dep.local)throw SyntaxError("external record module");
+        if(content.includes('import("'+collectionsSpecifier+'")'))inputCollectionUsers.add(resolve(file));
         if(content.includes(' from "'+compatSpecifier+'";'))runtimeCompatUsers.add(resolve(file));
         const base="@"+basename(dep.file,".rs");
         typePaths.request(resolve(file),dep.id+"::@inputs",join(dirname(target(dep.file)),base+".d.ts"),content);
@@ -9967,7 +9969,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         flowUsers.add(disk(file));
       if (dependencyPaths.imports(file,hostSpecifier)||ts.includes(' from "'+hostSpecifier+'";'))
         hostUsers.add(disk(file));
-      if (dependencyPaths.imports(file,collectionsSpecifier)||ts.includes(' from "'+collectionsSpecifier+'";'))
+      if (inputCollectionUsers.has(resolve(file))||dependencyPaths.imports(file,collectionsSpecifier)||ts.includes(' from "'+collectionsSpecifier+'";'))
         collectionUsers.add(disk(file));
       if (dependencyPaths.imports(file,bitSetSpecifier)||ts.includes(' from "'+bitSetSpecifier+'";'))
         bitSetUsers.add(disk(file));

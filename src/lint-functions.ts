@@ -11,7 +11,7 @@ import {indent} from "./record-code";
 function expect(ok:unknown,why:string):asserts ok{
   if(!ok)throw SyntaxError("invalid lint function "+why);
 }
-type Helper={docs:Row;name:string;args:Row;returns:string;body:Row};
+export type Helper={docs:Row;name:string;args:Row;returns:string;body:Row};
 export function helpers(c:MethodSyntax){
   const result:Helper[]=[];
   while(c.peek()==="fn"||c.peek()?.startsWith("//")){
@@ -26,18 +26,108 @@ export function helpers(c:MethodSyntax){
   return result;
 }
 type Value={code:string;type:string};
-export class FunctionBody extends Diagnostics{
+export abstract class LateCalls extends Diagnostics{
   readonly modules=new Map<string,Map<string,string>>();
   readonly functions:Row=[];
-  private vars=new Map<string,string>();
-  private signatures=new Map<string,{args:Row;returns:string}>();
-  private bind(name:string,type:string){
+  protected vars=new Map<string,string>();
+  protected signatures=new Map<string,{args:Row;returns:string}>();
+  protected bind(name:string,type:string){
     expect(!this.vars.has(name)&&!this.scope.find([name])&&!this.signatures.has(name)&&
-      !["self","record","declare_lint_pass",this.lint].includes(name),"binding");
+      !["self","record","declare_lint_pass","Option",this.lint].includes(name),"binding");
     this.vars.set(typeName(name),type);
   }
-  constructor(scope:RecordScope,private lint:string,private params:Capture,hir:RecordScope,cx:RecordScope,items:Helper[]){
+  constructor(scope:RecordScope,protected lint:string,protected params:Capture,hir:RecordScope){
     super(scope,hir);
+  }
+  protected abstract readonly methods:Record<string,Row>;
+  protected readonly fields:Record<string,string>={};
+  readonly runtime=new Set<string>();
+  protected symbol(path:Row){
+    const binding=this.scope.find(path);
+    expect(path.length===2&&binding?.symbolValue!==undefined,"symbol");
+    const names=this.modules.get(path[0])??new Map<string,string>();
+    names.set(path[1],binding.symbolValue);
+    this.modules.set(path[0],names);
+    return path.join(".");
+  }
+  private call(args:Row,types:Row){
+    const expressions=args.length?parts(args,true):[];
+    expect(expressions.length===types.length,"call arity");
+    return "("+expressions.map((r,i)=>this.expr(r,types[i]).code).join(", ")+")";
+  }
+  protected expr(row:Row,want?:string):Value{
+    const v=this.evaluate(row);
+    expect(!want||v.type===want,want??"type");
+    return v;
+  }
+  private evaluate(row:Row):Value{
+    for(const op of ["||","&&","!="]){
+      const i=outside(row,op);
+      if(i<row.length){
+        const type=op==="!="?"Symbol":"bool";
+        const join=op==="||"?"\n    || ":op==="!="?" !== ":" && ";
+        return {type:"bool",code:this.expr(row.slice(0,i),type).code+join+this.expr(row.slice(i+1),type).code};
+      }
+    }
+    if(row.length===3&&row[1]==="::")return {code:this.symbol([row[0],row[2]]),type:"Symbol"};
+    if(row[0]==="("){
+      const c=new MethodSyntax(row),value=this.expr(c.group("("));
+      c.done();return {code:"("+value.code+")",type:value.type};
+    }
+    if(row[0]==="!")return {type:"bool",code:"!"+this.expr(row.slice(1),"bool").code};
+    const c=new MethodSyntax(row),id=c.take(),fn=this.signatures.get(id);
+    if(fn){
+      const code=id+this.call(c.group("("),fn.args);
+      c.done();return {type:fn.returns,code};
+    }
+    let type:string=this.vars.get(id)??"",code=id;
+    expect(type,"local "+id);
+    while(c.peek()){
+      if(type==="Expr[]"&&c.peek()==="["){
+        const index=c.group("[");
+        expect(index.length===1&&Number.isSafeInteger(Number(index[0]))&&/^(0|[1-9][0-9]*)$/.test(index[0]),"array index");
+        code+="["+index[0]+"]";type="Expr";continue;
+      }
+      c.need(".");
+      const key=c.take(),op=type+"."+key,receiver=code;
+      code+="."+key;
+      if(op==="Expr.hir_id")type="HirId";
+      else if(op==="Expr.span")type="Span";
+      else if(op==="Context.tcx")type="TyCtxt";
+      else if(this.fields[op])type=this.fields[op];
+      else if(op==="Option<DefId>.is_some_and"){
+        expect(this.scope.prelude("Option"),"prelude Option");
+        this.runtime.add("Option");
+        const closure=c.group("(");
+        expect(closure[0]==="|"&&closure[2]==="|","unary predicate");
+        const name=typeName(closure[1]);
+        this.bind(name,"DefId");
+        const pred=this.expr(closure.slice(3),"bool");
+        this.vars.delete(name);
+        code="Option("+receiver+")."+key+"("+name+" => "+pred.code+")";
+        type="bool";
+      }
+      else if(op==="TypeArgs.type_at"){
+        const index=c.group("(");
+        expect(index.length===1&&Number.isSafeInteger(Number(index[0]))&&/^(0|[1-9][0-9]*)$/.test(index[0]),"type index");
+        code+="("+index[0]+")";type="Ty";
+      }else{
+        const method=this.methods[op];
+        expect(method,op);
+        code+=this.call(c.group("("),method.slice(1));type=method[0];
+      }
+    }
+    return {code,type};
+  }
+}
+export class FunctionBody extends LateCalls{
+  protected readonly methods:Record<string,Row>={
+    "Ty.is_enum":["bool"],"Ty.has_param":["bool"],"Context.typeck_results":["Results"],
+    "Results.node_args":["TypeArgs","HirId"],"Context.qpath_res":["Res","QPath","HirId"],
+    "Res.opt_def_id":["Option<DefId>"],"TyCtxt.get_diagnostic_name":["Option<Symbol>","DefId"],
+  };
+  constructor(scope:RecordScope,lint:string,params:Capture,hir:RecordScope,cx:RecordScope,items:Helper[]){
+    super(scope,lint,params,hir);
     const ty=scope.find(["Ty"]),visit=scope.find(["TypeVisitableExt"]),span=scope.find(["Span"]);
     expect(ty?.owner.id==="rustc_middle::ty"&&ty.name==="Ty"&&visit?.name==="TypeVisitableExt"&&
       visit.owner.id==="rustc_type_ir::visit"&&span?.name==="Span"&&span.owner===hir.find(["Span"])?.owner,"borrowed inputs");
@@ -72,56 +162,6 @@ export class FunctionBody extends Diagnostics{
     }
     this.vars.clear();
     this.bind(params.cx,"Context");this.bind(params.arg,"Expr");
-  }
-  private call(args:Row,types:Row){
-    const expressions=args.length?parts(args,true):[];
-    expect(expressions.length===types.length,"call arity");
-    return "("+expressions.map((r,i)=>this.expr(r,types[i]).code).join(", ")+")";
-  }
-  protected expr(row:Row,want?:string):Value{
-    const v=this.evaluate(row);
-    expect(!want||v.type===want,want??"type");
-    return v;
-  }
-  private evaluate(row:Row):Value{
-    const and=outside(row,"&&",0);
-    if(and<row.length)return {type:"bool",code:this.expr(row.slice(0,and),"bool").code+" && "+this.expr(row.slice(and+1),"bool").code};
-    if(row[0]==="!")return {type:"bool",code:"!"+this.expr(row.slice(1),"bool").code};
-    const c=new MethodSyntax(row),id=c.take(),fn=this.signatures.get(id);
-    if(fn){
-      const code=id+this.call(c.group("("),fn.args);
-      c.done();return {type:fn.returns,code};
-    }
-    let type:string=this.vars.get(id)??"",code=id;
-    expect(type,"local "+id);
-    while(c.peek()){
-      if(type==="Expr[]"&&c.peek()==="["){
-        const index=c.group("[");
-        expect(index.length===1&&Number.isSafeInteger(Number(index[0]))&&/^(0|[1-9][0-9]*)$/.test(index[0]),"array index");
-        code+="["+index[0]+"]";type="Expr";continue;
-      }
-      c.need(".");
-      const key=c.take(),op=type+"."+key;
-      code+="."+key;
-      if(op==="Expr.hir_id")type="HirId";
-      else if(op==="Expr.span")type="Span";
-      else if(op==="Context.tcx")type="TyCtxt";
-      else if(op==="TypeArgs.type_at"){
-        const index=c.group("(");
-        expect(index.length===1&&Number.isSafeInteger(Number(index[0]))&&/^(0|[1-9][0-9]*)$/.test(index[0]),"type index");
-        code+="("+index[0]+")";type="Ty";
-      }else{
-        const methods:Record<string,Row>={
-          "Ty.is_enum":["bool"],"Ty.has_param":["bool"],"Context.typeck_results":["Results"],
-          "Results.node_args":["TypeArgs","HirId"],"Context.qpath_res":["Res","QPath","HirId"],
-          "Res.opt_def_id":["Option<DefId>"],"TyCtxt.get_diagnostic_name":["Option<Symbol>","DefId"],
-        };
-        const method=methods[op];
-        expect(method,op);
-        code+=this.call(c.group("("),method.slice(1));type=method[0];
-      }
-    }
-    return {code,type};
   }
   private statements(row:Row):string{
     const c=new MethodSyntax(row),lines:Row=[];
@@ -191,13 +231,9 @@ export class FunctionBody extends Diagnostics{
     expect(arms.length>1&&arms.pop()?.join(" ")==="_ => { }","empty default");
     const cases:Row=[];
     for(const arm of arms){
-      const {path,end}=pathAt(arm),binding=this.scope.find(path);
-      expect(arm[end]==="=>"&&path.length===2&&binding?.symbolValue!==undefined,"symbol arm");
-      const names=this.modules.get(path[0])??new Map<string,string>();
-      expect(!names.has(path[1]),"repeated symbol");
-      names.set(path[1],binding.symbolValue);
-      this.modules.set(path[0],names);
-      cases.push("case "+path.join(".")+": return "+this.expr(arm.slice(end+1),"void").code+";");
+      const {path,end}=pathAt(arm);
+      expect(arm[end]==="=>"&&!this.modules.get(path[0])?.has(path[1]),"symbol arm");
+      cases.push("case "+this.symbol(path)+": return "+this.expr(arm.slice(end+1),"void").code+";");
     }
     lines.push("switch ("+value.code+") {\n"+indent(cases.join("\n"))+"\n}");
     return lines.join("\n");

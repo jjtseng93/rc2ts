@@ -4,6 +4,7 @@ import {byteWrapperTests} from "./byte-wrapper-tests";
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {recordTests} from "./record-tests";
 import {traversalTests} from "./traversal-tests";
+import {indexedConstTests} from "./indexed-const-tests";
 import {vectorTestCases} from "./vector-test-cases";
 import {functionHeader,outside,parameter,parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
@@ -17,6 +18,7 @@ import {textHeader,textScalars} from "./scalar-text";
 import {readDirective,type Directives,type ResolveUse,type Use} from "./use";
 import {SetCalls} from "./payload-set-calls";
 import {splitRecordTests} from "./split-record";
+import {argumentTests} from "./argument-tests";
 
 type Assertion={name:string;binding?:string;args:Row[];comments:Row};
 export type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
@@ -190,6 +192,8 @@ class TestExpressions {
 
 export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  const args=argumentTests(tokens,resolver);
+  if(args)return args;
   const splits=splitRecordTests(tokens,resolver);
   if(splits)return splits;
   if(tokens.includes("macro_rules")){
@@ -199,6 +203,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(tokens.includes("collect")&&tokens.includes("use")){
     const traversal=traversalTests(tokens,resolver);
     if(traversal)return traversal;
+    const indexed=indexedConstTests(tokens,resolver);
+    if(indexed)return indexed;
   }
   const bytes=byteWrapperTests(tokens,resolver,compat);
   if(bytes)return bytes;

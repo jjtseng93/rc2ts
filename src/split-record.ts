@@ -84,7 +84,7 @@ function branch(row:Row,vars:Vars):Pair{
   return {code:"match("+source+", {\n"+indent(lines.join("\n"))+"\n})",optional};
 }
 
-function comments(scope:RecordScope,fn:Row){
+export function functionComments(scope:RecordScope,fn:Row){
   const all=rustTokens(readFileSync(scope.file,"utf8"),true);
   const notes=new Map<number,Row>(),docs:Row=[];
   let found=false;
@@ -109,7 +109,7 @@ function comments(scope:RecordScope,fn:Row){
 function splitFunction(scope:RecordScope,fn:Row,record:string,fields:Fields){
   const start=fn.indexOf("{"),h=shape(fn.slice(0,start),"fn @id(@arg:&str)->@record<'_>",{record});
   check(h&&groupEnd(fn,start)===fn.length&&h.id!==h.arg);
-  const {docs,notes}=comments(scope,fn),lines:Row=[],vars:Vars=new Map();
+  const {docs,notes}=functionComments(scope,fn),lines:Row=[],vars:Vars=new Map();
   const arg=variable(vars,h.arg,false);
   for(let i=start+1;i<fn.length-1;){
     if(notes.has(i)){lines.push(...notes.get(i)!);notes.delete(i);}

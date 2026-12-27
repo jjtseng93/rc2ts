@@ -578,6 +578,12 @@
       "rustc_codegen_ssa::traits::WriteBackendMethods": [
         "./rustc_codegen_ssa/src/traits/write.ts"
       ],
+      "rustc_codegen_ssa/back/command/@args": [
+        "./rustc_codegen_ssa/src/back/command.args.ts"
+      ],
+      "rustc_codegen_ssa/back/linker/@args": [
+        "./rustc_codegen_ssa/src/back/linker.args.ts"
+      ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
       ],
@@ -610,6 +616,12 @@
       ],
       "rustc_data_structures::graph::iterate::TriColorDepthFirstSearch": [
         "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::vec_graph": [
+        "./rustc_data_structures/src/graph/vec_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::vec_graph::VecGraph": [
+        "./rustc_data_structures/src/graph/vec_graph/mod.ts"
       ],
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
@@ -1286,6 +1298,9 @@
       "rustc_lint/enum_intrinsics_non_enums/@imports": [
         "./rustc_lint/src/enum_intrinsics_non_enums.imports.ts"
       ],
+      "rustc_lint/map_unit_fn/@imports": [
+        "./rustc_lint/src/map_unit_fn.imports.ts"
+      ],
       "rustc_lint/nonstandard_style/@case": [
         "./rustc_lint/src/nonstandard_style.case.ts"
       ],
@@ -1309,6 +1324,15 @@
       ],
       "rustc_middle::hir::nested_filter": [
         "./rustc_middle/src/hir/nested_filter.ts"
+      ],
+      "rustc_middle::middle::dead_code": [
+        "./rustc_middle/src/middle/dead_code.ts"
+      ],
+      "rustc_middle::middle::dead_code::DeadCodeLivenessSnapshot": [
+        "./rustc_middle/src/middle/dead_code.ts"
+      ],
+      "rustc_middle::middle::dead_code::DeadCodeLivenessSummary": [
+        "./rustc_middle/src/middle/dead_code.ts"
       ],
       "rustc_middle::middle::debugger_visualizer": [
         "./rustc_middle/src/middle/debugger_visualizer.ts"
@@ -1949,6 +1973,9 @@
       "type:rustc_data_structures::graph::tests::@inputs": [
         "./rustc_data_structures/src/graph/@tests.d.ts"
       ],
+      "type:rustc_data_structures::graph::vec_graph::@inputs": [
+        "./rustc_data_structures/src/graph/vec_graph/@mod.d.ts"
+      ],
       "type:rustc_driver_impl::diagnostics::@use": [
         "./rustc_driver_impl/src/@diagnostics.d.ts"
       ],
@@ -2036,6 +2063,9 @@
       "type:rustc_lint::function_cast_as_integer::@inputs": [
         "./rustc_lint/src/@function_cast_as_integer.d.ts"
       ],
+      "type:rustc_lint::map_unit_fn::@inputs": [
+        "./rustc_lint/src/@map_unit_fn.d.ts"
+      ],
       "type:rustc_lint::multiple_supertrait_upcastable::@inputs": [
         "./rustc_lint/src/@multiple_supertrait_upcastable.d.ts"
       ],
@@ -2059,6 +2089,9 @@
       ],
       "type:rustc_middle::hooks::Providers": [
         "./rustc_middle/src/hooks.types.d.ts"
+      ],
+      "type:rustc_middle::middle::dead_code::@inputs": [
+        "./rustc_middle/src/middle/@dead_code.d.ts"
       ],
       "type:rustc_middle::middle::deduced_param_attrs::@inputs": [
         "./rustc_middle/src/middle/@deduced_param_attrs.d.ts"
@@ -2672,6 +2705,9 @@
       "./rustc_middle/src/diagnostics.ts": [
         "derive:rustc_macros"
       ],
+      "./rustc_middle/src/middle/dead_code.ts": [
+        "rustc_macros"
+      ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
@@ -2691,7 +2727,8 @@
         "rustc_macros::Diagnostic"
       ],
       "./rustc_pattern_analysis/src/diagnostics.ts": [
-        "derive:rustc_macros"
+        "derive:rustc_macros",
+        "rustc_macros"
       ],
       "./rustc_privacy/src/diagnostics.ts": [
         "derive:rustc_macros"
@@ -3296,6 +3333,9 @@
       "./rustc_data_structures/src/graph/tests.ts": [
         "type:rustc_data_structures::graph::tests::@inputs"
       ],
+      "./rustc_data_structures/src/graph/vec_graph/mod.ts": [
+        "type:rustc_data_structures::graph::vec_graph::@inputs"
+      ],
       "./rustc_driver_impl/src/diagnostics.ts": [
         "type:rustc_driver_impl::diagnostics::@use",
         "type:sysroot-core::error::Error",
@@ -3354,6 +3394,10 @@
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::function_cast_as_integer::@inputs"
       ],
+      "./rustc_lint/src/map_unit_fn.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input",
+        "type:rustc_lint::map_unit_fn::@inputs"
+      ],
       "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::multiple_supertrait_upcastable::@inputs"
@@ -3401,6 +3445,10 @@
       "./rustc_middle/src/hir/nested_filter.ts": [
         "type:rustc_hir::intravisit::NestedFilter",
         "type:rustc_middle::ty::context::TyCtxt"
+      ],
+      "./rustc_middle/src/middle/dead_code.ts": [
+        "type:rustc_middle::middle::dead_code::@inputs",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "type:rustc_attr_ir::DebuggerVisualizerType",
@@ -6622,6 +6670,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/map_unit_fn.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
         {
           "module": "rustc_ast/attr/version",
@@ -6768,6 +6825,15 @@
           "source": "type:rustc_middle::ty::Ty",
           "name": "Ty",
           "local": "Ty"
+        }
+      ],
+      "./rustc_middle/src/middle/dead_code.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
         }
       ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
@@ -9174,7 +9240,14 @@
         "rustc_codegen_cranelift/linkage/@imports",
         "rustc_codegen_cranelift/linkage/@prelude"
       ],
+      "./rustc_codegen_ssa/src/back/linker/tests.ts": [
+        "rustc_codegen_ssa/back/command/@args",
+        "rustc_codegen_ssa/back/linker/@args"
+      ],
       "./rustc_data_structures/src/graph/iterate/tests.ts": [
+        "rustc_data_structures/graph/@traversal"
+      ],
+      "./rustc_data_structures/src/graph/vec_graph/tests.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
       "./rustc_data_structures/src/profiling/tests.ts": [
@@ -9200,6 +9273,10 @@
         "rustc_lint_defs/@Lint.pass"
       ],
       "./rustc_lint/src/function_cast_as_integer.ts": [
+        "rustc_lint_defs/@Lint.pass"
+      ],
+      "./rustc_lint/src/map_unit_fn.ts": [
+        "rustc_lint/map_unit_fn/@imports",
         "rustc_lint_defs/@Lint.pass"
       ],
       "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
@@ -11515,6 +11592,7 @@
       "./rustc_interface/src/diagnostics.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
+      "./rustc_lint/src/map_unit_fn.ts",
       "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
       "./rustc_lint/src/precedence.ts",
@@ -12003,6 +12081,7 @@
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
+      "./rustc_codegen_ssa/src/back/linker/tests.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_session/src/config/native_libs/tests.ts"
     ],
@@ -12031,8 +12110,12 @@
       "./rustc_data_structures/src/graph/iterate/mod.ts",
       "./rustc_data_structures/src/graph/iterate/tests.ts",
       "./rustc_data_structures/src/graph/tests.ts",
+      "./rustc_data_structures/src/graph/vec_graph/mod.ts",
+      "./rustc_data_structures/src/graph/vec_graph/tests.ts",
       "./rustc_data_structures/src/union_find.ts",
       "./rustc_data_structures/src/union_find/tests.ts",
+      "./rustc_hir/src/stable_hash_impls.ts",
+      "./rustc_middle/src/middle/dead_code.ts",
       "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
