@@ -1700,8 +1700,23 @@
       "rustc_mir_dataflow::points::PointIndex": [
         "./rustc_mir_dataflow/src/points.ts"
       ],
+      "rustc_mir_dataflow::ResultsCursor": [
+        "./rustc_mir_dataflow/src/framework/cursor.ts"
+      ],
       "rustc_mir_dataflow::visit_results": [
         "./rustc_mir_dataflow/src/framework/visitor.ts"
+      ],
+      "rustc_mir_dataflow/framework/@Effect": [
+        "./rustc_mir_dataflow/src/framework/mod.Effect.ts"
+      ],
+      "rustc_mir_dataflow/framework/cursor/@analysis": [
+        "./rustc_mir_dataflow/src/framework/cursor.analysis.ts"
+      ],
+      "rustc_mir_dataflow/framework/cursor/@graph": [
+        "./rustc_mir_dataflow/src/framework/cursor.graph.ts"
+      ],
+      "rustc_mir_dataflow/framework/cursor/@imports": [
+        "./rustc_mir_dataflow/src/framework/cursor.imports.ts"
       ],
       "rustc_mir_dataflow/framework/visitor/@imports": [
         "./rustc_mir_dataflow/src/framework/visitor.imports.ts"
@@ -2705,6 +2720,9 @@
       "type:rustc_middle::util::bug::@providers": [
         "./rustc_middle/src/util/@bug.d.ts"
       ],
+      "type:rustc_mir_dataflow::framework::cursor::@inputs": [
+        "./rustc_mir_dataflow/src/framework/@cursor.d.ts"
+      ],
       "type:rustc_mir_dataflow::framework::visitor::@inputs": [
         "./rustc_mir_dataflow/src/framework/@visitor.d.ts"
       ],
@@ -3105,6 +3123,7 @@
       "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_middle::query::IntoQueryKey": "./rustc_middle/src/query/mod.ts",
+      "rustc_mir_dataflow::ResultsCursor": "./rustc_mir_dataflow/src/lib.ts",
       "rustc_mir_dataflow::visit_results": "./rustc_mir_dataflow/src/lib.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
@@ -4183,6 +4202,11 @@
       ],
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_span::Span"
+      ],
+      "./rustc_mir_dataflow/src/framework/cursor.ts": [
+        "type:rustc_middle::mir::statement::Statement",
+        "type:rustc_middle::mir::traversal::@inputs",
+        "type:rustc_mir_dataflow::framework::cursor::@inputs"
       ],
       "./rustc_mir_dataflow/src/framework/visitor.ts": [
         "type:rustc_middle::mir::statement::Statement",
@@ -9090,6 +9114,15 @@
           "local": "ConstValue"
         }
       ],
+      "./rustc_mir_dataflow/src/framework/cursor.ts": [
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::statement::Statement",
+          "name": "Statement",
+          "local": "Statement"
+        }
+      ],
       "./rustc_mir_dataflow/src/framework/visitor.ts": [
         {
           "module": "types/rustc_middle/mir",
@@ -11500,6 +11533,14 @@
         "@/rustc_middle/mir/view",
         "@/rustc_middle/mir/visit"
       ],
+      "./rustc_mir_dataflow/src/framework/cursor.ts": [
+        "rustc_middle/mir/traversal/@api",
+        "rustc_middle/mir/traversal/@preorder",
+        "rustc_mir_dataflow/framework/@Effect",
+        "rustc_mir_dataflow/framework/cursor/@analysis",
+        "rustc_mir_dataflow/framework/cursor/@graph",
+        "rustc_mir_dataflow/framework/cursor/@imports"
+      ],
       "./rustc_mir_dataflow/src/framework/visitor.ts": [
         "rustc_middle/mir/@traversal",
         "rustc_middle/mir/traversal/@api",
@@ -13840,6 +13881,7 @@
       "./rustc_codegen_cranelift/example/dst-field-align.ts",
       "./rustc_codegen_cranelift/src/linkage.ts",
       "./rustc_codegen_gcc/example/dst-field-align.ts",
+      "./rustc_codegen_gcc/src/intrinsic/archs.ts",
       "./rustc_codegen_gcc/src/intrinsic/old_archs.ts",
       "./rustc_codegen_gcc/tests/run/nonzero_div_ceil.ts",
       "./rustc_codegen_gcc/tests/run/unwind_through_cleanups.ts",
@@ -13891,6 +13933,7 @@
       "./rustc_middle/src/ty/intrinsic.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
+      "./rustc_mir_dataflow/src/framework/cursor.ts",
       "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
@@ -14456,6 +14499,7 @@
       "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
+      "./rustc_mir_dataflow/src/framework/cursor.ts",
       "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_dataflow/src/points.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow.ts",

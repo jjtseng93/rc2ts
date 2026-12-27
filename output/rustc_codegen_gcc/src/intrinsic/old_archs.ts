@@ -7,14 +7,14 @@
 import { type str, type Variant, variant } from "@rc2ts/compat";
 
 export const ArchCheckResult = {
-    Ok: variant(0)<str>,
+    Ok: variant(0)<str<"static">>,
     UnknownIntrinsic: 1,
     UnknownArch: 2,
 } as const;
 export type ArchCheckResult = Variant<typeof ArchCheckResult>;
 
 export function old_archs(arch: str, name: str): ArchCheckResult {
-    let $match: str;
+    let $match: str<"static">;
     switch (arch) {
         case "AMDGPU":
             switch (name) {

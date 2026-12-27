@@ -4,7 +4,8 @@ import {u32} from "./compat";
 export {assert_eq,debug_assert,debug_assert_eq} from "./compat";
 
 export type Idx=number;
-export enum Ordering { Less=-1, Equal=0, Greater=1 }
+export const Ordering = { Less:-1, Equal:0, Greater:1 } as const;
+export type Ordering = typeof Ordering[keyof typeof Ordering];
 export const Ord={
   cmp(a:number,b:number){return a<b?Ordering.Less:a>b?Ordering.Greater:Ordering.Equal;},
 };

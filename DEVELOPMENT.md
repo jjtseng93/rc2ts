@@ -1655,3 +1655,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 驗證 Unicode、資料流與呼叫慣例
 
 可用 `bun test ./tests/{lexer-tables,analysis-visitor,visitor-indexed,records-passes,visitor-collect,payload-indexed,payload-option,payload-traversal,payload-loop,byte-dispatch,parser-fragment}.test.ts --timeout 300000` 重跑。檢查字元的起訖時請使用 UTF-8 位元組數，並保留字串中原來的 Unicode 字元。走訪測試要包含迴圈、重複邊和不可達區塊，呼叫慣例測試另以真正的呼叫端驗證 AOT。
+
+### 重測共用作用域與資料流游標
+
+用 `bun test ./tests/{included-match,host-include,string-match,analysis-cursor,analysis-visitor,visitor-indexed}.test.ts --timeout 300000` 重測。大型指令表的精確相似度計算會花較長時間。先確認啟用的引入檔和舊表的前置查詢，再比較兩種 cfg。游標需要同時覆蓋正向、反向、回退和重新進入區塊。

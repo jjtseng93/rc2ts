@@ -4,6 +4,7 @@ import {expansionMatch} from "./expansion-match";
 import {byteDispatch} from "./byte-dispatch";
 import {unwindModule} from "./unwind-module";
 import {stringMatches} from "./string-match";
+import {includedMatch} from "./included-match";
 import {radixModule} from "./radix-module";
 import {collectionView} from "./collection-view";
 import {byteWrapper} from "./byte-wrapper";
@@ -23,6 +24,7 @@ import {payloadMatches} from "./payload-matches";
 import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
+import {analysisCursor} from "./analysis-cursor";
 import {analysisVisitor} from "./analysis-visitor";
 import {filterVisitor} from "./filter-visitors";
 import {diagnosticMethods} from "./diagnostic-methods";
@@ -232,6 +234,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(transcribers)return transcribers;
     const strings=stringMatches(tokens,resolveUse.compatPath??compatPath);
     if(strings)return strings;
+    if(tokens.includes("strip_prefix")&&tokens.includes("split_once")&&tokens.includes("unimplemented")&&tokens.includes("match")){
+      const nested=includedMatch(source,resolveUse);
+      if(nested)return nested;
+    }
     const operations=integerTraits(tokens,resolveUse);
     if(operations)return operations;
     const codec=wordCodec(tokens,resolveUse);
@@ -285,6 +291,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(indexVisitor)return indexVisitor;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);
     if(selected)return selected;
+    const cursor=analysisCursor(tokens,resolveUse.recordIndex);
+    if(cursor)return cursor;
     const analysis=analysisVisitor(tokens,resolveUse.recordIndex);
     if(analysis)return analysis;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);

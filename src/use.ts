@@ -149,6 +149,8 @@ export type ResolveUse = {
   unitVariants?: (name:string,nested:string[],use?:Use,globs?:Use[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;
   include?: (tokens:string[])=>string[];
+  includePeer?:(consumer:string,required:readonly (readonly [string,string])[])=>
+    {scope:import("./record-index").RecordScope;source:string;ts:string;spec:string}|undefined;
   cfg?: ReadonlySet<string>;
 };
 

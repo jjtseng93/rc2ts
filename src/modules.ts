@@ -353,6 +353,9 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number,expanded=
 // Splicing include! keeps the surrounding namespace, but a mod declaration
 // uses the directory of the file in which its tokens were written.
 const includedModules=new WeakMap<string[],Map<number,string>>();
+// The declarations remain owned by the enclosing scope. Separately
+// retain the text origin for links between translated include! inputs.
+const includedOrigins=new WeakMap<SymbolDef,string>();
 
 // Retain arguments for item templates containing imports, qualified members or bindings.
 // Rules are keyed by identity so a shadowing definition cannot claim a call.
@@ -620,6 +623,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const earlier = scope.names.get(name);
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
+      const origin=includedModules.get(tokens)?.get(end);
+      if(origin&&!foreign&&!depth)includedOrigins.set(def,origin);
       if(foreignHeader&&kind==="fn")
         def.foreignItem={header:foreignHeader,item:tokens.slice(derivesAt===i?attributesFrom:i,itemEnd(tokens,end))};
       if(!foreign&&kind==="fn"&&derivesAt===i&&deriveAttrs.includes("rustc_intrinsic"))
@@ -1316,7 +1321,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const expanded=includes(path,body,cfg,discovery,sourceRoot,[...stack,file]);
         const nested=includedModules.get(expanded);
         for (let j=0;j<expanded.length;j++) {
-          if (discovery && expanded[j]==="mod") {
+          if (discovery && (expanded[j]==="mod"||expanded[j]==="fn"||expanded[j]==="enum")) {
             const origins=includedModules.get(result) ?? new Map<number,string>();
             origins.set(result.length,nested?.get(j) ?? path);
             includedModules.set(result,origins);
@@ -8483,6 +8488,32 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return false;
     };
+    if(crate&&crate.sourceRoot===root&&aliases&&managed&&!dynamic&&!aliasScope)
+      resolveItems.includePeer=(consumer,required)=>{
+        // Only a single active enclosing module can supply an implicit
+        // local. An inactive include, reused source or a second candidate
+        // in another namespace must not pick a provider by filename.
+        const contexts:Scope[]=[];
+        visitTarget(crate,s=>{
+          const def=s.names.get(consumer);
+          if(def&&def.kind==="fn"&&includedOrigins.get(def)===resolve(file))contexts.push(s);
+        });
+        const [scope]=contexts;
+        if(contexts.length!==1||!scope||scope.inline.length||scope.file===resolve(file))return;
+        let provider:string|undefined;
+        for(const [name,kind] of required){
+          const def=scope.names.get(name);
+          if(!def||def.kind!==kind||def.owner!==scope||!def.vis)return;
+          const origin=includedOrigins.get(def);
+          if(!origin||origin===resolve(file)||provider&&origin!==provider)return;
+          provider=origin;
+        }
+        if(!provider||owner(provider)!==crate)return;
+        const ts=load(provider);
+        if(!ts)return;
+        const source=readFileSync(provider,"utf8");
+        return {scope:recordScope(scope),source,ts,spec:modulePath(dest,target(provider))};
+      };
     resolveItems.include = tokens => includes(resolve(file),tokens,resolveItems.cfg!,false);
     return resolveItems;
   }
