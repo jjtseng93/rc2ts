@@ -1557,3 +1557,5 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 
 - 檢查 `.imports.ts` 時，依來源的 `use`、列舉變體及巨集展開核對轉出內容。呼叫端的具名引入照常計入相似度。模板建構器每次呼叫都應建立獨立的陣列。
 - 檢查 `declare_lint_pass!` 時，沿巨集定義所在的 crate 解析 `$crate`，核對內層規則、lint 清單和 trait 的回呼簽章。測試提供 HIR 和型別查詢輸入，確認由翻譯後的方法決定是否發出 lint。
+
+執行 `bun test tests/lint-item.test.ts tests/lint-pass.test.ts --timeout 120000` 可同時驗證 `check_item` 和 `check_expr`。項目回呼的測試會比對六組 JIT 與 Native AOT 查詢順序，並更換變數、列舉變體和計數門檻。只在篩選結果立即由 `count()` 消耗時使用陣列篩選和長度。若迭代器會逸出、短路或中途插入其他語句，需另行保留惰性求值順序。

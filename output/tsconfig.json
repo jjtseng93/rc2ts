@@ -221,6 +221,9 @@
       "enum:rustc_target::spec::SymbolVisibility": [
         "./rustc_target/src/spec/mod.SymbolVisibility.enum.ts"
       ],
+      "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds": [
+        "./rustc_type_ir/src/interner.IncludeSizedImplicitBounds.enum.ts"
+      ],
       "enum:rustc_type_ir::solve::GoalSource": [
         "./rustc_type_ir/src/solve/mod.GoalSource.enum.ts"
       ],
@@ -352,6 +355,9 @@
       ],
       "rustc_attr_ir/data_structures/@AttributeKind.variants": [
         "./rustc_attr_ir/src/data_structures.AttributeKind.variants.ts"
+      ],
+      "rustc_attr_ir/lang_items/@LangItem": [
+        "./rustc_attr_ir/src/lang_items.LangItem.ts"
       ],
       "rustc_attr_ir/lint": [
         "./rustc_attr_ir/src/lint.ts"
@@ -1691,6 +1697,9 @@
       "type:rustc_lint::function_cast_as_integer::@inputs": [
         "./rustc_lint/src/@function_cast_as_integer.d.ts"
       ],
+      "type:rustc_lint::multiple_supertrait_upcastable::@inputs": [
+        "./rustc_lint/src/@multiple_supertrait_upcastable.d.ts"
+      ],
       "type:rustc_metadata::foreign_modules::@inputs": [
         "./rustc_metadata/src/@foreign_modules.d.ts"
       ],
@@ -2655,6 +2664,10 @@
       "./rustc_lint/src/function_cast_as_integer.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::function_cast_as_integer::@inputs"
+      ],
+      "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input",
+        "type:rustc_lint::multiple_supertrait_upcastable::@inputs"
       ],
       "./rustc_metadata/src/foreign_modules.ts": [
         "type:rustc_abi::extern_abi::ExternAbi::@input",
@@ -4768,6 +4781,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_metadata/src/foreign_modules.ts": [
         {
           "module": "types/rustc_middle/ty/context",
@@ -6640,6 +6662,9 @@
         "enum:rustc_abi::Integer",
         "enum:rustc_abi::Signedness"
       ],
+      "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
+        "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds"
+      ],
       "./rustc_mir_dataflow/src/debuginfo.ts": [
         "enum:rustc_middle::mir::syntax::PlaceWrapperTy"
       ],
@@ -6789,6 +6814,10 @@
         "rustc_lint_defs/@Lint.statics"
       ],
       "./rustc_lint/src/function_cast_as_integer.ts": [
+        "rustc_lint_defs/@Lint.pass"
+      ],
+      "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
+        "rustc_attr_ir/lang_items/@LangItem",
         "rustc_lint_defs/@Lint.pass"
       ],
       "./rustc_mir_dataflow/src/debuginfo.ts": [
@@ -9045,6 +9074,7 @@
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_interface/src/diagnostics.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
+      "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint_defs/src/builtin.ts",
       "./rustc_macros/build.ts",
       "./rustc_middle/src/diagnostics.ts",
