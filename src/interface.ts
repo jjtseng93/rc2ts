@@ -30,7 +30,8 @@ class CrateSourceMap extends SourceMap {
 }
 
 export class Session {
-  dcx(){return new Diagnostics();}
+  private readonly diagnostics=new Diagnostics();
+  dcx(){return this.diagnostics;}
   readonly files=new CrateSourceMap();
   readonly psess=new ParseSess(this.files);
   readonly timings=new Map<string,number>();
@@ -68,6 +69,12 @@ class Diagnostic {
   emit_err(){return new SyntaxError(this.message+" at "+this.span.hi);}
 }
 export class Diagnostics {
+  readonly errors:SyntaxError[]=[];
+  emit_err(diag:{span:Span,message:string}){
+    const error=this.create_err(diag);
+    this.errors.push(error);
+    return error;
+  }
   create_err(diag:{span:Span,message:string}){return SyntaxError(diag.message+" at byte "+diag.span.lo);}
   struct_span_err(span:Span,msg:string){return new Diagnostic(span,msg);}
   span_err(span:Span,msg:string){return this.struct_span_err(span,msg).emit_err();}

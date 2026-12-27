@@ -1643,3 +1643,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test ./tests/{byte-dispatch,utf8-scan,build-command,reduction,diagnostic-methods,payload-loop}.test.ts --timeout 300000`。位元組掃描測試會分別產生 SSE2、LSX、未開啟 SSE2 與 ARM64 設定，並以 SourceFile 保留結果，涵蓋只有接入呼叫端才會出現的 AOT 問題。重建各目標的輸出後可執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,utf8-scan,byte-dispatch,payload-loop}-aot.ts`。
 
 Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和稽核命令中明確傳入 `--target-os=linux`。主機平台、Rust cfg 和 Bun 產生機器碼的 CPU 須分開記錄。驗證 Windows 資源需安裝可執行的 llvm-rc，測試會比較 JIT 和 Native 產生的資源以及連結指令。
+
+### 重建串流和巨集展開介面
+
+修改相關轉譯規則後依序執行 `bun src/stream-fragment.ts && bun src/ast-fragment.ts && bun src/expand-fragment.ts && bun src/base-fragment.ts`，再重建整樹。以 `bun test ./tests/{stream-fragment,result-fragment,expansion-match,path-vectors}.test.ts --timeout 300000` 驗證共用游標、展開結果、巨集輸入和實際路徑操作。

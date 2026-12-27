@@ -30,6 +30,8 @@ export class Vec<T> {
     if(!Number.isInteger(index) || index<0 || index>=this.values.length) return null;
     return this.values[index];
   }
+  as_slice():Arc<Vec<T>> { return this; }
+  iter() { return new std.slice.Iter(this.values); }
   share() { this.shared=true; return this; }
 }
 export type Arc<T> = Omit<T,"push"|"share">;
@@ -57,9 +59,13 @@ export class Pair<A,B> {
   constructor(readonly first:A,readonly second:B) {}
 }
 export class Quad<A,B,C,D> {
-  copyQuad(){return new Quad(this.first,this.second,this.third,this.fourth)}
+  get first(){return this.span;}
+  get second(){return this.spacing;}
+  get third(){return this.delim;}
+  get fourth(){return this.tts;}
+  copyQuad(){return new Quad(this.span,this.spacing,this.delim,this.tts)}
   clone=cloneTuple;
-  constructor(readonly first:A,readonly second:B,readonly third:C,readonly fourth:D) {}
+  constructor(readonly span:A,readonly spacing:B,readonly delim:C,readonly tts:D) {}
 }
 
 // The string lexer propagates errors immediately, with no recovery branches.
@@ -106,3 +112,25 @@ export function unexpected_any():never { throw new SyntaxError("unexpected token
 // Rust impl blocks in sibling modules can extend the same parser via subclasses.
 export type Ctor<Base extends abstract new (...args:never[])=>unknown,T> =
   new (...args:ConstructorParameters<Base>)=>T;
+
+// The input vector is already shared. Advancing or peeking a slice
+// iterator cannot mutate it, and exhaustion is sticky.
+export namespace std {
+  export interface Iterator<T> {
+    next(): T|null;
+    size_hint(): [number,number|null];
+  }
+}
+export namespace std.slice {
+  export class Iter<T>{
+    private pos=0;
+    constructor(private readonly data:readonly T[]){}
+    as_slice(){return this;}
+    first(){return this.pos===this.data.length?null:this.data[this.pos];}
+    next(){return this.pos===this.data.length?null:this.data[this.pos++];}
+    size_hint():[number,number]{
+      const left=this.data.length-this.pos;
+      return [left,left];
+    }
+  }
+}

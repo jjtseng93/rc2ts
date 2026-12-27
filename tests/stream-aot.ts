@@ -16,3 +16,6 @@ c.bump();
 if(c.curr()!==t || c.next()!==null) throw Error("end");
 if(!TokenStream.new(Vec.new()).is_empty())throw Error("empty");
 console.log(t.first.entire().hi,t.third,v.first.kind,v.second);
+const it=stream.iter();
+const hint=it.size_hint();
+if(hint[0]!==1 || hint[1]!==1 || it.peek()!==t || it.next()!==t || it.next()!==null || it.peek()!==null)throw Error("iter");

@@ -1,3 +1,4 @@
+import {pathVectorTests} from "./path-vector-tests";
 import {radixTests} from "./radix-tests";
 import {byteWrapperTests} from "./byte-wrapper-tests";
 // A unit-test module is executable when invoked directly. Importing it must
@@ -199,6 +200,8 @@ class TestExpressions {
 
 export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  const pathCases=pathVectorTests(tokens,resolver);
+  if(pathCases)return pathCases;
   const nums=radixTests(tokens,resolver);
   if(nums)return nums;
   const args=argumentTests(tokens,resolver);

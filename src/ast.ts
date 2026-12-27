@@ -133,3 +133,4 @@ export function requiresSemi(expr:import("../output/rustc_ast/src/ast.partial").
   const id=k.fun.kind.second.segments[0].ident.name;
   return id!=="$if" && id!=="$loop" && id!=="$while";
 }
+export type {ErrorGuaranteed} from "./builtin";

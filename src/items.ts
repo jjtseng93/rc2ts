@@ -1,3 +1,5 @@
+import {pathVectors} from "./path-vectors";
+import {expansionMatch} from "./expansion-match";
 import {byteDispatch} from "./byte-dispatch";
 import {unwindModule} from "./unwind-module";
 import {stringMatches} from "./string-match";
@@ -233,6 +235,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(codec)return codec;
     const codecSuite=codecTests(tokens,resolveUse);
     if(codecSuite)return codecSuite;
+    const vectors=pathVectors(tokens,resolveUse);
+    if(vectors)return vectors;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
     const sequences=sequenceFunctions(tokens,resolveUse);
@@ -294,6 +298,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(host)return host;
     const formatted=formattedEnum(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(formatted)return formatted;
+    const expansion=expansionMatch(tokens,resolveUse.recordIndex);
+    if(expansion)return expansion;
     const lint=lintPass(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath,resolveUse);
     if(lint)return lint;
     const statics=staticRecords(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

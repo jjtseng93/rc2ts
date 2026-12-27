@@ -1,3 +1,4 @@
+import {canonicalize} from "./host-paths";
 // File adapters are admitted only for a finite input and pure closures.
 // Array.from runs a projection left to right. Only any short-circuits.
 import {text as str} from "./host-text";
@@ -54,6 +55,7 @@ class Read{
   }
 }
 export const fs={
+  canonicalize,
   read_to_string(path:string){
     let bytes:Uint8Array;
     try{bytes=Bun.mmap(path,{shared:false});}

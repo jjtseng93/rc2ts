@@ -80,19 +80,21 @@ function to_ascii_lowercase(c:string){return is_ascii_uppercase(c)?c.toLowerCase
 // disabled. Publish the original pattern and fields for structured sinks.
 type Fields=Readonly<Record<string,string>>;
 export type TraceEvent={pattern:string;value:unknown;fields?:Fields};
-const listeners=new Set<(event:TraceEvent)=>void>();
+let listeners:Set<(event:TraceEvent)=>void>|undefined;
 export function onTrace(visit:(event:TraceEvent)=>void){
-  listeners.add(visit);
-  return ()=>listeners.delete(visit);
+  const current=listeners??=new Set();
+  current.add(visit);
+  return ()=>current.delete(visit);
 }
 type Sink=(value:unknown)=>void;
 export function trace(pattern:string):Sink|undefined;
 export function trace(fields:Fields,pattern:string):Sink|undefined;
 export function trace(first:string|Fields,message?:string){
-  if(!listeners.size)return;
+  const current=listeners;
+  if(!current?.size)return;
   const pattern=typeof first==="string"?first:message!,fields=typeof first==="string"?undefined:first;
   return (value:unknown)=>{
-    for(const sink of listeners)sink({pattern,fields,value});
+    for(const sink of current)sink({pattern,fields,value});
   };
 }
 export function cases<T extends object,R extends number>(self:T,arms:readonly (readonly [T,...T[],R])[],other?:R):R{

@@ -65,3 +65,13 @@ export function parse_ast_fragment(this_: Parser, kind: AstFragmentKind): PResul
 export function ensure_complete_parse(parser: Parser, macro_path: ast.Path, kind_name: string, span: Span) {
     if (parser.token.kind !== token.Eof) throw SyntaxError("incomplete "+kind_name);
 }
+
+export interface ExpansionConfig {
+    trace_mac: boolean,
+}
+
+export const ExpansionConfig = {
+    default(): ExpansionConfig {
+        return { trace_mac: false }
+    }
+}

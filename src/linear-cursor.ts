@@ -28,7 +28,9 @@ function bind(pattern:Tokens,value:string) {
   const keys=fields.map((f,i)=>{
     if(f[0]==="ref") f=f.slice(1);
     check(f.length===1,f);
-    return f[0]==="_"?"":["first","second","third","fourth"][i]+": "+(f[0]==="token"?"tok":f[0]);
+    const property=(arity===2?["first","second"]:["span","spacing","delim","tts"])[i];
+    const name=f[0]==="token"?"tok":f[0];
+    return name==="_"?"":name===property?name:property+": "+name;
   }).filter(Boolean);
   return "let { "+keys.join(", ")+" } = "+value+";";
 }
@@ -93,11 +95,8 @@ export function nextToken(t:Tokens) {
   check(m[0]==="match" && m[1]===child.name && m[2]==="{" && m.slice(-2).join("")==="};",m);
   const arms=matchArms(m.slice(3,-2));
   check(arms.length===2 && arms[0].pattern[3]==="Token" && arms[1].pattern[3]==="Delimited",m);
-  // Narrow both tuple shapes before reading fields. Bun otherwise merges
-  // Pair.first (the token) with Quad.first (the delimiter's span).
-  const leaf="if (!("+child.name+" instanceof Pair)) throw TypeError(\"TokenTree\");\n";
   const branches=arms.map(({pattern,value},i)=>block(i?"else":"if (!("+child.name+" instanceof Quad))",
-    (i?"":leaf)+bind(pattern,child.name)+"\n"+traversal(value.slice(1,-1)))).join(" ");
+    bind(pattern,child.name)+"\n"+traversal(value.slice(1,-1)))).join(" ");
   check(parent.rest[0]==="{" && groupEnd(parent.rest,0)===parent.rest.length,parent.rest);
   return block("for (;;)","let "+child.name+" = "+child.value+";\n"+
     block("if ("+child.name+")",branches)+" "+block("else","let "+parent.name+" = "+parent.value+";\n"+

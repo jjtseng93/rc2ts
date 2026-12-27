@@ -92,6 +92,9 @@
       "@rc2ts/derive/rustc_macros::Subdiagnostic": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
+      "@rc2ts/expand": [
+        "./../src/expansion-runtime.ts"
+      ],
       "@rc2ts/flow": [
         "./../src/flow.ts"
       ],
@@ -1012,6 +1015,9 @@
       ],
       "rustc_feature/unstable/@Features.methods": [
         "./rustc_feature/src/unstable.Features.methods.ts"
+      ],
+      "rustc_fs_util/@try_canonicalize": [
+        "./rustc_fs_util/src/lib.try_canonicalize.ts"
       ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
@@ -11035,6 +11041,9 @@
         "rustc_codegen_ssa/back/command/@args",
         "rustc_codegen_ssa/back/linker/@args"
       ],
+      "./rustc_codegen_ssa/src/back/rpath.ts": [
+        "rustc_fs_util/@try_canonicalize"
+      ],
       "./rustc_data_structures/src/graph/iterate/tests.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
@@ -13960,6 +13969,9 @@
       "./rustc_span/src/analyze_source_file.ts",
       "./rustc_span/src/analyze_source_file/tests.ts"
     ],
+    "expansionUsers": [
+      "./rustc_builtin_macros/src/trace_macros.ts"
+    ],
     "radixUsers": [
       "./rustc_data_structures/src/base_n.ts",
       "./rustc_data_structures/src/base_n/tests.ts"
@@ -13990,6 +14002,8 @@
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
       "./rustc_codegen_ssa/src/back/linker/tests.ts",
+      "./rustc_codegen_ssa/src/back/rpath.ts",
+      "./rustc_codegen_ssa/src/back/rpath/tests.ts",
       "./rustc_driver/build.ts",
       "./rustc_feature/src/tests.ts",
       "./rustc_metadata/src/foreign_modules.ts",

@@ -1,5 +1,5 @@
 // Partial translation by rc2ts. Token streams and tree cursor.
-import { Arc, Stack, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad, token, Delimiter, Token, TokenKind } from "../../../src/stream";
+import { Arc, Stack, std, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad, token, Delimiter, Token, TokenKind } from "../../../src/stream";
 
 export const TokenTree = {
     Token: pair<Token, Spacing>(),
@@ -33,12 +33,23 @@ export class TokenStream {
     public get(index: usize): Option<TokenTree> {
         return this._0.get(index)
     }
+    public iter(): TokenStreamIter {
+        return TokenStreamIter.new(this)
+    }
     public static token_alone(kind: TokenKind, span: Span): TokenStream {
         return TokenStream.new(Vec.of(TokenTree.token_alone(kind, span)))
     }
     public static default(): TokenStream {
         return EMPTY_TOKEN_STREAM.clone()
     }
+}
+
+export class TokenStreamIter implements std.Iterator<TokenTree> {
+    constructor(readonly _0: std.slice.Iter<TokenTree>) {}
+    static new(stream: TokenStream) { return new TokenStreamIter(stream._0.as_slice().iter()) }
+    public peek(): Option<TokenTree> { return this._0.as_slice().first() }
+    next(this: TokenStreamIter): Option<TokenTree> { return this._0.next() }
+    size_hint(): [usize,Option<usize>] { return this._0.size_hint() }
 }
 
 export class TokenTreeCursor {
@@ -122,7 +133,7 @@ export class TokenCursor {
         let last = self.stack.last().value;
         let tree = last?.curr();
         if (tree instanceof Quad) {
-            let { first: span, third: delim } = tree;
+            let { span, delim } = tree;
             return Some({ delim, span })
         } else { return None }
     }
@@ -132,14 +143,13 @@ export class TokenCursor {
             let tree = self.curr.next();
             if (tree) {
                 if (!(tree instanceof Quad)) {
-                    if (!(tree instanceof Pair)) throw TypeError("TokenTree");
                     let { first: tok, second: spacing } = tree;
                     debug_assert(tok instanceof Token && !token.is_delim(tok.kind));
                     let res = new Pair(tok, spacing);
                     self.curr.bump();
                     return res;
                 } else {
-                    let { first: sp, second: spacing, third: delim, fourth: tts } = tree;
+                    let { span: sp, spacing, delim, tts } = tree;
                     let trees = TokenTreeCursor.new(tts.clone());
                     self.curr.bump();
                     self.stack.push(self.curr);
@@ -154,7 +164,7 @@ export class TokenCursor {
                     self.curr = parent;
                     let tree = self.curr.curr();
                     if (!(tree instanceof Quad)) throw Error("parent should be Delimited");
-                    let { first: span, second: spacing, third: delim } = tree;
+                    let { span, spacing, delim } = tree;
                     if (!token.skip(delim)) {
                         return new Pair(Token.new(token.as_close_token_kind(delim), span.close), spacing.close);
                     }

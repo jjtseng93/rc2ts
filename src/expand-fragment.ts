@@ -98,6 +98,16 @@ export async function expandFragment(input?:string){
   check(cond.join("")==="parser.token!=token::Eof",cond);
   source.push(complete.head.join(" ")+" { if "+cond.join(" ")+" { } }");
   out.push("export function ensure_complete_parse(parser: Parser, macro_path: ast.Path, kind_name: string, span: Span) {",'    if ('+convert(cond)+') throw SyntaxError("incomplete "+kind_name);',"}","");
+  const config=item(t,"struct","ExpansionConfig"),configImpl=item(t,"impl","ExpansionConfig");
+  const cfgDefault=item(configImpl.body,"fn","default");
+  const field=parts(config.body).find(p=>p[1]==="trace_mac");
+  const flag=parts(cfgDefault.body.slice(2,-1)).find(p=>p[0]==="trace_mac");
+  check(cfgDefault.head.join("")==="pubfndefault(crate_name:Symbol,features:&Features)->ExpansionConfig<'_>"&&
+    field?.join("")==="pubtrace_mac:bool"&&cfgDefault.body.slice(0,2).join("")==="ExpansionConfig{"&&
+    cfgDefault.body.at(-1)==="}"&&flag&&/^trace_mac:(true|false)$/.test(flag.join("")),cfgDefault.body);
+  source.push(config.head.join(" ")+" { "+field.join(" ")+", }",configImpl.head.join(" ")+" { "+
+    cfgDefault.head.slice(0,3).join(" ")+" ( ) "+cfgDefault.head.slice(groupEnd(cfgDefault.head,3)).join(" ")+" { ExpansionConfig { "+flag.join(" ")+", } } }");
+  out.push("export interface ExpansionConfig {","    trace_mac: boolean,","}","","export const ExpansionConfig = {","    default(): ExpansionConfig {","        return { trace_mac: "+flag[2]+" }","    }","}","");
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
   return {target,report,ts};

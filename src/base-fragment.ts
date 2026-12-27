@@ -1,3 +1,4 @@
+import {resultFragment} from "./result-fragment";
 import {resolve} from "node:path";
 import {groups,item,parts,top} from "./fragment";
 import {rustTokens,groupEnd} from "./rust";
@@ -8,9 +9,9 @@ import {checkSimilarity} from "./similarity";
 export async function baseFragment(input?:string){
   const path="rustc_expand/src/base",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=macroUses(t,["TokenStream","NodeId","LocalExpnId","SmallVec","DiagCtxtHandle","MACRO_ARGUMENTS","Parser","Session","ParseSess","SourceMap","Span"]);
+  const source=macroUses(t,["PatKind","ThinVec","ErrorGuaranteed","TokenStream","NodeId","LocalExpnId","SmallVec","DiagCtxtHandle","MACRO_ARGUMENTS","Parser","Session","ParseSess","SourceMap","Span"]);
   const def=item(t,"struct","ExtCtxt"),impl=item(t,"impl","ExtCtxt");
-  const out=['import { TokenStream, NodeId, DiagCtxtHandle, MACRO_ARGUMENTS, Parser, Session, ParseSess, LocalExpnId, SourceMap, Span, SmallVec, ast, Option, Box, Some, None, bool } from "'+modulePath(target,resolve(import.meta.dir,"expand-base"))+'";',""];
+  const out=['import { PatKind, ErrorGuaranteed, DUMMY_SP, expand, TokenStream, NodeId, DiagCtxtHandle, MACRO_ARGUMENTS, Parser, Session, ParseSess, LocalExpnId, SourceMap, Span, SmallVec, ast, Option, Box, Some, None, bool } from "'+modulePath(target,resolve(import.meta.dir,"expand-base"))+'";',""];
   const ty=(p:string[])=>p.join("").replaceAll("::",".").replace(";1]",", 1]").replace("Box<dynMacResult>","Box<MacResult>");
   const eager=item(t,"struct","MacEager"),methods=item(t,"impl","MacEager"),result=groups(t,"impl","MacResult").find(m=>m.head.at(-1)==="MacEager")!;
   const fallback=item(t,"fn","make_stmts_default"),trait=item(t,"trait","MacResult");
@@ -46,13 +47,16 @@ export async function baseFragment(input?:string){
     out.push("    make_"+name+"(): "+ty(fn.head.slice(top(fn.head,"->")+1))+" { return this."+name+"; }");
   }
   source.push("}");
+  out.push("}","");
+  resultFragment(t,source,out);
   const data=item(t,"struct","ExpansionData");
   const context=parts(data.body).filter(p=>["id","lint_node_id","is_trailing_mac"].includes(p[1]));
-  const attrs=parts(def.body).filter(p=>["sess","current_expansion"].includes(p[1]));
+  const attrs=parts(def.body).filter(p=>["sess","ecfg","current_expansion"].includes(p[1]));
   source.push(data.head.join(" ")+" { "+context.map(p=>p.join(" ")).join(",")+", }",
     def.head.join(" ")+" { "+attrs.map(p=>p.join(" ")).join(",")+", }",impl.head.join(" ")+" {");
-  out.push("}","","export interface ExpansionData {",...context.map(p=>"    "+p[1]+": "+ty(p.slice(3))+","),"}","",
-    "export class ExtCtxt {","    constructor("+attrs.map(p=>"readonly "+p[1]+": "+ty(p.slice(3)).replace("&'a","")).join(", ")+") {}");
+  if(attrs.map(p=>p.join("")).join(",")!=="pubsess:&'aSession,pubecfg:expand::ExpansionConfig<'a>,pubcurrent_expansion:ExpansionData")throw SyntaxError("ExtCtxt");
+  out.push("export interface ExpansionData {",...context.map(p=>"    "+p[1]+": "+ty(p.slice(3))+","),"}","",
+    "export class ExtCtxt {","    constructor("+[attrs[0],attrs[2],attrs[1]].map(p=>"readonly "+p[1]+": "+ty(p.slice(3)).replace("&'a","").replace("<'a>","")).join(", ")+" = expand.ExpansionConfig.default()) {}");
   for(const name of ["dcx","new_parser_from_tts","source_map","psess","with_def_site_ctxt"]){
     const {tokens,head,body}=item(impl.body,"fn",name);
     source.push(tokens.join(" "));
@@ -65,6 +69,15 @@ export async function baseFragment(input?:string){
       value="Span.with_def_site_ctxt(span, this.current_expansion.id)";
     }
     out.push("    public "+name+"("+args.map(p=>p.join("").replace(":",": ")).join(", ")+"): "+result+" {","        return "+value+";","    }");
+  }
+  for(const name of ["trace_macros","set_trace_macros"]){
+    const fn=item(impl.body,"fn",name);
+    const getter=name==="trace_macros";
+    if(fn.head.join("")!==(getter?"pubfntrace_macros(&self)->bool":"pubfnset_trace_macros(&mutself,x:bool)")||
+      fn.body.join("")!==(getter?"self.ecfg.trace_mac":"self.ecfg.trace_mac=x"))throw SyntaxError(name);
+    source.push(fn.tokens.join(" "));
+    out.push("    public "+name+(getter?"(): bool { return ":"(x: bool) { ")+
+      fn.body.join("").replace("self.","this.").replace("="," = ")+"; }");
   }
   source.push("}");
   const ts=[...out,"}",""].join("\n");

@@ -144,7 +144,7 @@ export async function streamFragment(input?:string) {
   const compat=modulePath(target,resolve(import.meta.dir,"stream"));
   const source=["use std::sync::{Arc,LazyLock};use rustc_span::{DUMMY_SP,Span};use std::mem;use crate::token::{self,Delimiter,Token,TokenKind};"];
   const out=[
-    'import { Arc, Stack, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad, token, Delimiter, Token, TokenKind } from "'+compat+'";',
+    'import { Arc, Stack, std, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad, token, Delimiter, Token, TokenKind } from "'+compat+'";',
   ];
   function select(name:string,methods:string[],keyword="struct") {
     const def=item(t,keyword,name);
@@ -180,12 +180,46 @@ export async function streamFragment(input?:string) {
   const tuple=t.slice(at-2,top(t,";",at)+1);
   ensure(tuple.slice(0,4).join("")==="pubstructTokenStream(" && tuple.at(-2)===")",tuple);
   source.push(tuple.join(" "));
-  const methods=selectImpl("TokenStream",["new","is_empty","len","get","token_alone"]);
+  const methods=selectImpl("TokenStream",["new","is_empty","len","get","iter","token_alone"]);
+  const iter=methods.find(m=>m.head.includes("iter"))!;
+  ensure(iter.head.join("")==="pubfniter(&self)->TokenStreamIter<'_>"&&iter.body.join("")==="TokenStreamIter::new(self)",iter.tokens);
   const defaults=groups(t,"impl","Default").filter(d=>d.head.join("")==="implDefaultforTokenStream");
   ensure(defaults.length===1,["Default"]);
   source.push(defaults[0].tokens.join(" "));
   methods.push(item(defaults[0].body,"fn","default"));
-  out.push(sharedVector("TokenStream",tuple.slice(4,-2).join(""),methods));
+  out.push(sharedVector("TokenStream",tuple.slice(4,-2).join(""),methods).replace("TokenStreamIter<'_>","TokenStreamIter"));
+
+  const it=t.findIndex((s,i)=>s==="TokenStreamIter"&&t[i-1]==="struct");
+  const tupleIter=t.slice(it-2,top(t,";",it)+1),inherent=item(t,"impl","TokenStreamIter");
+  const iterImpl=groups(t,"impl","Iterator").filter(x=>x.head.includes("TokenStreamIter"));
+  ensure(tupleIter.join("")==="pubstructTokenStreamIter<'t>(std::slice::Iter<'t,TokenTree>);"&&iterImpl.length===1,tupleIter);
+  ensure(inherent.head.join("")==="impl<'t>TokenStreamIter<'t>"&&
+    iterImpl[0].head.join("")==="impl<'t>IteratorforTokenStreamIter<'t>"&&
+    iterImpl[0].body.slice(0,8).join("")==="typeItem=&'tTokenTree;",iterImpl[0].head);
+  source.push(tupleIter.join(" "),inherent.tokens.join(" "),iterImpl[0].tokens.join(" "));
+  const lines=["export class TokenStreamIter implements std.Iterator<TokenTree> {","    constructor(readonly _0: std.slice.Iter<TokenTree>) {}"];
+  for(const [impl,signatures] of [
+    [inherent,["fnnew(stream:&'tTokenStream)->Self","pubfnpeek(&self)->Option<&'tTokenTree>"]],
+    [iterImpl[0],["fnnext(&mutself)->Option<&'tTokenTree>","fnsize_hint(&self)->(usize,Option<usize>)"]]
+  ] as const){
+    let at=impl===inherent?0:8;
+    for(const sig of signatures){
+      const method=item(impl.body,"fn",sig.match(/fn(\w+)\(/)![1]);
+      ensure(method.head.join("")===sig&&impl.body.slice(at,at+method.tokens.length).join("")===method.tokens.join(""),method.tokens);
+      const {signature,receiver,result}=methodHead(method);
+      const arg=method.body.join("");
+      const construct=!receiver&&arg==="TokenStreamIter(stream.0.as_slice().iter())";
+      ensure(construct||receiver&&arg==="self.0."+(method.head.includes("peek")?"as_slice().first()":signature),method.body);
+      const type=result.replace("Self","TokenStreamIter").replace("'t","").replace("(","[").replace(")","]");
+      const prefix=construct?"static ":method.head[0]==="pub"?"public ":"";
+      const header=signature.replace("&'t","").replace("next()","next(this: TokenStreamIter)");
+      lines.push("    "+prefix+header+(construct?"":": "+type)+" { return "+
+        (construct?"new ":"")+expression(method.body,"this")+" }");
+      at+=method.tokens.length;
+    }
+    ensure(at===impl.body.length,impl.body.slice(at));
+  }
+  out.push([...lines,"}"].join("\n"));
 
   for (const [name,methods] of [
     ["TokenTreeCursor",["new","curr","next","look_ahead","bump","bump_to_end"]],

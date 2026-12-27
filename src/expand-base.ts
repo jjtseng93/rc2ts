@@ -11,3 +11,7 @@ export {Box,Some,None,type Option,type bool} from "./compat";
 export type LocalExpnId=number;
 export type SmallVec<T extends [unknown,number]>=T[0][];
 export {Span} from "./parse-compat";
+export type {ErrorGuaranteed} from "./builtin";
+export {DUMMY_SP} from "./token-compat";
+export {PatKind} from "./expand-ast";
+export * as expand from "../output/rustc_expand/src/expand.partial";

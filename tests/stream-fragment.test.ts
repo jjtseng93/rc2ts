@@ -55,3 +55,26 @@ test("cursor lowering reads its spacing and span choices from Rust",async()=>{
   expect(ts).toContain("Token.new(token.TokenKind.Eof, DUMMY_SP), Spacing.Joint");
   expect(ts).toContain("as_open_token_kind(delim), sp.close");
 });
+
+test("borrowed token iterators preserve groups, peek and exact remaining size",async()=>{
+  const sp={lo:0,hi:1};
+  const leaf=TokenTree.token_alone(K.Bang,sp);
+  const group=TokenTree.Delimited(DelimSpan.from_single(sp),DelimSpacing.new(Spacing.Joint,Spacing.Alone),
+    Delimiter.Bracket,TokenStream.token_alone(K.Eq,sp));
+  const v=Vec.of<TokenTree>(leaf);
+  v.push(group);
+  const stream=TokenStream.new(v),it=stream.iter(),other=stream.iter();
+  expect(it.size_hint()).toEqual([2,2]);
+  expect(it.peek()).toBe(leaf);
+  expect(it.next()).toBe(leaf);
+  expect(other.next()).toBe(leaf);
+  expect(it.peek()).toBe(group);
+  expect(it.size_hint()).toEqual([1,1]);
+  expect(it.next()).toBe(group);
+  expect(it.peek()).toBeNull();
+  expect(it.next()).toBeNull();
+  expect(it.next()).toBeNull();
+  expect(it.size_hint()).toEqual([0,0]);
+  const rust=await Bun.file("compiler/rustc_ast/src/tokenstream.rs").text();
+  await expect(streamFragment(rust.replace("self.0.as_slice().first()","self.0.next()"))).rejects.toThrow();
+});

@@ -16,7 +16,7 @@ export {unwrap_diag,Diag,EarlyDiagCtxt,UnstableOptions,is_ascii_alphabetic,is_as
 export {Chars} from "./compat";
 export {Struct} from "./compat";
 export type IntoIterator<T>=Iterable<T>;
-export type AsRef<T extends OsStr>=ReturnType<T["to_owned"]>;
+export type AsRef<T extends OsStr|string>=T extends OsStr?ReturnType<T["to_owned"]>:T;
 export class OsStr {
   private constructor(private readonly text:string){}
   static new(text:string){return text;}
@@ -226,3 +226,6 @@ export {match_env,panic_env} from "./host-exec";
 export {type Result,Ok,Err} from "./compat";
 export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";
 export type Into<T> = T;
+export {trace as debug} from "./flow";
+export {FxHashSet} from "./compat";
+export {diff_paths,parent,absolute,io} from "./host-paths";
