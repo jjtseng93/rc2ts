@@ -175,7 +175,18 @@ export class BitFlags32<Name extends string> extends BitFlags<Name> {
   constructor(bits:u32){super(bits,32);}
 }
 
-export const u8 = {from(value:bool):u8{return Number(value);}};
+class CheckedU8 {
+  constructor(private readonly value:u64){}
+  unwrap():u8{
+    const n=Number(u64.check(this.value));
+    if(n>255)throw RangeError("u8 conversion failed");
+    return n;
+  }
+}
+export const u8 = {
+  from(value:bool):u8{return Number(value);},
+  try_from(value:u64){return new CheckedU8(value);},
+};
 export type u16 = number;
 export type usize = number;
 class CheckedUsize {
@@ -985,3 +996,31 @@ export function panic_debug(pattern:string,...args:string[]):never {
 }
 export {SymbolIndexMap, type Iterator} from "./symbol-index";
 export {type Send,AssertUnwindSafe,Drop,forward,named,thread,unwind} from "./unwind";
+
+// Preserve the resolved discriminant and names of the supplied fields.
+// Nested external values use their host data fields, which may differ
+// from manually implemented Rust Debug text for those opaque inputs.
+export function debugUnit(labels:Readonly<Record<number,string>>,tag:number){
+  return String(new Map(Object.entries(labels)).get(String(tag)));
+}
+function payloadField(value:unknown){
+  if(!value||typeof value!=="object")return String(value);
+  try{return JSON.stringify(value);}
+  catch{
+    // Common wrappers store a bigint. Read their own fields rather than
+    // losing precision or invoking arbitrary Debug implementations.
+    const fields:string[]=[];
+    for(const entry of Object.entries(value)){
+      const k=String(entry[0]),v=entry[1];
+      if(typeof v!=="function")fields.push(k+": "+debugValue(v));
+    }
+    return "{ "+fields.join(", ")+" }";
+  }
+}
+export function debugPayload(labels:Readonly<Record<number,string>>,value:{tag:number}){
+  const fields:string[]=[];
+  for(const [k,x] of Object.entries(value)){
+    if(k!=="tag"&&typeof x!=="function")fields.push(k+": "+payloadField(x));
+  }
+  return debugUnit(labels,value.tag)+" { "+fields.join(", ")+" }";
+}

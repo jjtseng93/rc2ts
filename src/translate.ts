@@ -1,6 +1,7 @@
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
 import {unsizedProgram} from "./host-unsize";
+import {scriptProgram} from "./script-program";
 import {wordProgram} from "./host-word-program";
 import {ProgramRuntime} from "./program-args";
 import {Groups} from "./source-groups";
@@ -63,6 +64,15 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
       const guards=guardProgram(configured.tokens,resolveUse.recordIndex().scope);
       if(guards)return guards;
     }
+  }
+  if(resolveUse?.recordIndex&&tokens.includes("std")&&tokens.includes("?")&&
+     (resolveUse.binaryRoot&&tokens.includes("OpenOptions")||
+       resolveUse.cfg?.has("unix")&&tokens.includes("Command")&&tokens.includes("from_utf8"))){
+    const cfg=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
+    if(!cfg.inactive)try{
+      const script=scriptProgram(cfg.tokens,resolveUse.recordIndex().scope,!!resolveUse.binaryRoot);
+      if(script)return script;
+    }catch(e){if(!(e instanceof SyntaxError))throw e;}
   }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("main")&&!tokens.includes("use")&&
      tokens.includes("dyn")&&tokens.some((t,i)=>t==="?"&&tokens[i+1]==="Sized")){

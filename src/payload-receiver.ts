@@ -119,17 +119,22 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
   const target=depth?key+"$"+depth:c.plan.fn.body!.includes(key)||c.locals.has(key)?"$value":key;
   // Check the original discriminant when binding named fields.
   // Destructuring it separately loses native Bun's object refinement.
-  const direct=table&&!positional&&(c.loops>0||arms.some(({pattern})=>pattern.some((t,i)=>
+  const nested=arms.some(({expr,pattern})=>expr[0]==="match"&&pattern.some((t,k)=>t==="("&&pattern[k+1]===expr[1]));
+  const direct=table&&!positional&&(c.loops>0||nested||arms.some(({pattern})=>pattern.some((t,i)=>
     t==="ref"&&pattern[i+1]==="mut"||pattern[i-1]==="{"&&identifierToken(t)&&pattern[i+1]===",")));
   const field=binding&&c.graph.payloads.keyed.has(id(binding))?binding.name:"tag";
   const tag=direct?target+"."+field:depth?"tag$"+depth:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
-  const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag,positional):undefined;
+  // For positional subpatterns, read the tag and first slot together.
+  // The tag guard precedes every comparison of the selected payload.
+  const first=positional&&arms.some(({pattern})=>pattern.some((t,i)=>t==="("&&pattern[i+2]==="::"))?
+    tag+"$field":undefined;
+  const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag,positional,first):undefined;
   const init=name==="u64"?"BigInt("+value.text+")":value.text;
   const lines=["const "+target+" = "+init+";"];
   if(positional&&binding){
     const type=c.graph.text(c.graph.caller,value.type);
     lines[0]="const "+target+": "+type+" = "+init+";";
-    lines.push("const "+tag+" = "+target+"[0];");
+    lines.push(first?"const ["+tag+", "+first+"] = "+target+";":"const "+tag+" = "+target+"[0];");
   }else if(choices&&!direct)lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
   let remaining=true,cursor=open+1;
   const comments=(a:number,b:number)=>{
@@ -196,7 +201,7 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
       const rest=body[1]==="\n"?body.slice(1):"\n    "+body.slice(1,-1).trim()+"\n}";
       // On a loop back edge, keep the tag test on the original object.
       // A destructured field then retains that refinement in Bun AOT.
-      const binding=c.loops&&direct&&local.from.startsWith(target+".")?
+      const binding=(c.loops||nested)&&direct&&local.from.startsWith(target+".")?
         "{ "+local.from.slice(target.length+1)+": "+local.name+" } = "+target:
         local.name+" = "+local.from;
       body="{\n    const "+binding+";"+rest;

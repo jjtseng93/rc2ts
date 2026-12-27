@@ -1647,3 +1647,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 重建串流和巨集展開介面
 
 修改相關轉譯規則後依序執行 `bun src/stream-fragment.ts && bun src/ast-fragment.ts && bun src/expand-fragment.ts && bun src/base-fragment.ts`，再重建整樹。以 `bun test ./tests/{stream-fragment,result-fragment,expansion-match,path-vectors}.test.ts --timeout 300000` 驗證共用游標、展開結果、巨集輸入和實際路徑操作。
+
+### 比對索引走訪、診斷與腳本
+
+使用 `bun test ./tests/{visitor-indexed,records-passes,records-inputs,visitor-collect,script,script-commands,query-aggregate,payload-option}.test.ts --timeout 300000`。執行 `bun tests/native-audit.ts tests/{visitor-indexed,visitor-select,records-passes,payload-option}-aot.ts src/rustc.ts` 可重現複合呼叫端稽核。腳本測試需要 Git，所有操作都在暫存儲存庫內進行。

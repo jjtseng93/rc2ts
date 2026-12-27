@@ -8,7 +8,7 @@ import {id} from "./receiver-inputs";
 import {decl,equal,ty,type Type} from "./receiver-types";
 import {groupEnd} from "./rust";
 
-function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number,literal=false){
+export function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number,literal=false){
   const {path,end}=pathAt(row,at);
   const variant=path.at(-1)!,name=typeName(path.at(-2)??"");
   const scope=c.graph.ctx.scope,choice=scope.variant(path),owner=scope.find(path.slice(0,-1));
@@ -26,7 +26,7 @@ export class VariantPatterns{
   readonly partial=new Map<string,string>();
   readonly units=new Map<string,Set<string>>();
   constructor(readonly c:Calls,readonly b:RecordBinding,readonly table:Map<string,PayloadCase>,
-              readonly subject:string,readonly tag:string,readonly positional=false){}
+              readonly subject:string,readonly tag:string,readonly positional=false,readonly first?:string){}
   read(row:Row){
     const alternatives:Row=[];
     let local:Local|undefined;
@@ -43,13 +43,14 @@ export class VariantPatterns{
         if(!rest&&(args.length!==v.tuple.length||args.slice(1).some(a=>a.join("")!=="_")))
           throw SyntaxError("unexpected tuple pattern arity");
         const key=args[0][0];
-        if(this.positional&&!rest&&args[0].join("")!=="_")throw SyntaxError("expected ignored positional fields");
-        if(args[0].length>1){
+        if(this.positional&&!rest&&args[0].length===1&&key!=="_")throw SyntaxError("expected ignored positional fields");
+        if(!rest&&args[0].length>1){
           const type=valueType(this.b,v.tuple[0]),b=type.binding;
           const unit=b&&this.c.graph.factories.enums.tables.get(id(b));
           if(!b||unit?.mode!=="unit")throw SyntaxError("expected a unit enum subpattern");
           const field=this.c.graph.payloads.keyed.has(id(this.b))?variant:"data";
-          const read=this.subject+"."+field;
+          const read=this.positional?this.first:this.subject+"."+field;
+          if(!read)throw SyntaxError("missing positional input");
           const nested=args[0],tests:Row=[],seen=this.units.get(variant)??new Set<string>();
           for(let k=0;k<nested.length;){
             const arm=resolveVariant(this.c,b,nested,k);
@@ -63,7 +64,7 @@ export class VariantPatterns{
           this.units.set(variant,seen);
           complete=seen.size===unit.cases.size;
           const guards:Row=[];
-          if(v.tuple.length>1){
+          if(v.tuple.length>1&&!this.positional){
             const c=this.c;
             if(c.locals.has("tupleIs")||c.functions.has("tupleIs")||c.state?.constants.has("tupleIs"))
               throw SyntaxError("shadowed tuple matcher");

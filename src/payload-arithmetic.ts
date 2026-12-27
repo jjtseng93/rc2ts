@@ -41,15 +41,24 @@ export function wordOperation(c:Calls,row:Row,expected?:Type){
 }
 
 export function wordMethod(c:Calls,row:Row){
-  const local=c.locals.get(row[0]);
-  if(!local||local.type.name!=="u64"||local.type.binding||local.type.borrow||
-     row[1]!=="."||!["div_ceil","saturating_sub"].includes(row[2])||
-     row[3]!=="("||groupEnd(row,3)!==row.length)return;
-  const args=parts(row.slice(4,-1),true);
+  if(row[0]==="u8"&&row[1]==="::"&&row[2]==="try_from"&&row[3]==="("){
+    const end=groupEnd(row,3);
+    if(row.slice(end).join("")!==".unwrap()"||!c.graph.ctx.scope.prelude("TryFrom")||
+       !c.graph.ctx.scope.primitive("u8"))throw SyntaxError("unsupported byte conversion");
+    const value=c.expr(row.slice(4,end-1),ty("u64"));
+    c.match(value.type,ty("u64"));
+    return {type:ty("u8"),text:imported(c,"u8")+".try_from("+value.text+").unwrap()"};
+  }
+  const dot=row.findIndex((token,i)=>token==="."&&["div_ceil","saturating_sub"].includes(row[i+1])&&
+    row[i+2]==="("&&groupEnd(row,i+2)===row.length);
+  if(dot<1)return;
+  const local=dot===1?c.locals.get(row[0])??c.state?.constants.get(row[0]):c.expr(row.slice(0,dot));
+  if(!local||local.type.name!=="u64"||local.type.binding||local.type.borrow)return;
+  const args=parts(row.slice(dot+3,-1),true);
   if(args.length!==1)throw SyntaxError("expected one u64 method argument");
   const rhs=c.expr(args[0],local.type);
   c.match(rhs.type,local.type);
-  const text=imported(c,"u64")+"."+row[2]+"("+local.text+", "+rhs.text+")";
+  const text=imported(c,"u64")+"."+row[dot+1]+"("+local.text+", "+rhs.text+")";
   return {type:local.type,text,exact:true};
 }
 export function assignLocal(c:Calls,row:Row){

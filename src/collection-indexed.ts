@@ -141,6 +141,25 @@ export function checkIndexed(actual:number|readonly (number|null)[],expected:num
 export function repeat_n<T extends number>(value:T,count:number){return {value,count:usize(count)};}
 export class IndexedRows<I extends number,T extends object>{
   constructor(private rows:readonly T[],private key:Key<I>){}
+  // Check that the one-past-the-end index is representable, just like
+  // IndexSlice.iter_enumerated. Do not visit an element until collect.
+  iter_enumerated(){
+    const end=this.len(),rows=this.rows,key=this.key;
+    let cursor=0;
+    return {
+      filter_map<U extends {}>(visit:(pair:[I,T])=>U|null){
+        return {collect(){
+          const result:U[]=[];
+          while(cursor<end){
+            const i=cursor++;
+            const item=visit([key.new(i),rows[i]]);
+            if(item!==null)result.push(item);
+          }
+          return result;
+        }};
+      }
+    };
+  }
   values(){return this.rows;}
   len(){this.key.new(this.rows.length);return this.rows.length;}
   at(index:I){const items=this.rows,i=index>>>0;if(i!==index||i>=items.length)throw RangeError("bad index");return items[i];}

@@ -16,7 +16,7 @@ import {conditionalEnum,condition,type EnumRead,type BooleanRead} from "./condit
 import {contextFactory,type Factory} from "./context-factories";
 import {selector} from "./flow-selectors";
 
-export function unitImpl(scope:RecordScope,impl:Declaration){
+export function unitImpl(scope:RecordScope,impl:Declaration,allowSpan=false){
   const {row,start}=impl,g=parametersAt(row,start+1);
   if(impl.vis||!metadata(impl.attrs)||g.params.length!==1||g.params[0][0]!=="'"||g.params[0].length!==2||
       row[g.end]!=="crate"||row[g.end+1]!=="::")throw SyntaxError("unsupported generic implementation");
@@ -36,7 +36,21 @@ export function unitImpl(scope:RecordScope,impl:Declaration){
   const [run]=[...methods.values()].filter(m=>m.params.length===2&&!m.result.length);
   if(methods.size!==2||!check||!run)throw SyntaxError("expected a predicate and a mutable visitor");
   shared(check,1);
-  shared(run,2);
+  // A skipped argument must name an actual parameter. Only callers that
+  // emit the corresponding tracing span may accept this attribute.
+  let span:string|undefined;
+  if(allowSpan&&run.decl.attrs.length===1){
+    const attr=shape(run.decl.attrs[0],"@span(skip(self,@input,@body))",{
+      input:run.params[0].name,body:run.params[1].name});
+    if(attr){
+      const m=scope.macro([attr.span]);
+      if(!m||m.name!=="instrument"||m.owner.local||m.owner.id!=="tracing_attributes"||
+          scope.macro(["tracing","instrument"])?.owner!==m.owner)
+        throw SyntaxError("unverified instrument attribute");
+      span=typeName(attr.span);
+    }
+  }
+  shared(span?{...run,decl:{...run.decl,attrs:[]}}:run,2);
   const [arg,body]=run.params,vars=bind(g.params);
   const receiver=resolve(scope,arg.type,vars),data=resolve(scope,body.type,vars);
   if(!receiver.binding||receiver.borrow||!data.binding||data.borrow!=="mut"||
@@ -44,7 +58,7 @@ export function unitImpl(scope:RecordScope,impl:Declaration){
       arg.type[0]!==receiver.name||body.type[2]!==data.name||arg.name===body.name||
       check.params[0].type.slice(0,3).join("")!=="&crate::")
     throw SyntaxError("incompatible visitor parameters");
-  return {name,trait,check,run,receiver,data,life};
+  return {name,trait,check,run,receiver,data,life,span};
 }
 export type UnitImpl=ReturnType<typeof unitImpl>;
 

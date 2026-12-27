@@ -1,30 +1,14 @@
 import {groupEnd} from "./rust";
 import {matchArms,top} from "./fragment";
-import {stringToken} from "./record-code";
+import {primarySpan} from "./primary-span";
 import {typeName} from "./record-fields";
 import {shape,requireShape} from "./record-repetitions";
-import type {RecordIndex,RecordScope} from "./record-index";
+import type {RecordIndex} from "./record-index";
 import {readDirective,type Directives} from "./use";
 import {kw} from "../output/rustc_span/src/symbol.partial";
 
 function check(test:unknown,what:string):asserts test{
   if(!test)throw SyntaxError("unverified expansion "+what);
-}
-
-// A single primary span and a literal #[diag] are sufficient to inline
-// the derive's payload. Labels, interpolation and children need more code.
-function primary(scope:RecordScope,name:string){
-  const binding=scope.find(["diagnostics",name]);
-  check(binding?.name===name&&binding.owner.local&&binding.kind==="struct","diagnostic type");
-  const decl=binding.owner.source().items.get(name);
-  const attr=decl?.attrs[1];
-  check(decl&&decl.attrs.length===2&&decl.attrs[0].join("")==="derive(Diagnostic)"&&attr?.length===4&&
-    attr[0]==="diag"&&attr[1]==="("&&attr[3]===")"&&
-    shape(decl.row.slice(decl.start),"struct @id { #[primary_span] pub(crate) span: Span, }")&&
-    binding.owner.find(["Span"])?.owner===scope.find(["Span"])?.owner,"diagnostic body");
-  const text=stringToken(attr[2]);
-  check(text&&!/[{}]/.test(text),"diagnostic text");
-  return JSON.stringify(text);
 }
 
 export function expansionMatch(tokens:string[],index:(()=>RecordIndex)|undefined){
@@ -70,7 +54,7 @@ export function expansionMatch(tokens:string[],index:(()=>RecordIndex)|undefined
   check(p.set==="set_trace_macros"&&p.factory==="any_valid"&&/^(true|false)$/.test(p.default),"result");
   const locals=[p.fn,p.cx,p.sp,p.tt,p.it,p.err,p.val,"tree",...names];
   check(new Set(locals).size===locals.length&&locals.every(k=>typeName(k)===k),"bindings");
-  const text=primary(scope,p.diag);
+  const text=primarySpan(scope,["diagnostics",p.diag],scope.find(["Span"])?.owner);
   return ['import { '+names.join(", ")+' } from "@rc2ts/expand";',"",
     "export function "+p.fn+"("+p.cx+": ExtCtxt, "+p.sp+": Span, "+p.tt+": TokenStream): MacroExpanderResult {",
     "    let "+p.it+" = "+p.tt+".iter();","    let "+p.err+" = false;",

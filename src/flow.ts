@@ -156,7 +156,24 @@ export function onSpan(visit:(event:SpanEvent)=>void){
   spans.add(visit);
   return ()=>spans.delete(visit);
 }
-export function instrument<T,R>(name:string,field:string,fn:(arg:T)=>R){
+// The skip-all form still enters and exits a span. Neither arguments
+// nor the result become fields, including when the visitor throws.
+type SpanPhase="enter"|"exit";
+const transitions=new Set<(name:string,phase:SpanPhase)=>void>();
+export function onSpanTransition(listener:(name:string,phase:SpanPhase)=>void){
+  transitions.add(listener);
+  return ()=>transitions.delete(listener);
+}
+export function instrument(name:string,body:()=>void):void;
+export function instrument<T,R>(name:string,field:string,fn:(arg:T)=>R):(arg:T)=>R;
+export function instrument<T,R>(name:string,field:string|(()=>void),fn?:(arg:T)=>R){
+  if(typeof field!=="string"){
+    if(!transitions.size)return field();
+    for(const sink of transitions)sink(name,"enter");
+    try{return field();}
+    finally{for(const sink of transitions)sink(name,"exit");}
+  }
+  if(!fn)throw TypeError("missing instrumented function");
   return (arg:T)=>{
     if(!spans.size)return fn(arg);
     for(const sink of spans)sink({name,field,value:arg});

@@ -42,33 +42,41 @@ function sharedIndex(graph:Graph,a:Capture){
   requireShape(target.row.slice(target.start),"type Target=@slice<@index,@item<'@life>>;",vars);
   requireShape(deref.row.slice(deref.start),"fn deref(&self)->&@slice<@index,@item<'@life>>{&self.@data}",vars);
   const slice=binding(storage.owner,vars.slice,"struct");
-  if(!sharedVectorView(view.binding,slice)||indexOrigin(key.binding.owner,key.name)?.name!==a.origin)
+  const origin=indexOrigin(key.binding.owner,key.name);
+  if(!sharedVectorView(view.binding,slice)||!origin||a.origin&&origin.name!==a.origin)
     throw SyntaxError("unverified indexed access");
-  return entry.binding;
+  return {entry:entry.binding,index:key.binding,slice,storage};
 }
 
-export function policyGraph(ctx:RecordIndex,impl:UnitImpl,a:Capture){
+export function indexedPolicy(ctx:RecordIndex,impl:UnitImpl,a:Capture){
   // Sibling passes over this same field must agree on the shared record
   // representation, independent of translation order.
   const routes=new Map<string,ReturnType<typeof visitorLoop>>();
   const model=flowTrait(ctx,impl,(scope,item)=>{
     const route=visitorLoop(scope,item);
-    if(route.loop.field===a.field&&route.loop.borrow===a.borrow)
+    if(route.loop.field===a.field&&(!a.borrow||route.loop.borrow===a.borrow))
       routes.set(JSON.stringify([route.loop,route.source]),route);
   });
-  const [read]=model.reads;
-  if(routes.size!==1||model.reads.length!==1||read.kind!=="enum")throw SyntaxError("ambiguous visitor contract");
+  if(routes.size!==1)throw SyntaxError("ambiguous visitor contract");
   const [route]=routes.values(),root=impl.data.binding!;
+  a.borrow=route.loop.borrow;
   const graph=collectionGraph(ctx,root,route.loop,new Set([route.source]));
-  const selector=matchedOption(ctx.scope,impl,read,model.field);
-  const entry=sharedIndex(graph,a);
+  const access=sharedIndex(graph,a),{entry}=access;
   const middle=publicField(entry,a.header),header=binding(entry.owner,middle.type[0],"struct");
   const end=publicField(header,a.kind),choice=binding(header.owner,end.type[0],"enum");
   requireShape(middle.type,"@headType<'@life>",a);
   requireShape(end.type,"@choices<'@life>",a);
   const tags=variantMap(ctx,choice);
   const tagSpec=moduleSpec(choice.owner)+"/"+typeName(choice.name);
-  return {model,graph,entry,selector,read,tags,tagSpec,root};
+  return {model,graph,header,...access,tags,tagSpec,root};
+}
+export type IndexedPolicy=ReturnType<typeof indexedPolicy>;
+
+export function policyGraph(ctx:RecordIndex,impl:UnitImpl,a:Capture){
+  const policy=indexedPolicy(ctx,impl,a),{model}=policy,[read]=model.reads;
+  if(model.reads.length!==1||read.kind!=="enum"||!a.origin)throw SyntaxError("missing visitor selector");
+  const selector=matchedOption(ctx.scope,impl,read,model.field);
+  return {...policy,selector,read};
 }
 export type PolicyGraph=ReturnType<typeof policyGraph>;
 

@@ -7,6 +7,7 @@ import {contextValue,optionComparable} from "./payload-context";
 import {tupleCheck,tuplePredicate,variantBinding} from "./payload-pattern";
 import {diverging,matchValue,receiverMatch} from "./payload-receiver";
 import {vectorBinding,vectorPush} from "./payload-vectors";
+import {optionValue} from "./payload-option";
 import {assignLocal,wordMethod,wordOperation,receiverAssert} from "./payload-arithmetic";
 import {receiverValue} from "./payload-values";
 import {predicate} from "./payload-predicate";
@@ -277,10 +278,15 @@ export class Calls{
     const condition=binding?.test??this.expr(row.slice(i+1,start));
     this.match(condition.type,ty("bool"));
     let end=groupEnd(row,start);
+    const owned=[...this.locals.values()].filter(v=>v.owned&&!v.moved);
     let text="if ("+condition.text+") "+this.block(row.slice(start+1,end-1),docs,offset+start+1,tail);
     if(binding?.name)this.locals.delete(binding.name);
     if(tail&&row[end]!=="else")throw SyntaxError("missing returning else");
     if(row[end]==="else"){
+      // Both arms see the same available values. A move on either path
+      // invalidates a later use after the join.
+      const consumed=owned.filter(v=>v.moved);
+      for(const v of consumed)v.moved=false;
       comments.push(...docs.get(end+offset)??[]);
       if(row[end+1]==="if"){
         const next=this.branch(row,end+1,docs,offset,tail);
@@ -294,6 +300,7 @@ export class Calls{
         text+=" else "+this.block(row.slice(end+2,close-1),docs,offset+end+2,tail);
         end=close;
       }
+      for(const v of consumed)v.moved=true;
     }
     if(binding?.init){
       text=binding.init+"\n"+text;
@@ -368,6 +375,15 @@ export class Calls{
       }else{
         const end=statementEnd(row,i);
         if(end<0){
+          if(!tail&&row[i]==="*"&&row[i+2]==="+"&&row[i+3]==="="){
+            emit(i,row.length);
+            result.push(writeScalar(this,row.slice(i)));
+            break;
+          }
+          const diagnostic=diverging(this,row.slice(i));
+          if(diagnostic){
+            emit(i,row.length);result.push(diagnostic+";");tail=false;break;
+          }
           const expected=tail?this.plan.result:ty("()");
           const value=this.expr(row.slice(i),expected);
           this.match(value.type,expected);
@@ -390,10 +406,13 @@ export class Calls{
             continue;
           }
           const vector=mutable?vectorBinding(this,row,name,at+2,end):undefined;
-          const value:Value=vector??this.expr(row.slice(at+2,end));
+          const optional=optionValue(this,row.slice(at+2,end),name);
+          if(optional)result.push(optional.init);
+          const value:Value=vector??optional??this.expr(row.slice(at+2,end));
           const type=value.provider?value.type:plain(value.type);
           const model=type.binding&&this.graph.factories.models.get(id(type.binding));
-          const owned=!!(mutable&&model&&!value.type.borrow&&row[at+3]==="::"&&model.constructors.has(row[at+4]));
+          const owned=!!(model&&!value.type.borrow&&(mutable&&row[at+3]==="::"&&model.constructors.has(row[at+4])||
+            row[at+3]==="("&&this.functions.has(row[at+2])));
           if(mutable&&!vector&&!owned&&(type.binding||!["bool","u64"].includes(type.name)))
             throw SyntaxError("unsupported mutable binding "+name);
           if(!vector&&!owned&&!value.provider&&(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[at+3]!==".")))

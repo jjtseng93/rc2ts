@@ -1,3 +1,4 @@
+export {primary_span} from "./host-diagnostics";
 import {text} from "./host-text";
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";
@@ -38,7 +39,17 @@ export class Location<Region extends string="static">{
   line(){return this.row;}
   column(){return this.col;}
 }
+class Extension{
+  readonly #text:string|null;
+  constructor(text:string|null){this.#text=text;}
+  is_some_and(predicate:(text:string)=>boolean){return this.#text!==null&&predicate(this.#text);}
+}
 export const Path={
+  extension(path:string){
+    while(path.endsWith("/")||path.endsWith("/."))path=path.slice(0,path.endsWith("/")?-1:-2);
+    const start=path.lastIndexOf("/")+1,dot=path.lastIndexOf(".");
+    return new Extension(dot<=start||path.slice(start)===".."?null:path.slice(dot+1));
+  },
   new(path:string){return path;},
   to_owned(path:string){return path;},
 };
@@ -125,6 +136,10 @@ class TextResult {
 }
 const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 export const String={
+  from_utf8_lossy(bytes:Uint8Array){
+    const lossy=new TextDecoder("utf-8",{ignoreBOM:true});
+    return TextDecoder.prototype.decode.call(lossy,bytes);
+  },
   from_utf8(bytes:Uint8Array){
     try{return new TextResult(TextDecoder.prototype.decode.call(decoder,bytes));}
     catch(error){return new TextResult(undefined,error);}
@@ -134,6 +149,10 @@ export const String={
 export const Stdio={inherit(){return "inherit" as const;}};
 type Output={stdout:Uint8Array;stderr:Uint8Array;status:number|null};
 class OutputResult {
+  map_err(map:(error:string)=>string):{ok:true;output:Output}|{ok:false;error:string}{
+    if(!this.value)return {ok:false,error:map(globalThis.String(this.error))};
+    return {ok:true,output:this.value};
+  }
   constructor(private readonly value:Output|undefined,private readonly error?:unknown){}
   unwrap(){
     if(!this.value)throw Error("called Result::unwrap() on an Err value",{cause:this.error});
@@ -222,6 +241,7 @@ export function and_then<T,U>(value:T|null,next:(value:T)=>U|null):U|null{
 }
 export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmetic";
 export {fs,RowVec,pair,eprintln} from "./host-lines";
+export {Script} from "./host-script";
 export {match_env,panic_env} from "./host-exec";
 export {type Result,Ok,Err} from "./compat";
 export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";

@@ -1,5 +1,6 @@
 // Match the original pair/quad representation. Group contents never count
 // as a single keyword, even if their inner stream has exactly one token.
+import {primary_span} from "./host-diagnostics";
 import {Pair} from "./stream";
 import type {TokenTree as Tree} from "../output/rustc_ast/src/tokenstream.partial";
 import type {Span} from "./token-compat";
@@ -13,6 +14,4 @@ export const TokenTree={
     return tree instanceof Pair?{token:tree.first,spacing:tree.second}:null;
   },
 };
-export const diagnostics={
-  primary_span(span:Span,message:string){return {span,message};},
-};
+export const diagnostics={primary_span};

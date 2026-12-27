@@ -1,3 +1,4 @@
+export function primary_span<S>(span:S,message:string){return {span,message};}
 // A structured fatal diagnostic can be inspected and cancelled by the
 // caller before anything reaches its output stream.
 export class Diag{

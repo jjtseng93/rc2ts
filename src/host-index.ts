@@ -3,6 +3,11 @@
 // The translator admits only plain numeric IDs and Copy + Eq records whose
 // entire representation consists of those IDs. No custom Hash/Eq impls.
 export class FxIndexMap<K extends number|object,V>{
+  static default<K extends number|object,V>(){return new FxIndexMap<K,V>();}
+  entry(key:K){
+    const encoded=this.encode(key);
+    return new Entry(this.table,encoded.text,encoded.key);
+  }
   private readonly table=new Map<string,[K,V]>();
   private encode(key:K){
     if(typeof key==="number"&&Number.isSafeInteger(key))return {text:String(key),key};
@@ -33,6 +38,18 @@ export class FxIndexMap<K extends number|object,V>{
     const pair=this.table.get(this.encode(key).text);
     return pair?pair[1]:null;
   }
+  *values(){for(const pair of this.table.values())yield pair[1];}
   iter():IterableIterator<readonly [K,V]>{return this.table.values();}
   [Symbol.iterator](){return this.iter();}
+}
+
+class Entry<K extends number|object,V>{
+  constructor(private readonly table:Map<string,[K,V]>,private readonly code:string,private readonly key:K){}
+  or_insert_with(make:()=>V):V{
+    const pair=this.table.get(this.code);
+    if(pair)return pair[1];
+    const value=make();
+    this.table.set(this.code,[typeof this.key==="number"?this.key:Object.freeze(this.key),value]);
+    return value;
+  }
 }

@@ -16,9 +16,11 @@ const files=["remove_place_mention","remove_storage_markers"].map(s=>join(root,"
 // Resolve a real macro_export through a tiny local crate. The production
 // audit uses the pinned registry sources. Unit tests don't access a cache.
 async function fixture(dir:string,level="TRACE"){
-  const dep=join(dir,"tracing-0.1.0"),hash=join(dir,"hash");
-  await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="tracing"\nversion="0.1.0"\nedition="2021"\n');
-  await Bun.write(join(dep,"src/lib.rs"),'mod macros;');
+  const dep=join(dir,"tracing-0.1.0"),hash=join(dir,"hash"),attr=join(dir,"tracing-attributes");
+  await Bun.write(join(attr,"Cargo.toml"),'[package]\nname="tracing-attributes"\nversion="0.1.0"\nedition="2021"\n[lib]\nproc-macro=true\n');
+  await Bun.write(join(attr,"src/lib.rs"),'#[proc_macro_attribute] pub fn instrument(_opts: TokenStream, item: TokenStream) -> TokenStream { item }');
+  await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="tracing"\nversion="0.1.0"\nedition="2021"\n[dependencies]\ntracing-attributes="0.1"\n');
+  await Bun.write(join(dep,"src/lib.rs"),'mod macros; pub use tracing_attributes::instrument;');
   await Bun.write(join(dep,"src/macros.rs"),`
 #[macro_export]
 macro_rules! trace {
@@ -27,7 +29,7 @@ macro_rules! trace {
 }`);
   await Bun.write(join(hash,"Cargo.toml"),'[package]\nname="rustc-hash"\nversion="2.1.4"\nedition="2021"\n');
   await Bun.write(join(hash,"src/lib.rs"),"pub type FxHashMap<K,V> = std::collections::HashMap<K,V,FxBuildHasher>; pub struct FxBuildHasher;");
-  const out=join(dir,"out"),index=moduleIndex(root,out,undefined,undefined,undefined,[dep,hash]);
+  const out=join(dir,"out"),index=moduleIndex(root,out,undefined,undefined,undefined,[dep,hash,attr]);
   function caller(file:string){
     const entry=index.target(file),resolver=index.resolver(file,entry,()=>undefined,true);
     const ctx=resolver.recordIndex!(),impl=unitImpl(ctx.scope,ctx.scope.source().implementations[0]);
@@ -257,3 +259,43 @@ test("three passes share CFG storage, debug data, option guards and projection v
   try{comparePasses(dir,join(import.meta.dir,"visitor-select-aot.ts"));}
   finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
+
+test("indexed passes resolve inline successor aliases and require a translated analysis",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-index-pass-"));
+  try{
+    const {out,index}=await fixture(dir);
+    const file=join(root,"rustc_mir_transform/src/ctfe_limit.rs"),source=read(file);
+    const dep=join(root,"rustc_data_structures/src/graph/dominators/mod.rs");
+    const target=index.target(file);
+    const output=(f:string)=>read(join(import.meta.dir,"../output",relative(out,index.target(f))));
+    const render=(rs:string,linked=true)=>translate(rs,target,
+      index.resolver(file,target,p=>linked&&p===dep?output(dep):undefined,true));
+    expect(()=>render(source,false)).toThrow();
+    const ts=render(source);
+    expect(output(file)).toEndWith(ts);
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+    expect(ts).toContain(".iter_enumerated().filter_map(([node, node_data])");
+    expect(ts).toContain("node_data.terminator.successors().any(succ => doms.dominates(succ, node))");
+    expect(ts).toContain("index >= basic_blocks.length");
+    const renamed=render(source.replaceAll("CtfeLimit","InsertCounter").replaceAll("has_back_edge","needs_counter")
+      .replaceAll("node_data","entry").replaceAll("doms","analysis").replaceAll("index","ordinal"));
+    expect(renamed).toContain("needs_counter(analysis, node, entry)");
+    expect(renamed).toContain("analysis.dominates(succ, node)");
+    expect(renamed).toContain("basic_blocks[ordinal >>> 0]");
+    for(const [before,after] of [
+      ["skip(self, _tcx, body)","skip(self, body, _tcx_typo)"],
+      [".dominators()",".predecessors()"],[".iter_enumerated()",".iter_enumerated_mut()"],
+      ["|(node, node_data)|","|(node, node)|"],["Some(node)","Some(node_data)"],
+      ["TerminatorKind::Call { .. }","TerminatorKind::Missing { .. }"],
+      ["StatementKind::ConstEvalCounter","StatementKind::StorageLive"],
+      ["Statement::new(source_info","Statement::new(bbdata"],
+      ["&mut basic_blocks[index]","&mut basic_blocks[indices]"],
+      ["bbdata.terminator.source_info","bbdata.terminator.unknown"],
+      ["successors().any","successors().all"],["dominates(succ, node)","dominates(succ, node_data)"],
+      ["&Dominators<BasicBlock>","&Dominators<usize>"],
+    ]){
+      expect(source).toContain(before);
+      expect(()=>render(source.replace(before,after)),after).toThrow();
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120000);

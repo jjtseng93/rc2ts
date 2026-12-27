@@ -1,3 +1,4 @@
+import {queryAggregate} from "./query-aggregate";
 import {pathVectors} from "./path-vectors";
 import {expansionMatch} from "./expansion-match";
 import {byteDispatch} from "./byte-dispatch";
@@ -27,6 +28,7 @@ import {diagnosticMethods} from "./diagnostic-methods";
 import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
+import {indexedVisitor} from "./visitor-indexed";
 import {selectingVisitor} from "./visitor-select";
 import {receiverModule} from "./receiver-module";
 import {mappingModule} from "./trait-mapping";
@@ -278,6 +280,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     }
     const collecting=collectingVisitor(tokens,resolveUse.recordIndex);
     if(collecting)return collecting;
+    const indexVisitor=indexedVisitor(tokens,resolveUse.recordIndex);
+    if(indexVisitor)return indexVisitor;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);
     if(selected)return selected;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
@@ -298,6 +302,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(host)return host;
     const formatted=formattedEnum(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(formatted)return formatted;
+    const aggregate=queryAggregate(tokens,resolveUse.recordIndex);
+    if(aggregate)return aggregate;
     const expansion=expansionMatch(tokens,resolveUse.recordIndex);
     if(expansion)return expansion;
     const lint=lintPass(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath,resolveUse);

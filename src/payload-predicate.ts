@@ -6,7 +6,7 @@ import {matchRows} from "./record-repetitions";
 import {indent,stringToken} from "./record-code";
 import {groupEnd} from "./rust";
 import {id} from "./receiver-inputs";
-import {method,ty} from "./receiver-types";
+import {decl,method,ty} from "./receiver-types";
 import type {Calls} from "./receiver-calls";
 import {receiverMatch} from "./payload-receiver";
 
@@ -35,11 +35,12 @@ export function predicate(c:Calls,name:string,row:Row,docs:Map<number,Row>,offse
 // the macro expansion, its callee and the default formatter panic path.
 export function diagnostic(c:Calls,row:Row){
   const [name,bang,open,literal]=row;
-  if(bang!=="!"||open!=="("||row.length!==5||row[4]!==")")return;
+  if(bang!=="!"||open!=="("||row.length<5||groupEnd(row,2)!==row.length)return;
   const caller=c.graph.caller,scope=c.graph.ctx.scope,b=scope.find([name]);
-  const text=stringToken(literal);
-  if(!b||b.kind!=="macro"||text===undefined||/[{}]/.test(text)||c.locals.has(name)||c.functions.has(name))return;
-  const macro=scope.macro([name]),expanded=scope.expand([name],[literal]);
+  const actual=row.slice(3,-1);
+  let text=stringToken(literal);
+  if(!b||b.kind!=="macro"||text===undefined||c.locals.has(name)||c.functions.has(name))return;
+  const macro=scope.macro([name]),expanded=scope.expand([name],actual);
   if(!macro||macro.owner!==b.owner||macro.name!==b.name||!expanded)return;
   const owner=macro.owner,root=owner.id.split("::"),path=pathAt(expanded,2);
   const call=path.path.at(-1)!,fn=owner.source().items.get(call);
@@ -47,7 +48,7 @@ export function diagnostic(c:Calls,row:Row){
      path.path.slice(0,-1).join("::")!==root.slice(1).join("::")||!fn||fn.vis!=="pub")return;
   const args=parts(expanded.slice(path.end+1,-1),true);
   if(expanded[path.end]!=="("||groupEnd(expanded,path.end)!==expanded.length||args.length!==3||
-     args[0].join("")!=="None"||args[1].join("")!=="std::format_args!("+literal+")"||
+     args[0].join("")!=="None"||args[1].join("")!=="std::format_args!("+actual.join("")+")"||
      args[2].join("")!=="Location::caller()"||!owner.prelude("None")||
      !/^(?:std|core)::panic::(?:location::)?Location$/.test(owner.find(["Location"])?.external??""))return;
   const sig=method(fn),body=sig?.body;
@@ -62,8 +63,27 @@ export function diagnostic(c:Calls,row:Row){
   const fallback=init[6],defaultFn=owner.source().items.get(fallback);
   if(start<0||src[start+2]!==":"||init.join(" ")!==src[start+3]+" :: new ( & ( "+fallback+" as _ ) )"||
      !defaultFn||method(defaultFn,true)?.body?.join("")!=="false")return;
+  let debug="";
+  if(actual.length>1||/[{}]/.test(text)){
+    const match=/^([^{}]*)\{([_a-zA-Z]\w*)?:\?\}([^{}]*)$/u.exec(text);
+    if(!match||!safelyBound(actual,match[2]))return;
+    const v=c.expr(match[2]?[match[2]]:actual.slice(2)),binding=v.type.binding;
+    if(!binding||binding.kind!=="enum"||!binding.owner.local||!binding.owner.prelude("Debug")||
+       !decl(binding).attrs.some(a=>a[0]==="derive"&&parts(a.slice(2,-1)).some(p=>p.join("")==="Debug")))return;
+    const label=c.graph.text(caller,{...v.type,borrow:undefined},true);
+    const helper=c.graph.factories.enums.tables.get(id(binding))?.mode==="unit"?"debugUnit":
+      c.graph.payloads.tables.has(id(binding))&&!c.graph.payloads.keyed.has(id(binding))?"debugPayload":undefined;
+    if(!helper||c.locals.has(helper)||c.functions.has(helper)||c.state?.constants.has(helper))return;
+    caller.compat.add(helper);
+    debug=", "+helper+"("+label+", "+v.text+")";
+    text=match[1]+"{:?}"+match[3];
+  }
   caller.nativeUses.set(name,b);
   caller.compat.add(name);
   if(name!=="bug")caller.aliases.set(name,"bug");
-  return name+"("+JSON.stringify(text)+")";
+  return name+"("+JSON.stringify(text)+debug+")";
+}
+
+function safelyBound(actual:Row,capture?:string){
+  return capture?actual.length===1:actual[1]===","&&actual.length>=3;
 }

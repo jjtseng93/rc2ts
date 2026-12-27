@@ -3290,6 +3290,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             existsSync(group.dir+".rs"))return;
         return {owner:recordScope(owner),group:recordScope(group),name:group.inline[0]};
       },
+      // Resolve inline declarations only through a verified direct owner.
+      // The enclosing source is still the only file eligible for emission.
+      inlineSource(parent){
+        const owner=scope.parent;
+        if(!owner||!parent.local||recordScope(owner)!==parent||scope.file!==owner.file||scope.inline.length!==1)return;
+        const name=scope.inline[0],decl=owner.modules.find(m=>m.name===name);
+        if(!decl?.body||owner.children.get(name)!==scope||expandedModules.has(scope))return;
+        return source??=recordDeclarations(decl.body);
+      },
       source(){
         if(!view.local)throw SyntaxError("無法投影外部或行內模組 "+view.id);
         if(!source){

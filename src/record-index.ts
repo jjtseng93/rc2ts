@@ -19,6 +19,7 @@ export type RecordScope={
   parent?:()=>RecordScope|undefined;
   child:(name:string)=>RecordScope|undefined;
   children:()=>Iterable<RecordScope>;
+  inlineSource?:(parent:RecordScope)=>ReturnType<typeof recordDeclarations>|undefined;
   inlineParent:()=>{owner:RecordScope;group:RecordScope;name:string}|undefined;
   source:()=>ReturnType<typeof recordDeclarations>;
   find:(path:Row)=>RecordBinding|undefined;

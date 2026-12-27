@@ -103,12 +103,16 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
       const constant=state.constant(entry.d);
       return {entry,constant};
     }
-    const fn=method(entry.d,false,true);
+    let fn=method(entry.d,false,true);
+    if(fn?.generics.some(t=>t[1]===":")){
+      const predicates=fn.generics.filter(t=>t[1]===":");
+      fn={...fn,generics:fn.generics.map(t=>t[1]===":"?[t[0]]:t),predicates:[...predicates,...fn.predicates]};
+    }
     if(!fn||fn.receiver||!fn.body||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
        functions.has(fn.name)||classes.has(fn.name))throw SyntaxError("unsupported receiver helper");
     const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
     const plan={...signature(scope,fn,vars),vars,bounds};
-    if(plan.result.borrow||!["()","bool","Option"].includes(plan.result.name)&&fn.body[0]!=="match")
+    if(plan.result.borrow||!["()","bool","Option"].includes(plan.result.name)&&fn.body[0]!=="match"&&plan.result.binding?.kind!=="struct")
       throw SyntaxError("unsupported receiver return type "+plan.result.name);
     functions.set(fn.name,plan);
     return {entry,plan};
