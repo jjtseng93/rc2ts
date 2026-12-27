@@ -56,7 +56,7 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
 
 // A record module may contain multiple helpers. Match the complete stream
 // before translating any item or registering an import on the module graph.
-export function recordItems(input:Row,allowStatic=false,allowTrack=false){
+export function recordItems(input:Row,allowStatic=false,allowTrack=false,plainStruct=false){
   const directives:Directives={uses:[],modules:[]};
   const items:{row:Row;start:number;vis:Visibility;comments:string[];offset:number}[]=[];
   let comments:string[]=[],header:string[]=[];
@@ -65,7 +65,7 @@ export function recordItems(input:Row,allowStatic=false,allowTrack=false){
     const {attrs,end}=attributes(input,i);
     const access=visibility(input,end);
     const start=access.end;
-    if(!attrs.every(a=>input[start]==="enum"?enumAttribute(a,allowStatic):metadataAttribute(a)||
+    if(!attrs.every(a=>input[start]==="enum"||plainStruct&&input[start]==="struct"?enumAttribute(a,allowStatic):metadataAttribute(a)||
       allowTrack&&input[start]==="fn"&&a.length===1&&a[0]==="track_caller"))return;
     for(const attr of attrs)comments.push(attributeComment(["#","[",...attr,"]"]));
     if(input[start]==="use"&&!access.scope){

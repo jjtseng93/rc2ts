@@ -35,7 +35,7 @@ export function bind(vars:Locals,id:string,kind:string,mutable=false){
 }
 
 const levels=[["||"],["&&"],["==","!=",">","<",">=","<="],["+","-"],["*","/"]];
-function opAt(row:Row){
+export function opAt(row:Row){
   for(const level of levels){
     let found=-1;
     for(let i=0;i<row.length;i++){

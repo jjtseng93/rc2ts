@@ -23,32 +23,10 @@ import {mappedMatch,optionBind} from "./trait-option";
 import {importedStatic} from "./trait-static";
 import {methodStatements,type Context} from "./trait-control";
 
-export function traitMethod(v:Values,plan:Implementation,key:string){
-  const scope=v.ctx.scope,owner=plan.trait.binding.owner;
-  const fn=method(declaration(plan.methods.get(key)!)),formal=method(declaration(plan.trait.methods.get(key)!));
-  if(!fn?.body||!formal||formal.body?.length||fn.params.length!==formal.params.length||
-     [fn,formal].some(f=>f.receiver||f.predicates.length||f.generics.length||f.decl.vis||f.decl.row[f.decl.start]!=="fn"))
-    throw SyntaxError("unsupported associated method "+key);
-  const unit=!fn.result.length&&!formal.result.length;
-  const vars=parameters([]),locals=new Map<string,Type>(),aliases=new Map<string,string>();
-  const args=fn.params.map((p,i)=>{
-    const name=typeName(p.name),t=inputType(scope,p.type,vars);
-    const declared=inputType(owner,formal.params[i].type,vars);
-    if(locals.has(name)||!t.binding||!t.borrow&&(!unit||!copied(t))||t.args.some(a=>a.name!=="$_")||!equal(t,declared))
-      throw SyntaxError("incompatible method parameter "+name);
-    locals.set(name,t);
-    return name+": "+v.use(t.binding);
-  });
-  const iter=shape(fn.result,"impl IntoIterator<Item = Self::@item>");
-  const item=iter&&plan.types.get(iter.item);
-  if(iter&&(!item||!scope.prelude("IntoIterator")||fn.result.join(" ")!==formal.result.join(" ")))throw SyntaxError("invalid iterable");
-  const element=item&&inputType(scope,item,vars);
-  const result=element?ty("Option",[element]):unit?ty("()"):inputType(scope,fn.result,vars);
-  if(!unit&&!element&&(result.name!=="Option"||result.binding||result.borrow||!equal(result,inputType(owner,formal.result,vars))||
-     result.args[0]?.binding?.kind!=="enum"||result.args[0].borrow||result.args[0].args.length))
-    throw SyntaxError("expected optional enum result");
-  const output=result.args[0],target=unit?"":v.use(output.binding!,!element);
-  const cells=new Set<string>();
+type State={fields:Map<string,Type>;mutable:boolean};
+export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<string,string>,cells:Set<string>,state?:State){
+  const vars=parameters([]),scope=v.ctx.scope;
+  const ctx:Context={v,locals,aliases,cells,value,builtin,unit:!!state?.mutable};
   function local(name:string):Value{
     const type=locals.get(name);
     if(!type)throw SyntaxError("unresolved value "+name);
@@ -135,6 +113,11 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     }
     const name=memberName(row[i+1]),text=base.text+"."+name;
     if(row.length===i+2){
+      if(state&&base.type.name==="$state"){
+        const item=state.fields.get(name);
+        if(!item)throw SyntaxError("unknown state member "+name);
+        return {text,type:item};
+      }
       const field=readField(scope,base.type,name,vars);
       v.inputs.field(field);
       return {text,type:field.actual};
@@ -147,6 +130,12 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
        actual[1].length&&scope.find(actual[1].filter(t=>t!=="::"))?.kind==="struct")
       return diagnosticCall(ctx,base,name,actual);
     const inputs=actual.map(value);
+    if(state&&!b&&base.type.name==="ThinVec"&&base.type.args.length===1){
+      if(!inputs.length&&name==="is_empty")return {text:text+"()",type:ty("bool")};
+      if(state.mutable&&name==="push"&&inputs.length===1&&equal(inputs[0].type,base.type.args[0]))
+        return {text:text+"("+inputs[0].text+")",type:ty("()")};
+      throw SyntaxError("unsupported vector operation "+name);
+    }
     if(base.type.name==="str"&&!base.type.binding&&base.type.borrow==="shared"&&!inputs.length&&
        (name==="trim"||name==="is_empty")){
       if(locals.has("str")||v.imports.has("str")||!scope.primitive("str"))
@@ -179,6 +168,39 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     v.inputs.operation(op,true);
     return {text:text+"("+inputs.map(x=>x.text).join(", ")+")",type:op.result};
   }
+  return ctx;
+}
+
+export function traitMethod(v:Values,plan:Implementation,key:string,state?:State){
+  const scope=v.ctx.scope,owner=plan.trait.binding.owner;
+  const fn=method(declaration(plan.methods.get(key)!)),formal=method(declaration(plan.trait.methods.get(key)!));
+  if(!fn?.body||!formal||formal.body?.length||fn.params.length!==formal.params.length||
+     [fn,formal].some(f=>f.receiver!==(state?"value":undefined)||f.predicates.length||f.generics.length||f.decl.vis||f.decl.row[f.decl.start]!=="fn"))
+    throw SyntaxError("unsupported associated method "+key);
+  const unit=!fn.result.length&&!formal.result.length;
+  const vars=parameters([]),locals=new Map<string,Type>(),aliases=new Map<string,string>();
+  if(state){locals.set("self",ty("$state"));aliases.set("self","this");}
+  const args=fn.params.map((p,i)=>{
+    const name=typeName(p.name),t=inputType(scope,p.type,vars);
+    const declared=inputType(owner,formal.params[i].type,vars);
+    if(locals.has(name)||!t.binding||!t.borrow&&(!unit||!copied(t))||t.args.some(a=>a.name!=="$_")||!equal(t,declared))
+      throw SyntaxError("incompatible method parameter "+name);
+    locals.set(name,t);
+    return name+": "+v.use(t.binding);
+  });
+  const iter=shape(fn.result,"impl IntoIterator<Item = Self::@item>");
+  const item=iter&&plan.types.get(iter.item);
+  if(iter&&(!item||!scope.prelude("IntoIterator")||fn.result.join(" ")!==formal.result.join(" ")))throw SyntaxError("invalid iterable");
+  const element=item&&inputType(scope,item,vars);
+  const result=element?ty("Option",[element]):unit?ty("()"):inputType(scope,fn.result,vars);
+  if(!unit&&!element&&(result.name!=="Option"||result.binding||result.borrow||!equal(result,inputType(owner,formal.result,vars))||
+     result.args[0]?.binding?.kind!=="enum"||result.args[0].borrow||result.args[0].args.length))
+    throw SyntaxError("expected optional enum result");
+  const output=result.args[0],target=unit?"":v.use(output.binding!,!element);
+  const cells=new Set<string>();
+  const ctx=expressionContext(v,locals,aliases,cells,state);
+  ctx.iterable=!!element;
+  const {builtin,value}=ctx;
   function tail(row:Row):string{
     if(row.length===1&&row[0]==="None"){builtin(row[0]);return "null";}
     if(row[0]!=="Some"||row[1]!=="("||groupEnd(row,1)!==row.length)
@@ -227,7 +249,6 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     return ctor+"("+args.map(checked).join(", ")+")";
   }
   const body=fn.body,lines:string[]=[];
-  const ctx:Context={v,locals,aliases,cells,value,builtin,iterable:!!element};
   const i=methodStatements(ctx,body,lines);
   for(const vector of ctx.vectors?.values()??[])if(!vector.lines[vector.at])throw SyntaxError("unknown vector element");
   if(unit){

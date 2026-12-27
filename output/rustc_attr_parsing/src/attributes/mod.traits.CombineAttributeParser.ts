@@ -4,9 +4,21 @@ import { AttributeStability } from "rustc_feature::AttributeStability";
 import { Edition } from "rustc_span::edition::Edition";
 import { Span, Symbol } from "types/rustc_span";
 import { ThinVec } from "@rc2ts/collections";
-import type { AcceptContext, FinalizeCheckContext, ArgParser, Option } from "./@mod";
+import type { AcceptContext, FinalizeCheckContext, FinalizeCheckFn, FinalizeContext, ArgParser, Option } from "./mod.callbacks";
 import { AllowedTargets } from "rustc_attr_parsing::target_checking::AllowedTargets";
 import { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+
+export type AcceptFn<T, C> = (self: T, cx: C, args: ArgParser) => void;
+
+export type AcceptMapping<T, C> = readonly (readonly [readonly Symbol[], AttributeTemplate, AttributeStability, AcceptFn<T, C>])[];
+
+export abstract class AttributeParser<C extends AcceptContext> {
+    abstract readonly ATTRIBUTES: AcceptMapping<this, C>;
+    abstract readonly ALLOWED_TARGETS: AllowedTargets;
+    readonly SAFETY: AttributeSafety = "Normal";
+    abstract finalize(cx: FinalizeContext): Option<AttributeKind>;
+    deferred_finalize_check(): Option<[FinalizeCheckFn, Span]> { return null; }
+}
 
 export abstract class SingleAttributeParser {
     abstract readonly PATH: readonly Symbol[];

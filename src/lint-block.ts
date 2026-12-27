@@ -14,7 +14,19 @@ import type {Use} from "./use";
 function check(condition:unknown,message:string):asserts condition{
   if(!condition)throw SyntaxError("unverified statement run "+message);
 }
-type Handler={key:string;name:string;fn:string;trait:string;params:Capture;docs:Row;notes:Row;def:string;body:Row};
+export type Handler={key:string;name:string;fn:string;trait:string;params:Capture;docs:Row;notes:Row;def:string;body:Row};
+export function passBindings(index:RecordIndex,owner:RecordScope,lint:string,compat:string){
+  const text=(code:string)=>JSON.stringify(code);
+  return index.provide(owner,"declare_lint",[
+    'import { Lint, Level } from '+text(lint)+';',
+    'import { declare_lint_pass as Base } from '+text(compat)+';',
+    'export { Level };',
+    'export function declare_lint(name: string, level: Level, desc: string, opts?: Partial<Lint>) { return new Lint(name, level, desc, opts); }',
+    'export function declare_lint_pass(name: string, lints: Lint[]) {',
+    '    return class extends Base<Lint> { constructor() { super(name, lints); } };',
+    '}',''
+  ].join("\n"));
+}
 export function blockLint(index:RecordIndex,compat:string,ast:RecordScope,owner:RecordScope,provider:()=>string,
   {key,name,fn,trait,params,docs,notes,def,body}:Handler,uses:Use[],helper:ReturnType<typeof helpers>[number]){
   const {scope}=index,{cx,arg,expr,context}=params,flush=helper.name;
@@ -85,15 +97,7 @@ export function blockLint(index:RecordIndex,compat:string,ast:RecordScope,owner:
     check(all.every(t=>typeName(t)===t)&&new Set(all).size===all.length,"name collision");
   }
   const lint=provider();
-  const defs=index.provide(owner,declaration,[
-    'import { Lint, Level } from '+text(lint)+';',
-    'import { declare_lint_pass as Base } from '+text(compat)+';',
-    'export { Level };',
-    'export function declare_lint(name: string, level: Level, desc: string, opts?: Partial<Lint>) { return new Lint(name, level, desc, opts); }',
-    'export function declare_lint_pass(name: string, lints: Lint[]) {',
-    '    return class extends Base<Lint> { constructor() { super(name, lints); } };',
-    '}',''
-  ].join("\n"));
+  const defs=passBindings(index,owner,lint,compat);
   const block=index.provide(ast,"Block",[
     variantTags(ast,"StmtKind"),
     "export interface Span { readonly _0: bigint; to(end: Span): Span; from_expansion(): boolean }",

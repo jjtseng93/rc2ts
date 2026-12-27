@@ -80,6 +80,9 @@
       "@rc2ts/host": [
         "./../src/host-api.ts"
       ],
+      "@rc2ts/linked": [
+        "./../src/linked.ts"
+      ],
       "@rc2ts/radix": [
         "./../src/std-radix.ts"
       ],
@@ -341,6 +344,21 @@
       "rustc_ast::util::case::Case": [
         "./rustc_ast/src/util/case.ts"
       ],
+      "rustc_ast::util::comments": [
+        "./rustc_ast/src/util/comments.ts"
+      ],
+      "rustc_ast::util::comments::beautify_doc_string": [
+        "./rustc_ast/src/util/comments.ts"
+      ],
+      "rustc_ast::util::comments::Comment": [
+        "./rustc_ast/src/util/comments.ts"
+      ],
+      "rustc_ast::util::comments::CommentStyle": [
+        "./rustc_ast/src/util/comments.ts"
+      ],
+      "rustc_ast::util::comments::may_have_doc_links": [
+        "./rustc_ast/src/util/comments.ts"
+      ],
       "rustc_ast::util::unicode": [
         "./rustc_ast/src/util/unicode.ts"
       ],
@@ -364,6 +382,9 @@
       ],
       "rustc_ast/attr/version": [
         "./@deps/compiler/rustc_ast/attr/version.exports.d.ts"
+      ],
+      "rustc_ast/token/@units-CommentKind": [
+        "./rustc_ast/src/token.units-CommentKind.ts"
       ],
       "rustc_attr_ir::{HashIgnoredAttrId}": [
         "./rustc_attr_ir/src/attr.types.d.ts"
@@ -437,14 +458,26 @@
       "rustc_attr_parsing::context::FinalizeCheckContext": [
         "./rustc_attr_parsing/src/context.crate.types.d.ts"
       ],
+      "rustc_attr_parsing::context::FinalizeContext": [
+        "./rustc_attr_parsing/src/context.crate.types.d.ts"
+      ],
       "rustc_attr_parsing::target_checking::AllowedTargets": [
         "./rustc_attr_parsing/src/target_checking.AllowedTargets.ts"
+      ],
+      "rustc_attr_parsing/attributes/@callbacks": [
+        "./rustc_attr_parsing/src/attributes/mod.callbacks.ts"
       ],
       "rustc_attr_parsing/attributes/body/@imports": [
         "./rustc_attr_parsing/src/attributes/body.imports.ts"
       ],
       "rustc_attr_parsing/attributes/cfi_encoding/@imports": [
         "./rustc_attr_parsing/src/attributes/cfi_encoding.imports.ts"
+      ],
+      "rustc_attr_parsing/attributes/confusables/@diagnostics": [
+        "./rustc_attr_parsing/src/attributes/confusables.diagnostics.ts"
+      ],
+      "rustc_attr_parsing/attributes/confusables/@imports": [
+        "./rustc_attr_parsing/src/attributes/confusables.imports.ts"
       ],
       "rustc_attr_parsing/attributes/debugger/@imports": [
         "./rustc_attr_parsing/src/attributes/debugger.imports.ts"
@@ -653,6 +686,42 @@
       "rustc_data_structures::graph::iterate::TriColorDepthFirstSearch": [
         "./rustc_data_structures/src/graph/iterate/mod.ts"
       ],
+      "rustc_data_structures::graph::linked_graph": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::AdjacentEdges": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::DepthFirstTraversal": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::Direction": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::Edge": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::EdgeIndex": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::INCOMING": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::INVALID_EDGE_INDEX": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::LinkedGraph": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::Node": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::NodeIndex": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
+      "rustc_data_structures::graph::linked_graph::OUTGOING": [
+        "./rustc_data_structures/src/graph/linked_graph/mod.ts"
+      ],
       "rustc_data_structures::graph::vec_graph": [
         "./rustc_data_structures/src/graph/vec_graph/mod.ts"
       ],
@@ -847,6 +916,9 @@
       ],
       "rustc_hir/def": [
         "./@deps/compiler/rustc_hir/def.exports.d.ts"
+      ],
+      "rustc_hir/hir/@Closure": [
+        "./rustc_hir/src/hir.Closure.ts"
       ],
       "rustc_hir/hir/@tuple": [
         "./rustc_hir/src/hir.tuple.ts"
@@ -1337,6 +1409,9 @@
       "rustc_lint_defs/builtin": [
         "./rustc_lint_defs/src/builtin.ts"
       ],
+      "rustc_lint/async_closures/@imports": [
+        "./rustc_lint/src/async_closures.imports.ts"
+      ],
       "rustc_lint/enum_intrinsics_non_enums/@imports": [
         "./rustc_lint/src/enum_intrinsics_non_enums.imports.ts"
       ],
@@ -1567,6 +1642,9 @@
       ],
       "rustc_span/@session": [
         "./rustc_span/src/lib.session.ts"
+      ],
+      "rustc_span/@session-scope": [
+        "./rustc_span/src/lib.session-scope.ts"
       ],
       "rustc_span/analyze_source_file/@scan": [
         "./rustc_span/src/analyze_source_file.scan.ts"
@@ -1948,6 +2026,9 @@
       ],
       "type:rustc_attr_parsing::attributes::cfi_encoding::@inputs": [
         "./rustc_attr_parsing/src/attributes/@cfi_encoding.d.ts"
+      ],
+      "type:rustc_attr_parsing::attributes::confusables::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@confusables.d.ts"
       ],
       "type:rustc_attr_parsing::attributes::debugger::@inputs": [
         "./rustc_attr_parsing/src/attributes/@debugger.d.ts"
@@ -2809,6 +2890,9 @@
       "./rustc_interface/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
       ],
+      "./rustc_lint/src/async_closures.ts": [
+        "rustc_macros"
+      ],
       "./rustc_middle/src/diagnostics.ts": [
         "derive:rustc_macros"
       ],
@@ -3003,9 +3087,29 @@
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_attr_parsing/src/attributes/confusables.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "rustc_attr_parsing::context::FinalizeContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_ast::attr::version::RustcVersion",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::confusables::@inputs",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::MetaItemListParser",
+        "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_attr_parsing/src/attributes/debugger.ts": [
         "rustc_attr_parsing::context::AttributeDiagnosticContext",
         "rustc_attr_parsing::context::FinalizeCheckContext",
+        "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_ast::attr::version::RustcVersion",
@@ -3013,7 +3117,6 @@
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
-        "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::debugger::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -3206,6 +3309,7 @@
       "./rustc_attr_parsing/src/attributes/rustc_dump.ts": [
         "rustc_attr_parsing::context::AttributeDiagnosticContext",
         "rustc_attr_parsing::context::FinalizeCheckContext",
+        "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_ast::attr::version::RustcVersion",
@@ -3213,7 +3317,6 @@
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
-        "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::rustc_dump::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -3508,6 +3611,9 @@
         "type:sysroot-std::path::Path"
       ],
       "./rustc_lint_defs/src/builtin.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
+      "./rustc_lint/src/async_closures.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
@@ -4574,6 +4680,113 @@
           "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
           "name": "AttrErrorGuaranteed",
           "local": "AttrErrorGuaranteed"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/confusables.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        },
+        {
+          "module": "types/rustc_span/span_encoding",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+          "name": "MetaItemOrLitParser",
+          "local": "MetaItemOrLitParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemListParser",
+          "name": "MetaItemListParser",
+          "local": "MetaItemListParser"
         }
       ],
       "./rustc_attr_parsing/src/attributes/debugger.ts": [
@@ -6793,6 +7006,15 @@
         }
       ],
       "./rustc_lint_defs/src/builtin.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
+      "./rustc_lint/src/async_closures.ts": [
         {
           "module": "rustc_ast/attr/version",
           "pkg": "compiler",
@@ -9086,6 +9308,9 @@
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
+      "./rustc_attr_parsing/src/attributes/confusables.ts": [
+        "enum:rustc_span::hygiene::Transparency"
+      ],
       "./rustc_attr_parsing/src/attributes/debugger.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
@@ -9226,6 +9451,13 @@
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
       ],
+      "./rustc_ast/src/util/comments.ts": [
+        "rustc_ast/token/@units-CommentKind"
+      ],
+      "./rustc_ast/src/util/comments/tests.ts": [
+        "rustc_ast/token/@units-CommentKind",
+        "rustc_span/@session-scope"
+      ],
       "./rustc_attr_ir/src/canonical_symbols.ts": [
         "rustc_attr_ir/canonical_symbols/@map",
         "rustc_data_structures/fx/@FxIndexMap"
@@ -9252,11 +9484,24 @@
         "rustc_attr_parsing::attributes::SingleAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
+      "./rustc_attr_parsing/src/attributes/confusables.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/@callbacks",
+        "rustc_attr_parsing/attributes/confusables/@diagnostics",
+        "rustc_attr_parsing/attributes/confusables/@imports",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::@traits.CombineAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
       "./rustc_attr_parsing/src/attributes/debugger.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/target",
         "rustc_attr_ir::AttributeKind",
         "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/@callbacks",
         "rustc_attr_parsing/attributes/debugger/@imports",
         "rustc_attr_parsing::AttributeTemplate",
         "rustc_attr_parsing::attributes::@traits.CombineAttributeParser",
@@ -9368,6 +9613,7 @@
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir::AttributeKind",
         "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/@callbacks",
         "rustc_attr_parsing::AttributeTemplate",
         "rustc_attr_parsing::attributes::@traits.CombineAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
@@ -9448,6 +9694,12 @@
       ],
       "./rustc_lint_defs/src/builtin.ts": [
         "rustc_lint_defs/@Lint.statics"
+      ],
+      "./rustc_lint/src/async_closures.ts": [
+        "rustc_hir/hir/@Closure",
+        "rustc_lint/async_closures/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint"
       ],
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
         "rustc_lint/enum_intrinsics_non_enums/@imports",
@@ -11735,6 +11987,8 @@
     "compatUsers": [
       "./rustc_ast/src/expand/allocator.ts",
       "./rustc_ast/src/expand/typetree.ts",
+      "./rustc_ast/src/util/comments.ts",
+      "./rustc_ast/src/util/comments/tests.ts",
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_ast_lowering/src/diagnostics.ts",
       "./rustc_ast_passes/src/diagnostics.ts",
@@ -11742,6 +11996,7 @@
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
+      "./rustc_attr_parsing/src/attributes/confusables.ts",
       "./rustc_attr_parsing/src/attributes/debugger.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",
@@ -11787,6 +12042,7 @@
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_interface/src/diagnostics.ts",
+      "./rustc_lint/src/async_closures.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
       "./rustc_lint/src/map_unit_fn.ts",
@@ -12292,10 +12548,15 @@
       "./rustc_serialize/src/int_overflow.ts",
       "./rustc_session/src/config/native_libs/tests.ts"
     ],
+    "linkedUsers": [
+      "./rustc_data_structures/src/graph/linked_graph/mod.ts",
+      "./rustc_data_structures/src/graph/linked_graph/tests.ts"
+    ],
     "collectionUsers": [
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
+      "./rustc_attr_parsing/src/attributes/confusables.ts",
       "./rustc_attr_parsing/src/attributes/debugger.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",

@@ -1,3 +1,4 @@
+import {closureLint} from "./lint-closure";
 import {blockLint} from "./lint-block";
 // A lint declaration, a unit pass and its visitor method form one item
 // family. Expand both exported rules in the caller's scope; the third
@@ -11,7 +12,7 @@ import {typeName} from "./record-fields";
 import {shape} from "./record-repetitions";
 import type {Row} from "./item-syntax";
 import type {RecordIndex,RecordScope} from "./record-index";
-import {readDirective,type Directives} from "./use";
+import {readDirective,type Directives,type ResolveUse} from "./use";
 import {importRules,expandImports} from "./macro-imports";
 import {ItemHandler} from "./lint-item";
 import {LocalBody} from "./lint-local";
@@ -48,7 +49,7 @@ function traitMethod(scope:RecordScope,method:string,base:RecordScope,input:stri
     has(trait,early?"fn "+method+"(&mut self, _: &EarlyContext<'_>, _: &rustc_ast::"+input+") {}":"fn "+method+"(&mut self, _: &LateContext<'tcx>, _: &'tcx rustc_hir::"+input+"<'tcx>) {}"),method);
 }
 
-function render(tokens:Row,index:RecordIndex,compat:string){
+function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   const d:Directives={uses:[],modules:[]},scope=index.scope,notes:Row=[];
   let i=0;
   while(tokens[i]==="use")i=readDirective(tokens,i,d);
@@ -110,7 +111,7 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   requireMatch(binding?.name===(early?"EarlyLintPass":"LateLintPass")&&binding.kind==="trait"&&binding.owner.local,"trait");
   if(!early)c.need("<","'",lifetime,">");
   c.need("for",name);
-  const method=new MethodSyntax(c.group("{")),after=helpers(c);c.done();
+  const method=new MethodSyntax(c.group("{")),after=helpers(c);
   method.need("fn");
   const fn=typeName(method.take());
   const header=method.group("(");
@@ -138,6 +139,13 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     requireMatch(has(cg,early?"impl LintContext for EarlyContext<'_> {":"impl<'tcx> LintContext for LateContext<'tcx> {")&&
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
   }
+  if(c.peek()==="#"){
+    requireMatch(resolve&&node&&!qualified&&!rooted&&!after.length&&!functions.length&&table.used.size===2&&!native.size&&!table.freezes,"local diagnostics");
+    const body=method.group("{");method.done();
+    return closureLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses,c.rest(),resolve);
+  }
+  c.done();
   if(early&&after.length){
     requireMatch(early&&!rooted&&!qualified&&!functions.length&&after.length===1&&table.used.size===2&&!native.size&&!table.freezes,"block helper");
     const body=method.group("{");method.done();
@@ -236,9 +244,9 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   ].join("\n");
 }
 
-export function lintPass(tokens:Row,index:()=>RecordIndex,compat:string){
+export function lintPass(tokens:Row,index:()=>RecordIndex,compat:string,resolve?:ResolveUse){
   if(!tokens.includes("emit_node_span_lint")&&!tokens.includes("emit_span_lint")||!tokens.includes("impl")||!tokens.includes("!")||!tokens.includes("use")||
     !tokens.some((t,i)=>t==="!"&&tokens[i+1]==="{"))return;
-  try{return render(tokens,index(),compat);}
+  try{return render(tokens,index(),compat,resolve);}
   catch(e){if(!(e instanceof SyntaxError))throw e;}
 }

@@ -78,7 +78,7 @@ function operation(scope:RecordScope,d:Declaration,fn:Method,receiver:Type,vars:
     const uses=fn.params.filter(arg=>arg.type[0]==="&"&&arg.type[1]==="'"&&arg.type[2]===p[1]);
     const positions=[fn.result,...fn.params.map(x=>x.type)].every(r=>
       r.every((x,i)=>x!=="'"||r[i+1]!==p[1]||r[i-1]==="&"));
-    if(positions&&uses.length===1&&!fn.predicates.length)local.types.delete("$"+p[1]);
+    if(positions&&uses.length===1&&!fn.predicates.some(row=>row.includes(p[1])))local.types.delete("$"+p[1]);
   }
   const args=fn.params.map((p,i)=>methodArgument(scope,p.type,env,values[i]));
   const result=inputType(scope,fn.result,env);

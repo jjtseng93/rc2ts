@@ -7,6 +7,7 @@ import {moduleIndex} from "../src/modules";
 import {groupEnd,rustTokens} from "../src/rust";
 import {similarity} from "../src/similarity";
 import {constantImplementation} from "../src/trait-constants";
+import {ThinVec} from "../src/collections";
 import {TraitProjections} from "../src/trait-projections";
 import {translate} from "../src/translate";
 import {AttributeKind} from "../output/rustc_attr_ir/src/data_structures.AttributeKind";
@@ -35,10 +36,13 @@ test("constructor tags use original declaration indices across skipped variants"
   const actual=variants("rustc_attr_ir/src/data_structures.rs","AttributeKind");
   const selected:string[]=[];
   const enums=new Set(["InstructionSetAttr","InstrumentFnAttr","CoverageAttrKind","RustcAbiAttrKind",
-    "UsedBy","Linkage","WindowsSubsystemKind","RustcAssertVarianceKind"]);
+    "UsedBy","Linkage","WindowsSubsystemKind","RustcAssertVarianceKind","Transparency"]);
+  const vectors=new Set(["Symbol","DebugVisualizer","RustcDumpLayoutKind","RustcShowSpansKind","UnstableRemovedFeature"]);
   const records=new Set(["Align","Path","Ident","DefaultBodyStability","PartialConstStability","Stability","Span"]);
   function supported(name:string){
     const inner=name.replace(/^Option<(\w+)>$/,"$1");
+    const element=/^ThinVec<(\w+)>$/.exec(inner);
+    if(element)return vectors.has(element[1]);
     return enums.has(inner)||records.has(inner)||inner==="Symbol"||inner==="bool";
   }
   for(const [index,entry] of actual.entries()){
@@ -53,7 +57,7 @@ test("constructor tags use original declaration indices across skipped variants"
       expect<unknown>(value).toBe(index);
       continue;
     }
-    const args=names.map(n=>n==="Span"?span:n==="Symbol"?"參數🍊":n==="bool"?true:enums.has(n)?0:records.has(n)?{}:null);
+    const args=names.map(n=>n.startsWith("ThinVec<")?new ThinVec():n==="Span"?span:n==="Symbol"?"參數🍊":n==="bool"?true:enums.has(n)?0:records.has(n)?{}:null);
     const values=named?[Object.fromEntries(payload.map((r,i)=>[r[0],args[i]]))]:args;
     expect(typeof value,key).toBe("function");
     const record=Reflect.apply(value as Function,undefined,values) as {tag:number;v0:unknown;v1?:unknown};

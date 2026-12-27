@@ -40,6 +40,7 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
           return accepts([r[2]]);
         if(r.length===4&&r[1]==="<"&&r[3]===">"&&thinVector(owner.find([r[0]]))){
           const elem=owner.find([r[2]]),d=owner.source().items.get(r[2]);
+          if(elem?.symbolType)return true;
           if(elem?.kind==="enum"&&elem.owner===owner&&elem.name!==name&&d?.vis==="pub"&&d.row[d.start+2]==="{")
             return parts(d.row.slice(d.start+3,-1)).every(part=>part.length===1);
           if(elem?.kind!=="struct"||elem.owner!==owner||!d||d.vis!=="pub"||d.row[d.start+2]!=="{")return false;

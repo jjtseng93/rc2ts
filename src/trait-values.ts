@@ -1,3 +1,4 @@
+import {mappedAdapters} from "./trait-mapping-contract";
 import {DirectImports} from "./trait-direct";
 import {CrateImports} from "./trait-crate-imports";
 import {InputContracts} from "./input-contracts";
@@ -63,6 +64,7 @@ export class Values{
   glob?:{alias:string;names:Set<string>;factories:Map<string,string>;path:Row;direct:Set<string>};
   option(){return this.ref("Option");}
   private ref(id:string){return this.glob?.names.has(id)?this.glob.alias+"."+id:id;}
+  namedUnits=false;
   symbols?:Map<string,Map<string,string>>;
   symbol(path:Row,value:string){
     if(!this.symbols||path.length!==2)return JSON.stringify(value);
@@ -237,6 +239,13 @@ export class Values{
     const ctor=()=>this.use(model.binding,true,t.name)+"."+c.name;
     if(!c.args.length){
       if(end!==row.length)throw SyntaxError("unexpected unit payload "+c.name);
+      if(this.namedUnits&&model.layout==="object"&&path.length===2&&path[0]===t.name){
+        const id=this.use(model.binding,false,t.name);
+        const named=this.constructors.get(id)??new Map<string,string>();
+        named.set(c.name,JSON.stringify(c.name)+" as const");
+        this.constructors.set(id,named);
+        return id+"."+c.name;
+      }
       return model.layout==="object"?JSON.stringify(c.name):ctor();
     }
     if(groupEnd(row,end)!==row.length)throw SyntaxError("expected a complete constructor");
@@ -398,6 +407,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   const graph=new TraitProjections(ctx),values=new Values(graph,ctx,impls.some(p=>p.methods.size),new CrateImports(module.uses));
   const lines:string[]=[];
   for(const trait of sharedContracts(ctx,impls))graph.trait(trait);
+  mappedAdapters(graph,impls[0].trait.binding.owner);
   for(const plan of impls){
     lines.push(...values.implementation(plan,module.values.get(plan.name)!));
   }

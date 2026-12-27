@@ -10,6 +10,7 @@ export class declare_lint_pass<L> {
 }
 
 // Byte offsets are u32 values, independent of UTF-16 code unit counts.
+export type BytePos=number;
 export function BytePos(value:number){return value>>>0;}
 
 // Contextually check each borrowed diagnostic literal at the call site.

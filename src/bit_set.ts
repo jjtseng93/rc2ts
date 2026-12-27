@@ -10,6 +10,14 @@ export class DenseBitSet<T extends number>{
   private check(value:T){
     if(!Number.isSafeInteger(value)||value<0||value>=this.domain_size)throw RangeError("bit index out of bounds");
   }
+  count(){
+    let n=0;
+    for(let i=0;i<this.words.length;i++){
+      let word=this.words[i];
+      while(word!==0){word&=word-1;n++;}
+    }
+    return n;
+  }
   contains(value:T){
     this.check(value);
     return (this.words[Math.floor(value/32)]&(1<<(value%32)))!==0;

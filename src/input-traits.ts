@@ -97,6 +97,39 @@ function derived(t:Type,scope:RecordScope,trait:Row,vars:Vars){
   });
 }
 
+// A named, concrete impl is also evidence for a bound on a supplied
+// method parameter. Use only plain, non-generic impls of that exact trait.
+function implemented(scope:RecordScope,t:Type,trait:Row){
+  const b=t.binding;
+  if(!b?.owner.local||t.args.length||trait.length!==1)return false;
+  const bound=scope.find(trait);
+  if(bound?.kind!=="trait"||!bound.owner.local||formals(bound).params.length)return false;
+  const matched=[];
+  for(const owner of new Set([b.owner,bound.owner]))for(const d of owner.source().implementations){
+    const {row,start}=d;
+    if(row[start+2]!=="for"||row[start+4]!=="{"||d.vis||d.attrs.length||
+       !sameBinding(owner.find([row[start+1]]),bound)||!sameBinding(owner.find([row[start+3]]),b))continue;
+    const actual=[...members(row,start+4)];
+    const spec=decl(bound);
+    if(spec.row[spec.start+2]!=="{")return false;
+    const required=[...members(spec.row,spec.start+2)];
+    if(!required.length||required.length!==actual.length)return false;
+    for(const r of required){
+      const f=method(r);
+      if(!f||f.body||!f.receiver||f.predicates.length||f.generics.some(p=>p[0]!=="'"||p.length!==2))return false;
+      const defs=actual.filter(m=>m.row[m.start+1]===f.name);
+      const impl=defs.length===1&&method(defs[0]);
+      if(!impl||!impl.body||impl.receiver!==f.receiver||impl.predicates.length||impl.params.length!==f.params.length||
+        f.generics.join(" ")!==impl.generics.join(" "))return false;
+      const env=parameters(f.generics);
+      if(!equal(inputType(bound.owner,f.result,env),inputType(owner,impl.result,env))||
+        f.params.some((p,i)=>!equal(inputType(bound.owner,p.type,env),inputType(owner,impl.params[i].type,env))))return false;
+    }
+    matched.push(d);
+  }
+  return matched.length===1;
+}
+
 // Verify bounds at the method's actual use. A same-named derive with a
 // different trait argument does not provide the required implementation.
 export function methodBounds(scope:RecordScope,rows:Row[],vars:Vars,declared:Vars,actual:Scope){
@@ -108,7 +141,7 @@ export function methodBounds(scope:RecordScope,rows:Row[],vars:Vars,declared:Var
     used.add(name);
     for(const trait of bounds(row.slice(2))){
       if(trait.join("")==="Copy"&&scope.prelude("Copy")&&copied(t))continue;
-      if(!derived(t,scope,trait,env))throw SyntaxError("unverified method bound "+trait.join(" "));
+      if(!derived(t,scope,trait,env)&&!implemented(scope,t,trait))throw SyntaxError("unverified method bound "+trait.join(" "));
     }
   }
   return used;

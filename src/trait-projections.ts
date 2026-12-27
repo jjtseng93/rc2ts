@@ -15,7 +15,7 @@ import {choices,objectChoice,taggedChoice,type Choices} from "./trait-variants";
 
 type Part={source:string;ts:string};
 type Plan={owner:RecordScope;key:string;spec:string;uses:Map<string,Use>;imports:Map<string,string>;
-  parts:Map<string,Part>;associated?:string;tagged:boolean;opaqueAliases:Set<string>;borrowed:Set<string>;optional?:boolean};
+  callback?:{name:string;context:string;span:string};parts:Map<string,Part>;associated?:string;tagged:boolean;opaqueAliases:Set<string>;borrowed:Set<string>;optional?:boolean};
 type Link={spec:string;conversion?:AssociatedType;model?:Choices;record?:RecordProjection};
 
 function uses(scope:RecordScope){
@@ -40,7 +40,7 @@ function route(owner:RecordScope,u:Use){
   return path.join("::");
 }
 
-type TypedProjection=Projection&{inputs?:string;declarations?:string};
+type TypedProjection=Projection&{inputs?:string;inputKey?:string;declarations?:string};
 function projection(g:Plan):TypedProjection{
   const refs:Imports=new Map();
   for(const id of g.imports.keys())refs.set(id,{id,value:false});
@@ -60,7 +60,8 @@ function projection(g:Plan):TypedProjection{
   for(const [spec,ids] of groups)imports.push("import { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
   if(g.tagged){
     const pair=[...g.parts.values()].some(p=>p.ts.includes(": taggedPair("));
-    imports.push('import { variant as tag, '+(pair?"taggedPair, ":"")+'type Variant } from "@rc2ts/compat";');
+    const fields=[...g.parts.values()].some(p=>p.ts.includes(": fields("));
+    imports.push('import { variant as tag, '+(fields?"fields, ":"")+(pair?"taggedPair, ":"")+'type Variant } from "@rc2ts/compat";');
   }
   const body=[...g.owner.source().items.keys()].flatMap(id=>g.parts.get(id)??[]);
   const source=[...lines,...body.map(d=>d.source)].join("\n");
@@ -76,13 +77,20 @@ function projection(g:Plan):TypedProjection{
       }
       if(at<0)at=header.length;
       names.push(...items);
-      exports.push("export type { "+items.join(", ")+" } from "+JSON.stringify(spec)+";");
+      if(g.callback&&items.includes(g.callback.name)){
+        const {name,context,span}=g.callback;
+        if(items.length!==1||!g.imports.has(context)||!g.imports.has(span))throw SyntaxError("invalid callback imports");
+        const ref=(key:string)=>"import("+JSON.stringify(g.imports.get(key))+")."+key;
+        exports.push("export type "+name+" = (cx: "+ref(context)+", span: "+ref(span)+") => void;");
+      }else exports.push("export type { "+items.join(", ")+" } from "+JSON.stringify(spec)+";");
     }
     if(at<0||order.includes("Option"))throw SyntaxError("invalid optional input group");
-    header.splice(at,0,'import type { '+[...names,"Option"].join(", ")+' } from "./@'+basename(g.owner.file,".rs")+'";');
+    const file=basename(g.owner.file,".rs"),inputKey=g.callback?"callbacks":undefined;
+    const path=inputKey?file+"."+inputKey:"@"+file;
+    header.splice(at,0,'import type { '+[...names,"Option"].join(", ")+' } from "./'+path+'";');
     exports.push("export type Option<T> = T | null;");
     const compact=[...header,"",...body.map(d=>d.ts+"\n")].join("\n");
-    return {...result,ts:compact,inputs:exports.join("\n")+"\n"};
+    return {...result,ts:compact,inputKey,inputs:exports.join("\n")+"\n"};
   }
   return result;
 }
@@ -106,7 +114,8 @@ export class TraitProjections{
     const result=this.result();
     for(const p of result)checkSimilarity(p.spec,p.source,p.ts);
     for(const p of result){
-      if(p.inputs)this.ctx.inputs(p.scope,p.inputs);
+      if(p.inputs&&p.inputKey)this.ctx.provide(p.scope,p.inputKey,p.inputs);
+      else if(p.inputs)this.ctx.inputs(p.scope,p.inputs);
       if(p.declarations)this.ctx.inputs(p.scope,p.declarations);
       this.ctx.provide(p.scope,p.key,p.ts,p.spec);
     }
@@ -119,7 +128,7 @@ export class TraitProjections{
   }
   // Preserve the named import in the defining module, including through a
   // public reexport. A crate-relative path is rooted in that crate.
-  private dependency(g:Plan,t:AssociatedType,payload?:RecordBinding,constant=false){
+  dependency(g:Plan,t:AssociatedType,payload?:RecordBinding,constant=false){
     const b=t.binding!,name=typeName(t.name),same=g.owner===b.owner;
     const u=g.uses.get(name);
     if(!same&&(!u||u.local!==b.name))throw SyntaxError("missing named dependency "+name);
@@ -167,7 +176,7 @@ export class TraitProjections{
     }
     if(t.name==="ThinVec"&&t.args.length===1){
       const item=t.args[0],b=item.binding,d=g.owner.source().items.get(item.name);
-      if(b?.kind==="enum"&&b.owner===g.owner){
+      if(b?.symbolType||b?.kind==="enum"&&b.owner===g.owner){
         g.imports.set("ThinVec","@rc2ts/collections");
         return "ThinVec<"+this.type(g,item)+">";
       }
@@ -206,7 +215,7 @@ export class TraitProjections{
         if(arg.binding?.owner!==g.owner&&arg.binding)g.opaqueAliases.add(arg.name);
     }else{
       g.tagged=true;
-      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,"tag"))),
+      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&c.args.some(arg=>arg.name==="ThinVec")?"fields":"tag"))),
         "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
     }
     g.parts.set(name,{source,ts});

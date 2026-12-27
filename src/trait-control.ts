@@ -1,4 +1,4 @@
-import {guard} from "./trait-guard";
+import {guard,spanEffect} from "./trait-guard";
 import {thinVector} from "./trait-constants";
 import {symbolChoice} from "./trait-vector";
 // Control flow for verified associated functions. A test, a loop, or
@@ -15,7 +15,7 @@ import type {Values} from "./trait-values";
 import {borrowedMatch,type Value} from "./trait-match";
 
 export type Context={
-  iterable?:boolean;vectors?:Map<string,{lines:Row;at:number;thin:boolean}>;v:Values;locals:Map<string,Type>;aliases:Map<string,string>;cells:Set<string>;
+  unit?:boolean;iterable?:boolean;vectors?:Map<string,{lines:Row;at:number;thin:boolean}>;v:Values;locals:Map<string,Type>;aliases:Map<string,string>;cells:Set<string>;
   value:(row:Row)=>Value;builtin:(key:string)=>void;
 };
 function before(body:Row,start:number,stop:string,optional=false){
@@ -46,12 +46,25 @@ export function bind(ctx:Context,name:string,type:Type,target=name){
   if(target!==name)ctx.aliases.set(name,target);
 }
 function effect(r:Row,ctx:Context){
+  if(ctx.unit&&r[1]==="."&&r[3]==="."&&r[4]==="get_or_insert"&&r[5]==="("&&groupEnd(r,5)===r.length){
+    const field=ctx.value(r.slice(0,3)),arg=ctx.value(r.slice(6,-1));
+    if(ctx.locals.get(r[0])?.name!=="$state"||field.type.name!=="Option"||field.type.binding||
+      !equal(field.type.args[0],arg.type)||!copied(arg.type)||r.length!==10||r[7]!==".")
+      throw SyntaxError("unexpected optional insertion");
+    // Rust evaluates the argument eagerly. Restrict ??= to a field
+    // read of an already supplied Copy value without a call or indexing.
+    return field.text+" ??= "+arg.text+";";
+  }
+  if(ctx.unit&&r[1]==="."&&r[3]==="("&&r[5]==="{")return spanEffect(ctx,r);
   const x=ctx.value(r);
   if(!x.text.endsWith(")"))throw SyntaxError("expected operation");
   return x.text+";";
 }
 function exit(r:Row,ctx:Context,loop:boolean){
-  const skip=loop&&r.slice(-2).join("")==="continue;";
+  const skip=loop&&(r.join("")==="continue"||r.slice(-2).join("")==="continue;");
+  if(skip&&r.length===1)return indent("continue;");
+  if(ctx.unit&&["return","return;"].includes(r.join("")))return indent("return;");
+  if(ctx.unit&&!skip)throw SyntaxError("invalid callback exit");
   const vector=ctx.iterable&&r.slice(-6).join("")==="returnvec![];";
   if(vector)ctx.builtin("vec");
   if(!skip&&!vector){
@@ -121,6 +134,7 @@ function tupleMatch(row:Row,ctx:Context,loop:boolean){
 
 export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
   const {v,locals,value,builtin,aliases,cells}=ctx;
+  if(ctx.unit&&body.includes("?"))throw SyntaxError("fallible operation in a unit callback");
   let i=0;
   while(i<body.length){
     if(body[i]==="if"&&body[i+1]==="let"){i=guard(ctx,body,i,lines);continue;}
@@ -152,7 +166,7 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
       const end=before(body,i,";",true);
       if(end===body.length)break;
       const op=body.slice(i,end);
-      if(op.at(-1)==="?"){
+      if(op.at(-1)==="?"&&!ctx.unit){
         const call=value(op.slice(0,-1));
         if(call.type.name!=="Option"||call.type.binding||!equal(call.type.args[0],ty("()")))
           throw SyntaxError("expected optional unit call");
@@ -238,6 +252,7 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
     }
     const attempt=!unwrap&&raw.at(-1)==="?",stop=unwrap?before(raw,5,"else"):raw.length-Number(attempt);
     const init=value(raw.slice(unwrap?5:2,stop)),t=init.type;
+    if(attempt&&ctx.unit)throw SyntaxError("try in unit callback");
     if(attempt||unwrap){
       if(t.name!=="Option"||t.binding||t.borrow||t.args[0].name==="Option"||!t.args[0].binding)
         throw SyntaxError("unsupported try type");

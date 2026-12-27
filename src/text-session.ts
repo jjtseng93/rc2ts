@@ -9,8 +9,8 @@ import {shape} from "./record-repetitions";
 import {checkSimilarity} from "./similarity";
 import {ensure,variable} from "./sequence-expr";
 
-export function textSession(ctx:RecordIndex,id:string,compat:string){
-  const b=ctx.scope.find(["crate",id]);ensure(b&&b.kind==="fn"&&b.name===id&&b.owner.local);
+export function textSession(ctx:RecordIndex,id:string,compat:string,path:Row=["crate",id],guard=false){
+  const b=ctx.scope.find(path);ensure(b&&b.kind==="fn"&&b.name===id&&b.owner.local);
   const scope=b.owner,{items,uses,tokens,implementations}=scope.source(),d=items.get(id);
   ensure(d&&scope.prelude("FnOnce")&&scope.prelude("None")&&scope.prelude("Option")&&scope.prelude("assert"));
   const entry=shape(d.row,"pub fn @id<@r>(@f:impl FnOnce()->@r)->@r{@create(@mod::@default,&[],None,@f)}",{id});
@@ -54,22 +54,26 @@ export function textSession(ctx:RecordIndex,id:string,compat:string){
   for(const x of [...names,...Object.values(entry),h.r,h.create,h.tls,h.Globals,h.Edition])variable(x);
   const bind=(native:string,local:string)=>native===local?local:native+" as "+local;
   const spec=ctx.link(declaration.owner,declaration.owner.id.replaceAll("::","/"));
+  // A closure that spans the whole caller can instead be represented by
+  // lexical resource management. One disposal per invocation preserves
+  // the unwind boundary and avoids an indirect call at the TLS boundary.
+  const suffix=(r:string)=>guard?"":"<"+r+">";
   const code:Row=[
     "import { assert, None, "+bind("SESSION_GLOBALS",h.tls)+", "+bind("SessionGlobals",h.Globals)+" } from "+JSON.stringify(compat)+";",
     "import * as "+entry.mod+" from "+JSON.stringify(spec)+";","",
-    "function "+h.create+"<"+h.r+">(",
+    "function "+h.create+suffix(h.r)+"(",
     "    "+h.edition+": "+entry.mod+"."+h.Edition+",",
     "    "+h.extra+": readonly string[],",
     "    "+h.sm+": null,",
-    "    "+h.f+": () => "+h.r+",",
-    "): "+h.r+" {",
+    ...(guard?[]:["    "+h.f+": () => "+h.r+","]),
+    guard?") {":"): "+h.r+" {",
     "    assert(!"+h.tls+".is_set(), "+JSON.stringify(message)+");",
     "    const "+h.globals+" = "+h.Globals+".new("+h.edition+", "+h.extra+", "+h.sm+");",
-    "    return "+h.tls+".set("+h.globals+", "+h.f+");","}","",
-    "export function "+entry.id+"<"+entry.r+">("+entry.f+": () => "+entry.r+"): "+entry.r+" {",
-    "    return "+h.create+"("+entry.mod+"."+entry.default+", [], None, "+entry.f+");","}","",
+    guard?"    return "+h.tls+".enter("+h.globals+");":"    return "+h.tls+".set("+h.globals+", "+h.f+");","}","",
+    guard?"export function "+entry.id+"() {":"export function "+entry.id+"<"+entry.r+">("+entry.f+": () => "+entry.r+"): "+entry.r+" {",
+    "    return "+h.create+"("+entry.mod+"."+entry.default+", [], None"+(guard?"":", "+entry.f)+");","}","",
   ];
   const ts=code.join("\n");
   checkSimilarity(scope.id+" text session",[...importRow,...creator.row,...d.row].join(" "),ts);
-  return ctx.provide(scope,"session",ts);
+  return ctx.provide(scope,guard?"session-scope":"session",ts);
 }

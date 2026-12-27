@@ -48,6 +48,7 @@ import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceEle
 import { existsSync, realpathSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
+import {linkedSpecifier} from "./linked-schema";
 import {bitSetSpecifier} from "./bit-set-contract";
 import { matchesTraitType, translateItems } from "./items";
 
@@ -9924,6 +9925,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const disk = (file:string) => "./" + relative(out,target(file)).split(sep).join("/");
     const compatUsers=new Set<string>();
     const cRuntimeUsers=new Set<string>();
+    const linkedUsers=new Set<string>();
     const collectionUsers=new Set<string>();
     const bitSetUsers=new Set<string>();
     const flowUsers=new Set<string>();
@@ -9968,6 +9970,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.hostUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) hostUsers.add(path);
       }
+      for (const path of old.rc2ts?.linkedUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) linkedUsers.add(path);
+      }
       for (const path of old.rc2ts?.collectionUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) collectionUsers.add(path);
       }
@@ -9983,7 +9988,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===cRuntimeSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===radixSpecifier) continue;
+        if (name===compatSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===radixSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -10023,6 +10028,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         radixUsers.add(disk(file));
       if (dependencyPaths.imports(file,hostSpecifier)||ts.includes(' from "'+hostSpecifier+'";'))
         hostUsers.add(disk(file));
+      if (dependencyPaths.imports(file,linkedSpecifier)||ts.includes(' from "'+linkedSpecifier+'";'))
+        linkedUsers.add(disk(file));
       if (inputCollectionUsers.has(resolve(file))||dependencyPaths.imports(file,collectionsSpecifier)||ts.includes(' from "'+collectionsSpecifier+'";'))
         collectionUsers.add(disk(file));
       if (dependencyPaths.imports(file,bitSetSpecifier)||ts.includes(' from "'+bitSetSpecifier+'";'))
@@ -10172,12 +10179,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (flowUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
     if (radixUsers.size) paths.set(radixSpecifier,"./"+relative(out,join(import.meta.dir,"std-radix.ts")).split(sep).join("/"));
     if (hostUsers.size) paths.set(hostSpecifier,"./"+relative(out,join(import.meta.dir,"host-api.ts")).split(sep).join("/"));
+    if (linkedUsers.size) paths.set(linkedSpecifier,"./"+relative(out,join(import.meta.dir,"linked.ts")).split(sep).join("/"));
     if (collectionUsers.size) paths.set(collectionsSpecifier,"./"+relative(out,join(import.meta.dir,"collections.ts")).split(sep).join("/"));
     if (bitSetUsers.size) paths.set(bitSetSpecifier,"./"+relative(out,join(import.meta.dir,"bit_set.ts")).split(sep).join("/"));
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || radixUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || radixUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
@@ -10186,6 +10194,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       flowUsers:flowUsers.size ? [...flowUsers].sort() : undefined,
       radixUsers:radixUsers.size ? [...radixUsers].sort() : undefined,
       hostUsers:hostUsers.size ? [...hostUsers].sort() : undefined,
+      linkedUsers:linkedUsers.size ? [...linkedUsers].sort() : undefined,
       collectionUsers:collectionUsers.size ? [...collectionUsers].sort() : undefined,
       bitSetUsers:bitSetUsers.size ? [...bitSetUsers].sort() : undefined,
       cRuntimeUsers:cRuntimeUsers.size ? [...cRuntimeUsers].sort() : undefined,

@@ -19,6 +19,7 @@ declare const refRegion: unique symbol;
 export type ref<T,L = unknown> = T extends null|undefined ? T : Readonly<T> & { readonly [refRegion]?: L };
 export {Symbol,SessionGlobals,SESSION_GLOBALS} from "./text-symbol";
 export {cmp,chars,range,vec,assert_ne} from "./sequence-runtime";
+export {Line,Lines} from "./text-lines";
 export namespace rustc_span {
   export type Symbol=string;
 }
@@ -492,6 +493,11 @@ export type Variant<T> = Value<T[keyof T]>;
 // a separate, object-only slot so integer fields never reach a method call.
 export function variant<const N extends number>(tag:N){
   return <T>(v0:T)=>({tag,v0,v1:undefined,input:undefined} as const);
+}
+// Vector-bearing records never store tuple scalars. Omitting the absent
+// slots keeps their payload separate from tuple variants in Native AOT.
+export function fields<const N extends number>(tag:N){
+  return <T extends object>(v0:T)=>({tag,v0} as const);
 }
 export function taggedPair<const N extends number>(tag:N){
   return <A,B>(v0:A,v1:B)=>({tag,v0,v1,input:undefined} as const);

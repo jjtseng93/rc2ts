@@ -1,0 +1,196 @@
+import {usize as checked} from "./collection-map";
+export type usize=number;
+export const usize={MAX:0xffff_ffff_ffff_ffffn};
+export type Debug=number|string|bigint|boolean|{debug():string};
+export type PartialEq=number|string|bigint|boolean;
+export {type bool,type Option,Some,None,debug_assert,assert,assert_eq} from "./compat";
+export {DenseBitSet} from "./bit_set";
+
+// An optional structured sink keeps the original pattern and arguments.
+// Optional calls skip payload evaluation completely with no sink.
+type Event={pattern:string;args:unknown[]};
+let events:Event[]|undefined;
+export function captureDebug(target?:Event[]){events=target;}
+export function debug(pattern:string){
+  const sink=events;
+  if(sink)return (...args:unknown[])=>{sink.push({pattern,args});};
+}
+
+// A mutable Option borrow aliases its original cell. Replacement returns
+// the previous cell and allocates a distinct slot for the new value.
+export class Ref<T>{
+  constructor(public value:T){}
+}
+export class Slot<T>{
+  private constructor(private ref:Ref<T>|null){}
+  static none<T>(){return new Slot<T>(null);}
+  is_none(){return !this.ref;}
+  replace(value:T){
+    const old=new Slot(this.ref);
+    this.ref=new Ref(value);
+    return old;
+  }
+  unwrap(){if(!this.ref)throw Error("empty slot");return this.ref.value;}
+  as_ref(){return this;}
+  as_mut(){return new Borrow(this.ref);}
+}
+class Borrow<T>{
+  constructor(private readonly ref:Ref<T>|null){}
+  unwrap(){if(!this.ref)throw Error("empty slot");return this.ref;}
+}
+export interface Idx{index():usize;}
+export type Slice<T>=Pick<ArrayVec<T>,"iter"|"at"|"len">;
+export type IndexSlice<K extends Idx,T>=Pick<IndexVec<K,T>,"iter"|"at"|"len">;
+export class IndexVec<K extends Idx,T>{
+  private rows:T[]=[];
+  static new<K extends Idx,T>(){return new IndexVec<K,T>();}
+  static with_capacity<K extends Idx,T>(n:number){checked(n);return new IndexVec<K,T>();}
+  len(){return this.rows.length;}
+  at(k:K){const n=checked(k.index());if(n>=this.len())throw RangeError("index");return this.rows[n];}
+  ensure_contains_elem(k:K,fill:()=>T){const n=checked(k.index());while(this.len()<=n)this.rows.push(fill());return this.at(k);}
+  iter(){return new IndexItems(this.rows);}
+}
+
+// A Vec used as a traversal stack and a Vec used as indexed record
+// storage need distinct AOT allocation sites for their element arrays.
+export class Vec<T>{
+  private data:T[]=[];
+  static new<T>(){return new Vec<T>();}
+  static with_capacity<T>(n:number){checked(n);return new Vec<T>();}
+  static of<T>(value:T){const v=new Vec<T>();v.push(value);return v;}
+  len(){return this.data.length;}
+  at(i:usize|bigint){const n=checked(Number(i));if(n>=this.len())throw RangeError("index");return this.data[n];}
+  push(x:T){this.data.push(x);}
+  pop(){return this.data.pop()??null;}
+  iter(){return new Items(this.data);}
+}
+export class Stack<T>{
+  private data:T[]=[];
+  static new<T>(){return new Stack<T>();}
+  push(v:T){this.data.push(v);}
+  pop(){const v=this.data.pop();if(v===undefined)throw RangeError("empty");return v;}
+  is_empty(){return this.data.length===0;}
+}
+export interface Iterator<T extends {}> extends Iterable<T>{
+  next():T|null;
+  map<U extends {}>(fn:(item:T)=>U):Iterator<U>;
+  all(test:(item:T)=>boolean):boolean;
+}
+export abstract class Iter<T extends {}> implements Iterator<T>{
+  abstract next():T|null;
+  map<U extends {}>(fn:(item:T)=>U):Iterator<U>{return new MapIter(this,fn);}
+  all(test:(item:T)=>boolean){
+    for(let item=this.next();item!==null;item=this.next())if(!test(item))return false;
+    return true;
+  }
+  *[Symbol.iterator](){for(let item=this.next();item!==null;item=this.next())yield item;}
+}
+class MapIter<T extends {},U extends {}> extends Iter<U>{
+  constructor(private base:Iterator<T>,private fn:(item:T)=>U){super();}
+  next(){
+    const v=this.base.next();
+    if(v===null)return null;
+    // Several different projections may run over the same iterator.
+    // The builtin can dispatch all of them. Map exactly the current
+    // element so a stopped consumer never advances the source twice.
+    const [mapped]=[v].map(this.fn);
+    return mapped;
+  }
+}
+export function into_iter<T extends {}>(first:T|null){return new Once(first);}
+class Once<T extends {}>{
+  constructor(private first:T|null){}
+  chain(rest:Iterator<T>){return new Chain(this.first,rest);}
+}
+class Chain<T extends {}>{
+  constructor(private first:T|null,private rest:Iterator<T>){}
+  [Symbol.iterator](){return this;}
+  next():IteratorResult<T>{
+    const v=this.first===null?this.rest.next():this.first;
+    this.first=null;
+    return v===null?{done:true,value:undefined}:{done:false,value:v};
+  }
+}
+
+export function put<T>(pair:[T,T],i:number,value:T){
+  if(i===0||i===1)pair.splice(i,1,value);
+  else throw Error("index");
+}
+export function get<T>(pair:[T,T],i:number){
+  if(i===0)return pair[0];
+  if(i===1)return pair[1];
+  throw Error("index");
+}
+export function at<T>(a:T[],idx:number|bigint){
+  const i=Number(idx)>>>0;if(i!==Number(idx)||i>=a.length)throw RangeError("bad index");
+  return a[i];
+}
+
+// Keep enumerate/map lazy even when all() stops at the first false.
+// IndexVec and Vec use separate callback sites so Bun can infer both
+// argument types and the callback target through the collection.
+class Items<T>{
+  constructor(private data:T[]){}
+  enumerate(){return new Enumerate(this.data);}
+  *[Symbol.iterator](){for(const v of this.data)yield v;}
+}
+class Enumerate<T>{
+  constructor(private data:T[]){}
+  map<U extends {}>(fn:(i:number,v:T)=>U){return new EnumeratedMap(this.data,fn);}
+}
+class EnumeratedMap<T,U extends {}> extends Iter<U>{
+  private i=0;
+  constructor(private data:T[],private fn:(i:number,v:T)=>U){super();}
+  next(){if(this.i>=this.data.length)return null;const i=this.i++;return this.fn(i,this.data[i]);}
+  all(test:(item:U)=>boolean){
+    for(let item=this.next();item!==null;item=this.next())if(!test(item))return false;
+    return true;
+  }
+}
+
+class IndexItems<T>{
+  constructor(private data:T[]){}
+  enumerate(){return new IndexEnumerate(this.data);}
+  *[Symbol.iterator](){for(const v of this.data)yield v;}
+}
+class IndexEnumerate<T>{
+  constructor(private data:T[]){}
+  map<U extends {}>(fn:(i:number,v:T)=>U){return new IndexEnumeratedMap(this.data,fn);}
+}
+class IndexEnumeratedMap<T,U extends {}> extends Iter<U>{
+  map<V extends {}>(fn:(item:U)=>V):Iterator<V>{return new NestedMap(this,fn);}
+  private i=0;
+  constructor(private data:T[],private fn:(i:number,v:T)=>U){super();}
+  next(){if(this.i>=this.data.length)return null;const i=this.i++;return this.fn(i,this.data[i]);}
+  all(test:(item:U)=>boolean){
+    for(let item=this.next();item!==null;item=this.next())if(!test(item))return false;
+    return true;
+  }
+}
+export class ArrayVec<T>{
+  private data:T[]=[];
+  static new<T>(){return new ArrayVec<T>();}
+  static with_capacity<T>(n:number){checked(n);return new ArrayVec<T>();}
+  static of<T>(value:T){const v=new ArrayVec<T>();v.push(value);return v;}
+  len(){return this.data.length;}
+  at(i:usize|bigint){const n=checked(Number(i));if(n>=this.len())throw RangeError("index");return this.data[n];}
+  push(x:T){this.data.push(x);}
+  pop(){return this.data.pop()??null;}
+  iter(){return new Items(this.data);}
+}
+
+export abstract class ExactSizeIterator<T extends {}> extends Iter<T>{
+  abstract size_hint():[number,number|null];
+  len(){
+    const [n,m]=this.size_hint();
+    if(n!==m)throw Error("invalid exact size");
+    return n;
+  }
+}
+
+// Keep projections over an indexed enumeration separate from generic
+// iterators so the native compiler can see the base and payload types.
+class NestedMap<T,U extends {},V extends {}> extends Iter<V>{
+  constructor(private base:IndexEnumeratedMap<T,U>,private fn:(item:U)=>V){super();}
+  next(){const v=this.base.next();return v===null?null:this.fn(v);}
+}

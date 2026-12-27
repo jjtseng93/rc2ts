@@ -45,6 +45,7 @@ export function associatedType(scope:RecordScope,row:Row,constant=false):Associa
   }
   const {path,end}=pathAt(row);
   const name=path.at(-1)!;
+  if(name==="Self"&&path.length===1&&row.length===1)return {name,args:[]};
   if(path[0]==="Self"&&path.length===2&&row.length===end)return {name:"Self::"+name,args:[]};
   if(path.length===1&&row.length===1&&scalar.test(name)&&scope.primitive(name))return {name,args:[]};
   if(name==="Option"&&path.length===1&&scope.prelude(name)&&row[end]==="<"&&close(row,end)===row.length-1)
@@ -127,6 +128,7 @@ export function contract(binding:RecordBinding):Contract{
   const {row,start}=decl;
   let body=start+2;
   if(row.slice(body,body+3).join("")===":'static")body+=3;
+  else if(row.slice(body,body+5).join("")===":Default+'static"&&owner.prelude("Default"))body+=5;
   const {constants,methods,types}=members(owner,row,body);
   function verify(t:AssociatedType){
     if(t.name.startsWith("Self::")&&!types.has(t.name.slice(6)))throw SyntaxError("unknown associated type "+t.name);
@@ -140,17 +142,18 @@ export function contract(binding:RecordBinding):Contract{
 
 // Only non-generic, local unit structs. Leave blanket impls, external types,
 // specialization and methods with bodies to their own translators.
-export function constantImplementation(scope:RecordScope,decl:Declaration):Implementation|undefined{
+export function constantImplementation(scope:RecordScope,decl:Declaration,stateful=false):Implementation|undefined{
   const {row,start}=decl;
   if(row[start]!=="impl"||!identifierToken(row[start+1])||!row.includes("const")||decl.vis||
      !decl.attrs.every(a=>metadataAttribute(a)))return;
   const {path,end}=pathAt(row,start+1);
   if(row[end]!=="for"||row[end+2]!=="{")return;
   const name=typeName(row[end+1]),item=scope.source().items.get(name);
-  if(!item||item.row.slice(item.start).join(" ")!=="struct "+name+" ;")return;
+  if(!item||item.row[item.start]!=="struct"||item.row[item.start+2]!== (stateful?"{":";"))return;
   const binding=scope.find(path);
   if(!binding||binding.kind!=="trait"||!binding.owner.local)return;
   const trait=contract(binding),{constants:values,methods,types}=members(scope,row,end+2);
+  if(trait.head.includes("Default")!==stateful)return;
   for(const [id,value] of types)if(!trait.types.has(id)||!value.length)
     throw SyntaxError("invalid associated type "+name+"::"+id);
   for(const [id,value] of trait.types)if(!types.has(id)&&!value.length)

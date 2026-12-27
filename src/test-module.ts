@@ -6,6 +6,7 @@ import {attributeComment,metadataAttribute} from "./item-attributes";
 import {recordTests} from "./record-tests";
 import {traversalTests} from "./traversal-tests";
 import {indexedConstTests} from "./indexed-const-tests";
+import {linkedTests} from "./linked-tests";
 import {orderedTests} from "./ordered-tests";
 import {vectorTestCases} from "./vector-test-cases";
 import {functionHeader,outside,parameter,parts,type Row} from "./item-syntax";
@@ -22,6 +23,7 @@ import {SetCalls} from "./payload-set-calls";
 import {splitRecordTests} from "./split-record";
 import {argumentTests} from "./argument-tests";
 import {sequenceTests} from "./sequence-tests";
+import {lineTests} from "./line-tests";
 
 type Assertion={name:string;binding?:string;args:Row[];comments:Row};
 export type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
@@ -201,6 +203,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(args)return args;
   const sequence=sequenceTests(tokens,resolver,compat);
   if(sequence)return sequence;
+  const lineSuite=lineTests(tokens,resolver,compat);
+  if(lineSuite)return lineSuite;
   const splits=splitRecordTests(tokens,resolver);
   if(splits)return splits;
   if(tokens.includes("macro_rules")){
@@ -215,6 +219,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   }
   const bytes=byteWrapperTests(tokens,resolver,compat);
   if(bytes)return bytes;
+  const linked=linkedTests(tokens,resolver);
+  if(linked)return linked;
   const ordered=orderedTests(tokens,resolver);
   if(ordered)return ordered;
   const p=readTests(tokens);

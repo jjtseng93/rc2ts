@@ -1613,3 +1613,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### Unicode 編輯距離與符號索引
 
 執行 `bun test ./tests/{derived-*,sequence,host-iterator,lint-block,lint-early,lint-statement,host-lines,trait-guard}.test.ts --timeout 300000`。用含 emoji 和組合字元的輸入比較完整矩陣與滾動計算，核對上限兩側和相鄰交換。符號表要驗證不同物件的值相等、重複插入和工作階段退出後的清理。
+
+### 連結圖、註解與屬性回呼
+
+執行 `bun test ./tests/{trait-*,records-attributes,line,sequence,linked-module,lint-closure,lint-early,lint-block}.test.ts --timeout 300000`。分別測試有同層實作者、只有父模組泛型包裝、兩種證據都缺少的情況。前兩者應產生相同投影，第三種必須拒絕。PRoot 同時進行兩組整樹稽核時，若測試超過個別計時限制，待負載下降後單獨重跑該檔。

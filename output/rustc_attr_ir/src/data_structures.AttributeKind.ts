@@ -6,7 +6,7 @@ import { Transparency } from "enum:rustc_span::hygiene::Transparency";
 import { Ident, Span, Symbol } from "types/rustc_span";
 import { ThinVec } from "@rc2ts/collections";
 import { DefaultBodyStability, PartialConstStability, Stability } from "types/rustc_attr_ir/stability";
-import { variant as tag, taggedPair, type Variant } from "@rc2ts/compat";
+import { variant as tag, fields, taggedPair, type Variant } from "@rc2ts/compat";
 
 export enum InstructionSetAttr {
     ArmA32,
@@ -148,6 +148,7 @@ export const AttributeKind = {
     PreludeImport: 82,
     ProcMacro: 83,
     ProcMacroAttribute: 84,
+    ProcMacroDerive: fields(85)<{ trait_name: Symbol, helper_attrs: ThinVec<Symbol> }>,
     ProfilerRuntime: 86,
     ReexportTestHarnessMain: tag(88)<Symbol>,
     RustcAbi: tag(91)<{ attr_span: Span, kind: RustcAbiAttrKind }>,
@@ -155,15 +156,18 @@ export const AttributeKind = {
     RustcAllocator: 93,
     RustcAllocatorZeroed: 94,
     RustcAllocatorZeroedVariant: tag(95)<{ name: Symbol }>,
+    RustcAllowConstFnUnstable: taggedPair(96)<ThinVec<Symbol>, Span>,
     RustcAllowIncoherentImpl: tag(97)<Span>,
     RustcAllowLifetimeDependentSpecialization: 98,
     RustcAssertVariance: tag(99)<{ span: Span, kind: RustcAssertVarianceKind }>,
     RustcBodyStability: tag(101)<{ stability: DefaultBodyStability, span: Span }>,
+    RustcBuiltinMacro: fields(102)<{ builtin_name: Symbol | null, helper_attrs: ThinVec<Symbol> }>,
     RustcCanonicalSymbol: 103,
     RustcCaptureAnalysis: 104,
     RustcCoherenceIsCore: 107,
     RustcCoinductive: 108,
     RustcComptime: tag(109)<Span>,
+    RustcConfusables: fields(110)<{ confusables: ThinVec<Symbol> }>,
     RustcConstStability: tag(111)<{ stability: PartialConstStability, span: Span }>,
     RustcConstStableIndirect: 112,
     RustcConversionSuggestion: 113,
