@@ -1,3 +1,4 @@
+import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
 import {flagSetModule} from "./payload-flag-set";
@@ -227,6 +228,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(host)return host;
     const formatted=formattedEnum(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(formatted)return formatted;
+    const lint=lintPass(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(lint)return lint;
     const statics=staticRecords(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(statics)return statics;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);

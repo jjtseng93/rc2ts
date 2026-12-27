@@ -9,7 +9,7 @@ export type ValueImport={id:string;spec:string;value:boolean;owner:RecordScope;s
 // Resolve a glob against the original public use groups. Keep the declared
 // order and verify that the unqualified name sees the same definition.
 // Only a projection of the defining module may use its module path.
-export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use[],imports:Map<string,ValueImport>,inputs?:InputContracts){
+export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use[],imports:Map<string,ValueImport>,inputs?:InputContracts,optional=true){
   const order=new Set<string>(),direct=new Set(uses.filter(u=>!u.glob).map(u=>u.local));
   const aliases=new Map<string,string>(),projections=graph.result();
   for(const use of uses){
@@ -106,13 +106,49 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
     }
     groups.set(spec,group);
   }
-  if(inputs){
+  if(inputs&&optional){
     if(!groups.has(local)||imports.has("Option")||!ctx.scope.prelude("Option"))return;
     groups.get(local)!.push("Option");
     extra.push("export type Option<T> = T | null;");
-  }else if(types.size<2)return;
+  }else if(!inputs&&types.size<2)return;
   const lines=[...groups].map(([spec,ids])=>"import "+(spec===local?"type ":"")+"{ "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
-  return {lines,publish(){
+  // Route a single star import through one typed TS re-export module.
+  // The only generated values here are constructor adapters for variants
+  // exposed by the glob. Keep direct imports and the entire impl in place.
+  function prelude(functions:Map<string,string>,constructors:Map<string,Map<string,string>>){
+    const globs=uses.filter(u=>u.glob);
+    if(globs.length!==1||!functions.size||!constructors.size||optional)return;
+    const keep:string[]=[],types:string[]=[],values:string[]=[],names:string[]=[];
+    for(const [spec,ids] of groups){
+      const explicit=ids.filter(id=>direct.has(id));
+      if(explicit.length===ids.length&&spec!==local){
+        keep.push("import { "+explicit.join(", ")+" } from "+JSON.stringify(spec)+";");continue;
+      }
+      if(explicit.length||ids.some(id=>!imports.has(id)))return;
+      names.push(...ids);
+      if(spec===local){
+        for(const id of ids)types.push("export type "+id+" = import("+JSON.stringify(local)+")."+id+";");
+      }else{
+        values.push("import { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
+        values.push("export { "+ids.join(", ")+" };");
+      }
+    }
+    for(const [id,fn] of functions){
+      if(names.includes(id)||direct.has(id)||!ctx.scope.variant([...globs[0].path,id]))return;
+      names.push(id);
+      values.push("export const "+id+" = "+fn+";");
+    }
+    for(const [id,methods] of constructors){
+      if(!names.includes(id)||imports.get(id)?.value)return;
+      values.push("export const "+id+" = { "+[...methods].map(([key,fn])=>key+": "+fn).join(", ")+" };");
+    }
+    const key="imports";
+    keep.push("import { "+names.join(", ")+" } from "+JSON.stringify(ctx.relative(ctx.scope,key))+";");
+    return {lines:keep,publish(){
+      ctx.provide(ctx.scope,key,[...types,...values,""].join("\n"));
+    }};
+  }
+  return {lines,groups,local,prelude,publish(){
     const declarations=[...types].map(([spec,ids])=>"export type { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
     ctx.inputs(ctx.scope,[...declarations,...extra].join("\n")+"\n");
     for(const p of projections){

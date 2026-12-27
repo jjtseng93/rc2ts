@@ -1,3 +1,4 @@
+import {CrateImports} from "./trait-crate-imports";
 import {InputContracts} from "./input-contracts";
 import {traitMethod} from "./trait-methods";
 import {attributeComment,metadataAttribute} from "./item-attributes";
@@ -6,7 +7,7 @@ import {indent,stringToken} from "./record-code";
 import {memberName,pathAt,typeName} from "./record-fields";
 import {attributes,declaration,type RecordBinding,type RecordIndex} from "./record-index";
 import {recordInitializer} from "./record-syntax";
-import {groupEnd,itemEnd} from "./rust";
+import {groupEnd,itemEnd,identifierToken} from "./rust";
 import {predicates} from "./symbol-methods";
 import {constantImplementation,sameAssociatedType,type AssociatedType,type Implementation} from "./trait-constants";
 import {TraitProjections} from "./trait-projections";
@@ -60,7 +61,9 @@ export class Values{
   readonly host=new Set<string>();
   readonly inputs:InputContracts;
   optional=false;
-  constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex,readonly compact=false){
+  hooks=false;
+  readonly diagnostics=new Map<string,string>();
+  constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex,readonly compact=false,readonly crate=new CrateImports([])){
     this.inputs=new InputContracts(ctx);
   }
   use(b:RecordBinding,value=false,alias=b.name){
@@ -110,6 +113,7 @@ export class Values{
     const id=memberName(path.at(-1)!),param=this.compact?"v":"value";
     // The surrounding constant retains its exact enum annotation. Infer
     // a literal slice's element from the already checked constructors.
+    if(c.args[0].binding)this.crate.adapterTypes.add(c.args[0].name);
     const arrow=this.compact&&c.args[0].name==="&[]"?
       "<T>("+c.name+": T[]) => ({ "+c.name+" })":
       "("+param+": "+this.type(c.args[0])+") => ({ "+c.name+": "+param+" })";
@@ -145,7 +149,11 @@ export class Values{
       const fields=recordInitializer(row.slice(p.end+1,-1),record.fields.keys());
       if(fields.base||fields.fields.some(f=>f.shorthand))throw SyntaxError("unsupported record base");
       this.used.add(path[0]);
-      return "{ "+fields.fields.map(f=>f.key+": "+this.expression(f.value,record.fields.get(f.key)!)).join(", ")+" }";
+      const init="{ "+fields.fields.map(f=>f.key+": "+this.expression(f.value,record.fields.get(f.key)!)).join(", ")+" }";
+      if(this.compact&&path.length===1&&this.crate.has(path[0])&&input.length===1&&identifierToken(input[0])&&
+          this.crate.has(t.name)&&fields.fields.every(f=>!f.value.includes("!")&&!f.value.includes("::")))
+        return this.crate.factory(path[0],input[0],t.name,init);
+      return init;
     }
     if(!row||row[0]!=="{"||row[1]!=="_"||row[2]!=="="||row.includes("!")||groupEnd(row,0)!==row.length)
       throw SyntaxError("unsupported associated macro "+path.join("::"));
@@ -266,10 +274,11 @@ export class Values{
       lines.push("import "+(value?"":"type ")+"{ "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     return lines;
   }
-  helpers(){
+  helpers(adapters=true){
     const lines:string[]=[];
-    for(const [id,value] of this.functions)lines.push("const "+id+" = "+value+";");
-    for(const [id,methods] of this.constructors)
+    for(const [id,value] of this.diagnostics)lines.push("const "+id+" = "+value+";");
+    if(adapters)for(const [id,value] of this.functions)lines.push("const "+id+" = "+value+";");
+    if(adapters)for(const [id,methods] of this.constructors)
       lines.push("const "+id+" = { "+[...methods].map(([key,fn])=>key+": "+fn).join(", ")+" };");
     return lines;
   }
@@ -285,7 +294,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     if(!plan||plan.types.size||plan.trait.binding.owner===ctx.scope)return;
     impls.push(plan);
   }
-  const graph=new TraitProjections(ctx),values=new Values(graph,ctx,impls.some(p=>p.methods.size));
+  const graph=new TraitProjections(ctx),values=new Values(graph,ctx,impls.some(p=>p.methods.size),new CrateImports(module.uses));
   const lines:string[]=[];
   for(const plan of impls)graph.trait(plan.trait);
   for(const plan of impls){
@@ -297,11 +306,11 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     if(!values.imports.has(u.local)&&!values.used.has(u.local))throw SyntaxError("unused associated import "+u.local);
     order.push(u.local);
   }
-  const render=(v:Values,imports:string[],body:string[])=>
+  const render=(v:Values,imports:string[],body:string[],adapters=true)=>
     [...module.header,...imports,...(v.host.size?['import { '+[...v.host].join(", ")+' } from "@rc2ts/host";']:[]),
-      "",...v.helpers(),"",...body,...module.footer].join("\n");
-  const group=values.optional?globValueImports(ctx,graph,module.uses,values.imports,values.inputs):undefined;
-  if(values.optional&&!group)throw SyntaxError("unresolved trait method imports");
+      "",...v.helpers(adapters),"",...body,...module.footer].join("\n");
+  const group=values.optional||values.hooks?globValueImports(ctx,graph,module.uses,values.imports,values.inputs,values.optional):undefined;
+  if((values.optional||values.hooks)&&!group)throw SyntaxError("unresolved trait method imports");
   const ts=render(values,group?.lines??values.render(order),lines);
   graph.publish();
   if(!group&&module.uses.some(u=>u.glob)&&similarity(source,ts)<.6){
@@ -311,6 +320,20 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     if(group){
       const compact=render(inferred,group.lines,body);
       if(similarity(source,compact)>=.6){group.publish();return compact;}
+    }
+  }
+  if(group){
+    const routed=values.crate.render(values,group.groups,group.local);
+    if(routed){
+      group.publish();routed.publish();
+      return render(values,routed.lines,lines,false);
+    }
+  }
+  if(group&&values.hooks){
+    const exports=group.prelude(values.functions,values.constructors);
+    if(exports){
+      const compact=render(values,exports.lines,lines,false);
+      group.publish();exports.publish();return compact;
     }
   }
   group?.publish();

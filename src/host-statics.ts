@@ -23,7 +23,7 @@ function plain(data:Row,notes:Row){
   });
 }
 
-class Initializer {
+export class Initializer {
   private helpers=new Set<string>();
   private globs:Row[]=[];
   constructor(private table:StaticProvider,private id:string,private native:Set<string>){}
@@ -79,7 +79,7 @@ class Initializer {
     return this.table.variant(expected,targets[0]);
   }
 
-  render(row:Row){
+  render(row:Row,origin="crate"){
     const {owner,index:{scope},fields,defaults,required,name}=this.table;
     const a=attributes(row),uses:Directives={uses:[],modules:[]};
     if(a.attrs.length&&(a.attrs.some(attr=>!metadataAttribute(attr))||row[a.end]!=="use"))
@@ -93,7 +93,7 @@ class Initializer {
         this.helpers.add(b.name);
       else throw SyntaxError("invalid static import "+u.local);
     }
-    if(!shape(row.slice(end,end+5),"&crate::@record {",{record:name})||groupEnd(row,end+4)!==row.length)
+    if(row[end]!=="&"||row[end+1]!==origin||row[end+2]!=="::"||row[end+3]!==name||row[end+4]!=="{"||groupEnd(row,end+4)!==row.length)
       throw SyntaxError("expected a borrowed record initializer");
     const data=recordInitializer(row.slice(end+5,-1),fields.keys(),defaults);
     if(!data.base||data.base.length)throw SyntaxError("expected trailing field defaults");

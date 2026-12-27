@@ -1,3 +1,5 @@
+import {copied} from "./input-traits";
+import {unitTest,diagnosticCall} from "./trait-diagnostic";
 // Associated functions returning Option<Enum>. Parameter and output
 // identity is determined twice, in the trait and then in the impl. A
 // borrowed method call is an input contract, never an invented stub.
@@ -22,23 +24,24 @@ import {methodStatements} from "./trait-control";
 export function traitMethod(v:Values,plan:Implementation,key:string){
   const scope=v.ctx.scope,owner=plan.trait.binding.owner;
   const fn=method(declaration(plan.methods.get(key)!)),formal=method(declaration(plan.trait.methods.get(key)!));
-  if(!fn?.body||!formal||formal.body||fn.params.length!==formal.params.length||
+  if(!fn?.body||!formal||formal.body?.length||fn.params.length!==formal.params.length||
      [fn,formal].some(f=>f.receiver||f.predicates.length||f.generics.length||f.decl.vis||f.decl.row[f.decl.start]!=="fn"))
     throw SyntaxError("unsupported associated method "+key);
+  const unit=!fn.result.length&&!formal.result.length;
   const vars=parameters([]),locals=new Map<string,Type>(),aliases=new Map<string,string>();
   const args=fn.params.map((p,i)=>{
     const name=typeName(p.name),t=inputType(scope,p.type,vars);
     const declared=inputType(owner,formal.params[i].type,vars);
-    if(locals.has(name)||!t.binding||!t.borrow||t.args.some(a=>a.name!=="$_")||!equal(t,declared))
+    if(locals.has(name)||!t.binding||!t.borrow&&(!unit||!copied(t))||t.args.some(a=>a.name!=="$_")||!equal(t,declared))
       throw SyntaxError("incompatible method parameter "+name);
     locals.set(name,t);
     return name+": "+v.use(t.binding);
   });
-  const result=inputType(scope,fn.result,vars);
-  if(result.name!=="Option"||result.binding||result.borrow||!equal(result,inputType(owner,formal.result,vars))||
-     result.args[0]?.binding?.kind!=="enum"||result.args[0].borrow||result.args[0].args.length)
+  const result=unit?ty("()"):inputType(scope,fn.result,vars);
+  if(!unit&&(result.name!=="Option"||result.binding||result.borrow||!equal(result,inputType(owner,formal.result,vars))||
+     result.args[0]?.binding?.kind!=="enum"||result.args[0].borrow||result.args[0].args.length))
     throw SyntaxError("expected optional enum result");
-  const output=result.args[0],target=v.use(output.binding!,true);
+  const output=result.args[0],target=unit?"":v.use(output.binding!,true);
   const cells=new Set<string>();
   function local(name:string):Value{
     const type=locals.get(name);
@@ -49,6 +52,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     if(locals.has(name)||!scope.prelude(name))throw SyntaxError("shadowed option constructor "+name);
   }
   function value(row:Row):Value{
+    if(row[Number(row[0]==="!")]==="matches")return unitTest(ctx,row);
     const at=outside(row,"!=");
     if(at<row.length){
       const left=value(row.slice(0,at)),right=value(row.slice(at+1));
@@ -128,7 +132,11 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     if(row[i+2]!=="("||groupEnd(row,i+2)!==row.length)throw SyntaxError("expected method arguments");
     if(base.type.name==="Option"&&!base.type.binding&&!base.type.borrow&&name==="and_then")
       return optionBind(ctx,base,row.slice(i+3,-1));
-    const inputs=parts(row.slice(i+3,-1),true).map(value);
+    const actual=parts(row.slice(i+3,-1),true);
+    if(actual.length===3&&actual[0].length===1&&scope.find(actual[0])?.kind==="static"&&
+       actual[1].length&&scope.find(actual[1].filter(t=>t!=="::"))?.kind==="struct")
+      return diagnosticCall(ctx,base,name,actual);
+    const inputs=actual.map(value);
     if(base.type.name==="str"&&!base.type.binding&&base.type.borrow==="shared"&&!inputs.length&&
        (name==="trim"||name==="is_empty")){
       if(locals.has("str")||v.imports.has("str")||!scope.primitive("str"))
@@ -211,6 +219,11 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
   const body=fn.body,lines:string[]=[];
   const ctx={v,locals,aliases,cells,value,builtin};
   const i=methodStatements(ctx,body,lines);
+  if(unit){
+    if(i!==body.length||body.includes("return"))throw SyntaxError("expected unit body");
+    v.hooks=true;
+    return typeName(key)+"("+args.join(", ")+") {\n"+indent(lines.join("\n"))+"\n}";
+  }
   const resultText=tail(body.slice(i));
   lines.push("return "+resultText+";");
   v.optional=true;

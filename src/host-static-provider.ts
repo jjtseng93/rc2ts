@@ -292,7 +292,7 @@ export class StaticProvider {
     return "$freeze("+result[0]+"."+update+"("+call+"))";
   }
 
-  publish(){
+  publish(suffix="statics"){
     for(const [name,{d,entries}] of this.methods){
       const used=entries.filter(m=>m.used);
       const source=["impl",name,"{",...used.flatMap(m=>m.body),"}"];
@@ -334,7 +334,7 @@ export class StaticProvider {
     const ts=[...head,"",selected.map(r=>r.code).join("\n\n"),""].join("\n");
     // All types here are part of this same static record's dependency
     // closure. Check exactly those imported paths and used declarations.
-    const key=this.name+".statics";
+    const key=this.name+"."+suffix;
     checkSimilarity(this.owner.id+"::"+key,raw,ts);
     contracts.publish();
     return {spec:this.index.provide(this.owner,key,ts),outside};

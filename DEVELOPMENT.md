@@ -1550,3 +1550,10 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/numeric-records.test.ts tests/records.test.ts --timeout 120000`。具備 `../rust/library` 時，測試會另外建立欄位順序不同的 Rust 結構，以 🦀 分隔字串，驗證 `FromStr` 推導出的欄位寬度和欄位求值順序。缺少標準庫原始碼時會跳過這項翻譯測試。
 
 [合併入口](tests/numeric-records-aot.ts)使用完整翻譯的版本型別與 Apple 目標，逐行比對 JIT、Native AOT 和預期輸出。修改格式化或錯誤處理時，應檢查第一個失敗的寫入、捕獲值的時點、空字串、非 ASCII 數字和溢位。測試中的版本號取自目前的上游定義，替換 `compiler/` 後需核對是否變更。
+
+### 驗證屬性解析器和 lint 回呼
+
+執行 `bun test tests/trait-diagnostic.test.ts tests/trait-crate-imports.test.ts tests/lint-pass.test.ts --timeout 120000`。測試會從原始碼重建宣告，修改識別字、參數和借用方式，檢查解析器能否拒絕不存在的路徑及錯誤的呼叫。再用 JIT、Native AOT 比較診斷文字、來源位置、型別分支、模板預設值和實際呼叫順序。
+
+- 檢查 `.imports.ts` 時，依來源的 `use`、列舉變體及巨集展開核對轉出內容。呼叫端的具名引入照常計入相似度。模板建構器每次呼叫都應建立獨立的陣列。
+- 檢查 `declare_lint_pass!` 時，沿巨集定義所在的 crate 解析 `$crate`，核對內層規則、lint 清單和 trait 的回呼簽章。測試提供 HIR 和型別查詢輸入，確認由翻譯後的方法決定是否發出 lint。

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 551／2,277 檔通過，其中 550 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 555／2,277 檔通過，其中 554 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 551 份（24.20%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 501 份包含 `rustc_target` 424 份、`rustc_codegen_gcc` 23 份、`rustc_codegen_cranelift` 9 份、`rustc_attr_parsing` 7 份、`rustc_middle` 6 份、`rustc_data_structures` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 3 份、`rustc_structures` 3 份、`rustc_attr_ir` 2 份、`rustc_lint_defs` 1 份、`rustc_error_codes` 1 份、`rustc_metadata` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_mir_dataflow` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份、`rustc_pattern_analysis` 1 份、`rustc_macros` 1 份、`rustc_driver_impl` 1 份、`rustc_span` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 555 份（24.37%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 505 份包含 `rustc_target` 424 份、`rustc_codegen_gcc` 23 份、`rustc_attr_parsing` 10 份、`rustc_codegen_cranelift` 9 份、`rustc_middle` 6 份、`rustc_data_structures` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 3 份、`rustc_structures` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_dataflow` 1 份、`rustc_span` 1 份、`rustc_codegen_ssa` 1 份、`rustc_lint_defs` 1 份、`rustc_next_trait_solver` 1 份、`rustc_metadata` 1 份、`rustc_macros` 1 份、`rustc_error_codes` 1 份、`rustc_interface` 1 份、`rustc_lint` 1 份、`rustc_driver_impl` 1 份、`rustc_incremental` 1 份、`rustc_pattern_analysis` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4691,6 +4691,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 可攜式 SIMD、飽和運算與遮罩讀寫 | 1 | 548 |
 | SanitizerSet、序列化與共用旗標實作 | 2 | 550 |
 | 無號整數解析、延遲格式化與 Apple 目標 | 1 | 551 |
+| 屬性解析器、跨 crate 巨集和 HIR lint 回呼 | 4 | 555 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6527,3 +6528,18 @@ Cranelift 和 GCC 的 `track-caller-attribute.rs` 同時通過，原始相似度
 **仍受門檻攔截**　[上層模組](compiler/rustc_target/src/spec/base/mod.rs)的 47 個模組宣告已能解析。`pub(crate) mod aix;` 產生 `export * as aix from "./aix";`，原始分 35.51%。即使試算將可見性和 `mod` 一起對照為 `export * as`，也只有 52.85%。未新增核准規則，這個檔案和 Apple 的上游測試模組均未計入。
 
 從交接備份還原快取後，原版兩組目標設定各通過 550 份，與先前逐檔分數一致。加入本批後 ARM64、x64 目標設定各通過 551 份，0 建置失敗、0 Native AOT causes，沒有損失原先的檔案。另有 1,703 份缺語法或依賴、19 份低分、4 份停用。兩次整樹稽核都在 ARM64 主機執行。整樹稽核啟動後補上的數字列舉反向鍵修正，另以受影響的 27 個入口重驗。
+
+### 共用屬性解析器及 lint 回呼
+
+| 上游檔案 | 原始相似度 | 這次接通的行為 |
+| --- | ---: | --- |
+| [no_link.rs](compiler/rustc_attr_parsing/src/attributes/no_link.rs) | 60.34% | 覆寫預設的檢查方法，傳入靜態 lint、診斷文字及來源位置 |
+| [do_not_recommend.rs](compiler/rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.rs) | 61.03% | 比對無資料變體、展開模板並依引數決定是否發出診斷 |
+| [dummy.rs](compiler/rustc_attr_parsing/src/attributes/dummy.rs) | 60.72% | 同一組模板和引入規則，依序略過引數與目標檢查 |
+| [function_cast_as_integer.rs](compiler/rustc_lint/src/function_cast_as_integer.rs) | 61.04% | 展開跨 crate 的 lint 巨集，沿 HIR 型別查詢決定是否回報轉型 |
+
+`do_not_recommend.rs` 第一版為 53.05%。現在由 `.imports.ts` 按使用端需要轉出具名項目，保留 `crate.diagnostics` 的路徑，以及由實際巨集展開取得的 `template.Word()`。同一條規則也讓先前低分的 `dummy.rs` 達標。型別宣告、引入輔助檔和局部投影不增加整檔計數。
+
+`declare_lint!` 與 `declare_lint_pass!` 先在呼叫端解析，內層規則依 `$crate` 追到定義端。檢查通過後，共用基類保存靜態 lint 的身分，每次呼叫傳回新的清單。這批支援單一宣告和單一訪問方法，仍由呼叫者提供 HIR、型別資訊和診斷接收端。測試驗證資料傳遞，尚未涵蓋完整 rustc 診斷渲染。
+
+ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數不變，建置失敗和 Native AOT causes 均為 0。另有 1,700 份語法或依賴未通過、18 份低分及 4 份停用。1,479 份型別檢查通過。合併測試初跑 51 項有 2 項在平行稽核期間超過 60 秒。維持原時限重跑所屬的兩份測試檔，5 項均通過。新模組、引入輔助檔、共用投影及主入口另測 9 份，均為 0 causes。
