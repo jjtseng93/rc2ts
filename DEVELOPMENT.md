@@ -1571,3 +1571,9 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 `src/body-syntax.ts` 讀取運算式和綁定，記錄原始位置、型別實參、模式與分支。語法樹能建立後，`src/body-methods.ts` 仍須逐項檢查運算，無法確認的節點會中止這條翻譯路徑。查詢鍵轉換以 trait、實參和接收者區分實作，每組保留同名方法。輸入介面只揭露從實際欄位、方法和轉換實作查到的型別。
 
 執行 `bun test tests/body-methods.test.ts tests/lint-local.test.ts tests/trait-symbols.test.ts tests/host-unsize.test.ts tests/enum-trait-conversion.test.ts tests/tuple-trait-forward.test.ts --timeout 180000`。除了檢查產物也要執行合併入口。同一模組多次定義名稱相同的方法時，單檔 0 causes 仍可能在呼叫者觸發未知目標。另需測試同一欄位的多個借用是否看見相同的寫入。
+
+### 跨 crate 的 trait、型別別名與原始測試
+
+執行 `bun test tests/body-associated.test.ts tests/trait-direct.test.ts tests/trait-mapped.test.ts tests/character-factory.test.ts tests/record-tests.test.ts --timeout 180000`。把目標型別代回 trait 的參數後，在約束所指的實作模組解析關聯型別。型別別名須沿每一層的定義作用域解析，再與實作簽名比對。保留外部 trait 的介面、每種接收者的獨立 class、方法名、生命週期和元組。如果只有語法相似或只在呼叫端找得到同名宣告，不能通過。
+
+測試模組應載入實際提供端，依原始 cfg 檢查相同宣告和測試可見性。對字元述詞的投影要比對整組公開簽名與個別行為。投影、再匯出與輸入型別均不增加完成檔案數。

@@ -3590,10 +3590,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return values.has(name);
   }
-  function recordHeader(provider:string,header:string) {
+  function recordHeader(provider:string,header:string,testClass=false) {
     const offsets:number[]=[];
     const tokens=rustTokens(provider,false,offsets);
-    if (tokens.includes("`")) return false;
+    // Restrict templates in a numeric test provider to ordinary text and
+    // identifier interpolation. No nested code can masquerade as a class.
+    for(let i=0;i<tokens.length;i++)if(tokens[i]==="`"){
+      const end=tokens.indexOf("`",i+1);
+      if(!testClass||end<0||tokens[i-1]!=="return"||tokens[end+1]!==";"||
+         !/^`(?:[\w .:/-]|\$\{[$A-Za-z_][$\w]*\})*`$/.test(provider.slice(offsets[i],offsets[end]+1)))return false;
+      i=end;
+    }
     for (let i=0;i<tokens.length;i++) {
       if (["{","(","["].includes(tokens[i])) i=groupEnd(tokens,i)-1;
       else if (tokens[i]==="export" && provider.startsWith(header,offsets[i])) return true;
@@ -6900,7 +6907,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
     }
-    function recordExport(dep:RecordScope,name:string,header:string){
+    function recordExport(dep:RecordScope,name:string,header:string,testClass=false){
       if(!dep.local||dep.file===file)return false;
       const emitted=recordScope(locate(dep.file));
       if(dep!==emitted){
@@ -6908,13 +6915,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(a.length!==b.length||a.some((t,i)=>t!==b[i]))return false;
       }
       const ts=load(dep.file);
-      return !!ts&&hasRuntimeExport(ts,name)&&recordHeader(ts,header);
+      return !!ts&&hasRuntimeExport(ts,name)&&recordHeader(ts,header,testClass);
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
       get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},
       recordExport,
-      testExport:(dep,name,header)=>scopeAt([]).crate.cfg.has("test")&&recordExport(dep,name,header),
+      testExport:(dep,name,header)=>scopeAt([]).crate.cfg.has("test")&&recordExport(dep,name,header,header==="export class "+name+" {"),
       relative:(dep,key,directory)=>{
         if(directory){
           const path=modulePath(dest,join(dirname(target(dep.file)),"index.ts"));

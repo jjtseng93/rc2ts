@@ -46,7 +46,7 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
         if(!t.owner.local||t.name!==r[0])return false;
         const item=t.owner.source().items.get(t.name);
         if(!item||item.vis!=="pub")return false;
-        if(t.kind==="enum"&&t.owner===owner&&t.name!==name){
+        if(t.kind==="enum"&&t.name!==name){
           const {row,start}=item;
           return row[start+2]==="{"&&parts(row.slice(start+3,-1)).every(s=>s.length===1);
         }

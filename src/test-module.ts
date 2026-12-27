@@ -1,7 +1,8 @@
 // A unit-test module is executable when invoked directly. Importing it must
 // have no side effects. Only verified Rust bindings may become TS imports.
 import {attributeComment,metadataAttribute} from "./item-attributes";
-import {functionHeader,parameter,parts,type Row} from "./item-syntax";
+import {recordTests} from "./record-tests";
+import {functionHeader,outside,parameter,parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
 import {indent,stringToken} from "./record-code";
 import {typeName} from "./record-fields";
@@ -12,7 +13,7 @@ import {readDirective,type Directives,type ResolveUse,type Use} from "./use";
 import {SetCalls} from "./payload-set-calls";
 
 type Assertion={name:string;binding?:string;args:Row[];comments:Row};
-type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
+export type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
 
 function readTests(tokens:Row){
   const directives:Directives={uses:[],modules:[]},tests:Suite[]=[],header:Row=[];
@@ -47,6 +48,14 @@ function readTests(tokens:Row){
         if(end<=i+3||end>=last)return;
         suite.checks.push({name,binding:tokens[i+1],args:[tokens.slice(i+3,end)],comments});
         comments=[];i=end+1;
+        continue;
+      }
+      if(name==="for"){
+        const open=outside(tokens,"{",i+1);
+        if(open>=last)return;
+        const end=groupEnd(tokens,open);
+        suite.checks.push({name,args:[tokens.slice(i,end)],comments});
+        comments=[];i=end;macros.add("assert_eq");
         continue;
       }
       if(!["assert","assert_eq"].includes(name)||tokens[i+1]!=="!"||tokens[i+2]!=="(")return;
@@ -167,6 +176,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
     if(names.has(test.name))throw SyntaxError("duplicate test name "+test.name);
     names.add(test.name);
   }
+  if(p.tests.some(t=>t.checks.some(a=>a.name==="for"||a.args[0]?.[2]==="parse")))
+    return recordTests(resolver.recordIndex(),p,names,compat);
   const ctx=new TestExpressions(resolver.recordIndex(),p.uses,names);
   const tests=p.tests.map(test=>{
     ctx.sets.locals.clear();

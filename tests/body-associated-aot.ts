@@ -1,0 +1,16 @@
+import {Clause,Predicate,ClauseSpan,PredicateSpan} from "../output/rustc_middle/src/ty/elaborate_impl";
+import type {Span,ty} from "../output/rustc_middle/src/ty/@elaborate_impl";
+const predicate={} as ty.Predicate<"life">;
+let count=0;
+const clause={as_predicate(){count++;return predicate;}};
+const span={} as Span;
+const old={as_predicate(){count++;return {} as ty.Predicate<"life">;}};
+const parent={} as ty.PolyTraitClause<"life">;
+const a=new Clause<"life">(),b=new Predicate<"life">();
+const c=new ClauseSpan<"life">(),d=new PredicateSpan<"life">();
+console.log(a.predicate(clause)===predicate,a.child(old,clause)===clause,a.child_with_derived_cause(old,clause,span,parent,0)===clause,count);
+console.log(b.predicate(predicate)===predicate,b.child(predicate,clause)===predicate,b.child_with_derived_cause(predicate,clause,span,parent,0)===predicate,count);
+const pair:[ty.Clause<"life">,Span]=[clause,span];
+const pair2:[ty.Predicate<"life">,Span]=[predicate,span];
+console.log(c.predicate(pair)===predicate,c.child(pair,old)[0]===old,c.child_with_derived_cause(pair,old,{} as Span,parent,0)[1]===span,count);
+console.log(d.predicate(pair2)===predicate,d.child(pair2,clause)[0]===predicate,d.child_with_derived_cause(pair2,clause,{} as Span,parent,0)[1]===span,count);

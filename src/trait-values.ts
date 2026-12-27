@@ -1,3 +1,4 @@
+import {DirectImports} from "./trait-direct";
 import {CrateImports} from "./trait-crate-imports";
 import {InputContracts} from "./input-contracts";
 import {traitMethod} from "./trait-methods";
@@ -54,6 +55,7 @@ function units(tokens:Row){
 }
 
 export class Values{
+  direct?:DirectImports;
   readonly imports=new Map<string,ValueImport>();
   readonly used=new Set<string>();
   readonly constructors=new Map<string,Map<string,string>>();
@@ -193,7 +195,10 @@ export class Values{
     if(!receiver||row[item.end]!==";"||!predicates(this.ctx,receiver).methods.has(fn))
       throw SyntaxError("unverified method assertion "+fn);
     this.used.add(path[0]);
-    return this.expression(row.slice(item.end+1,-1),t);
+    const init=row.slice(item.end+1,-1),result=this.expression(init,t);
+    if(this.direct&&path.length===1&&input.length===1&&input[0]===fn)
+      return this.direct.factory(this,path[0],fn,init,t)??result;
+    return result;
   }
   expression(row:Row,t:AssociatedType):string{
     if(t.name==="fn")return this.pointer(row,t);
@@ -272,7 +277,7 @@ export class Values{
         const init=c.value!;
         if(c.type.name==="&[]"&&init[0]==="&"&&init[1]==="["&&parts(init.slice(2,-1),true).length===1)
           annotation=": readonly ["+this.type(c.type.args[0])+"]";
-        if(c.type.binding&&init.includes("!")&&this.graph.lookup(c.type.binding).model?.layout==="external")
+        if(!this.direct&&c.type.binding&&init.includes("!")&&this.graph.lookup(c.type.binding).model?.layout==="external")
           annotation="";
       }
       lines.push(...docs.map(indent),indent("readonly "+typeName(c.name)+annotation+" = "+value+";"));
@@ -390,6 +395,17 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
         const qualified=render(scoped,exports.namespace(alias),items,false);
         if(similarity(source,qualified)>=.6){g.publish();exports.publish(scoped.glob.factories);return qualified;}
       }
+    }
+  }
+  if(!group&&impls.every(p=>!p.methods.size)&&module.uses.every(u=>!u.glob)&&similarity(source,ts)<.6){
+    const direct=new Values(graph,ctx,true,new CrateImports(module.uses));
+    direct.symbols=new Map();
+    direct.direct=new DirectImports(module.uses);
+    const body=impls.flatMap(plan=>direct.implementation(plan,module.values.get(plan.name)!));
+    const routed=direct.direct.render(direct);
+    if(routed){
+      const named=render(direct,routed.lines,body,false);
+      if(similarity(source,named)>=.6){routed.publish();return named;}
     }
   }
   group?.publish();

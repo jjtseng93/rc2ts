@@ -17,7 +17,7 @@ import type {Values} from "./trait-values";
 
 import {borrowedMatch,type Value} from "./trait-match";
 import {clonedTupleField,displayAlias} from "./input-alias";
-import {optionBind} from "./trait-option";
+import {mappedMatch,optionBind} from "./trait-option";
 import {importedStatic} from "./trait-static";
 import {methodStatements} from "./trait-control";
 
@@ -224,8 +224,8 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     v.hooks=true;
     return typeName(key)+"("+args.join(", ")+") {\n"+indent(lines.join("\n"))+"\n}";
   }
-  const resultText=tail(body.slice(i));
-  lines.push("return "+resultText+";");
+  if(body[i]==="match")mappedMatch(ctx,body.slice(i),lines,output,target);
+  else lines.push("return "+tail(body.slice(i))+";");
   v.optional=true;
   return typeName(key)+"("+args.join(", ")+"): "+v.option()+"<"+target+"> {\n"+indent(lines.join("\n"))+"\n}";
 }

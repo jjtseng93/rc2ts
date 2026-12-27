@@ -18,6 +18,8 @@ import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
 import {associatedImpl} from "./associated-impl";
+import {inlineForward} from "./inline-forward";
+import {characterFactory} from "./character-factory";
 import {tupleTraitForward} from "./tuple-trait-forward";
 import {enumTraitConversion} from "./enum-trait-conversion";
 import {derivedData} from "./derived-data";
@@ -270,7 +272,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const plan=resolveUse.providerTypes && providerModule(tokens);
   if (plan) return resolveUse.providerTypes!(plan)+"\n\n"+plan.body;
   const hoisted: string[] = [];
-  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations, concrete,virtuals);
+  const contents = renderItems(inlineForward(tokens,resolveUse), resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations, concrete,virtuals);
   const output=[...hoisted,contents].join("\n");
   if(inactive)throw new InactiveCfgError(similarity(source,output));
   // A final call needs no separator at EOF. Only omit one if the resulting
@@ -1553,10 +1555,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       while (peek()?.startsWith("//")) pos++;
       if (tests.length && take(")")) break;
       if (tests.length) expect("|");
-      const ch = peek();
-      if (!ch?.startsWith("'\\u{")) throw new SyntaxError("matches! 目前只支援 Unicode 字元選項");
-      pos++;
-      tests.push(ch);
+      const ch=character(),value=decodeRustString(ch.slice(1,-1));
+      if(Array.from(value).length!==1||!value.isWellFormed())throw SyntaxError("matches! 需要單一 Unicode 字元");
+      tests.push(ch.includes("_")&&ch.startsWith("'\\u{")?JSON.stringify(value):ch);
     }
     return "[" + tests.join(", ") + "].includes(" + subject + ")";
   }
@@ -2672,6 +2673,24 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     lines.push(...trailingDocs);
     if(impl>=0){
       const end=groupEnd(tokens,impl+2),docs=tokens.slice(pos,impl);
+      if(!nested.length&&tokens.slice(impl+3,end).includes("chars")){
+        const factory=characterFactory(name,shapes,tokens.slice(impl+2,end),resolveUse,uses,bindings,
+          rs=>translateItems(rs,compatPath));
+        if(factory){
+          if(!hoisted.includes(factory.dependency))hoisted.push(factory.dependency);
+          typeUses.set(factory.type,new Set([...typeUses.get(factory.type)??[],0]));
+          lifetimeUses.set(factory.type,new Set([...lifetimeUses.get(factory.type)??[],0]));
+          for(;pos<end;pos++)erasedPositions.add(pos);
+          imports.add("Chars");
+          const members=["export const "+name+" = {"],values=["export type "+name+"Value ="];
+          for(const [i,v] of variants.entries()){
+            members.push(...v.docs,"    "+v.name+": "+i+",");
+            const missing=factory.slots.filter(k=>!shapes.get(v.name)?.has(k));
+            values.push("    | { tag: "+i+",",...missing.map(k=>"        "+k+": undefined,"),...v.fields,"    }");
+          }
+          return [...members,...trailingDocs,...docs,...factory.lines,"} as const;",values.join("\n")+";"].join("\n");
+        }
+      }
       const builtins=["bool","Option","None","matches"];
       if([...builtins,"Enum","Tag",name+"Value"].some(id=>bindings.has(id))||
          resolveUse!==bootstrapUse&&!resolveUse.standardPrelude?.(nested,builtins,typeGlobs))

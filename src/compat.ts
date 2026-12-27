@@ -920,3 +920,7 @@ export function matchesTuple(value:readonly [string,...unknown[]],tag:string,fir
   const [name,field]=value;
   return name===tag&&field===first;
 }
+
+export function assert_eq_ok<T,E,F>(a:Result<T,E>,b:Result<T,F>,eq:(a:T,b:T)=>boolean){
+  if(!a.ok||!b.ok||!eq(a.value,b.value))throw Error("assertion failed: expected matching Ok values");
+}

@@ -9,7 +9,7 @@ import {indent} from "./record-code";
 import {typeName,pathAt} from "./record-fields";
 import type {RecordBinding,RecordIndex,RecordScope} from "./record-index";
 import {id,implementations} from "./receiver-inputs";
-import {equal,formals,members,method,region,ty,types,type Type} from "./receiver-types";
+import {equal,formals,members,method,region,scalar,ty,types,type Type} from "./receiver-types";
 import {groupEnd} from "./rust";
 import type {Use} from "./use";
 
@@ -25,13 +25,14 @@ export function readType(scope:RecordScope,row:Row,vars:Vars):Type{
   return inputType(scope,row,vars);
 }
 
-type View={b:RecordBinding;name:string;members:Map<string,string>};
+type View={b:RecordBinding;name:string;members:Map<string,string>;contract?:string};
 export class BodyInputs{
   private seen=new Map<string,View>();
   private names=new Set<string>();
   private imported=new Map<string,string>();
   private aliases=new Map<string,string>();
   private routes=new Map<string,Use>();
+  private primitive=new Map<string,string>();
   readonly scope:RecordScope;
   constructor(readonly ctx:RecordIndex,readonly uses:Use[]){
     this.scope=ctx.scope;
@@ -51,7 +52,7 @@ export class BodyInputs{
     }
     return v;
   }
-  private internal=(t:Type):string=>{
+  internal=(t:Type):string=>{
     if(!t.binding&&t.name==="tuple")return "["+t.args.map(this.internal).join(", ")+"]";
     return supplied(t,b=>this.view(b).name);
   };
@@ -65,8 +66,10 @@ export class BodyInputs{
     }else{
       const local=typeName(path[1]);
       const args=types(formals(b).params.map(region));
-      const target=name+"."+local,def="export namespace "+name+" { export type "+local+args+" = "+v.name+args+"; }";
-      ensure(name!==v.name&&local!==v.name,"ambiguous namespace type "+target);
+      const target=name+"."+local,outer="$"+v.name;
+      const redirect=local===v.name?"type "+outer+args+" = "+v.name+args+";\n":"";
+      const def=redirect+"export namespace "+name+" { export type "+local+args+" = "+(redirect?outer:v.name)+args+"; }";
+      ensure(name!==v.name&&!this.names.has(outer),"ambiguous namespace type "+target);
       this.aliases.set(target,def);this.imported.set(first,name);
     }
     return path.join(".");
@@ -82,11 +85,22 @@ export class BodyInputs{
         const fields=parts(row.slice(1,-1));
         return "["+t.args.map((a,i)=>this.type(fields[i],a)).join(", ")+"]";
       }
+      if(scalar(t.name)){
+        ensure(!this.routes.has(t.name)&&!this.names.has(t.name),"shadowed scalar "+t.name);
+        this.primitive.set(t.name,"export type "+t.name+" = "+this.internal(t)+";");
+        return t.name;
+      }
       return supplied(t,b=>this.use([b.name],b));
     }
     const p=pathAt(row),g=parametersAt(row,p.end);
     ensure(g.end===row.length&&g.params.length===t.args.length,"incomplete type "+row.join(""));
     return this.use(p.path,t.binding)+types(g.params.map((a,i)=>this.type(a,t.args[i])));
+  }
+  contract(b:RecordBinding,params:string[],body:string){
+    const v=this.view(b);
+    const def="export interface "+v.name+types(params)+" {\n"+indent(body)+"\n}";
+    ensure(!v.contract||v.contract===def,"conflicting trait signatures");
+    v.contract=def;
   }
   member(b:RecordBinding,key:string,signature:string){
     const v=this.view(b);
@@ -135,20 +149,27 @@ export class BodyInputs{
     this.member(op.b,key,key+types(op.params)+"("+args.join(", ")+"): "+this.internal(op.returns)+";");
     return op.result;
   }
+  aliasTarget?:(t:Type)=>Type;
   publish(){
     const names=this.uses.map(u=>{
       const name=this.imported.get(u.local);
       ensure(name,"unused input "+u.local);
       return name===u.local?name:name+" as "+u.local;
     });
-    if(!this.seen.size)return [];
+    names.push(...this.primitive.keys());
+    if(!names.length)return [];
     const lines:string[]=[];
     let opaque=false;
-    for(const {b,name,members} of this.seen.values()){
+    for(const {b,name,members,contract} of this.seen.values()){
+      if(contract){ensure(!members.size,"overlapping input trait");lines.push(contract);continue;}
       const params=b.indexType?[]:formals(b).params;
-      ensure(params.every(p=>p[0]==="'"?p.length===2:p.length===1),"unsupported input constraints "+b.name);
+      ensure(params.every(p=>p[0]==="'"?p.length===2:p.length===1||
+        p.length===3&&p[1]===":"&&b.owner.find([p[2]])?.kind==="trait"),"unsupported input constraints "+b.name);
       const keys=params.map(region),head=name+types(keys);
-      if(members.size)lines.push("export interface "+head+" {\n"+indent([...members.values()].join("\n"))+"\n}");
+      if(b.kind==="type"&&!members.size&&this.aliasTarget){
+        const target=this.aliasTarget(ty(b.name,keys.map(k=>ty(k)),b));
+        lines.push("export type "+head+" = "+this.internal(target)+";");
+      }else if(members.size)lines.push("export interface "+head+" {\n"+indent([...members.values()].join("\n"))+"\n}");
       else if(b.symbolType)lines.push("export type "+head+" = string;");
       else{
         if(!opaque)lines.unshift("declare const $rust: unique symbol;");
@@ -157,7 +178,7 @@ export class BodyInputs{
       }
     }
     ensure(names.length,"unbound input types");
-    const spec=this.ctx.inputs(this.scope,[...lines,...this.aliases.values()].join("\n")+"\n");
+    const spec=this.ctx.inputs(this.scope,[...this.primitive.values(),...lines,...this.aliases.values()].join("\n")+"\n");
     return ["import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";"];
   }
 }
