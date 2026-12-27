@@ -168,11 +168,23 @@ export function tuplePredicate(c:Calls,row:Row){
     const key=c.graph.payloads.keyed.has(id(b))?b.name:"tag";
     return {type:ty("bool"),text:value.text+"."+key+" === "+text};
   }
+  if(args.length===2&&pattern[3]==="("){
+    const end=groupEnd(pattern,3),rhs=pattern.slice(end+1);
+    if(pattern[end]==="|"&&rhs[3]==="("&&groupEnd(rhs,3)===rhs.length){
+      const value=c.expr(args[0]),first=tupleArm(c,value,pattern.slice(0,end),false),next=tupleArm(c,value,rhs,false);
+      if(first.text===next.text)throw SyntaxError("duplicate tuple comparison");
+      return {text:"matchesTuple<"+first.name+">("+value.text+", "+first.text+", "+next.text+")",type:ty("bool")};
+    }
+  }
   if(args.length!==2||pattern[3]!=="("||groupEnd(pattern,3)!==pattern.length)
     throw SyntaxError("expected a single tuple pattern");
   return tupleCheck(c,c.expr(args[0]),pattern,false);
 }
 export function tupleCheck(c:Calls,value:{text:string;type:Type},pattern:Row,equality:boolean){
+  const arm=tupleArm(c,value,pattern,equality);
+  return {text:"matchesTuple<"+arm.name+">("+value.text+", "+arm.text+")",type:ty("bool")};
+}
+function tupleArm(c:Calls,value:{text:string;type:Type},pattern:Row,equality:boolean){
   const b=value.type.binding;
   if(!b||value.type.borrow)throw SyntaxError("expected tuple enum");
   const info=c.graph.factories.enums.tables.get(id(b)),{variant,name}=resolveVariant(c,b,pattern,0);
@@ -191,7 +203,7 @@ export function tupleCheck(c:Calls,value:{text:string;type:Type},pattern:Row,equ
   if(c.locals.has("matchesTuple")||c.functions.has("matchesTuple")||c.state?.constants.has("matchesTuple"))
     throw SyntaxError("shadowed tuple matcher");
   c.graph.caller.compat.add("matchesTuple");
-  return {text:"matchesTuple<"+name+">("+value.text+", "+JSON.stringify(variant)+", "+test.text+")",type:ty("bool")};
+  return {name,text:JSON.stringify(variant)+", "+test.text};
 }
 
 // Keep the scrutinee alive through the guard and body without evaluating
@@ -212,6 +224,9 @@ export function variantBinding(c:Calls,pattern:Row,subject:Row){
   const local=match.local;
   if(local){
     if(local.mutable||c.state?.constants.has(local.name))throw SyntaxError("unexpected if let binding");
+    // Test the actual payload slot as well as the discriminant. This
+    // preserves narrowing with heterogeneous host objects in Bun AOT.
+    if(local.from===name+".data")match.test+=' && "data" in '+name;
     c.locals.set(local.name,{type:local.type,text:local.from});
   }
   return {name:local?.name,init:reused?"":"const "+name+" = "+value.text+";",test:{text:match.test,type:ty("bool")}};

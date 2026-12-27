@@ -14,6 +14,8 @@ export function newtype_index<K extends number>(max:number){return new Newtype<K
 export function min<N extends number>(a:N,b:N){return Math.min(a,b) as N;}
 export function identity<T>(a:T){return a;}
 export class Vec<T extends number>{
+  static of<T extends number>(value:T){const v=Vec.new<T>();v.push(value);return v;}
+  extend(values:Iterable<T>){for(const value of values)this.push(value);}
   private data:T[]=[];
   static new<T extends number>(){return new Vec<T>();}
   clone(){const v=new Vec<T>();v.data=this.data.slice();return v;}

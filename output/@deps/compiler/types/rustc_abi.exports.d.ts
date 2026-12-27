@@ -9,4 +9,3 @@ export type { Scalar } from "type:rustc_abi::Scalar";
 export type { Size } from "type:rustc_abi::Size";
 export type { TargetDataLayout } from "type:rustc_abi::TargetDataLayout";
 export type { VariantIdx } from "type:rustc_abi::layout::VariantIdx";
-export type { Variants } from "type:rustc_abi::Variants";

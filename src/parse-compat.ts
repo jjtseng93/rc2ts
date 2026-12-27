@@ -24,6 +24,7 @@ class FatalDiagnostic {
 export class ParseSess {
   readonly attr_id_generator=AttrIdGenerator.new();
   dcx(){return this;}
+  span_bug(span:Span,message:string):never{throw Error("internal compiler error: "+message+" at byte "+span.lo);}
   struct_span_fatal(span:Span,message:string){return new FatalDiagnostic(span,message);}
   error_on_forbidden_inner_attr(span:Span):never {
     return this.struct_span_fatal(span,"an inner attribute is not permitted in this context").emit_fatal();

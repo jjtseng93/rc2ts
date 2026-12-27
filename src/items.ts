@@ -23,6 +23,7 @@ import {payloadMatches} from "./payload-matches";
 import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
+import {analysisVisitor} from "./analysis-visitor";
 import {filterVisitor} from "./filter-visitors";
 import {diagnosticMethods} from "./diagnostic-methods";
 import {linkedVisitor} from "./walk-lists";
@@ -284,6 +285,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(indexVisitor)return indexVisitor;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);
     if(selected)return selected;
+    const analysis=analysisVisitor(tokens,resolveUse.recordIndex);
+    if(analysis)return analysis;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;
     const methods=receiverModule(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions"));

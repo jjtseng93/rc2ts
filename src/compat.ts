@@ -105,6 +105,7 @@ export type i16 = number;
 export type i32 = number;
 export type i64 = bigint;
 export type u128 = bigint;
+export type RangeInclusive<T> = {start:T;last:T};
 export const u128 = {
   wrapping_sub(lhs: u128, rhs: u128): u128 {
     return BigInt.asUintN(128, lhs - rhs);
@@ -879,8 +880,12 @@ export function matchTable<F extends (...args: never[]) => readonly unknown[], T
 }
 // Tuple variants also have a value-level constructor. Their shape matches
 // the positional union used in type-only imports.
+// Store constructor identities without extra properties on the tuple or its factory.
+const tags = new WeakMap<Function,string>();
 export function tuple<const K extends string>(tag:K){
-  return <T extends unknown[]>(...fields:T):[K,...T]=>[tag,...fields];
+  const build=<T extends unknown[]>(...fields:T):[K,...T]=>[tag,...fields];
+  tags.set(build,tag);
+  return build;
 }
 
 // A macro can produce many functions from a single closure. Give each
@@ -963,9 +968,10 @@ export function tupleIs<T extends number>([head]:readonly [T,...unknown[]],
 // Fixed arguments and destructuring keep the native path allocation-free.
 type TuplePattern<V>=V extends readonly [infer K extends string,infer A extends number,...unknown[]]?[K,A]:never;
 export function matchesTuple<V extends readonly [string,...unknown[]]>(value:V,...pattern:TuplePattern<V>):boolean;
-export function matchesTuple(value:readonly [string,...unknown[]],tag:string,first:number){
+export function matchesTuple<V extends readonly [string,...unknown[]]>(value:V,...pattern:[...TuplePattern<V>,...TuplePattern<V>]):boolean;
+export function matchesTuple(value:readonly [string,...unknown[]],tag:string,first:number,next?:string,second?:number){
   const [name,field]=value;
-  return name===tag&&field===first;
+  return name===tag&&field===first||name===next&&field===second;
 }
 
 export function assert_eq_ok<T,E,F>(a:Result<T,E>,b:Result<T,F>,eq:(a:T,b:T)=>boolean){
@@ -1023,4 +1029,24 @@ export function debugPayload(labels:Readonly<Record<number,string>>,value:{tag:n
     if(k!=="tag"&&typeof x!=="function")fields.push(k+": "+payloadField(x));
   }
   return debugUnit(labels,value.tag)+" { "+fields.join(", ")+" }";
+}
+
+// Patterns are either a list of unit/tuple constructors or a single
+// constructor followed by numeric alternatives for its first field.
+type TupleKey=readonly [string]|((...args:never[])=>readonly [string,...unknown[]])|number;
+export function matchTuple<const A extends readonly (readonly TupleKey[]|string)[]>([tag,field]:readonly [string,...unknown[]],...arms:A):Extract<A[number],string>{
+  let tests:readonly TupleKey[]=[];
+  for(const arm of arms){
+    if(typeof arm!=="string"){tests=arm;continue;}
+    let hit=false,filter=false;
+    for(const item of tests){
+      if(typeof item==="number"){
+        filter=true;
+        if(hit&&field===item)return arm as Extract<A[number],string>;
+      }else if(typeof item==="function"){if(tags.get(item)===tag)hit=true;}
+      else if(String(item)===tag)hit=true;
+    }
+    if(hit&&!filter)return arm as Extract<A[number],string>;
+  }
+  throw Error("non-exhaustive tuple match");
 }

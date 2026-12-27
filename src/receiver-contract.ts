@@ -1,4 +1,5 @@
-import {fieldEnum} from "./receiver-field-enum";
+import {enumConversions} from "./receiver-conversion";
+import {fieldEnum,indexedCases} from "./receiver-field-enum";
 import type {contextAccessors} from "./payload-context";
 import {payloadLayouts} from "./payload-layout";
 import {checkedMethods} from "./record-checked";
@@ -141,6 +142,7 @@ export class ReceiverGraph{
   providers=new Map<string,Provider>();
   operators=new Map<string,Operators>();
   readonly selfTypes=new Set<string>();
+  conversions:ReturnType<typeof enumConversions>;
   fieldInputs=new Map<string,Input>();
   fieldTags=new Map<string,ReturnType<typeof variants>>();
   sections=new Map<RecordScope,Portion>();
@@ -195,6 +197,7 @@ export class ReceiverGraph{
         }
       }
     }
+    this.conversions=enumConversions(this);
     this.payloads=payloadLayouts(this);
     for(const input of this.inputs.shapes.values())this.projectInput(input);
     for(const [key,input] of this.payloads.inputs)this.inputs.shapes.set(key,input);
@@ -372,10 +375,10 @@ export class ReceiverGraph{
           op.fn.receiver==="shared"&&!op.fn.generics.length&&
             (!op.fn.params.length&&scalar(op.result.name)||op.params.length===1&&op.params[0].name==="usize"&&
              !!op.result.binding&&this.roots.has(id(op.result.binding))&&copied(op.result.binding))));
-        if(ops.size){
+        if(ops.size||indexedCases(nested)){
           const input={b:nested,params:args,fields:new Map(),inherited:false,ops};
           this.fieldInputs.set(id(nested),input);
-          if([...ops.values()].some(op=>op.params.length))fieldEnum(this,p,nested,ops);
+          if(!ops.size||[...ops.values()].some(op=>op.params.length))fieldEnum(this,p,nested,ops);
           else members=" & { "+[...ops.values()].map(op=>{
             methods.push(op.fn.signature);
             return this.operation(p,op);

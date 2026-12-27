@@ -3,7 +3,7 @@
 import {parametersAt,type Row} from "./item-syntax";
 import type {ReceiverGraph,Portion} from "./receiver-contract";
 import type {RecordBinding} from "./record-index";
-import {decl,formals,members,method,resolve,scalar} from "./receiver-types";
+import {decl,formals,members,method,resolve,scalar,ty} from "./receiver-types";
 import {id,implementations,type Input} from "./receiver-inputs";
 import {copied,valueType} from "./receiver-enum";
 import {variantTypes} from "./variant-map";
@@ -21,6 +21,7 @@ function checkedExports(g:ReceiverGraph,p:Portion,aliases:Map<string,Forward>){
   const types=[...g.api.bounds.values(),...[...g.api.methods.values()].flatMap(s=>s.params)];
   for(const input of g.inputs.shapes.values())for(const f of input.fields.values())
     if(f.type.binding&&g.inputs.shapes.get(id(f.type.binding))?.base)types.push(f.type);
+  for(const model of g.factories.models.values())types.push(ty(model.b.name,[],model.b));
   for(const model of g.factories.models.values())for(const field of model.fields.values())
     if(field.binding&&g.factories.enums.tables.get(id(field.binding))?.mode==="named")types.push(field);
   for(const t of types){
@@ -40,6 +41,7 @@ function checkedExports(g:ReceiverGraph,p:Portion,aliases:Map<string,Forward>){
       }
     }
     const spec=g.roots.has(id(b))?g.section(b.owner).spec:g.ctx.typeImport(b.owner,[b.name]);
+    if(g.factories.models.has(id(b))||[...g.conversions.keys()].some(key=>key.startsWith(id(b)+"::")))p.valueExports.add(b.name);
     p.typeExports.set(b.name,spec);
     const visible=projectionUses(g.ctx.scope,new Map([[b.name,{id:b.name,value:false}]]),
       u=>u.path.slice(0,-1).join("::")===p.scope.id);

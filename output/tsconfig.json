@@ -104,6 +104,9 @@
       "@rc2ts/host": [
         "./../src/host-api.ts"
       ],
+      "@rc2ts/lexer": [
+        "./../src/lexer-runtime.ts"
+      ],
       "@rc2ts/linked": [
         "./../src/linked.ts"
       ],
@@ -1661,8 +1664,17 @@
       "rustc_middle/mir/@Locations": [
         "./rustc_middle/src/mir/mod.Locations.ts"
       ],
+      "rustc_middle/mir/@traversal": [
+        "./rustc_middle/src/mir/mod.traversal.ts"
+      ],
       "rustc_middle/mir/coverage": [
         "./@deps/compiler/rustc_middle/mir/coverage.exports.d.ts"
+      ],
+      "rustc_middle/mir/traversal/@api": [
+        "./rustc_middle/src/mir/traversal.api.ts"
+      ],
+      "rustc_middle/mir/traversal/@preorder": [
+        "./rustc_middle/src/mir/traversal.preorder.ts"
       ],
       "rustc_middle/query": [
         "./@deps/compiler/rustc_middle/query.exports.d.ts"
@@ -1687,6 +1699,15 @@
       ],
       "rustc_mir_dataflow::points::PointIndex": [
         "./rustc_mir_dataflow/src/points.ts"
+      ],
+      "rustc_mir_dataflow::visit_results": [
+        "./rustc_mir_dataflow/src/framework/visitor.ts"
+      ],
+      "rustc_mir_dataflow/framework/visitor/@imports": [
+        "./rustc_mir_dataflow/src/framework/visitor.imports.ts"
+      ],
+      "rustc_parse/diagnostics/@data.TokenSubstitution": [
+        "./rustc_parse/src/diagnostics.data.TokenSubstitution.ts"
       ],
       "rustc_passes::delegation": [
         "./rustc_passes/src/delegation.ts"
@@ -2079,9 +2100,6 @@
         "./rustc_abi/src/lib.types.d.ts"
       ],
       "type:rustc_abi::TargetDataLayout": [
-        "./rustc_abi/src/lib.types.d.ts"
-      ],
-      "type:rustc_abi::Variants": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
       "type:rustc_abi::wrapping_range::WrappingRange": [
@@ -2519,6 +2537,9 @@
       "type:rustc_middle::mir::SourceScopeData::@input": [
         "./rustc_middle/src/mir/mod.SourceScopeData.input.d.ts"
       ],
+      "type:rustc_middle::mir::statement::Statement": [
+        "./rustc_middle/src/mir/statement.types.d.ts"
+      ],
       "type:rustc_middle::mir::syntax::BorrowKind": [
         "./rustc_middle/src/mir/syntax.types.d.ts"
       ],
@@ -2536,6 +2557,9 @@
       ],
       "type:rustc_middle::mir::terminator::Terminator": [
         "./rustc_middle/src/mir/terminator.types.d.ts"
+      ],
+      "type:rustc_middle::mir::traversal::@inputs": [
+        "./rustc_middle/src/mir/@traversal.d.ts"
       ],
       "type:rustc_middle::mir::UserTypeProjection": [
         "./rustc_middle/src/mir/mod.types.d.ts"
@@ -2680,6 +2704,9 @@
       ],
       "type:rustc_middle::util::bug::@providers": [
         "./rustc_middle/src/util/@bug.d.ts"
+      ],
+      "type:rustc_mir_dataflow::framework::visitor::@inputs": [
+        "./rustc_mir_dataflow/src/framework/@visitor.d.ts"
       ],
       "type:rustc_mir_transform::body_is_nounwind::@providers": [
         "./rustc_mir_transform/src/@body_is_nounwind.d.ts"
@@ -3078,6 +3105,7 @@
       "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_middle::query::IntoQueryKey": "./rustc_middle/src/query/mod.ts",
+      "rustc_mir_dataflow::visit_results": "./rustc_mir_dataflow/src/lib.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
@@ -4156,6 +4184,11 @@
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_span::Span"
       ],
+      "./rustc_mir_dataflow/src/framework/visitor.ts": [
+        "type:rustc_middle::mir::statement::Statement",
+        "type:rustc_middle::mir::traversal::@inputs",
+        "type:rustc_mir_dataflow::framework::visitor::@inputs"
+      ],
       "./rustc_mir_transform/src/body_is_nounwind.ts": [
         "type:rustc_middle::mir::Body",
         "type:rustc_middle::queries::Providers",
@@ -4354,7 +4387,6 @@
       "./rustc_target/src/callconv/amdgpu.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4363,7 +4395,6 @@
       "./rustc_target/src/callconv/avr.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4372,7 +4403,6 @@
       "./rustc_target/src/callconv/bpf.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4381,7 +4411,6 @@
       "./rustc_target/src/callconv/csky.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4390,7 +4419,6 @@
       "./rustc_target/src/callconv/hexagon.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4399,7 +4427,6 @@
       "./rustc_target/src/callconv/m68k.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4408,7 +4435,6 @@
       "./rustc_target/src/callconv/mips.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4417,7 +4443,6 @@
       "./rustc_target/src/callconv/msp430.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4426,7 +4451,6 @@
       "./rustc_target/src/callconv/nvptx64.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4435,7 +4459,6 @@
       "./rustc_target/src/callconv/powerpc.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4444,7 +4467,6 @@
       "./rustc_target/src/callconv/s390x.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4453,7 +4475,14 @@
       "./rustc_target/src/callconv/sparc.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
+        "type:rustc_hashes::Hash64"
+      ],
+      "./rustc_target/src/callconv/wasm.ts": [
+        "type:rustc_abi::BackendLaneCount",
+        "type:rustc_abi::Niche",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4462,7 +4491,6 @@
       "./rustc_target/src/callconv/x86_win64.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4471,7 +4499,6 @@
       "./rustc_target/src/callconv/xtensa.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -9063,6 +9090,15 @@
           "local": "ConstValue"
         }
       ],
+      "./rustc_mir_dataflow/src/framework/visitor.ts": [
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::statement::Statement",
+          "name": "Statement",
+          "local": "Statement"
+        }
+      ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
         {
           "module": "types/rustc_span/def_id",
@@ -10117,13 +10153,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -10164,13 +10193,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
         },
         {
           "module": "types/rustc_abi",
@@ -10219,13 +10241,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -10266,13 +10281,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
         },
         {
           "module": "types/rustc_abi",
@@ -10321,13 +10329,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -10368,13 +10369,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
         },
         {
           "module": "types/rustc_abi",
@@ -10423,13 +10417,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -10470,13 +10457,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
         },
         {
           "module": "types/rustc_abi",
@@ -10525,13 +10505,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -10572,13 +10545,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
         },
         {
           "module": "types/rustc_abi",
@@ -10627,13 +10593,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -10678,9 +10637,46 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "type:rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        }
+      ],
+      "./rustc_target/src/callconv/wasm.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -10729,13 +10725,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -10776,13 +10765,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::Variants",
-          "name": "Variants",
-          "local": "Variants"
         },
         {
           "module": "types/rustc_abi",
@@ -11518,6 +11500,12 @@
         "@/rustc_middle/mir/view",
         "@/rustc_middle/mir/visit"
       ],
+      "./rustc_mir_dataflow/src/framework/visitor.ts": [
+        "rustc_middle/mir/@traversal",
+        "rustc_middle/mir/traversal/@api",
+        "rustc_middle/mir/traversal/@preorder",
+        "rustc_mir_dataflow/framework/visitor/@imports"
+      ],
       "./rustc_mir_dataflow/src/points.ts": [
         "rustc_middle/mir/@Locations"
       ],
@@ -11560,6 +11548,9 @@
         "@/rustc_middle/mir/syntax/TerminatorKind",
         "@/rustc_mir_transform",
         "@/rustc_session/config"
+      ],
+      "./rustc_parse/src/lexer/unicode_chars.ts": [
+        "rustc_parse/diagnostics/@data.TokenSubstitution"
       ],
       "./rustc_passes/src/delegation.ts": [
         "rustc_passes/delegation/@imports"
@@ -11773,6 +11764,13 @@
         "@/rustc_target/spec"
       ],
       "./rustc_target/src/callconv/sparc.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/canon_abi",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_target/callconv"
+      ],
+      "./rustc_target/src/callconv/wasm.ts": [
         "@/rustc_abi",
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
@@ -13893,6 +13891,7 @@
       "./rustc_middle/src/ty/intrinsic.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
+      "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
@@ -13938,6 +13937,7 @@
       "./rustc_target/src/callconv/powerpc.ts",
       "./rustc_target/src/callconv/s390x.ts",
       "./rustc_target/src/callconv/sparc.ts",
+      "./rustc_target/src/callconv/wasm.ts",
       "./rustc_target/src/callconv/x86_win64.ts",
       "./rustc_target/src/callconv/xtensa.ts",
       "./rustc_target/src/spec/base/aix.ts",
@@ -14354,6 +14354,9 @@
       "./rustc_span/src/analyze_source_file.ts",
       "./rustc_span/src/analyze_source_file/tests.ts"
     ],
+    "lexerUsers": [
+      "./rustc_parse/src/lexer/unicode_chars.ts"
+    ],
     "expansionUsers": [
       "./rustc_builtin_macros/src/trace_macros.ts"
     ],
@@ -14453,6 +14456,7 @@
       "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
+      "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_dataflow/src/points.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts",

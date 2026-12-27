@@ -27,6 +27,12 @@ export function receiverValue(c:Calls,row:Row):{type:Type;text:string}|undefined
     target();
     return {type,text:"{ "+values.join(", ")+" }"};
   }
+  const arg=g.conversions.get(id(b)+"::"+key);
+  if(arg&&row[3]==="("&&groupEnd(row,3)===row.length){
+    const value=c.expr(row.slice(4,-1),arg);
+    c.match(value.type,arg);
+    return {type,text:target()+"."+key+"("+value.text+")"};
+  }
   if(row[3]==="{"&&groupEnd(row,3)===row.length){
     const info=g.factories.enums.tables.get(id(b)),choice=info?.cases.get(key);
     if(info?.mode!=="named"||!choice?.fields)throw SyntaxError("unverified named variant "+key);

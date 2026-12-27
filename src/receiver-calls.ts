@@ -1,3 +1,5 @@
+import {optionalUse,assignOption} from "./receiver-optional";
+import {fresh,indexedPattern,everyEmpty} from "./receiver-indexed";
 // Resolve calls on input records without treating method names as global.
 // The callee's type variables belong to its defining module, not the caller.
 import {parts,type Row} from "./item-syntax";
@@ -162,6 +164,8 @@ export class Calls{
   }
   expr(row:Row,expected?:Type):Value{
     if(!row.length)throw SyntaxError("missing receiver expression");
+    const empty=everyEmpty(this,row)??optionalUse(this,row);
+    if(empty)return empty;
     if(row[0]==="match")return matchValue(this,row,expected);
     if(row[0]==="if")return conditional(this,row,expected);
     if(row[0]==="matches"&&row[1]==="!")return tuplePredicate(this,row);
@@ -280,7 +284,10 @@ export class Calls{
     let end=groupEnd(row,start);
     const owned=[...this.locals.values()].filter(v=>v.owned&&!v.moved);
     let text="if ("+condition.text+") "+this.block(row.slice(start+1,end-1),docs,offset+start+1,tail);
-    if(binding?.name)this.locals.delete(binding.name);
+    if(binding&&"names" in binding){
+      for(const name of binding.names)this.locals.delete(name);
+      text=text.replace("{\n","{\n    "+binding.extract+"\n");
+    }else if(binding?.name)this.locals.delete(binding.name);
     if(tail&&row[end]!=="else")throw SyntaxError("missing returning else");
     if(row[end]==="else"){
       // Both arms see the same available values. A move on either path
@@ -312,6 +319,11 @@ export class Calls{
     const eq=split(row,["="]),and=split(row,["&&"]);
     if(eq<1||and>=0&&and<eq||split(row,["||"])>=0)throw SyntaxError("invalid let chain");
     const head=and<0?row:row.slice(0,and);
+    const indexed=indexedPattern(this,head.slice(0,eq),head.slice(eq+1));
+    if(indexed){
+      if(and>=0)throw SyntaxError("unsupported indexed guard");
+      return indexed;
+    }
     const binding=row[0]==="Some"?this.optionBinding(head):variantBinding(this,head.slice(0,eq),head.slice(eq+1));
     if(and>=0){
       const guard=this.expr(row.slice(and+1));
@@ -321,7 +333,7 @@ export class Calls{
     return binding;
   }
   optionBinding(row:Row){
-    if(row[0]!=="Some"||row[1]!=="("||row[3]!==")"||row[4]!=="="||!this.graph.ctx.scope.prelude("Some"))
+    if(this.locals.has("Some")||this.functions.has("Some")||row[0]!=="Some"||row[1]!=="("||row[3]!==")"||row[4]!=="="||!this.graph.ctx.scope.prelude("Some"))
       throw SyntaxError("expected Some(value) in if let");
     const name=typeName(row[2]);
     if(this.locals.has(name)||this.functions.has(name)||this.state?.constants.has(name)||
@@ -340,7 +352,23 @@ export class Calls{
       for(;i<end;i++)result.push(...docs.get(i+offset)??[]);
     };
     for(let i=0;i<row.length;){
-      if(row[i]==="loop"){
+      if(row[i]==="for"){
+        let start=i+5;
+        while(start<row.length&&row[start]!=="{")start++;
+        if(row[i+2]!=="in"||row[i+3]!=="0"||row[i+4]!==".."||start>=row.length||this.loops)
+          throw SyntaxError("expected a bounded range");
+        const key=fresh(this,row[i+1]),limit=this.expr(row.slice(i+5,start));
+        this.match(limit.type,ty("usize"));
+        const end=groupEnd(row,start);
+        this.locals.set(key,{text:key,type:ty("usize")});
+        emit(i,start+1);
+        this.loops++;
+        const body=this.block(row.slice(start+1,end-1),docs,offset+start+1,false);
+        this.loops--;
+        this.locals.delete(key);
+        result.push("for (let "+key+" = 0, $end = "+limit.text+"; "+key+" < $end; "+key+"++) "+body);
+        i=end;
+      }else if(row[i]==="loop"){
         if(row[i+1]!=="{"||groupEnd(row,i+1)!==row.length)throw SyntaxError("expected a final loop");
         emit(i,i+2);
         this.loops++;
@@ -394,9 +422,35 @@ export class Calls{
         const closure=row[i]==="let"&&row[i+3]==="|";
         emit(i,closure?i+6:end+1);
         if(row[i]==="let"){
+          const binding=row.slice(i+1,end),fallback=binding.indexOf("else");
+          if(fallback>=0&&!binding.includes("&&")&&binding[fallback+1]==="{"&&groupEnd(binding,fallback+1)===binding.length&&
+             binding[fallback+2]==="return"&&binding[fallback+4]===";"&&binding.length===fallback+6){
+            const value=this.expr([binding[fallback+3]],this.plan.result);
+            this.match(value.type,this.plan.result);
+            const match=this.letBinding(binding.slice(0,fallback));
+            if(!("name" in match)||!match.name)throw SyntaxError("expected a binding in let else");
+            bound.push(match.name);
+            const failed=binding[0]==="Some"?match.name+" === null":"!("+match.test.text+")";
+            result.push(match.init,"if ("+failed+") { return "+value.text+"; }");
+            i=end+1;
+            continue;
+          }
           const mutable=row[i+1]==="mut",at=i+1+Number(mutable),name=typeName(row[at]);
           if(row[at+1]!=="="||this.locals.has(name)||this.state?.constants.has(name)||this.functions.has(name)||["BigInt","self","this"].includes(name))
             throw SyntaxError("unsupported receiver binding "+name);
+          if(mutable&&end===at+3&&row[at+2]==="None"&&this.plan.result.name==="Option"&&
+             !this.plan.result.binding&&this.plan.result.args[0]?.binding&&this.copy(this.plan.result.args[0])&&
+             this.graph.ctx.scope.prelude("None")&&!this.locals.has("None")&&!this.functions.has("None")){
+            const type=this.plan.result;
+            fresh(this,name);
+            this.locals.set(name,{text:name,type,mutable});
+            bound.push(name);
+            this.graph.caller.compat.add("Option");
+            this.graph.caller.compat.add("None");
+            result.push("let "+name+": Option<"+this.graph.text(this.graph.caller,type.args[0])+"> = None;");
+            i=end+1;
+            continue;
+          }
           if(closure){
             const closure=predicate(this,name,row.slice(at+2,end),docs,offset+at+2);
             this.locals.set(name,{text:name,type:ty("Fn"),predicate:closure.input});
@@ -436,7 +490,7 @@ export class Calls{
           }
           if(end+1===row.length)tail=false;
         }else if(row[i]==="*")result.push(writeScalar(this,row.slice(i,end)));
-        else if(["=","+","-"].includes(row[i+1]))result.push(assignLocal(this,row.slice(i,end)));
+        else if(["=","+","-"].includes(row[i+1]))result.push(assignOption(this,row.slice(i,end))??assignLocal(this,row.slice(i,end)));
         else{
           const panic=diverging(this,row.slice(i,end));
           const value=panic?{text:panic,type:ty("()")}:receiverAssert(this,row.slice(i,end))??flagUpdate(this,row.slice(i,end))??this.expr(row.slice(i,end));

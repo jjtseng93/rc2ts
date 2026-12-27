@@ -59,6 +59,7 @@ const compatSpecifier="@rc2ts/compat";
 const cRuntimeSpecifier="@rc2ts/c";
 const collectionsSpecifier="@rc2ts/collections";
 const flowSpecifier="@rc2ts/flow";
+const lexerSpecifier="@rc2ts/lexer";
 const expansionSpecifier="@rc2ts/expand";
 const radixSpecifier="@rc2ts/radix";
 const hostSpecifier="@rc2ts/host";
@@ -9952,6 +9953,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const bitSetUsers=new Set<string>();
     const flowUsers=new Set<string>();
     const hostUsers=new Set<string>();
+    const lexerUsers=new Set<string>();
     const expansionUsers=new Set<string>();
     const radixUsers=new Set<string>();
     const fallbackOwners=new Map<string,string>();
@@ -9987,6 +9989,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.flowUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) flowUsers.add(path);
       }
+      for (const path of old.rc2ts?.lexerUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) lexerUsers.add(path);
+      }
       for (const path of old.rc2ts?.expansionUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) expansionUsers.add(path);
       }
@@ -10014,7 +10019,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===expansionSpecifier||name===radixSpecifier) continue;
+        if (name===compatSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -10050,6 +10055,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (dependencyPaths.imports(file,cRuntimeSpecifier)||ts.includes(' from "'+cRuntimeSpecifier+'";')) cRuntimeUsers.add(disk(file));
       if (dependencyPaths.imports(file,flowSpecifier)||ts.includes(' from "'+flowSpecifier+'";'))
         flowUsers.add(disk(file));
+      if (dependencyPaths.imports(file,lexerSpecifier)||ts.includes(' from "'+lexerSpecifier+'";'))
+        lexerUsers.add(disk(file));
       if (dependencyPaths.imports(file,expansionSpecifier)||ts.includes(' from "'+expansionSpecifier+'";'))
         expansionUsers.add(disk(file));
       if (dependencyPaths.imports(file,radixSpecifier)||ts.includes(' from "'+radixSpecifier+'";'))
@@ -10203,10 +10210,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       .sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
     const enumNamespaceUsers=await enumNamespaces(out,paths,macroEnumUsers,activeNamespaces,previousNamespaces,dependencyUsers);
     projectAliases(paths,aliases);
-    if (compatUsers.size || expansionUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
-    if (flowUsers.size || expansionUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
-    if (expansionUsers.size) {
-      paths.set(expansionSpecifier,"./"+relative(out,join(import.meta.dir,"expansion-runtime.ts")).split(sep).join("/"));
+    if (compatUsers.size || lexerUsers.size || expansionUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
+    if (flowUsers.size || lexerUsers.size || expansionUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
+    if (lexerUsers.size || expansionUsers.size) {
+      if (lexerUsers.size) paths.set(lexerSpecifier,"./"+relative(out,join(import.meta.dir,"lexer-runtime.ts")).split(sep).join("/"));
+      if (expansionUsers.size) paths.set(expansionSpecifier,"./"+relative(out,join(import.meta.dir,"expansion-runtime.ts")).split(sep).join("/"));
       // The prebuilt parser uses span tables, flow intrinsics and generated
       // derive type declarations. Standalone translation may have no local
       // derive users; keep any locally generated registration authoritative.
@@ -10229,13 +10237,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || expansionUsers.size || radixUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
       moduleAliases:aliases.size ? Object.fromEntries([...aliases].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       compatUsers:compatUsers.size ? [...compatUsers].sort() : undefined,
       flowUsers:flowUsers.size ? [...flowUsers].sort() : undefined,
+      lexerUsers:lexerUsers.size ? [...lexerUsers].sort() : undefined,
       expansionUsers:expansionUsers.size ? [...expansionUsers].sort() : undefined,
       radixUsers:radixUsers.size ? [...radixUsers].sort() : undefined,
       hostUsers:hostUsers.size ? [...hostUsers].sort() : undefined,

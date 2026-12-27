@@ -2,9 +2,10 @@
 import { Hash64 } from "types/rustc_hashes";
 import { RegKind } from "@/rustc_abi/Reg";
 import { WrappingRange } from "types/rustc_abi/wrapping_range";
-import { BackendLaneCount, Variants, Niche } from "types/rustc_abi";
-import { u32, tuple, Variant, Vec, u64, Cases, bool, u8, NonZero, usize, IndexVec, Option, Result, Err, OkValue, variant, Ord, Mut, panic, TryInto, then_some } from "@rc2ts/compat";
-export type { RegKind };
+import { BackendLaneCount, Niche } from "types/rustc_abi";
+import { u32, tuple, Variant, Vec, u64, Cases, bool, u8, NonZero, usize, IndexVec, RangeInclusive, u128, Option, Result, Err, OkValue, variant, Ord, Mut, panic, TryInto, then_some } from "@rc2ts/compat";
+export { Reg } from "@/rustc_abi/Reg";
+export { RegKind };
 export { CanonAbi } from "@/rustc_abi/canon_abi";
 export type { Layout, TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
 
@@ -245,9 +246,22 @@ export enum BackendRepr {
     Memory,
 }
 
+export enum Variants { Empty, Single, Multiple }
+export type VariantsData<FieldIdx, VariantIdx> = Cases<{
+    Empty: [],
+    Single: { index: VariantIdx },
+    Multiple: { tag: Scalar, tag_encoding: TagEncodingData<VariantIdx>, tag_field: FieldIdx, variants: IndexVec<VariantIdx, VariantLayout<FieldIdx>> },
+}, typeof Variants, "kind">;
+
+export enum TagEncoding { Direct, Niche }
+export type TagEncodingData<VariantIdx> = Cases<{
+    Direct: [],
+    Niche: { untagged_variant: VariantIdx, niche_variants: RangeInclusive<VariantIdx>, niche_start: u128 },
+}, typeof TagEncoding>;
+
 export declare abstract class LayoutData<FieldIdx, VariantIdx, Self> {
     public fields: FieldsShapeData<FieldIdx>;
-    public variants: Variants<FieldIdx, VariantIdx>;
+    public variants: VariantsData<FieldIdx, VariantIdx>;
     public backend_repr: BackendReprData;
     public largest_niche: Option<Niche>;
     public uninhabited: bool;
@@ -278,4 +292,10 @@ export interface PointeeInfo {
     safe: Option<PointerKind>;
     size: Size;
     align: Align;
+}
+
+export interface VariantLayout<FieldIdx> {
+    size: Size;
+    backend_repr: BackendReprData;
+    field_offsets: IndexVec<FieldIdx, Size>;
 }

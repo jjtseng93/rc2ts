@@ -8,7 +8,7 @@ function classify_shared<$a, Ty>(val: ArgAbi<$a, Ty>) {
         val.make_indirect();
     } else {
         const v = val.layout.backend_repr;
-        if (BackendRepr.Scalar === v.tag && (matchesTuple<Primitive>(v.data.primitive(), "Float", Float.F128))) {
+        if (BackendRepr.Scalar === v.tag && "data" in v && (matchesTuple<Primitive>(v.data.primitive(), "Float", Float.F128))) {
             // f128 is passed and returned indirectly.
             val.make_indirect();
         } else {

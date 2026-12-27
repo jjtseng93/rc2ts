@@ -1651,3 +1651,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 比對索引走訪、診斷與腳本
 
 使用 `bun test ./tests/{visitor-indexed,records-passes,records-inputs,visitor-collect,script,script-commands,query-aggregate,payload-option}.test.ts --timeout 300000`。執行 `bun tests/native-audit.ts tests/{visitor-indexed,visitor-select,records-passes,payload-option}-aot.ts src/rustc.ts` 可重現複合呼叫端稽核。腳本測試需要 Git，所有操作都在暫存儲存庫內進行。
+
+### 驗證 Unicode、資料流與呼叫慣例
+
+可用 `bun test ./tests/{lexer-tables,analysis-visitor,visitor-indexed,records-passes,visitor-collect,payload-indexed,payload-option,payload-traversal,payload-loop,byte-dispatch,parser-fragment}.test.ts --timeout 300000` 重跑。檢查字元的起訖時請使用 UTF-8 位元組數，並保留字串中原來的 Unicode 字元。走訪測試要包含迴圈、重複邊和不可達區塊，呼叫慣例測試另以真正的呼叫端驗證 AOT。

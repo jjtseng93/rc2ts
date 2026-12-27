@@ -129,7 +129,10 @@ export function contextValue(c:Calls,row:Row,expected?:Type){
     const inner=expected.args[0],value=c.expr(row.slice(2,-1),inner);
     c.match(value.type,inner);
     c.graph.caller.compat.add("Some");
-    return {type:expected,text:"Some("+value.text+")"};
+    // A struct literal erases its Rust type name in JS. Keep it as the
+    // type argument so TypeScript checks all fields before injection.
+    const arg=row[3]==="{"&&inner.binding?"<"+c.graph.text(c.graph.caller,inner)+">":"";
+    return {type:expected,text:"Some"+arg+"("+value.text+")"};
   }
 }
 

@@ -12,10 +12,10 @@ import {metadataAttribute} from "./item-attributes";
 
 type Conditions=Map<string,"tuple"|"record"|"unit">;
 export function variantTypes(key:string,helper:string,choices:ReturnType<typeof variants>,text:(field:Row)=>string,
-                             conditions?:Conditions){
+                             conditions?:Conditions,tag="tag"){
   const lines=["export type "+key+" = "+helper+"<{"];
   for(const v of choices.values()){
-    if(v.fields?.has("tag")||v.fields&&[...v.fields.values()].some(f=>f.initial||f.vis)||v.tuple?.length===0)
+    if(v.fields?.has(tag)||v.fields&&[...v.fields.values()].some(f=>f.initial||f.vis)||v.tuple?.length===0)
       throw SyntaxError("unsupported variant fields "+v.name);
     conditions?.set(v.name,v.fields?"record":v.tuple?"tuple":"unit");
     const data=v.fields?"{ "+[...v.fields.values()].map(f=>f.name+": "+text(f.type)).join(", ")+" }":

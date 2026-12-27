@@ -12,6 +12,7 @@ export type { MirSource } from "type:rustc_middle::mir::MirSource";
 export type { PlaceWrapperTy } from "enum:rustc_middle::mir::syntax::PlaceWrapperTy";
 export type { SourceInfo } from "type:rustc_middle::mir::SourceInfo";
 export type { SourceScope } from "type:rustc_middle::mir::SourceScope";
+export type { Statement } from "type:rustc_middle::mir::statement::Statement";
 export type { Terminator } from "type:rustc_middle::mir::terminator::Terminator";
 export type { UnOp } from "enum:rustc_middle::mir::syntax::UnOp";
 export type { UnevaluatedConst } from "type:rustc_middle::mir::consts::UnevaluatedConst";

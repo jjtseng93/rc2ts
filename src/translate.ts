@@ -1,6 +1,7 @@
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
 import {unsizedProgram} from "./host-unsize";
+import {lexerTables} from "./lexer-tables";
 import {scriptProgram} from "./script-program";
 import {wordProgram} from "./host-word-program";
 import {ProgramRuntime} from "./program-args";
@@ -53,6 +54,10 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.recordIndex&&tokens.includes("TokenKind")&&tokens.includes("len_utf8")&&tokens.includes("static")&&tokens.includes("Lexer")){
+    const ready=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)return lexerTables(ready.tokens,resolveUse.recordIndex());
+  }
   if(resolveUse?.recordIndex&&resolveUse.cfg?.has("unix")&&tokens.includes("PathBuf")&&tokens.includes("var")&&
      (tokens.includes("create_dir_all")&&tokens.includes("Command")||resolveUse.binaryRoot&&tokens.includes("as_deref")&&tokens.includes("println"))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);
