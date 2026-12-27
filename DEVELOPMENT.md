@@ -1663,3 +1663,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 比對屬性解析、資料流結果與 ARM 輸入合約
 
 執行 `bun test ./tests/{trait-try,trait-guard,trait-mapping,trait-iterator,analysis-cursor,payload-result,payload-indexed,payload-option}.test.ts --timeout 300000`。成功、提早回傳、呼叫次數和失敗時的 span 都須核對。AOT 需帶入同時含不同列舉負載的真實呼叫端，才能暴露共用欄位造成的型別問題。
+
+### 重測雙向走訪、索引和獨立程式
+
+執行 `bun test ./tests/{analysis-direction,analysis-cursor,analysis-visitor,intern,records-iterations,numeric-component,component-link}.test.ts --timeout 300000`。完整測試使用 `bun test ./tests/ --timeout 300000`，需保留 LICENSE-RUST 整個目錄與同層的 Rust 原始碼。路徑比對使用 Rust 函式庫實際所在位置，請留意暫存副本和符號連結的差異。

@@ -1,15 +1,16 @@
 // A private specialization of a synchronous default-scoped callback.
 // Only the symbol interner is observable inside the verified test closure.
-// No numeric indices, hygiene, source maps or nested sessions are exposed.
+// The optional indexed store shares its session with its own checked symbol API.
+// Neither specialization exposes hygiene, source maps or nested sessions.
 import {sameBinding} from "./input-shapes";
 import type {Row} from "./item-syntax";
 import {stringToken} from "./record-code";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordScope} from "./record-index";
 import {shape} from "./record-repetitions";
 import {checkSimilarity} from "./similarity";
 import {ensure,variable} from "./sequence-expr";
 
-export function textSession(ctx:RecordIndex,id:string,compat:string,path:Row=["crate",id],guard=false){
+export function textSession(ctx:RecordIndex,id:string,compat:string,path:Row=["crate",id],guard=false,interner?:{from:string;owner:RecordScope}){
   const b=ctx.scope.find(path);ensure(b&&b.kind==="fn"&&b.name===id&&b.owner.local);
   const scope=b.owner,{items,uses,tokens,implementations}=scope.source(),d=items.get(id);
   ensure(d&&scope.prelude("FnOnce")&&scope.prelude("None")&&scope.prelude("Option")&&scope.prelude("assert"));
@@ -41,14 +42,19 @@ export function textSession(ctx:RecordIndex,id:string,compat:string,path:Row=["c
   ensure(tokens.join(" ").includes(tlsRule));
   const macro=scope.find(["scoped_tls","scoped_thread_local"]);
   ensure(macro?.external==="scoped_tls::scoped_thread_local"||macro?.owner.registry&&macro.owner.id==="scoped_tls"&&macro.name==="scoped_thread_local");
-  ensure(implementations.some(v=>shape(v.row,`impl @Globals{
+  const init=implementations.map(v=>shape(v.row,`impl @Globals{
     pub fn new(@ed:@Edition,@symbols:&[&'static str],@input:Option<@Inputs>,)->@Globals{
       @Globals{symbol_interner:@symbol::@Interner::with_extra_symbols(@symbols),
       span_interner:@Lock::new(@spans::@SpanInterner::default()),metavar_spans:Default::default(),
       hygiene_data:@Lock::new(@hygiene::@HygieneData::new(@ed)),
       source_map:@input.map(|@args|@Arc::new(@SourceMap::with_inputs(@args))),}
     }
-  }`,{Globals:h.Globals,Edition:h.Edition,Inputs:h.Inputs})));
+  }`,{Globals:h.Globals,Edition:h.Edition,Inputs:h.Inputs})).find(Boolean);
+  ensure(init);
+  if(interner){
+    const storage=scope.find([init.symbol,init.Interner]);
+    ensure(storage?.owner===interner.owner&&storage.kind==="struct"&&storage.name==="Interner");
+  }
   const names=[h.edition,h.extra,h.sm,h.f,h.globals];
   ensure(new Set(names).size===names.length);
   for(const x of [...names,...Object.values(entry),h.r,h.create,h.tls,h.Globals,h.Edition])variable(x);
@@ -60,6 +66,7 @@ export function textSession(ctx:RecordIndex,id:string,compat:string,path:Row=["c
   const suffix=(r:string)=>guard?"":"<"+r+">";
   const code:Row=[
     "import { assert, None, "+bind("SESSION_GLOBALS",h.tls)+", "+bind("SessionGlobals",h.Globals)+" } from "+JSON.stringify(compat)+";",
+    ...(interner?['import { Interner } from '+JSON.stringify(interner.from)+';']:[]),
     "import * as "+entry.mod+" from "+JSON.stringify(spec)+";","",
     "function "+h.create+suffix(h.r)+"(",
     "    "+h.edition+": "+entry.mod+"."+h.Edition+",",
@@ -68,12 +75,12 @@ export function textSession(ctx:RecordIndex,id:string,compat:string,path:Row=["c
     ...(guard?[]:["    "+h.f+": () => "+h.r+","]),
     guard?") {":"): "+h.r+" {",
     "    assert(!"+h.tls+".is_set(), "+JSON.stringify(message)+");",
-    "    const "+h.globals+" = "+h.Globals+".new("+h.edition+", "+h.extra+", "+h.sm+");",
+    "    const "+h.globals+" = "+h.Globals+".new("+h.edition+", "+h.extra+", "+h.sm+(interner?", Interner":"")+");",
     guard?"    return "+h.tls+".enter("+h.globals+");":"    return "+h.tls+".set("+h.globals+", "+h.f+");","}","",
     guard?"export function "+entry.id+"() {":"export function "+entry.id+"<"+entry.r+">("+entry.f+": () => "+entry.r+"): "+entry.r+" {",
     "    return "+h.create+"("+entry.mod+"."+entry.default+", [], None"+(guard?"":", "+entry.f)+");","}","",
   ];
   const ts=code.join("\n");
   checkSimilarity(scope.id+" text session",[...importRow,...creator.row,...d.row].join(" "),ts);
-  return ctx.provide(scope,guard?"session-scope":"session",ts);
+  return ctx.provide(scope,interner?"session-intern":guard?"session-scope":"session",ts);
 }

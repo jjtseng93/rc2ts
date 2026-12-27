@@ -1,6 +1,6 @@
 export type {IndexVec} from "./collections";
 export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,$freeze} from "./lint-runtime";
-import {Option,None} from "./std-checked";
+import {Option,None,type $Result} from "./std-checked";
 import {Components,writeNumbers} from "./host-components";
 import {formatText} from "./host-token-stream";
 export {none,CopyLock as OnceLock} from "./host-components";
@@ -23,6 +23,7 @@ declare const refRegion: unique symbol;
 // A shared borrow is a read-only view. Its region is erased at runtime.
 export type ref<T,L = unknown> = T extends null|undefined ? T : Readonly<T> & { readonly [refRegion]?: L };
 export {Symbol,SessionGlobals,SESSION_GLOBALS} from "./text-symbol";
+export {InternStorage} from "./intern-storage";
 export {cmp,chars,range,vec,assert_ne} from "./sequence-runtime";
 export {Line,Lines} from "./text-lines";
 export namespace rustc_span {
@@ -425,7 +426,7 @@ export const Vec = {
     return [];
   },
 };
-export type Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
+export type Result<T,E> = $Result<T,E>;
 // A separate allocation site for a second concrete Ok payload. Bun AOT
 // can otherwise merge unrelated records returned from two parse methods.
 export class OkValue<T> {

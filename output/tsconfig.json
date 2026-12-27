@@ -1721,6 +1721,9 @@
       "rustc_mir_dataflow/framework/@Effect": [
         "./rustc_mir_dataflow/src/framework/mod.Effect.ts"
       ],
+      "rustc_mir_dataflow/framework/@SwitchTargetIndex": [
+        "./rustc_mir_dataflow/src/framework/mod.SwitchTargetIndex.ts"
+      ],
       "rustc_mir_dataflow/framework/cursor": [
         "./rustc_mir_dataflow/src/framework/cursor.ts"
       ],
@@ -1733,8 +1736,14 @@
       "rustc_mir_dataflow/framework/cursor/@imports": [
         "./rustc_mir_dataflow/src/framework/cursor.imports.ts"
       ],
+      "rustc_mir_dataflow/framework/direction/@imports": [
+        "./rustc_mir_dataflow/src/framework/direction.imports.ts"
+      ],
       "rustc_mir_dataflow/framework/results/@imports": [
         "./rustc_mir_dataflow/src/framework/results.imports.ts"
+      ],
+      "rustc_mir_dataflow/framework/visitor": [
+        "./rustc_mir_dataflow/src/framework/visitor.ts"
       ],
       "rustc_mir_dataflow/framework/visitor/@imports": [
         "./rustc_mir_dataflow/src/framework/visitor.imports.ts"
@@ -1862,6 +1871,9 @@
       "rustc_span/@session": [
         "./rustc_span/src/lib.session.ts"
       ],
+      "rustc_span/@session-intern": [
+        "./rustc_span/src/lib.session-intern.ts"
+      ],
       "rustc_span/@session-scope": [
         "./rustc_span/src/lib.session-scope.ts"
       ],
@@ -1876,6 +1888,9 @@
       ],
       "rustc_span/edition": [
         "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span/symbol/@interner": [
+        "./rustc_span/src/symbol.interner.ts"
       ],
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
@@ -2594,11 +2609,17 @@
       "type:rustc_middle::mir::syntax::FakeReadCause": [
         "./rustc_middle/src/mir/syntax.types.d.ts"
       ],
+      "type:rustc_middle::mir::syntax::Operand": [
+        "./rustc_middle/src/mir/syntax.types.d.ts"
+      ],
       "type:rustc_middle::mir::syntax::SwitchTargets": [
         "./rustc_middle/src/mir/syntax.types.d.ts"
       ],
       "type:rustc_middle::mir::syntax::UnwindAction": [
         "./rustc_middle/src/mir/syntax.types.d.ts"
+      ],
+      "type:rustc_middle::mir::terminator::CallReturnPlaces": [
+        "./rustc_middle/src/mir/terminator.types.d.ts"
       ],
       "type:rustc_middle::mir::terminator::Terminator": [
         "./rustc_middle/src/mir/terminator.types.d.ts"
@@ -2752,6 +2773,9 @@
       ],
       "type:rustc_mir_dataflow::framework::cursor::@inputs": [
         "./rustc_mir_dataflow/src/framework/@cursor.d.ts"
+      ],
+      "type:rustc_mir_dataflow::framework::direction::@inputs": [
+        "./rustc_mir_dataflow/src/framework/@direction.d.ts"
       ],
       "type:rustc_mir_dataflow::framework::visitor::@inputs": [
         "./rustc_mir_dataflow/src/framework/@visitor.d.ts"
@@ -4262,6 +4286,11 @@
         "type:rustc_middle::mir::statement::Statement",
         "type:rustc_middle::mir::traversal::@inputs",
         "type:rustc_mir_dataflow::framework::cursor::@inputs"
+      ],
+      "./rustc_mir_dataflow/src/framework/direction.ts": [
+        "type:rustc_middle::mir::syntax::Operand",
+        "type:rustc_middle::mir::terminator::CallReturnPlaces",
+        "type:rustc_mir_dataflow::framework::direction::@inputs"
       ],
       "./rustc_mir_dataflow/src/framework/visitor.ts": [
         "type:rustc_middle::mir::statement::Statement",
@@ -9346,6 +9375,22 @@
           "local": "Statement"
         }
       ],
+      "./rustc_mir_dataflow/src/framework/direction.ts": [
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::syntax::Operand",
+          "name": "Operand",
+          "local": "Operand"
+        },
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::terminator::CallReturnPlaces",
+          "name": "CallReturnPlaces",
+          "local": "CallReturnPlaces"
+        }
+      ],
       "./rustc_mir_dataflow/src/framework/visitor.ts": [
         {
           "module": "types/rustc_middle/mir",
@@ -12046,6 +12091,11 @@
         "rustc_mir_dataflow/framework/cursor/@graph",
         "rustc_mir_dataflow/framework/cursor/@imports"
       ],
+      "./rustc_mir_dataflow/src/framework/direction.ts": [
+        "rustc_mir_dataflow/framework/@Effect",
+        "rustc_mir_dataflow/framework/@SwitchTargetIndex",
+        "rustc_mir_dataflow/framework/direction/@imports"
+      ],
       "./rustc_mir_dataflow/src/framework/results.ts": [
         "rustc_mir_dataflow/framework/results/@imports"
       ],
@@ -12118,6 +12168,10 @@
       ],
       "./rustc_span/src/edit_distance/tests.ts": [
         "rustc_span/@session"
+      ],
+      "./rustc_span/src/symbol/tests.ts": [
+        "rustc_span/@session-intern",
+        "rustc_span/symbol/@interner"
       ],
       "./rustc_target/src/asm/aarch64.ts": [
         "rustc_abi/@records.Target",
@@ -14451,6 +14505,7 @@
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_dataflow/src/framework/cursor.ts",
+      "./rustc_mir_dataflow/src/framework/direction.ts",
       "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
@@ -14463,6 +14518,7 @@
       "./rustc_span/src/edit_distance.ts",
       "./rustc_span/src/edit_distance/tests.ts",
       "./rustc_span/src/edition.ts",
+      "./rustc_span/src/symbol/tests.ts",
       "./rustc_structures/src/native_lib_kind.ts",
       "./rustc_structures/src/sanitizer_set.ts",
       "./rustc_structures/src/tests.ts",
@@ -15019,6 +15075,7 @@
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_dataflow/src/framework/cursor.ts",
+      "./rustc_mir_dataflow/src/framework/direction.ts",
       "./rustc_mir_dataflow/src/framework/results.ts",
       "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_dataflow/src/points.ts",

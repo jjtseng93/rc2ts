@@ -46,13 +46,15 @@ export class NonZero<T extends number|bigint=bigint> {
   }
 }
 
+// This source also ships inside standalone TS. Keep its result shape local.
+export type $Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
 export type Option<T> = T | null;
 // Keep Option values nullable at module boundaries. The method view
 // survives only for the duration of a chain, including the None case.
 class OptionMethods<T> {
   is_none():boolean {return this.value===null;}
   is_some_and(fn:(value:T)=>boolean):boolean{return this.value!==null&&fn(this.value);}
-  ok_or_else<E>(f:()=>E):import("./compat").Result<T,E>{
+  ok_or_else<E>(f:()=>E):$Result<T,E>{
     return this.value===null?{ok:false,error:f()}:{ok:true,value:this.value};
   }
   constructor(private readonly value:Option<T>){}

@@ -1,3 +1,4 @@
+import {internTests} from "./intern-tests";
 import {pathVectorTests} from "./path-vector-tests";
 import {radixTests} from "./radix-tests";
 import {byteWrapperTests} from "./byte-wrapper-tests";
@@ -206,6 +207,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(nums)return nums;
   const args=argumentTests(tokens,resolver);
   if(args)return args;
+  const interns=internTests(tokens,resolver,compat);
+  if(interns)return interns;
   const sequence=sequenceTests(tokens,resolver,compat);
   if(sequence)return sequence;
   const lineSuite=lineTests(tokens,resolver,compat);

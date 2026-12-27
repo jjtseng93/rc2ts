@@ -3394,6 +3394,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
            indexInputs.get(record.expansion)!==JSON.stringify([path,args]))return;
         return orderableIndex(input.name,record.expansion);
       },
+      quoted(path,input){
+        const def=definition(path);
+        if(!def?.proc?.delegate||def.proc.attribute)return;
+        expandDeclarations(scope,new Set());
+        return quoteCalls.get(scope)?.find(c=>c.macro===def&&!c.frames&&
+          c.args.length===input.length&&c.args.every((t,i)=>t===input[i]))?.tokens.slice();
+      },
       expand(path,input){
         const def=definition(path);
         const rules=def&&invocationRules(def);

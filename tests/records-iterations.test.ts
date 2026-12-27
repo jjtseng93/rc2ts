@@ -109,6 +109,7 @@ test("standalone translation uses the same checked methods without an external r
     const target=join(dir,"single.ts");
     const ts=translate(fixture,target);
     expect(ts).not.toContain("@rc2ts");
+    expect(ts).not.toMatch(/\bimport\s*\(\s*["']\./);
     expect(similarity(fixture,withoutNativeLibrary(ts))).toBeGreaterThanOrEqual(.6);
     await Bun.write(target,ts);
     const {probe,causes,log}=buildProbe(dir,target,null);
@@ -155,4 +156,15 @@ test("mixed scalar assertions compare the original primitive types without coerc
   expect(()=>assert_eq(null,false)).toThrow("values differ");
   expect(()=>assert_eq(false,null)).toThrow("expected None");
   expect(()=>assert_eq(1n,0n,"自訂訊息 🦀")).toThrow("自訂訊息 🦀");
+});
+
+test("Option.ok_or_else uses the shared Result type and evaluates its fallback only on None",()=>{
+  let calls=0;
+  const fail=()=>{calls++;return "缺少🍓";};
+  const ok:import("../src/compat").Result<number,string>=Option(0).ok_or_else(fail);
+  expect(ok).toEqual({ok:true,value:0});
+  expect(calls).toBe(0);
+  const err:import("../src/compat").Result<number,string>=Option<number>(null).ok_or_else(fail);
+  expect(err).toEqual({ok:false,error:"缺少🍓"});
+  expect(calls).toBe(1);
 });

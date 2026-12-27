@@ -33,6 +33,7 @@ export type RecordScope={
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
   orderedIndex?:(path:Row)=>{name:string;max:string}|undefined;
   privateIndex?:(path:Row,input:Row)=>{name:string;max:string;restricted?:boolean}|undefined;
+  quoted?:(path:Row,input:Row)=>Row|undefined;
   expand:(path:Row,input:Row)=>Row|undefined;
   macro:(path:Row)=>{name:string;owner:RecordScope;rules:readonly import("./macro-imports").Rule[]}|undefined;
 };
