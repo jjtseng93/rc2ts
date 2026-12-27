@@ -45,18 +45,33 @@ export type u8=number;
 export function assert(value:boolean) {
   if(!value)throw RangeError("invalid character boundary");
 }
-function analyze_multibyte_chars(src:string) {
-  const multibyte_chars:{pos:number,bytes:number}[]=[];
-  for(let i=0,pos=0;i<src.length;) {
-    const ch=src.codePointAt(i)!;
-    const bytes=ch<128?1:ch<2048?2:ch<65536?3:4;
-    if(bytes>1)multibyte_chars.push({pos,bytes});
-    pos+=bytes;
-    i+=bytes===4?2:1;
+// Local files are created with decoded line starts, already frozen.
+// Cross-crate difference lists require a separate decoder and mutable lock.
+export type SourceFileLines={readonly Lines:readonly RelativeBytePos[]};
+export const SourceFileLines={
+  Lines(lines:RelativeBytePos[]):SourceFileLines{return {Lines:Object.freeze(lines)};}
+};
+export type FreezeLock<T>=Readonly<T>;
+export const FreezeLock={frozen<T extends object>(value:T){return Object.freeze(value);}};
+
+export class Bytes{
+  constructor(readonly data:Uint8Array,readonly byteStart:number,readonly byteEnd:number){}
+  len(){return this.byteEnd-this.byteStart;}
+  at(i:number){
+    if(!Number.isInteger(i)||i<0||i>=this.len())throw RangeError("index out of bounds");
+    return this.data[this.byteStart+i];
   }
-  return multibyte_chars;
+  split_at(i:number){
+    if(!Number.isInteger(i)||i<0||i>this.len())throw RangeError("index out of bounds");
+    const mid=this.byteStart+i;
+    return [new Bytes(this.data,this.byteStart,mid),new Bytes(this.data,mid,this.byteEnd)] as const;
+  }
 }
-export const analyze_source_file={analyze_source_file:analyze_multibyte_chars};
+export function as_bytes(text:string){
+  const data=TextEncoder.prototype.encode.call(new TextEncoder(),text);
+  return new Bytes(data,0,data.length);
+}
+
 export type usize=number;
 export const CharPos=u32.try_from;
 

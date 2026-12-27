@@ -1581,3 +1581,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 整數巨集與泛型方法驗證
 
 執行 `bun test tests/{body-methods,body-associated,body-bounds,host-arithmetic,host-words,host-portable}.test.ts --timeout 180000`。檢查整數方法時，分別覆蓋正負邊界、零除數、位移和巨集內重複求值。型別參數與生命週期必須在方法作用域中解析。別名要核對來源，模式要核對全部明列欄位及剩餘欄位是否合法。測試應從實際呼叫端執行包含 unwrap 的整條呼叫鏈。
+
+### 跨 crate 的模式與來源掃描
+
+執行 `bun src/source-file-fragment.ts` 重新產生來源掃描片段，再跑兩種 cfg 的整樹翻譯。執行 `bun test tests/{body-*,trait-*,utf8-scan,source-file-fragment,source-map-fragment,records-static-strings,records-flow,collection-record,indexed-records,records-variants}.test.ts --timeout 240000`。檢查 UTF-8 正規化前後的位元組位移、每個 THIR 標籤、失敗才需要的 Debug 值、重複 pattern 的 guard、數字零與缺值的區別。進一步用 `bun tests/native-audit.ts src/rustc.ts tests/body-control-aot.ts tests/body-classify-aot.ts tests/utf8-scan-aot.ts` 檢查合併呼叫。

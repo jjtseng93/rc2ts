@@ -10,7 +10,7 @@ import {attributes,declaration,type RecordBinding,type RecordIndex} from "./reco
 import {recordInitializer} from "./record-syntax";
 import {groupEnd,itemEnd,identifierToken} from "./rust";
 import {predicates} from "./symbol-methods";
-import {constantImplementation,sameAssociatedType,type AssociatedType,type Implementation} from "./trait-constants";
+import {associatedType,constantImplementation,sameAssociatedType,type AssociatedType,type Implementation} from "./trait-constants";
 import {TraitProjections} from "./trait-projections";
 import {globValueImports,type ValueImport} from "./trait-value-imports";
 import {similarity} from "./similarity";
@@ -74,6 +74,7 @@ export class Values{
   }
   readonly host=new Set<string>();
   readonly inputs:InputContracts;
+  collection=false;
   optional=false;
   hooks=false;
   readonly diagnostics=new Map<string,string>();
@@ -256,11 +257,16 @@ export class Values{
   }
   implementation(plan:Implementation,entry:Unit){
     const name=plan.name,base=this.use(plan.trait.binding,true,plan.path[0]);
-    const lines=[...entry.docs,(entry.exported?"export ":"")+"const "+name+" = new class"+(this.compact?"":" "+name)+" extends "+base+" {"];
+    const [[item,row]=[]]=plan.types;
+    const element=row&&associatedType(this.ctx.scope,row);
+    const generic=element?"<"+this.type(element)+">":"";
+    const lines=[...entry.docs,(entry.exported?"export ":"")+"const "+name+" = new class"+(this.compact?"":" "+name)+" extends "+base+generic+" {"];
     let pos=5;
     const body=entry.body!;
     for(const c of plan.values.values()){
-      const type=this.type(c.type),at=body.indexOf("=",pos);
+      if(item&&body[pos]==="type"&&body[pos+1]===item)pos=body.indexOf(";",pos)+1;
+      const conversion=element&&c.type.args[0]?.name==="Self::"+item;
+      const type=this.type(c.type)+(conversion?generic:""),at=body.indexOf("=",pos);
       let end=at+1;
       while(end<body.length&&body[end]!==";")end=["(","[","{"].includes(body[end])?groupEnd(body,end):end+1;
       const raw=body.slice(at+1,end);
@@ -270,7 +276,20 @@ export class Values{
       const open=raw.indexOf("[");
       const keep=open>0&&raw[open-1]==="&"&&!raw.slice(0,open).some(comment)&&!raw.slice(groupEnd(raw,open)).some(comment);
       if(!keep)docs.push(...raw.filter(comment));
-      const value=this.expression(keep?raw:c.value!,c.type);
+      let value:string;
+      if(conversion){
+        const r=c.value!;
+        if(r[0]!=="|"||r[2]!==","||r[3]!=="_"||r[4]!=="|"||r[6]!=="::"||r[8]!=="("||r[9]!==r[1]||r[10]!==")"||r.length!==11)
+          throw SyntaxError("invalid conversion closure");
+        const b=this.ctx.scope.find([r[5]]),id=typeName(r[1]);
+        const output=c.type.binding&&this.graph.lookup(c.type.binding).conversion;
+        if(!b||b.kind!=="enum"||r[5]===id||id==="_"||!output||!sameAssociatedType(output,{name:r[5],binding:b,args:[]}))
+          throw SyntaxError("invalid conversion type");
+        const {c:variant}=this.variant([r[5],r[7]],{name:r[5],binding:b,args:[]});
+        if(variant.fields||variant.args.length!==1||variant.args[0].name!=="ThinVec"||!sameAssociatedType(variant.args[0].args[0],element))
+          throw SyntaxError("conversion element mismatch");
+        value="("+id+", _) => "+this.use(b,true)+"."+variant.name+"("+id+")";
+      }else value=this.expression(keep?raw:c.value!,c.type);
       pos=end+1;
       let annotation=": "+type;
       if(this.compact){
@@ -320,6 +339,51 @@ export class Values{
   }
 }
 
+function renderModule(module:{header:Row;footer:Row},v:Values,imports:Row,body:Row,adapters=true){
+  return [...module.header,...imports,...(v.collection?['import { ThinVec } from "@rc2ts/collections";']:[]),...(v.host.size?['import { '+[...v.host].join(", ")+' } from "@rc2ts/host";']:[]),
+      "",...v.helpers(adapters),"",...body,...module.footer].join("\n");
+}
+
+// The same trait family can be consumed as a whole by a sibling and as
+// a subset here. Prove a complete joint consumer in the configured source
+// graph, never via whatever providers happen to have been emitted so far.
+function sharedContracts(ctx:RecordIndex,impls:Implementation[]){
+  const own=impls.map(plan=>plan.trait);
+  const owner=own[0].binding.owner;
+  if(!impls.some(plan=>plan.types.size)||own.some(t=>t.binding.owner!==owner))return own;
+  const required=new Set(own.map(t=>t.binding.name));
+  let witness:typeof own|undefined;
+  for(const child of owner.children()){
+    if(!child.local||child===ctx.scope)continue;
+    try{
+      const tokens=child.source().tokens;
+      if(!tokens.some((t,i)=>t==="impl"&&required.has(tokens[i+1])))continue;
+      const mod=units(tokens);
+      if(!mod)continue;
+      const plans=[...mod.values.values()].map(item=>constantImplementation(child,declaration(item.body!)));
+      if(!plans.every(p=>p&&p.trait.binding.owner===owner))continue;
+      const users=plans.map(p=>p!);
+      const names=new Set(users.map(p=>p.trait.binding.name));
+      if(names.size<=required.size||[...required].some(n=>!names.has(n)))continue;
+      const index={...ctx,scope:child};
+      const graph=new TraitProjections(index);
+      for(const p of users)graph.trait(p.trait);
+      const values=new Values(graph,index,true,new CrateImports(mod.uses));
+      const body=users.flatMap(p=>values.implementation(p,mod.values.get(p.name)!));
+      if(mod.uses.some(u=>!u.glob&&!values.imports.has(u.local)&&!values.used.has(u.local)))continue;
+      const group=globValueImports(index,graph,mod.uses,values.imports,values.inputs,values.optional);
+      if(!group||similarity(tokens.join(" "),renderModule(mod,values,group.lines,body))<.6||
+        graph.result().some(p=>similarity(p.source,p.ts)<.6))continue;
+      if(witness&&([...names].some(n=>!witness!.some(t=>t.binding.name===n))||
+        witness.some(t=>!names.has(t.binding.name))))return own;
+      witness=users.map(p=>p.trait);
+    }catch(error){
+      if(!(error instanceof SyntaxError))throw error;
+    }
+  }
+  return witness??own;
+}
+
 export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string){
   if(!tokens.includes("impl")||!tokens.includes("const")||!tokens.includes("for"))return;
   const module=units(tokens);
@@ -327,12 +391,13 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   const ctx=index(),impls:Implementation[]=[];
   for(const item of module.values.values()){
     const plan=constantImplementation(ctx.scope,declaration(item.body!.filter(t=>!comment(t))));
-    if(!plan||plan.types.size||plan.trait.binding.owner===ctx.scope)return;
+    if(!plan||plan.trait.binding.owner===ctx.scope||plan.types.size&&
+      ![...plan.methods.values()].some(row=>row.includes("IntoIterator")))return;
     impls.push(plan);
   }
   const graph=new TraitProjections(ctx),values=new Values(graph,ctx,impls.some(p=>p.methods.size),new CrateImports(module.uses));
   const lines:string[]=[];
-  for(const plan of impls)graph.trait(plan.trait);
+  for(const trait of sharedContracts(ctx,impls))graph.trait(trait);
   for(const plan of impls){
     lines.push(...values.implementation(plan,module.values.get(plan.name)!));
   }
@@ -342,9 +407,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     if(!values.imports.has(u.local)&&!values.used.has(u.local))throw SyntaxError("unused associated import "+u.local);
     order.push(u.local);
   }
-  const render=(v:Values,imports:string[],body:string[],adapters=true)=>
-    [...module.header,...imports,...(v.host.size?['import { '+[...v.host].join(", ")+' } from "@rc2ts/host";']:[]),
-      "",...v.helpers(adapters),"",...body,...module.footer].join("\n");
+  const render=(v:Values,imports:string[],body:string[],adapters=true)=>renderModule(module,v,imports,body,adapters);
   const group=values.optional||values.hooks?globValueImports(ctx,graph,module.uses,values.imports,values.inputs,values.optional):undefined;
   if((values.optional||values.hooks)&&!group)throw SyntaxError("unresolved trait method imports");
   const ts=render(values,group?.lines??values.render(order),lines);
@@ -365,7 +428,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
       return render(values,routed.lines,lines,false);
     }
   }
-  if(group&&values.hooks){
+  if(group&&values.hooks&&!impls.some(p=>p.types.size)){
     const exports=group.prelude(values.functions,values.constructors);
     if(exports){
       const compact=render(values,exports.lines,lines,false);
@@ -378,7 +441,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     const named=new Values(graph,ctx,true);
     named.symbols=new Map();
     const body=impls.flatMap(plan=>named.implementation(plan,module.values.get(plan.name)!));
-    const g=globValueImports(ctx,graph,module.uses,named.imports,named.optional?named.inputs:undefined,named.optional);
+    const g=globValueImports(ctx,graph,module.uses,named.imports,named.optional||named.hooks?named.inputs:undefined,named.optional);
     const exports=g?.prelude(named.functions,named.constructors,named.symbols);
     if(g&&exports&&named.symbols.size){
       const compact=render(named,exports.lines,body,false);

@@ -1,3 +1,5 @@
+import {thinVector} from "./trait-constants";
+import {symbolChoice} from "./trait-vector";
 // Control flow for verified associated functions. A test, a loop, or
 // let-else evaluates its input once. Each nested block owns its names.
 import {parts,type Row} from "./item-syntax";
@@ -12,7 +14,7 @@ import type {Values} from "./trait-values";
 import {borrowedMatch,type Value} from "./trait-match";
 
 export type Context={
-  v:Values;locals:Map<string,Type>;aliases:Map<string,string>;cells:Set<string>;
+  iterable?:boolean;vectors?:Map<string,{lines:Row;at:number;thin:boolean}>;v:Values;locals:Map<string,Type>;aliases:Map<string,string>;cells:Set<string>;
   value:(row:Row)=>Value;builtin:(key:string)=>void;
 };
 function before(body:Row,start:number,stop:string,optional=false){
@@ -24,7 +26,12 @@ function before(body:Row,start:number,stop:string,optional=false){
 export function scope<T>(ctx:Context,run:()=>T){
   const {locals,aliases,cells}=ctx;
   const names=new Map(locals),old=new Map(aliases),refs=new Set(cells);
+  const vectors=ctx.vectors;
+  ctx.vectors=new Map(vectors);
   const out=run();
+  for(const [id,vector] of ctx.vectors)if(!vectors?.has(id)&&!vector.lines[vector.at])
+    throw SyntaxError("unknown vector element");
+  ctx.vectors=vectors;
   locals.clear();aliases.clear();cells.clear();
   for(const [k,v] of names)locals.set(k,v);
   for(const [k,v] of old)aliases.set(k,v);
@@ -44,15 +51,17 @@ function effect(r:Row,ctx:Context){
 }
 function exit(r:Row,ctx:Context,loop:boolean){
   const skip=loop&&r.slice(-2).join("")==="continue;";
-  if(!skip){
+  const vector=ctx.iterable&&r.slice(-6).join("")==="returnvec![];";
+  if(vector)ctx.builtin("vec");
+  if(!skip&&!vector){
     if(r.slice(-3).join(" ")!=="return None ;")throw SyntaxError("expected a diverging block");
     ctx.builtin("None");
   }
-  const end=r.length-(skip?2:3),lines:Row=[];
+  const end=r.length-(skip?2:vector?6:3),lines:Row=[];
   scope(ctx,()=>{
     if(methodStatements(ctx,r.slice(0,end),lines,loop)!==end)throw SyntaxError("unsupported diverging block");
   });
-  lines.push(skip?"continue;":"return null;");
+  lines.push(skip?"continue;":ctx.iterable?"return [];":"return null;");
   return indent(lines.join("\n"));
 }
 
@@ -140,7 +149,24 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
       if(![".","("].includes(body[i+1]))break;
       const end=before(body,i,";",true);
       if(end===body.length)break;
-      lines.push(effect(body.slice(i,end),ctx));
+      const op=body.slice(i,end);
+      if(op.at(-1)==="?"){
+        const call=value(op.slice(0,-1));
+        if(call.type.name!=="Option"||call.type.binding||!equal(call.type.args[0],ty("()")))
+          throw SyntaxError("expected optional unit call");
+        lines.push("if ("+call.text+" === null) return "+(ctx.iterable?"[]":"null")+";");
+      }else if(op[1]==="."&&op[2]==="push"&&ctx.vectors?.has(op[0])){
+        const id=op[0],vector=ctx.vectors.get(id)!,type=locals.get(id)!;
+        if(op[3]!=="("||groupEnd(op,3)!==op.length)throw SyntaxError("push argument");
+        const arg=value(op.slice(4,-1)),b=arg.type.binding;
+        if(!b||arg.type.borrow||arg.type.args.length||type.args[0]&&!equal(type.args[0],arg.type))throw SyntaxError("inconsistent vector");
+        if(!type.args.length){
+          const item=v.use(b);
+          type.args.push(arg.type);
+          vector.lines[vector.at]="let "+id+(vector.thin?" = ThinVec.new<"+item+">();":": "+item+"[] = [];");
+        }
+        lines.push(id+".push("+arg.text+");");
+      }else lines.push(effect(op,ctx));
       i=end+1;continue;
     }
     const end=before(body,i+1,";"),raw=body.slice(i+1,end);
@@ -151,17 +177,28 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
         const names=parts(raw.slice(1,end-1)),source=value(raw.slice(end+1,-1));
         const t=source.type;
         if(t.name!=="Option"||t.binding||t.borrow||t.args[0]?.name!=="(,)"||names.length!==2||
-           names.some(n=>n.length!==1||locals.has(n[0])||n[0]==="_"))throw SyntaxError("expected optional pair");
+           names.some(n=>n.length!==1||aliases.has(n[0])||n[0]==="_"))throw SyntaxError("expected optional pair");
         const [first,second]=names.map(n=>typeName(n[0])),temp="$"+first;
+        const other=locals.has(second)?"$"+second:second;
+        if(first===second||locals.has(first))throw SyntaxError("ambiguous tuple binding");
         bind(ctx,first,t.args[0].args[0]);
-        bind(ctx,second,t.args[0].args[1]);
-        lines.push("let "+temp+" = "+source.text+";","if ("+temp+" === null) return null;",
-          "let { _0: "+first+", _1: "+second+" } = "+temp+";");
+        bind(ctx,second,t.args[0].args[1],other);
+        lines.push("let "+temp+" = "+source.text+";","if ("+temp+" === null) return "+(ctx.iterable?"[]":"null")+";",
+          "let { _0: "+first+", _1: "+other+" } = "+temp+";");
       }else lines.push(...tupleMatch(raw,ctx,loop));
       continue;
     }
     if(raw[0]==="mut"){
       const name=typeName(raw[1]);
+      if(raw[2]==="="&&["Vec","ThinVec"].includes(raw[3])&&raw.slice(4).join("")==="::new()"){
+        const thin=raw[3]==="ThinVec",scope=v.ctx.scope;
+        if(ctx.vectors?.has(name)||thin&&!thinVector(scope.find([raw[3]]))||
+          !thin&&(!ctx.iterable||!scope.prelude("Vec")))throw SyntaxError("unverified vector");
+        if(thin)v.collection=true;
+        bind(ctx,name,ty(raw[3],[]));
+        (ctx.vectors??=new Map()).set(name,{lines,at:lines.length,thin});lines.push("");
+        continue;
+      }
       if(raw.slice(2,4).join("")==="=|"&&raw[5]==="|"){
         const arg=typeName(raw[4]);
         if(arg===name||locals.has(arg)||locals.has(name))throw SyntaxError("duplicate closure binding");
@@ -193,7 +230,8 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
     const name=typeName(raw[unwrap?2:0]),id=locals.has(name)?"$"+name:name;
     if(raw[unwrap?4:1]!=="="||aliases.has(name))throw SyntaxError("unexpected method binding");
     if(!unwrap&&raw[2]==="match"){
-      borrowedMatch(ctx,raw.slice(2),name,lines);
+      if(ctx.iterable||ctx.vectors?.size)symbolChoice(ctx,raw.slice(2),name,lines,loop);
+      else borrowedMatch(ctx,raw.slice(2),name,lines);
       continue;
     }
     const attempt=!unwrap&&raw.at(-1)==="?",stop=unwrap?before(raw,5,"else"):raw.length-Number(attempt);
@@ -201,7 +239,7 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
     if(attempt||unwrap){
       if(t.name!=="Option"||t.binding||t.borrow||t.args[0].name==="Option"||!t.args[0].binding)
         throw SyntaxError("unsupported try type");
-      let guard="return null;";
+      let guard=ctx.iterable?"return [];":"return null;";
       if(unwrap){
         builtin("Some");
         if(raw[3]!==")"||raw[stop+1]!=="{"||groupEnd(raw,stop+1)!==raw.length)

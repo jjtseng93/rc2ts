@@ -2,7 +2,7 @@ export {DenseBitSet} from "./bit_set";
 export {Indexed,Ordering,Ord,mem,assert_eq,assert_ne,debug_assert,debug_assert_eq,type Idx} from "./indexed-storage";
 // Host storage for compiler collections. IndexVec carries its Rust index
 // type without changing the actual JavaScript array.
-export type {Cases,bool,u8,u16,u32,u64,usize,i8,i16,i32,i64,isize} from "./compat";
+export type {Cases,bool,u8,u16,u32,u64,i8,i16,i32,i64,isize} from "./compat";
 export type NamedCases<F> = import("./compat").Cases<F,{[K in keyof F]:K},"kind">;
 declare const indexType:unique symbol;
 export type IndexVec<I,T> = T[] & {readonly [indexType]?:(index:I)=>I};
@@ -168,3 +168,4 @@ export class OnceLock<T>{
     }finally{this.busy=false;}
   }
 }
+export {usize,max,FxHashMap,Iterator} from "./collection-map";

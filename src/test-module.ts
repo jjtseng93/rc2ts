@@ -2,6 +2,7 @@
 // have no side effects. Only verified Rust bindings may become TS imports.
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {recordTests} from "./record-tests";
+import {vectorTestCases} from "./vector-test-cases";
 import {functionHeader,outside,parameter,parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
 import {indent,stringToken} from "./record-code";
@@ -167,6 +168,10 @@ class TestExpressions {
 
 export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  if(tokens.includes("macro_rules")){
+    const cases=vectorTestCases(tokens,resolver.recordIndex());
+    if(cases)return cases;
+  }
   const p=readTests(tokens);
   if(!p)return;
   const names=new Set(["test",...p.macros,"ToString"]);

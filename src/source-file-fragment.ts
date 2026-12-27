@@ -1,6 +1,8 @@
 import {resolve} from "node:path";
 import {item,parts,top} from "./fragment";
-import {groupEnd,rustTokens} from "./rust";
+import {recordDeclarations} from "./record-index";
+import {scanProjection} from "./utf8-scan";
+import {configure,hostCfg,groupEnd,rustTokens} from "./rust";
 import {checkSimilarity} from "./similarity";
 import {modulePath} from "./modules";
 
@@ -51,7 +53,8 @@ function constructorMethod(impl:Tokens,selected:Set<string>,source:string[]) {
     }
   }
   check(b.slice(stop,init).join("")==="let(lines,multibyte_chars)=analyze_source_file::analyze_source_file(&src);",b.slice(stop,init));
-  code.push("        let multibyte_chars = analyze_source_file.analyze_source_file(src.str);");
+  check(members.find(p=>p[0]==="lines")?.join("")==="lines:FreezeLock::frozen(SourceFileLines::Lines(lines))",b);
+  code.push("        let [lines, multibyte_chars] = analyze_source_file(src.str);");
   code.push("        return new SourceFile("+members.map(p=>
     expr(p.length===1?p:p.slice(2))).join(", ")+");","    }");
   return code;
@@ -121,12 +124,17 @@ export async function sourceFileFragment(input?:string) {
   const path="rustc_span/src/lib",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),def=item(t,"struct","SourceFile"),impl=item(t,"impl","SourceFile");
   const pos=item(t,"struct","NormalizedPos"),multi=item(t,"struct","MultiByteChar");
-  const selected=new Set(["name","src","start_pos","normalized_source_len","unnormalized_source_len","multibyte_chars","normalized_pos","stable_id"]);
+  const scan=await Bun.file(resolve(import.meta.dir,"../compiler/rustc_span/src/analyze_source_file.rs")).text();
+  const cfg=hostCfg(),module=(row:Tokens)=>recordDeclarations(configure(row,cfg));
+  const projection=scanProjection(module(rustTokens(scan)),module(t),"analyze_source_file");
+  const selected=new Set(["name","src","start_pos","normalized_source_len","unnormalized_source_len","lines","multibyte_chars","normalized_pos","stable_id"]);
+  const lines=item(t,"enum","SourceFileLines");
+  check(parts(lines.body).some(p=>p.join("")==="Lines(Vec<RelativeBytePos>)"),lines.body);
   const members=parts(def.body).filter(p=>selected.has(p[1])).flatMap(p=>[...p,","]);
   const size=impl.body.slice(0,top(impl.body,";")+1);
   check(size.slice(0,-2).join("")==="constMAX_FILE_SIZE:u32=u32::MAX-",size);
   const source=[multi.tokens.join(" "),pos.tokens.join(" "),def.head.join(" ")+" { "+members.join(" ")+" }",impl.head.join(" ")+" {",size.join(" ")];
-  const out=['import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, analyze_source_file} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',"",
+  const out=['import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, as_bytes, Bytes, FreezeLock, SourceFileLines} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',"",
     "export interface MultiByteChar { "+fields(multi.body).join(", ")+" }",
     "export interface NormalizedPos { "+fields(pos.body).join(", ")+" }","",
     "export class SourceFile {","    static get MAX_FILE_SIZE() { return u32.MAX - "+size.at(-2)+"; }",
@@ -152,10 +160,16 @@ export async function sourceFileFragment(input?:string) {
   out.push("}","",...normalize(t,source),"");
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
-  return {target,ts,report};
+  const emitted=ts+"\n"+projection.code+"\n";
+  // Check the final file too. The scanner's output record is already
+  // included in the SourceFile projection, so count it only once.
+  const combined=checkSimilarity(path+".partial.ts",[...source,projection.functions].join("\n"),emitted);
+  return {target,ts:emitted,report,scanReport:projection.report,combined};
 }
 if(import.meta.main) {
-  const {target,ts,report}=await sourceFileFragment();
+  const {target,ts,report,scanReport,combined}=await sourceFileFragment();
   console.log(report);
+  console.log(scanReport);
+  console.log(combined);
   await Bun.write(target,ts);
 }

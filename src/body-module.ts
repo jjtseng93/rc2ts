@@ -2,6 +2,8 @@
 // includes the trait arguments as well as the receiver. In particular two
 // conversions from the same input must not overwrite each other.
 import {BodyInputs,ensure,readType} from "./body-inputs";
+import {classify} from "./body-classify";
+import {functionBodies} from "./body-control";
 import {bindMethod,checkMethod,methodParams,traitDispatch} from "./body-bounds";
 import {alias,bindTrait,equivalent,observeTrait} from "./body-associated";
 import {BodyMethods} from "./body-methods";
@@ -15,8 +17,8 @@ import {parameters} from "./input-shapes";
 import {groupEnd,itemEnd} from "./rust";
 import {readDirective,visibility,type Use,type Directives} from "./use";
 
-type Item=Declaration&{notes:Row};
-function items(input:Row){
+export type Item=Declaration&{notes:Row};
+export function bodyItems(input:Row){
   const t:Row=[],notes=new Map<number,Row>();
   for(const word of input)if(word.startsWith("//"))notes.set(t.length,[...notes.get(t.length)??[],word]);else t.push(word);
   const uses:Use[]=[],items:Item[]=[],header:Row=[];
@@ -26,7 +28,8 @@ function items(input:Row){
     const docs:Row[]=[];
     for(let j=i;j<end;j++)if(notes.has(j))docs.push(notes.get(j)!);
     const d=declaration(t.slice(i,end));
-    ensure(d.attrs.every(a=>metadataAttribute(a)),"unsupported body attribute");
+    ensure(d.attrs.every(a=>metadataAttribute(a)||t[k]==="enum"&&a[0]==="derive"&&a[1]==="("&&
+      a.at(-1)===")"&&a.slice(2,-1).every(x=>[",","Debug","PartialEq","Eq","Copy","Clone"].includes(x))),"unsupported body attribute");
     if(t[k]==="use"&&k===i&&!items.length){
       const plan:Directives={uses:[],modules:[]};
       ensure(readDirective(t,i,plan)===end&&plan.uses.length,"expected type use");
@@ -165,6 +168,7 @@ function externalImpl(d:Item,view:BodyInputs){
   const fns=methods(d,open,false,true);
   ensure(fns.size===required.size,"missing trait methods");
   if(polymorphic)ensure([...fns.values()].some(f=>f.generics.length),"expected polymorphic operation");
+  view.boxedOptions=polymorphic;
   view.dispatch=polymorphic?traitDispatch(view,b,required):undefined;
   const header=view.type(receiver,self);
   const target=view.use([key],b)+types([...values.map((t,i)=>view.type(args.params[i],t)),header]);
@@ -198,7 +202,10 @@ function externalImpl(d:Item,view:BodyInputs){
 }
 
 export function bodyModule(tokens:Row,ctx:RecordIndex){
-  const m=items(tokens),[head,...rest]=m.items,view=new BodyInputs(ctx,m.uses);
+  const m=bodyItems(tokens),[head,...rest]=m.items;
+  if(head?.row[head.start]==="fn")return functionBodies(ctx,m);
+  if(head?.row[head.start]==="enum")return classify(ctx,m);
+  const view=new BodyInputs(ctx,m.uses);
   if(head?.row[head.start]==="impl"){
     const result:Row=[],keys=new Set(m.uses.map(u=>u.local));
     view.aliasTarget=alias;
@@ -221,6 +228,6 @@ export function bodyModule(tokens:Row,ctx:RecordIndex){
   return [...m.header,...view.publish(),"",...result,...m.footer,""].join("\n");
 }
 export function methodTables(tokens:Row,index:()=>RecordIndex){
-  if(!tokens.includes("impl")||!tokens.includes("for"))return;
+  if(!(tokens.includes("impl")&&tokens.includes("for"))&&!(tokens.includes("fn")&&tokens.includes("match")))return;
   try{return bodyModule(tokens,index());}catch(error){if(!(error instanceof SyntaxError))throw error;}
 }

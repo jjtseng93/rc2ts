@@ -22,7 +22,7 @@ export class BodyMethods{
     if(want)ensure(equal(want,v.type),"expected "+want.name+", found "+v.type.name);
     return v;
   }
-  private value(x:Expr,want?:Type):Value{
+  protected value(x:Expr,want?:Type):Value{
     switch(x.kind){
       case "path":{
         const {segments,args,qualifier}=x.path;
@@ -66,7 +66,7 @@ export class BodyMethods{
     }
     throw SyntaxError("unsupported body expression "+x.kind);
   }
-  statements(list:Statement[]){
+  statements(list:Statement[],terminal=true){
     const lines:Row=[];
     let complete=false;
     for(const [i,s] of list.entries()){
@@ -84,7 +84,7 @@ export class BodyMethods{
         this.bind(name,{ts:name,type:value.type,mutable:value.type.borrow==="mut"});
         lines.push("let "+name+" = "+value.ts+";");
       }else if(s.kind==="expr"){
-        const tail=!s.semi&&i+1===list.length,x=s.value;
+        const tail=terminal&&!s.semi&&i+1===list.length,x=s.value;
         if(x.kind==="jump"&&x.op==="return"&&x.value){
           lines.push("return "+this.expr(x.value,this.returns).ts+";");complete=true;
         }else{
@@ -94,7 +94,7 @@ export class BodyMethods{
         }
       }else throw SyntaxError("unsupported local declaration");
     }
-    ensure(complete||this.returns.name==="()","missing result");
+    ensure(terminal?complete||this.returns.name==="()":!complete,"unexpected end of function");
     return lines.join("\n");
   }
   body(row:Row){return this.statements(new BodyReader(row).read());}

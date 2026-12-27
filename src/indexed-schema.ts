@@ -88,6 +88,11 @@ export function indexedStorage(vec:RecordBinding,idx:RecordBinding){
      !shape(operation(slice,"len").body!,"self.@raw.len()",{raw:raw.params[0].name}))
     throw SyntaxError("unsupported index iteration");
   checkedIndices(vec,slice,idx,raw.params[0].name);
+  return indexScalars(idx);
+}
+
+export function indexScalars(idx:RecordBinding){
+  if(idx.kind!=="trait"||!idx.owner.local)throw SyntaxError("unverified index bound");
   const trait=decl(idx),body=trait.row.indexOf("{",trait.start);
   const api=[...members(trait.row,body)].map(d=>d.row.slice(d.start));
   if(!idx.owner.prelude("Copy")||!idx.owner.prelude("assert")||!trait.row.slice(0,body).includes("Copy")||

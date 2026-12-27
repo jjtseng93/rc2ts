@@ -118,18 +118,30 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
   function prelude(functions:Map<string,string>,constructors:Map<string,Map<string,string>>,symbols?:Map<string,Map<string,string>>){
     const globs=uses.filter(u=>u.glob);
     if(globs.length!==1||!functions.size||!constructors.size||optional&&!symbols?.size)return;
-    const keep:string[]=[],types:string[]=[],values:string[]=[],names:string[]=[];
-    for(const [spec,ids] of groups){
-      const explicit=ids.filter(id=>direct.has(id));
-      if(explicit.length===ids.length&&spec!==local){
-        keep.push("import { "+explicit.join(", ")+" } from "+JSON.stringify(spec)+";");continue;
-      }
-      if(explicit.length||ids.some(id=>!imports.has(id)&&!(optional&&id==="Option"&&spec===local)))return;
+    const keep:string[]=[],reexports:string[]=[],values:string[]=[],names:string[]=[];
+    const explicit=new Map<string,string[]>();
+    for(const id of direct){
+      const entry=imports.get(id);
+      if(!entry)continue;
+      if(entry.id!==id)return;
+      const spec=aliases.get(entry.spec)??entry.spec;
+      const ids=explicit.get(spec)??[];
+      if(!entry.value&&!types.get(entry.spec)?.includes(id))return;
+      ids.push((entry.value?"":"type ")+id);
+      explicit.set(spec,ids);
+    }
+    for(const [spec,list] of explicit)keep.push("import { "+list.join(", ")+" } from "+JSON.stringify(spec)+";");
+    for(const [spec,all] of groups){
+      const ids=all.filter(id=>!direct.has(id));
+      if(!ids.length)continue;
+      if(ids.some(id=>!imports.has(id)&&!(optional&&id==="Option"&&spec===local)))return;
       names.push(...ids);
       if(spec===local){
         for(const id of ids){
-          const args=optional&&id==="Option"?"<T>":"";
-          types.push("export type "+id+args+" = import("+JSON.stringify(local)+")."+id+args+";");
+          const entry=imports.get(id),binding=entry&&ctx.scope.find([id]);
+          const generic=binding&&graph.links.get(graph.id(binding))?.conversion;
+          const args=generic||optional&&id==="Option"?"<T>":"";
+          reexports.push("export type "+id+args+" = import("+JSON.stringify(local)+")."+id+args+";");
         }
       }else{
         values.push("import { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
@@ -160,7 +172,7 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
     const from=" from "+JSON.stringify(ctx.relative(ctx.scope,key))+";";
     const lines=[...keep,"import { "+names.join(", ")+" }"+from];
     return {lines,names,namespace:(id:string)=>[...keep,"import * as "+id+from],publish(factories=new Map<string,string>()){
-      ctx.provide(ctx.scope,key,[...types,...values,...factories.values(),""].join("\n"));
+      ctx.provide(ctx.scope,key,[...reexports,...values,...factories.values(),""].join("\n"));
     }};
   }
   return {lines,groups,local,prelude,publish(){

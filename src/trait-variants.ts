@@ -5,7 +5,7 @@ import {close,parts,type Row} from "./item-syntax";
 import {memberName,recordFields,typeName} from "./record-fields";
 import {attributes,type RecordBinding} from "./record-index";
 import {groupEnd} from "./rust";
-import {associatedType,type AssociatedType} from "./trait-constants";
+import {associatedType,thinVector,type AssociatedType} from "./trait-constants";
 
 export type Choice={name:string;tag:number;row:Row;fields?:string[];args:AssociatedType[]};
 export type Choices={binding:RecordBinding;members:Map<string,Choice>;source:string;layout:"unit"|"object"|"tagged"|"external"};
@@ -38,6 +38,14 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
       const accepts=(r:Row):boolean=>{
         if(r.length===4&&r[0]==="Option"&&r[1]==="<"&&r[3]===">"&&owner.prelude(r[0]))
           return accepts([r[2]]);
+        if(r.length===4&&r[1]==="<"&&r[3]===">"&&thinVector(owner.find([r[0]]))){
+          const elem=owner.find([r[2]]),d=owner.source().items.get(r[2]);
+          if(elem?.kind==="enum"&&elem.owner===owner&&elem.name!==name&&d?.vis==="pub"&&d.row[d.start+2]==="{")
+            return parts(d.row.slice(d.start+3,-1)).every(part=>part.length===1);
+          if(elem?.kind!=="struct"||elem.owner!==owner||!d||d.vis!=="pub"||d.row[d.start+2]!=="{")return false;
+          const fields=parts(d.row.slice(d.start+3,-1));
+          return fields.length>0&&fields.every(f=>f.length===4&&f[0]==="pub"&&f[2]===":"&&accepts(f.slice(3)));
+        }
         if(r.length!==1)return false;
         if(r[0]==="bool")return owner.primitive(r[0]);
         const t=owner.find(r);

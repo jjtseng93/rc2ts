@@ -924,3 +924,26 @@ export function matchesTuple(value:readonly [string,...unknown[]],tag:string,fir
 export function assert_eq_ok<T,E,F>(a:Result<T,E>,b:Result<T,F>,eq:(a:T,b:T)=>boolean){
   if(!a.ok||!b.ok||!eq(a.value,b.value))throw Error("assertion failed: expected matching Ok values");
 }
+// Arms contain only enum constants and already evaluated boolean locals.
+// A guarded row must not replace the next unguarded row with the same key.
+export function match_pair<A extends number,B extends number,T extends number>(
+    value:readonly [A,B],arms:readonly ([A,B,T]|[A,B,boolean,T])[]):T|null {
+  for(const arm of arms){
+    if(arm[0]!==value[0]||arm[1]!==value[1])continue;
+    if(arm.length===3)return arm[2];
+    if(arm[2])return arm[3];
+  }
+  return null;
+}
+export function debug_value(value:{fmt(f:fmt.Formatter):fmt.Result}):string {
+  let text="";
+  const result=value.fmt({write_str(piece){text+=piece;return {ok:true,value:undefined};}});
+  if(!result.ok)throw result.error;
+  return text;
+}
+export function panic_debug(pattern:string,...args:string[]):never {
+  const parts=pattern.split("{:?}");
+  let text=parts[0];
+  for(let i=0;i<args.length;i++)text+=args[i]+parts[i+1];
+  throw Error(text);
+}

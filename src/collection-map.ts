@@ -1,0 +1,44 @@
+// A map whose values are vectors of Copy integers. A JS Map preserves
+// equality for every admitted key (exact unsigned integer, no NaN). Look
+// up the entry directly so duplicate edges remain separate in each bucket.
+export type usize=number;
+export function usize(n:number){
+  if(!Number.isSafeInteger(n)||n<0)throw RangeError("usize exceeds the exact JS integer range");
+  return n;
+}
+export function max(a:usize,b:usize):usize{return Math.max(usize(a),usize(b));}
+export class Iterator<T extends number>{
+  private offset=0;
+  constructor(private readonly values:readonly T[]){}
+  cloned(){return this;}
+  next():T|null{
+    if(this.offset===this.values.length)return null;
+    return this.values[this.offset++];
+  }
+  *[Symbol.iterator](){
+    for(let v=this.next();v!==null;v=this.next())yield v;
+  }
+}
+class Bucket<T extends number> {
+  readonly values:T[]=[];
+  push(value:T){this.values.push(value);}
+  iter(){return new Iterator(this.values);}
+}
+class Entry<K extends number,T extends number>{
+  constructor(private table:Map<K,Bucket<T>>,private key:K){}
+  or_default(){
+    let vec=this.table.get(this.key);
+    if(!vec){vec=new Bucket<T>();this.table.set(this.key,vec);}
+    return vec;
+  }
+}
+export class FxHashMap<K extends number,V extends number[]>{
+  private table=new Map<K,Bucket<V[number]>>();
+  static default<K extends number,V extends number[]>(){return new FxHashMap<K,V>();}
+  entry(key:K){return new Entry(this.table,usize(key) as K);}
+  index(key:K){
+    const value=this.table.get(key);
+    if(!value)throw RangeError("no entry found for key");
+    return value;
+  }
+}

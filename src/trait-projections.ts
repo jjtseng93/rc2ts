@@ -1,21 +1,22 @@
+import {shape} from "./record-repetitions";
 import {basename} from "node:path";
 import {constantRecord,type RecordProjection} from "./trait-record";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {indent,RecordCode,type Imports} from "./record-code";
-import {typeName} from "./record-fields";
+import {recordFields,typeName} from "./record-fields";
 import {attributes,type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
 import {definition,projectionUses,type Projection} from "./record-projection";
 import {RecordSchema} from "./record-schema";
 import {checkSimilarity} from "./similarity";
 import {readDirective,type Directives,type Use} from "./use";
 import {unitEnum} from "./unit-enum";
-import {associatedType,type AssociatedType,type Contract} from "./trait-constants";
+import {associatedType,thinVector,type AssociatedType,type Contract} from "./trait-constants";
 import {choices,objectChoice,taggedChoice,type Choices} from "./trait-variants";
 
 type Part={source:string;ts:string};
 type Plan={owner:RecordScope;key:string;spec:string;uses:Map<string,Use>;imports:Map<string,string>;
-  parts:Map<string,Part>;tagged:boolean;opaqueAliases:Set<string>;borrowed:Set<string>;optional?:boolean};
-type Link={spec:string;model?:Choices;record?:RecordProjection};
+  parts:Map<string,Part>;associated?:string;tagged:boolean;opaqueAliases:Set<string>;borrowed:Set<string>;optional?:boolean};
+type Link={spec:string;conversion?:AssociatedType;model?:Choices;record?:RecordProjection};
 
 function uses(scope:RecordScope){
   const result=new Map<string,Use>();
@@ -164,6 +165,23 @@ export class TraitProjections{
       if(t.args.length)throw SyntaxError("unsupported parameterized enum "+t.name);
       return this.dependency(g,t,payload);
     }
+    if(t.name==="ThinVec"&&t.args.length===1){
+      const item=t.args[0],b=item.binding,d=g.owner.source().items.get(item.name);
+      if(b?.kind==="enum"&&b.owner===g.owner){
+        g.imports.set("ThinVec","@rc2ts/collections");
+        return "ThinVec<"+this.type(g,item)+">";
+      }
+      if(!b||b.owner!==g.owner||b.kind!=="struct"||!d||d.row[d.start+2]!=="{")throw SyntaxError("expected vector element");
+      g.imports.set("ThinVec","@rc2ts/collections");
+      const fields=recordFields(d.row.slice(d.start+3,-1)),entries:string[]=[];
+      for(const [id,field] of fields){
+        if(field.vis!=="pub"||field.initial)throw SyntaxError("private vector field");
+        entries.push(id+": "+this.type(g,associatedType(g.owner,field.type))+",");
+      }
+      g.parts.set(item.name,{source:d.row.join(" "),ts:"export interface "+item.name+" {\n"+indent(entries.join("\n"))+"\n}"});
+      this.links.set(this.id(b),{spec:g.spec});
+      return "ThinVec<"+item.name+">";
+    }
     if(t.name==="&[]")return "readonly "+this.type(g,t.args[0])+"[]";
     if(t.name==="bool")return "boolean";
     if(t.name==="&str")return "string";
@@ -198,13 +216,33 @@ export class TraitProjections{
     const g=this.group(binding,this.id(binding));
     const name=binding.name,lines:string[]=[];
     if(g.parts.has(name))return g;
+    if(trait.types.size){
+      if(g.associated&&g.associated!==name)throw SyntaxError("multiple associated type families");
+      g.associated=name;
+    }
     if(g.key!==name){
-      g.key="traits";
-      g.spec=g.owner.id+"::@traits";
+      g.key=g.associated?"traits."+g.associated:"traits";
+      g.spec=g.owner.id+"::@"+g.key;
     }
     this.links.set(this.id(binding),{spec:g.spec});
-    if(trait.types.size)throw SyntaxError("associated types still required "+name);
+    const [item]=trait.types.keys();
+    if(trait.types.size>1||item&&trait.types.get(item)!.length)throw SyntaxError("unsupported associated types "+name);
+    const generic=item?"<"+typeName(item)+">":"";
     for(const c of trait.constants.values()){
+      if(item&&c.type.binding?.kind==="type"&&c.type.args.length===1&&c.type.args[0].name==="Self::"+item){
+        const b=c.type.binding,d=g.owner.source().items.get(b.name);
+        const p=d&&shape(d.row.slice(d.start),"type @name<@e> = fn(ThinVec<@e>, @span) -> @out;");
+        if(!d||!p||p.name!==b.name||b.owner!==g.owner||!thinVector(g.owner.find(["ThinVec"])))
+          throw SyntaxError("expected associated vector conversion");
+        const span=associatedType(g.owner,[p.span]),out=associatedType(g.owner,[p.out]);
+        if(span.binding?.kind!=="struct"||out.binding?.kind!=="enum")throw SyntaxError("invalid conversion arguments");
+        g.imports.set("ThinVec","@rc2ts/collections");
+        const code="export type "+b.name+"<"+p.e+"> = (items: ThinVec<"+p.e+">, span: "+this.type(g,span)+") => "+this.type(g,out,span.binding)+";";
+        g.parts.set(b.name,{source:d.row.join(" "),ts:code});
+        this.links.set(this.id(b),{spec:g.spec,conversion:out});
+        lines.push("abstract readonly "+c.name+": "+b.name+generic+";");
+        continue;
+      }
       const type=c.type.binding?.kind==="struct"&&!c.type.args.length?
         this.dependency(g,c.type,undefined,true):this.type(g,c.type);
       let value="";
@@ -242,6 +280,9 @@ export class TraitProjections{
       });
       const signature=typeName(fn.name)+"("+params.join(", ")+")";
       if(required){
+        if(item&&shape(fn.result,"impl IntoIterator<Item = Self::@item>",{item})&&g.owner.prelude("IntoIterator")){
+          lines.push("abstract "+signature+": Iterable"+generic+";");continue;
+        }
         const result=associatedType(g.owner,fn.result);
         if(result.name!=="Option"||result.args[0].binding?.kind!=="enum")throw SyntaxError("expected optional enum");
         const refs=new Set<RecordBinding>();
@@ -261,7 +302,7 @@ export class TraitProjections{
       }else lines.push(signature+" {}");
     }
     const source=g.owner.source().items.get(name)!.row.join(" ");
-    g.parts.set(name,{source,ts:["export abstract class "+name+" {",...lines.map(indent),"}"].join("\n")});
+    g.parts.set(name,{source,ts:["export abstract class "+name+generic+" {",...lines.map(indent),"}"].join("\n")});
     return g;
   }
 }

@@ -2,7 +2,7 @@
 // A caller already holding Key can pass it unchanged only when the
 // defining crate actually implements the identity conversion.
 import {type RecordBinding,type RecordScope} from "./record-index";
-import {decl,bind,equal,formals,members,method,resolve,type Type} from "./receiver-types";
+import {decl,bind,equal,formals,members,method,resolve,scalar,type Type} from "./receiver-types";
 import {pathAt} from "./record-fields";
 import {parametersAt,type Row} from "./item-syntax";
 import {metadataAttribute} from "./item-attributes";
@@ -89,6 +89,6 @@ export function generatedQuery(receiver:Type,name:string,key:Type,supplied=false
   const input=argument(scope,args,vars,supplied?key:undefined);
   if(!equal(input,key))throw SyntaxError("unexpected query key "+name);
   const result=resolve(scope,c.rest(),vars);
-  if(!result.binding||result.borrow==="mut")throw SyntaxError("expected a record or enum result");
+  if(!result.binding&&!(supplied&&scalar(result.name))||result.borrow==="mut")throw SyntaxError("expected a record or enum result");
   return {input,result,scope,signature};
 }

@@ -1,3 +1,5 @@
+import {vectorTail} from "./trait-vector";
+import {shape} from "./record-repetitions";
 import {copied} from "./input-traits";
 import {unitTest,diagnosticCall} from "./trait-diagnostic";
 // Associated functions returning Option<Enum>. Parameter and output
@@ -19,7 +21,7 @@ import {borrowedMatch,type Value} from "./trait-match";
 import {clonedTupleField,displayAlias} from "./input-alias";
 import {mappedMatch,optionBind} from "./trait-option";
 import {importedStatic} from "./trait-static";
-import {methodStatements} from "./trait-control";
+import {methodStatements,type Context} from "./trait-control";
 
 export function traitMethod(v:Values,plan:Implementation,key:string){
   const scope=v.ctx.scope,owner=plan.trait.binding.owner;
@@ -37,11 +39,15 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     locals.set(name,t);
     return name+": "+v.use(t.binding);
   });
-  const result=unit?ty("()"):inputType(scope,fn.result,vars);
-  if(!unit&&(result.name!=="Option"||result.binding||result.borrow||!equal(result,inputType(owner,formal.result,vars))||
+  const iter=shape(fn.result,"impl IntoIterator<Item = Self::@item>");
+  const item=iter&&plan.types.get(iter.item);
+  if(iter&&(!item||!scope.prelude("IntoIterator")||fn.result.join(" ")!==formal.result.join(" ")))throw SyntaxError("invalid iterable");
+  const element=item&&inputType(scope,item,vars);
+  const result=element?ty("Option",[element]):unit?ty("()"):inputType(scope,fn.result,vars);
+  if(!unit&&!element&&(result.name!=="Option"||result.binding||result.borrow||!equal(result,inputType(owner,formal.result,vars))||
      result.args[0]?.binding?.kind!=="enum"||result.args[0].borrow||result.args[0].args.length))
     throw SyntaxError("expected optional enum result");
-  const output=result.args[0],target=unit?"":v.use(output.binding!,true);
+  const output=result.args[0],target=unit?"":v.use(output.binding!,!element);
   const cells=new Set<string>();
   function local(name:string):Value{
     const type=locals.get(name);
@@ -114,7 +120,11 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
       return {text:name+".replace("+args[0].text+", "+args[1].text+")",type:args[1].type};
     }
     let i=1;
-    while(row[i]==="."&&row[i+2]==="("&&groupEnd(row,i+2)<row.length)i=groupEnd(row,i+2);
+    while(row[i]==="."){
+      if(row[i+2]==="."&&row[i+1]!=="0"){i+=2;continue;}
+      if(row[i+2]!=="("||groupEnd(row,i+2)===row.length)break;
+      i=groupEnd(row,i+2);
+    }
     if(row[i]!=="."||i+1>=row.length)throw SyntaxError("expected member access");
     const base=value(row.slice(0,i)),b=base.type.binding;
     if(row[i+1]==="0"&&b&&row.slice(i+2).join("")===".clone()"){
@@ -160,7 +170,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
       if(arg.type.name==="$inferred"&&!arg.type.binding&&op.args[i]?.binding)
         Object.assign(arg.type,op.args[i]);
     }
-    if(op.fn.receiver==="mut"&&base.type.borrow!=="mut"&&!(i>1&&!base.type.borrow)||op.fn.receiver==="value"||
+    if(op.fn.receiver==="mut"&&base.type.borrow!=="mut"&&!(i>1&&!base.type.borrow)||op.fn.receiver==="value"&&!(i>1&&copied(base.type))||
        op.args.some((t,i)=>!equal(t,inputs[i].type)&&!(t.name==="Option"&&!t.binding&&inputs[i].type.name==="$None")))
       throw SyntaxError("incompatible call to "+name);
     if(base.type.binding?.symbolType&&name==="as_str"&&!inputs.length&&op.fn.receiver==="shared"&&
@@ -217,12 +227,18 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     return ctor+"("+args.map(checked).join(", ")+")";
   }
   const body=fn.body,lines:string[]=[];
-  const ctx={v,locals,aliases,cells,value,builtin};
+  const ctx:Context={v,locals,aliases,cells,value,builtin,iterable:!!element};
   const i=methodStatements(ctx,body,lines);
+  for(const vector of ctx.vectors?.values()??[])if(!vector.lines[vector.at])throw SyntaxError("unknown vector element");
   if(unit){
     if(i!==body.length||body.includes("return"))throw SyntaxError("expected unit body");
     v.hooks=true;
     return typeName(key)+"("+args.join(", ")+") {\n"+indent(lines.join("\n"))+"\n}";
+  }
+  if(element){
+    lines.push("return "+vectorTail(ctx,body.slice(i),element)+";");
+    v.hooks=true;
+    return typeName(key)+"("+args.join(", ")+"): "+target+"[] {\n"+indent(lines.join("\n"))+"\n}";
   }
   if(body[i]==="match")mappedMatch(ctx,body.slice(i),lines,output,target);
   else lines.push("return "+tail(body.slice(i))+";");

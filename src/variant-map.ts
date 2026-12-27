@@ -31,7 +31,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
   const scope=root.owner,items=scope.source().items;
   const imports=new ProjectionImports(ctx,scope),{compat}=imports,defs=new Map<string,string>();
   const selected=new Set([root.name]);
-  const conditions=new Map<string,"tuple"|"record"|"unit">();
+  const conditions=new Map<string,"tuple"|"record"|"unit">(),arities=new Map<string,number>();
   function render(row:Row,params:Map<string,unknown>):string{
     const token=row[0];
     if(token==="["&&groupEnd(row,0)===row.length){
@@ -57,7 +57,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     }
     const b=scope.find(path);
     const storage=b&&(!b.owner.local||b.external)?storageKind(b):undefined;
-    if(b&&storage==="ThinVec"&&args.length===1)
+    if(b&&(storage==="ThinVec"||storage==="Arc")&&args.length===1)
       return imports.path(path,b,{spec:collections,name:storage})+types(args);
     if(!b||!["struct","enum","type"].includes(b.kind))throw SyntaxError("unresolved enum field "+path.join("::"));
     if(b.owner!==scope||name!==b.name||path.length!==1||b.indexType||!supported(b))
@@ -68,10 +68,11 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     selected.add(name);
     return name+types(args);
   }
+  const fieldAttribute=(a:Row)=>["type_foldable(identity)","type_visitable(ignore)"].includes(a.join(""));
   function supported(b:RecordBinding){
     const d=items.get(b.name);
-    if(!d||d.vis!=="pub"||d.row[formals(b).end]!==(b.kind==="type"?"=":"{"))return false;
-    if(b.kind==="struct"&&[...recordFields(d.row.slice(formals(b).end+1,-1)).values()].some(f=>f.vis!=="pub"))return false;
+    if(!d||d.vis!=="pub"&&(d.vis||b.kind!=="type")||d.row[formals(b).end]!==(b.kind==="type"?"=":"{"))return false;
+    if(b.kind==="struct"&&[...recordFields(d.row.slice(formals(b).end+1,-1),fieldAttribute).values()].some(f=>f.vis!=="pub"))return false;
     return !d.row.includes("as");
   }
   for(const name of selected){
@@ -81,7 +82,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     // Only type shapes are projected. No derived methods are exported.
     if(d.attrs.some(a=>!metadataAttribute(a)&&a[0]!=="derive"&&a.join("")!=="lint::pass_by_value")||
        g.params.some(r=>r.length!==(r[0]==="'"?2:1)))throw SyntaxError("unsupported payload metadata or bounds");
-    if(d.vis!=="pub"||b.kind!=="type"&&(row[g.end]!=="{"||groupEnd(row,g.end)!==row.length))
+    if(d.vis!=="pub"&&(d.vis||b.kind!=="type")||b.kind!=="type"&&(row[g.end]!=="{"||groupEnd(row,g.end)!==row.length))
       throw SyntaxError("unsupported payload type "+name);
     const text=(type:Row)=>{
       const {attrs,end}=attributes(type);
@@ -93,19 +94,19 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     const body=row.slice(g.end+1,-1);
     if(b.kind==="type"){
       if(row[g.end]!=="="||row.at(-1)!==";")throw SyntaxError("unsupported variant type alias");
-      defs.set(name,"export type "+key+" = "+text(body)+";");
+      defs.set(name,(d.vis?"export ":"")+"type "+key+" = "+text(body)+";");
       continue;
     }
     if(b.kind==="struct"){
       const lines:string[]=[];
-      for(const f of recordFields(body).values()){
+      for(const f of recordFields(body,fieldAttribute).values()){
         if(f.vis!=="pub"||f.initial)throw SyntaxError("inaccessible field "+f.name);
         lines.push("    "+f.name+": "+text(f.type)+",");
       }
       defs.set(name,["export interface "+key+" {",...lines,"}"].join("\n"));
       continue;
     }
-    const choices=variants(body,a=>["type_foldable(identity)","type_visitable(ignore)"].includes(a.join("")));
+    const choices=variants(body,fieldAttribute);
     if(![...choices.values()].some(v=>v.fields||v.tuple)){
       if(name===root.name||g.params.length)throw SyntaxError("expected a data enum");
       defs.set(name,"export enum "+name+" { "+[...choices.keys()].join(", ")+" }");
@@ -113,6 +114,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     }
     const lines=variantTypes(key,compat("Cases"),choices,text,b.name===root.name?conditions:undefined);
     if(b.name===root.name){
+      for(const [key,v] of choices)if(v.tuple)arities.set(key,v.tuple.length);
       lines.push("export const "+name+" = {",...[...choices.keys()].map(k=>"    "+k+": "+JSON.stringify(k)+","),"} as const;");
     }
     defs.set(name,lines.join("\n"));
@@ -124,7 +126,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     sources.push(d.row.join(" "));
     code.push("",defs.get(name)!);
   }
-  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions,declared:new Set(defs.keys())};
+  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions,arities,declared:new Set(defs.keys())};
 }
 
 // A pattern that ignores payloads still has to match the shape, and the
@@ -143,11 +145,17 @@ export function variantPatterns(scope:RecordScope,model:VariantMap,row:Row) {
     found.add(choice.variant);
     output.push({prefix:typeName(path[0]),name:choice.variant});
     i=end;
-    if(shape!=="unit"){
-      if(row.slice(i,i+3).join("")!==(shape==="tuple"?"(..)":"{..}"))
-        throw SyntaxError("expected ignored "+shape+" payload");
-      i+=3;
-    }
+    // Struct-pattern syntax can also ignore all numbered tuple fields.
+    // An explicit list of underscores still has to match the tuple arity.
+    if(row[i]==="{"&&row[i+1]===".."&&row[i+2]==="}")i+=3;
+    else if(shape==="tuple"&&row[i]==="("){
+      const next=groupEnd(row,i);
+      const args=parts(row.slice(i+1,next-1));
+      if(!(args.length===1&&args[0].join("")==="..")&&
+        !(args.length===model.arities.get(choice.variant)&&args.every(r=>r.length===1&&r[0]==="_")))
+        throw SyntaxError("expected ignored tuple payload");
+      i=next;
+    }else if(shape!=="unit")throw SyntaxError("expected ignored "+shape+" payload");
     if(i===row.length)break;
     if(row[i++]!=="|")throw SyntaxError("unsupported pattern or guard");
   }while(true);

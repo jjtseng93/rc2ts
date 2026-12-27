@@ -42,7 +42,7 @@ export class BodyInputs{
   private names=new Set<string>();
   private imported=new Map<string,string>();
   private aliases=new Map<string,string>();
-  private routes=new Map<string,Use>();
+  protected routes=new Map<string,Use>();
   private primitive=new Map<string,string>();
   readonly scope:RecordScope;
   constructor(readonly ctx:RecordIndex,readonly uses:Use[]){
@@ -52,7 +52,7 @@ export class BodyInputs{
       this.routes.set(u.local,u);
     }
   }
-  private view(b:RecordBinding){
+  protected view(b:RecordBinding){
     const key=id(b);
     let v=this.seen.get(key);
     if(!v){
@@ -63,9 +63,10 @@ export class BodyInputs{
     }
     return v;
   }
+  boxedOptions=false;
   internal=(t:Type):string=>{
     if(!t.binding&&t.name==="tuple")return "["+t.args.map(this.internal).join(", ")+"]";
-    if(!t.binding&&t.name==="Option"){
+    if(this.boxedOptions&&!t.binding&&t.name==="Option"){
       ensure(t.args.length===1&&t.args[0].binding,"unsupported input Option");
       return 'import("@rc2ts/collections").Option<'+this.internal(t.args[0])+">";
     }
@@ -151,7 +152,7 @@ export class BodyInputs{
   }
   dispatch?: (base:Type,key:string,values:Type[],vars:Vars)=>Type;
   call(base:Type,key:string,values:Type[],vars:Vars,mutable:boolean,want?:Type){
-    if(!base.binding&&base.name==="Option"&&!base.borrow&&key==="unwrap"&&!values.length&&
+    if(this.boxedOptions&&!base.binding&&base.name==="Option"&&!base.borrow&&key==="unwrap"&&!values.length&&
       base.args.length===1&&base.args[0].binding)return base.args[0];
     if(this.dispatch)return this.dispatch(base,key,values,vars);
     if(key==="into"&&want&&!values.length&&base.binding){
@@ -176,7 +177,7 @@ export class BodyInputs{
       return name===u.local?name:name+" as "+u.local;
     });
     names.push(...this.primitive.keys());
-    if(!names.length)return [];
+    if(!names.length)return this.imports([],"");
     const lines:string[]=[];
     let opaque=false;
     for(const {b,name,members,contract} of this.seen.values()){
@@ -198,6 +199,10 @@ export class BodyInputs{
     }
     ensure(names.length,"unbound input types");
     const spec=this.ctx.inputs(this.scope,[...this.primitive.values(),...lines,...this.aliases.values()].join("\n")+"\n");
+    return this.imports(names,spec);
+  }
+  protected imports(names:Row,spec:string){
+    if(!names.length)return [];
     return ["import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";"];
   }
 }

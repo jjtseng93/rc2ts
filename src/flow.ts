@@ -3,6 +3,11 @@
 import {OnceLock} from "./collections";
 import {Chars,type str as Text} from "./compat";
 export {type bool, type usize, Some, None, matchTag, debug_assert} from "./compat";
+import {Bytes,as_bytes} from "./source";
+export {Bytes,as_bytes,RelativeBytePos,assert,type u8} from "./source";
+export function assert_deep_eq(actual:unknown,expected:unknown,name:string){
+  if(!Bun.deepEquals(actual,expected,true))throw Error("assertion failed: "+name);
+}
 export type str<L=unknown>=Text<L>;
 class TextRef {
   constructor(readonly text:string){}
@@ -47,7 +52,7 @@ const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 export const std={
   str:{
     from_utf8(bytes:Bytes){
-      const source=Uint8Array.prototype.subarray.call(bytes.data,bytes.start,bytes.end);
+      const source=Uint8Array.prototype.subarray.call(bytes.data,bytes.byteStart,bytes.byteEnd);
       try{return TextDecoder.prototype.decode.call(text,source);}catch{return null;}
     }
   },
@@ -62,24 +67,6 @@ export const String={leak(s:string){return s;}};
 export function format(pattern:string,value:string){return pattern.replace("{}",()=>value);}
 function is_ascii_uppercase(c:string){return c.length===1&&c>="A"&&c<="Z";}
 function to_ascii_lowercase(c:string){return is_ascii_uppercase(c)?c.toLowerCase():c;}
-export class Bytes{
-  constructor(readonly data:Uint8Array,readonly start:number,readonly end:number){}
-  len(){return this.end-this.start;}
-  at(i:number){
-    if(!Number.isInteger(i)||i<0||i>=this.len())throw RangeError("index out of bounds");
-    return this.data[this.start+i];
-  }
-  split_at(i:number){
-    if(!Number.isInteger(i)||i<0||i>this.len())throw RangeError("index out of bounds");
-    const mid=this.start+i;
-    return [new Bytes(this.data,this.start,mid),new Bytes(this.data,mid,this.end)] as const;
-  }
-}
-export function as_bytes(text:string){
-  const data=TextEncoder.prototype.encode.call(new TextEncoder(),text);
-  return new Bytes(data,0,data.length);
-}
-
 // Optional call syntax leaves the payload unevaluated when tracing is
 // disabled. Publish the original pattern and fields for structured sinks.
 type Fields=Readonly<Record<string,string>>;

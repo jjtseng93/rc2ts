@@ -1,11 +1,11 @@
-import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, analyze_source_file} from "../../../src/source";
+import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, as_bytes, Bytes, FreezeLock, SourceFileLines} from "../../../src/source";
 
 export interface MultiByteChar { pos: RelativeBytePos, bytes: u8 }
 export interface NormalizedPos { pos: RelativeBytePos, diff: u32 }
 
 export class SourceFile {
     static get MAX_FILE_SIZE() { return u32.MAX - 1; }
-    constructor(public name: FileName, public src: string, public start_pos: BytePos, public normalized_source_len: RelativeBytePos, public unnormalized_source_len: u32, public multibyte_chars: Array<MultiByteChar>, public normalized_pos: Vec<NormalizedPos>, public stable_id: StableSourceFileId) {}
+    constructor(public name: FileName, public src: string, public start_pos: BytePos, public normalized_source_len: RelativeBytePos, public unnormalized_source_len: u32, public lines: FreezeLock<SourceFileLines>, public multibyte_chars: Array<MultiByteChar>, public normalized_pos: Vec<NormalizedPos>, public stable_id: StableSourceFileId) {}
     public static new(name: FileName, input: string): SourceFile {
         let src = {str: input};
         let unnormalized_source_len = u32.try_from(Buffer.byteLength(src.str));
@@ -14,8 +14,8 @@ export class SourceFile {
         let stable_id = StableSourceFileId.from_filename_in_current_crate(name);
         let normalized_source_len = u32.try_from(Buffer.byteLength(src.str));
         if (normalized_source_len>SourceFile.MAX_FILE_SIZE) return Err(OffsetOverflowError);
-        let multibyte_chars = analyze_source_file.analyze_source_file(src.str);
-        return new SourceFile(name, src.str, BytePos.from_u32(0), RelativeBytePos.from_u32(normalized_source_len), unnormalized_source_len, multibyte_chars, normalized_pos, stable_id);
+        let [lines, multibyte_chars] = analyze_source_file(src.str);
+        return new SourceFile(name, src.str, BytePos.from_u32(0), RelativeBytePos.from_u32(normalized_source_len), unnormalized_source_len, FreezeLock.frozen(SourceFileLines.Lines(lines)), multibyte_chars, normalized_pos, stable_id);
     }
 
     public absolute_position(pos:RelativeBytePos): BytePos {
@@ -108,4 +108,40 @@ function normalize_newlines(src: MutString, normalized_pos: Vec<NormalizedPos>) 
     let new_len = buf.length - gap_len;
     src.str = buf.replaceAll('\r\n', '\n');
     assert(src.str.length === new_len);
+}
+
+export function analyze_source_file(text: string): [RelativeBytePos[], MultiByteChar[]] {
+    const src = as_bytes(text);
+    let lines = [RelativeBytePos.from_u32(0)];
+    let multi_byte_chars: MultiByteChar[] = [];
+    analyze_source_file_generic(src, src.len(), 0, lines, multi_byte_chars);
+    const last_line_start = lines.pop();
+    if (last_line_start !== undefined) {
+        const source_file_end = RelativeBytePos.from_usize(src.len());
+        assert(source_file_end >= last_line_start);
+        if (last_line_start !== source_file_end) lines.push(last_line_start);
+    }
+    return [lines, multi_byte_chars];
+}
+
+export function analyze_source_file_generic(src: Bytes, scan_len: usize, output_offset: RelativeBytePos, lines: RelativeBytePos[], multi_byte_chars: MultiByteChar[]): usize {
+    assert(src.len() >= scan_len);
+    let i = 0;
+    const src_bytes = src;
+    while (i < scan_len) {
+        const byte = src_bytes.at(i);
+        let char_len = 1;
+        if (byte === 10) {
+            const pos = RelativeBytePos.from_usize(i) + output_offset;
+            lines.push(pos + 1);
+        } else if (byte >= 128) {
+            char_len = byte < 224 ? 2 : byte < 240 ? 3 : 4;
+            const pos = RelativeBytePos.from_usize(i) + output_offset;
+            assert(2 <= char_len && char_len <= 4);
+            const mbc = { pos, bytes: char_len as u8 };
+            multi_byte_chars.push(mbc);
+        }
+        i += char_len;
+    }
+    return i - scan_len;
 }

@@ -1,6 +1,7 @@
 // Resolve a trait and its implementation independently. The same spelling
 // in two scopes need not refer to the same type, and a named fn parameter
 // does not participate in a Rust function pointer's type.
+import {storageKind} from "./collection-types";
 import {metadataAttribute} from "./item-attributes";
 import {close,functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {memberName,pathAt,typeName} from "./record-fields";
@@ -14,6 +15,12 @@ export type AssociatedType={
 export type Constant={name:string;type:AssociatedType;value?:Row;row:Row;scope:RecordScope};
 export type Contract={binding:RecordBinding;head:Row;constants:Map<string,Constant>;methods:Map<string,Row>;types:Map<string,Row>};
 export type Implementation={trait:Contract;path:Row;name:string;values:Map<string,Constant>;methods:Map<string,Row>;types:Map<string,Row>};
+
+// With a registry the original crate definition is visible instead of
+// the unresolved external path. Both must identify the same storage.
+export function thinVector(binding:RecordBinding|undefined){
+  return !!binding&&(!!binding.external||!binding.owner.local)&&storageKind(binding)==="ThinVec";
+}
 
 export function associatedType(scope:RecordScope,row:Row,constant=false):AssociatedType{
   if(row[0]==="fn"&&row[1]==="("){
@@ -43,6 +50,8 @@ export function associatedType(scope:RecordScope,row:Row,constant=false):Associa
   if(name==="Option"&&path.length===1&&scope.prelude(name)&&row[end]==="<"&&close(row,end)===row.length-1)
     return {name,args:[associatedType(scope,row.slice(end+1,-1))]};
   const binding=scope.find(path);
+  if(thinVector(binding)&&row[end]==="<"&&close(row,end)===row.length-1)
+    return {name:"ThinVec",args:[associatedType(scope,row.slice(end+1,-1))]};
   if(!binding||!["type","struct","enum"].includes(binding.kind))
     throw SyntaxError("unknown associated constant type "+path.join("::"));
   const args:AssociatedType[]=[];
