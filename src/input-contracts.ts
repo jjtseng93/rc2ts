@@ -24,6 +24,7 @@ export function supplied(t:Type,use:Use):string{
   if(scalar(t.name))return t.name.endsWith("64")?"bigint":"number";
   if(t.name==="[]")return "ReadonlyArray<"+supplied(t.args[0],use)+">";
   if(t.name==="Vec<>")return "Array<"+supplied(t.args[0],use)+">";
+  if(t.name==="$iterator")return 'import("@rc2ts/host").Iterator<'+supplied(t.args[0],use)+">";
   if(t.name==="impl Iterator")return "Iterable<"+supplied(t.args[0],use)+">";
   if(t.name==="Result")return 'import("@rc2ts/compat").Result<'+t.args.map(a=>supplied(a,use)).join(", ")+">";
   if(t.name==="(,)")return "{ "+t.args.map((a,i)=>"_"+i+": "+supplied(a,use)).join(", ")+" }";
@@ -246,6 +247,7 @@ export class InputContracts{
       if(!t.binding&&t.name==="Option")return type(t.args[0])+" | null";
       if(!t.binding&&t.name==="[]")return "ReadonlyArray<"+type(t.args[0])+">";
       if(!t.binding&&t.name==="Vec<>")return "Array<"+type(t.args[0])+">";
+      if(!t.binding&&t.name==="$iterator")return 'import("@rc2ts/host").Iterator<'+type(t.args[0])+">";
       if(!t.binding&&t.name==="impl Iterator")return "Iterable<"+type(t.args[0])+">";
       if(t.binding&&t.args.every(a=>a.name.startsWith("$"))){
         const args=t.args.map(a=>actual.get(a.name)??a);

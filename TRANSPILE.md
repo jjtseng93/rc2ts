@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 639／2,277 檔通過，其中 638 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 642／2,277 檔通過，其中 641 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 639 份（28.06%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 589 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 31 份、`rustc_attr_parsing` 22 份、`rustc_data_structures` 19 份、`rustc_lint` 15 份、`rustc_codegen_cranelift` 13 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_feature` 4 份、`rustc_span` 4 份、`rustc_session` 4 份、`rustc_attr_ir` 3 份、`rustc_structures` 3 份、`rustc_mir_transform` 3 份、`rustc_ast` 3 份、`rustc_borrowck` 2 份、`rustc_codegen_ssa` 2 份、`rustc_mir_dataflow` 2 份、`rustc_macros` 2 份、`rustc_hir` 1 份、`rustc_ast_lowering` 1 份、`rustc_driver_impl` 1 份、`rustc_interface` 1 份、`rustc_incremental` 1 份、`rustc_ast_passes` 1 份、`rustc_serialize` 1 份、`rustc_pattern_analysis` 1 份、`rustc_error_codes` 1 份、`rustc_expand` 1 份、`rustc_lint_defs` 1 份、`rustc_codegen_llvm` 1 份、`rustc_next_trait_solver` 1 份、`rustc_mir_build` 1 份、`rustc_metadata` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 642 份（28.19%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 592 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 32 份、`rustc_attr_parsing` 23 份、`rustc_data_structures` 19 份、`rustc_lint` 15 份、`rustc_codegen_cranelift` 13 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_session` 4 份、`rustc_span` 4 份、`rustc_feature` 4 份、`rustc_attr_ir` 3 份、`rustc_ast` 3 份、`rustc_structures` 3 份、`rustc_mir_transform` 3 份、`rustc_borrowck` 2 份、`rustc_codegen_ssa` 2 份、`rustc_mir_dataflow` 2 份、`rustc_macros` 2 份、`rustc_index` 1 份、`rustc_lint_defs` 1 份、`rustc_ast_passes` 1 份、`rustc_interface` 1 份、`rustc_incremental` 1 份、`rustc_metadata` 1 份、`rustc_codegen_llvm` 1 份、`rustc_error_codes` 1 份、`rustc_hir` 1 份、`rustc_expand` 1 份、`rustc_driver_impl` 1 份、`rustc_ast_lowering` 1 份、`rustc_next_trait_solver` 1 份、`rustc_pattern_analysis` 1 份、`rustc_serialize` 1 份、`rustc_mir_build` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4709,6 +4709,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 外部 crate 參數、C 入口與 UTF-8 錯誤位置 | 10 | 629 |
 | 版本巨集、巢狀比對與多個 lint 回呼 | 6 | 635 |
 | MIR 走訪、位置索引與列舉巨集 | 4 | 639 |
+| 借用迭代器、索引範圍與清理順序 | 3 | 642 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6683,3 +6684,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [資料流索引](output/rustc_mir_dataflow/src/points.ts) 64.26%，[Polonius 索引](output/rustc_borrowck/src/polonius/legacy/location.ts) 61.17%。依實際 newtype_index! 展開驗證型別，測試空區塊、陳述式和終結點的雙向查詢，另檢查 tracing 開啟時的實際呼叫端。
 - [列舉巨集](output/rustc_session/src/macros.ts) 62.56%。同一個名字可各自代表 trait 和派生巨集。使用 PrintKind、PrintCategory 的輸入檢查別名匯入、明確判別值與拒絕帶資料的變體。
 - ARM64、x64 目標設定各通過 639／2,277，原有 635 份分數未變。1,627 份尚未支援、7 份相似度不足、4 份 cfg 停用。Linux ARM64 主機兩組逐檔建置失敗和 AOT causes 均為 0。嚴格檢查 1,888 份，26 項測試共 715 個斷言，另測 21 個 Native 入口均為 0 causes。
+
+### 借用迭代器、索引範圍與清理順序
+
+- [指令集屬性](output/rustc_attr_parsing/src/attributes/instruction_set.ts) 67.30%。保留輸入迭代器的 next 呼叫及巢狀比對，核對共享解參照後的欄位、實際錯誤型別、Display 參數與診斷位置。直接傳 JS 迭代器或產生器，實際呼叫端分別有 5、6 個 AOT causes。改用 Rust 的 Option 回傳契約後歸零。以含「測試🦀」的輸入檢查位置和讀取次數。
+- [索引向量測試](output/rustc_index/src/vec/tests.ts) 62.73%。從 newtype_index! 的上限及實際展開檢查範圍與步進，巢狀 Option 先使用尚未分配的判別值，再計算明確標籤需要的空間。
+- [展開期間的清理](output/rustc_codegen_gcc/tests/run/unwind_through_cleanups.ts) 60.61%。用 using 和 Symbol.dispose 處理離開作用域與例外展開的反向清理，核對正常返回及 panic 的順序。保留 inline 屬性提示，Bun 自行決定是否內聯。
+- ARM64、x64 目標設定各通過 642／2,277，原有 639 份分數未變。1,624 份尚未支援、7 份相似度不足、4 份 cfg 停用。Linux ARM64 主機兩組逐檔建置失敗和 AOT causes 均為 0。嚴格檢查 1,902 份，另測 15 個 Native 入口均為 0 causes。
+- 17 個測試檔的 40 項測試皆通過。其中借用參數的完整比對在整樹稽核期間逾時，保留原本 60 秒上限，單獨重跑約 25 秒通過。

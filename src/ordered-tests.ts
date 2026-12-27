@@ -1,3 +1,4 @@
+import {indexRangeTests} from "./index-range-tests";
 // Test tables carry static borrowed slices of pairs. Resolve the public
 // graph, query and trait independently to check both providers and the
 // graph type that flows into the generic query.
@@ -186,6 +187,9 @@ function render(tokens:Row,ctx:RecordIndex,resolver:ResolveUse){
 }
 
 export function orderedTests(tokens:Row,resolver:ResolveUse){
+  if(tokens.includes("orderable")&&tokens.includes("assert_eq")&&resolver.recordIndex){
+    try{return indexRangeTests(tokens,resolver.recordIndex().scope);}catch(e){if(!(e instanceof SyntaxError))throw e;}
+  }
   if(!resolver.recordIndex||!tokens.includes("struct")||!tokens.includes("for")||!tokens.includes("assert_eq"))return;
   try{return render(tokens,resolver.recordIndex(),resolver);}catch(e){if(!(e instanceof SyntaxError))throw e;}
 }

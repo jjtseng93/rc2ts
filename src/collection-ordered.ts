@@ -4,6 +4,9 @@ import {Indices,Key} from "./collection-indexed";
 export type Idx<S extends string=never>=[S] extends [never]?number:number&{readonly id:S};
 export const Idx={new<N extends number>(n:number){return usize(n) as N;}};
 class Newtype<K extends number> extends Key<K>{
+  readonly layout:IndexLayout;
+  constructor(max:number){super(max);this.layout={bytes:4,niches:usize(0xffff_ffff-max)};}
+  from_u32(value:number){return this.new(value);}
   readonly ZERO=this.new(0);
   from_usize(value:number){return this.new(value);}
 }
@@ -34,11 +37,22 @@ class IndexRange<I extends number>{
   next(){return this.pos>=this.end?undefined:this.key(this.pos++);}
   *[Symbol.iterator](){while(this.pos<this.end)yield this.key(this.pos++);}
 }
+class ReversedInterval<T extends number>{
+  constructor(private start:T,private end:T){}
+  next():IteratorResult<T>{
+    return this.end>this.start?{done:false,value:--this.end as T}:{done:true,value:undefined};
+  }
+  *[Symbol.iterator](){while(this.end>this.start)yield --this.end as T;}
+  collect(){return Array.from(this);}
+}
 class Interval<T extends number>{
+  count(){return Math.max(0,this.end-this.start);}
+  size_hint(){const n=this.count();return [n,n] as const;}
   constructor(public start:T,public end:T){}
   map<U extends number>(key:(n:number)=>U){return new IndexRange(this.start,this.end,key);}
   clone(){return new Interval(this.start,this.end);}
-  *rev(){for(let i=this.end;i>this.start;)yield --i as T;}
+  rev(){return new ReversedInterval(this.start,this.end);}
+  collect(){return Array.from(this);}
   *[Symbol.iterator](){for(let i=this.start;i<this.end;i++)yield i;}
 }
 export type Range<T extends number>=Interval<T>;
@@ -99,3 +113,14 @@ export class Intervals<I extends number,T>{
   at(i:I){const a=this.data,j=i>>>0;if(j!==i||j>=a.length)throw RangeError("bad index");return a[j];}
   iter_mut(){return this.data;}
 }
+
+// The verified pattern_type!(u32 is 0..=max) leaves one niche per
+// excluded scalar. Only model Options through the first explicit tag.
+type IndexLayout={bytes:number;niches:number};
+type HasLayout={layout:IndexLayout};
+export function indexOption(type:HasLayout):HasLayout{
+  const {bytes,niches}=type.layout;
+  if(bytes!==4)throw RangeError("unverified nested explicit tag");
+  return {layout:niches?{bytes,niches:niches-1}:{bytes:8,niches:0}};
+}
+export function size_of(type:HasLayout){return type.layout.bytes;}

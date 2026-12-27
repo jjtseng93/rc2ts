@@ -125,7 +125,7 @@ class Mapped<T,U> implements Cursor<U>{
   *enumerate():Generator<[number,U]>{let i=0;while(this.i<this.values.length)yield [i++,this.advance()];}
   *[Symbol.iterator](){while(this.i<this.values.length)yield this.advance();}
 }
-export function checkIndexed(actual:number|readonly number[],expected:number|readonly number[]){
+export function checkIndexed(actual:number|readonly (number|null)[],expected:number|readonly (number|null)[]){
   if(!Bun.deepEquals(actual,expected))throw Error("assertion failed");
 }
 

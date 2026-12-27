@@ -175,5 +175,9 @@ export function orderableIndex(name:string,expansion:{origin:string;tokens:strin
     #[inline] fn forward_checked(start:Self,u:usize)->Option<Self>{Self::index(start).checked_add(u).map(Self::from_usize)}
     #[inline] fn backward_checked(start:Self,u:usize)->Option<Self>{Self::index(start).checked_sub(u).map(Self::from_usize)}
   `))return;
-  return {name,max:schema.max};
+  const restricted=has(`struct ${name} {
+    #[cfg(not(all()))] ${field}:u32,
+    #[cfg(all())] ${field}:pattern_type!(u32 is 0..=${schema.max}),
+  }`);
+  return {name,max:schema.max,restricted};
 }

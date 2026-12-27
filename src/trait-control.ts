@@ -1,6 +1,7 @@
+import {emitRecord} from "./trait-emission";
 import {guard,spanEffect} from "./trait-guard";
 import {thinVector} from "./trait-constants";
-import {symbolChoice} from "./trait-vector";
+import {symbolChoice,symbolPattern} from "./trait-vector";
 // Control flow for verified associated functions. A test, a loop, or
 // let-else evaluates its input once. Each nested block owns its names.
 import {parts,type Row} from "./item-syntax";
@@ -16,7 +17,7 @@ import {borrowedMatch,type Value} from "./trait-match";
 
 export type Context={
   unit?:boolean;iterable?:boolean;vectors?:Map<string,{lines:Row;at:number;thin:boolean}>;v:Values;locals:Map<string,Type>;aliases:Map<string,string>;cells:Set<string>;
-  value:(row:Row)=>Value;builtin:(key:string)=>void;
+  cursor?:(row:Row)=>Value;value:(row:Row)=>Value;builtin:(key:string)=>void;
   condition?:(row:Row,lines:Row)=>number|undefined;
 };
 function before(body:Row,start:number,stop:string,optional=false){
@@ -47,6 +48,7 @@ export function bind(ctx:Context,name:string,type:Type,target=name){
   if(target!==name)ctx.aliases.set(name,target);
 }
 function effect(r:Row,ctx:Context){
+  if(r[1]==="."&&r[3]==="("&&r[4]===")"&&r[5]==="."&&r[7]==="("&&r[9]==="::"&&r[11]==="{")return emitRecord(ctx,r);
   if(ctx.unit&&r[1]==="."&&r[3]==="."&&r[4]==="get_or_insert"&&r[5]==="("&&groupEnd(r,5)===r.length){
     const field=ctx.value(r.slice(0,3)),arg=ctx.value(r.slice(6,-1));
     if(ctx.locals.get(r[0])?.name!=="$state"||field.type.name!=="Option"||field.type.binding||
@@ -61,7 +63,7 @@ function effect(r:Row,ctx:Context){
   if(!x.text.endsWith(")"))throw SyntaxError("expected operation");
   return x.text+";";
 }
-function exit(r:Row,ctx:Context,loop:boolean){
+export function exit(r:Row,ctx:Context,loop:boolean){
   const skip=loop&&(r.join("")==="continue"||r.slice(-2).join("")==="continue;");
   if(skip&&r.length===1)return indent("continue;");
   if(ctx.unit&&["return","return;"].includes(r.join("")))return indent("return;");
@@ -138,6 +140,18 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
   if(ctx.unit&&body.includes("?"))throw SyntaxError("fallible operation in a unit callback");
   let i=0;
   while(i<body.length){
+    if(body[i]==="const"){
+      const end=before(body,i+1,";"),name=typeName(body[i+1]);
+      if(body.slice(i+2,i+8).join(" ")!==": & [ Symbol ] =")throw SyntaxError("unsupported local constant type");
+      const init=value(body.slice(i+8,end)),item=init.type.args[0]?.binding;
+      const elements=parts(body.slice(i+10,end-1),true);
+      if(init.type.name!=="[]"||init.type.borrow!=="shared"||!item?.symbolType||init.type.args[0].borrow||
+        body[i+8]!=="&"||body[i+9]!=="["||elements.some(r=>r[1]!=="::"||locals.has(r[0])||v.ctx.scope.find(pathAt(r).path)?.symbolValue===undefined))
+        throw SyntaxError("expected constant symbol slice");
+      bind(ctx,name,init.type);
+      lines.push("const "+name+": readonly "+v.use(item)+"[] = "+init.text+";");
+      i=end+1;continue;
+    }
     if(body[i]==="if"&&body[i+1]==="let"){
       const used=ctx.condition?.(body.slice(i),lines);
       i=used?i+used:guard(ctx,body,i,lines);
@@ -234,6 +248,13 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
         lines.push("let "+name+" = ("+arg+": "+v.use(input.binding)+") => "+result.text+";");
         continue;
       }
+      if(raw[2]==="="&&raw.at(-1)===")"){
+        const input=ctx.cursor?.(raw.slice(3));
+        if(!input||input.type.name!=="$iterator")throw SyntaxError("expected a borrowed iterator");
+        bind(ctx,name,input.type);
+        lines.push("let "+name+" = "+input.text+";");
+        continue;
+      }
       if(raw.length!==4||raw[2]!=="="||!["true","false"].includes(raw[3])||!v.ctx.scope.primitive("bool"))
         throw SyntaxError("unsupported mutable initializer");
       bind(ctx,name,ty("bool"));
@@ -251,7 +272,7 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
     const name=typeName(raw[unwrap?2:0]),id=locals.has(name)?"$"+name:name;
     if(raw[unwrap?4:1]!=="="||aliases.has(name))throw SyntaxError("unexpected method binding");
     if(!unwrap&&raw[2]==="match"){
-      if(ctx.iterable||ctx.vectors?.size)symbolChoice(ctx,raw.slice(2),name,lines,loop);
+      if(ctx.iterable||ctx.vectors?.size||symbolPattern(ctx,raw.slice(2)))symbolChoice(ctx,raw.slice(2),name,lines,loop);
       else borrowedMatch(ctx,raw.slice(2),name,lines);
       continue;
     }

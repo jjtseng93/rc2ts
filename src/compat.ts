@@ -980,3 +980,4 @@ export function panic_debug(pattern:string,...args:string[]):never {
   throw Error(text);
 }
 export {SymbolIndexMap, type Iterator} from "./symbol-index";
+export {Drop,forward,named,thread,unwind} from "./unwind";

@@ -1629,3 +1629,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### MIR 走訪與位置索引
 
 執行 `bun test ./tests/{variant-derive,walk-collect,index-locations,indexed-records,indexed-link,indexed-const,ordered-module,macro-transcribers,trait-return,linked-module}.test.ts --timeout 300000`。走訪器要同時驗證獨立解析與指定套件版本的解析。檢查重複使用的變數、借用、位置排序和邊界，並讓同一個呼叫端使用兩種位置表。
+
+### 借用迭代器、索引範圍與清理順序
+
+執行 `bun test ./tests/{index-range,index-locations,indexed-records,ordered-module,guard,trait-iterator,trait-vector,trait-mapped,trait-return,trait-match,trait-guard,trait-family,trait-mapping,trait-options,records-attributes,walk-collect,linked-module}.test.ts --timeout 300000`。核對錯誤訊息與位置、迭代器耗用次數、跨過索引上限與正常返回和 panic 兩條路徑的清理順序。另跑 `bun tests/native-audit.ts src/rustc.ts tests/{trait-iterator,trait-guard,trait-vector,trait-match,trait-return,trait-mapped,trait-mapping,trait-family,trait-options,indexed-records}-aot.ts`。

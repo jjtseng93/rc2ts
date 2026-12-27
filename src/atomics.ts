@@ -17,6 +17,7 @@ export class AtomicU32 {
     return new AtomicU32(cells);
   }
 
+  swap(value:number,_order:Ordering) { return Atomics.exchange(this.cells,0,unsigned32(value)); }
   fetch_add(value:number,_order:Ordering) {
     return Atomics.add(this.cells,0,unsigned32(value));
   }

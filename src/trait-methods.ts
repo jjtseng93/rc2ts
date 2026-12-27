@@ -14,7 +14,8 @@ import {indent} from "./record-code";
 import {groupEnd} from "./rust";
 import {equal,method,ty,type Type} from "./receiver-types";
 import {parameters,inputType} from "./input-shapes";
-import {lookupOperation,readField} from "./input-operations";
+import {fieldAccess} from "./input-deref";
+import {lookupOperation} from "./input-operations";
 import type {Implementation} from "./trait-constants";
 import type {Values} from "./trait-values";
 
@@ -36,7 +37,9 @@ export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<s
   function builtin(name:string){
     if(locals.has(name)||!scope.prelude(name))throw SyntaxError("shadowed option constructor "+name);
   }
-  function value(row:Row):Value{
+  ctx.cursor=row=>expression(row,true);
+  function value(row:Row):Value{return expression(row,false);}
+  function expression(row:Row,cursor:boolean):Value{
     if(row[Number(row[0]==="!")]==="matches")return unitTest(ctx,row);
     const at=outside(row,"!=");
     if(at<row.length){
@@ -44,6 +47,11 @@ export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<s
       if(!left.type.binding?.symbolType||left.type.borrow||!equal(left.type,right.type))
         throw SyntaxError("expected comparable symbols");
       return {text:left.text+" !== "+right.text,type:ty("bool")};
+    }
+    if(row[0]==="!"){
+      const arg=value(row.slice(1));
+      if(!equal(arg.type,ty("bool")))throw SyntaxError("expected boolean operand");
+      return {text:"!"+arg.text,type:arg.type};
     }
     if(row[1]==="("&&locals.get(row[0])?.name==="$closure"&&groupEnd(row,1)===row.length){
       const closure=local(row[0]),args=parts(row.slice(2,-1),true).map(value);
@@ -125,7 +133,7 @@ export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<s
         if(!item)throw SyntaxError("unknown state member "+name);
         return {text,type:item};
       }
-      const field=readField(scope,base.type,name,vars);
+      const field=fieldAccess(scope,base.type,name,vars);
       v.inputs.field(field);
       return {text,type:field.actual};
     }
@@ -137,6 +145,8 @@ export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<s
        actual[1].length&&scope.find(actual[1].filter(t=>t!=="::"))?.kind==="struct")
       return diagnosticCall(ctx,base,name,actual);
     const inputs=actual.map(value);
+    if(!b&&base.type.name==="$iterator"&&name==="next"&&!inputs.length)
+      return {text:text+"()",type:ty("Option",base.type.args)};
     if(state&&!b&&base.type.name==="ThinVec"&&base.type.args.length===1){
       if(!inputs.length&&name==="is_empty")return {text:text+"()",type:ty("bool")};
       if(state.mutable&&name==="push"&&inputs.length===1&&equal(inputs[0].type,base.type.args[0]))
@@ -172,6 +182,16 @@ export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<s
     if(base.type.binding?.symbolType&&name==="as_str"&&!inputs.length&&op.fn.receiver==="shared"&&
        !op.result.binding&&op.result.name==="str"&&op.result.borrow==="shared")
       return {text:base.text,type:op.result};
+    if(cursor){
+      // A consumer calling .next() requires a Rust iterator, not the
+      // JavaScript Iterable protocol used by a for-of consumer.
+      const item=op.result.args[0];
+      if(op.result.name!=="impl Iterator"||!item?.binding||item.borrow!=="shared"||
+        op.returns.name!=="impl Iterator")throw SyntaxError("expected borrowed cursor");
+      const type=ty("$iterator",[item]);
+      v.inputs.operation({...op,result:type,returns:ty("$iterator",op.returns.args)},true);
+      return {text:text+"("+inputs.map(x=>x.text).join(", ")+")",type};
+    }
     v.inputs.operation(op,true);
     return {text:text+"("+inputs.map(x=>x.text).join(", ")+")",type:op.result};
   }
