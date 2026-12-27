@@ -32,7 +32,7 @@ export namespace rustc_data_structures.fx {
 }
 
 type WriteResult=Result<void,Error>;
-export type FromStr<T,E>=(text:str)=>Result<T,E>;
+export {FromStr,split_once,ParseIntError,Display,from_fn,debug} from "./host-numbers";
 export namespace fmt {
   export type Formatter=Write;
   export interface Display<T> {fmt(self:T,f:Formatter):Result;}

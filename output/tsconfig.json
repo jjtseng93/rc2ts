@@ -1259,8 +1259,8 @@
       "rustc_target/spec/@Target": [
         "./rustc_target/src/spec/index.ts"
       ],
-      "rustc_target/spec/base/apple/@base": [
-        "./rustc_target/src/spec/base/apple/mod.base.ts"
+      "rustc_target/spec/base/apple": [
+        "./rustc_target/src/spec/base/apple/mod.ts"
       ],
       "rustc_target/spec/crt_objects": [
         "./rustc_target/src/spec/crt_objects.ts"
@@ -6673,6 +6673,11 @@
         "rustc_abi/canon_abi/@records.Target",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/base/apple/mod.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/base/arm_none.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -6897,62 +6902,52 @@
       "./rustc_target/src/spec/targets/aarch64_apple_darwin.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_ios_macabi.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_ios_sim.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_ios.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_tvos_sim.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_tvos.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_visionos_sim.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_visionos.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_watchos_sim.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_apple_watchos.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_be_unknown_hermit.ts": [
         "rustc_abi/@records.Target",
@@ -7217,26 +7212,22 @@
       "./rustc_target/src/spec/targets/arm64_32_apple_watchos.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/arm64e_apple_darwin.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/arm64e_apple_ios.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/arm64e_apple_tvos.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/arm64ec_pc_windows_gnullvm.ts": [
         "rustc_abi/@records.Target",
@@ -7433,8 +7424,7 @@
       "./rustc_target/src/spec/targets/armv7k_apple_watchos.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/armv7r_none_eabi.ts": [
         "rustc_abi/@records.Target",
@@ -7449,8 +7439,7 @@
       "./rustc_target/src/spec/targets/armv7s_apple_ios.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/armv8r_none_eabihf.ts": [
         "rustc_abi/@records.Target",
@@ -7500,8 +7489,7 @@
       "./rustc_target/src/spec/targets/i386_apple_ios.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/i586_unknown_linux_gnu.ts": [
         "rustc_abi/@records.Target",
@@ -7528,8 +7516,7 @@
       "./rustc_target/src/spec/targets/i686_apple_darwin.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/i686_linux_android.ts": [
         "rustc_abi/@records.Target",
@@ -8371,32 +8358,27 @@
       "./rustc_target/src/spec/targets/x86_64_apple_darwin.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/x86_64_apple_ios_macabi.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/x86_64_apple_ios.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/x86_64_apple_tvos.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/x86_64_apple_watchos_sim.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/x86_64_fortanix_unknown_sgx.ts": [
         "rustc_abi/@records.Target",
@@ -8636,8 +8618,7 @@
       "./rustc_target/src/spec/targets/x86_64h_apple_darwin.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
-        "rustc_target/spec/@Target",
-        "rustc_target/spec/base/apple/@base"
+        "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/xtensa_esp32_espidf.ts": [
         "rustc_abi/@records.Target",
@@ -8756,6 +8737,7 @@
       "./rustc_target/src/callconv/xtensa.ts",
       "./rustc_target/src/spec/base/aix.ts",
       "./rustc_target/src/spec/base/android.ts",
+      "./rustc_target/src/spec/base/apple/mod.ts",
       "./rustc_target/src/spec/base/arm_none.ts",
       "./rustc_target/src/spec/base/avr.ts",
       "./rustc_target/src/spec/base/bpf.ts",

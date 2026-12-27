@@ -16,7 +16,7 @@ type Member={fn:FunctionItem;owner?:Definition;ts?:string};
 // A record-returning tuple with local unit-enum arguments can be typed
 // entirely from the original function signature and the sealed family.
 export function factory(schema:RecordSchema,b:RecordBinding,decl:Declaration,
-    env:ReadonlyMap<string,string>,spec:(scope:RecordScope)=>string,callable?:Definition){
+    env:ReadonlyMap<string,string>,spec:(scope:RecordScope)=>string,callable?:Definition,keepSelf=false){
   const scope=b.owner,source=scope.source(),root=functionHeader(decl.row,decl.start);
   if(root?.result[0]!=="("||schema.modules.has(scope))return;
   const enums=new Map<string,Definition>();
@@ -61,6 +61,10 @@ export function factory(schema:RecordSchema,b:RecordBinding,decl:Declaration,
   const fn=schedule(b.name);
   if(fn.result.name!=="()"||!fn.result.args.some(t=>underlying(t).def?.fields))return;
   class Body extends RecordFunctions{
+    name(def:Definition,value=true,local=def.name){
+      if(keepSelf&&value&&def===this.self)return "Self";
+      return super.name(def,value,local);
+    }
     invoke(path:Row,args:Row[],call:boolean,expected?:Ref):Expression{
       if(call&&path.length===1&&!this.locals.has(path[0])&&schema.find(scope,path)?.owner===scope)
         return this.call(schedule(path[0]),tsName(path[0]),args);
@@ -91,7 +95,9 @@ export function factory(schema:RecordSchema,b:RecordBinding,decl:Declaration,
   }
   const ts=renderImports(imports,spec,uses.order),rs=[...uses.lines];
   const code=new RecordFunctions(schema,scope,env);
+  const blocks=new Map<string,string>();
   for(const name of source.items.keys()){
+    const start=ts.length;
     const owner=enums.get(name),entry=queue.get(name);
     if(owner){
       const item=definition(code,owner);
@@ -102,16 +108,19 @@ export function factory(schema:RecordSchema,b:RecordBinding,decl:Declaration,
         rs.push("impl "+name+" { "+methods.map(m=>m.fn.source.join(" ")).join(" ")+" }");
         // Merging a namespace into a numeric enum forces computed reverse
         // lookups in Bun AOT. Keep impl methods on a separate static object.
-        ts.push("const "+name+"Impl = {",methods.map(m=>indent(m.ts!+",")).join("\n\n"),"};");
+        const lines=methods.map(m=>indent(m.ts!+",")).join("\n\n");
+        if(keepSelf)ts.push("const "+name+"Impl = ((Self: typeof "+name+") => ({",lines,"}))("+name+");");
+        else ts.push("const "+name+"Impl = {",lines,"};");
       }
     }else if(entry){
       rs.push(entry.fn.source.join(" "));
       ts.push("",entry.ts!);
     }
+    if(ts.length!==start)blocks.set(name,ts.slice(start+1).join("\n"));
   }
   const key=fn.name;
   const group:Projection={scope,key,spec:scope.id.replaceAll("::","/")+"/@"+key,ts:ts.join("\n")+"\n",
     source:rs.join("\n"),reexports:new Set()};
   checkSimilarity(group.spec,group.source,group.ts);
-  return {group,fn};
+  return {group,fn,blocks,imports,methods:new Set([...queue.keys()].filter(k=>k.includes("::")))};
 }

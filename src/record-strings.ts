@@ -20,12 +20,13 @@ export function environmentFallback(code:RecordFunctions,row:Row):Expression{
 
 // Implicit string captures only. Escape the literal parts independently
 // from captured identifiers to keep template syntax in the input inert.
-export function capturedFormat(code:RecordFunctions,input:Row):Expression{
+export function captures(code:RecordFunctions,input:Row,macro:"format"|"write"){
+  const chunks:{text?:string;value?:string}[]=[];
   const pattern=input.length===1?stringToken(input[0]):undefined;
-  if(pattern===undefined||!code.scope.prelude("format"))throw SyntaxError("expected format! literal");
-  let out="`",text="";
+  if(pattern===undefined||!code.scope.prelude(macro))throw SyntaxError("expected "+macro+"! literal");
+  let text="";
   const flush=()=>{
-    out+=JSON.stringify(text).slice(1,-1).replaceAll("`","\\`").replaceAll("${","\\${");
+    if(text)chunks.push({text});
     text="";
   };
   for(let i=0;i<pattern.length;i++){
@@ -35,12 +36,20 @@ export function capturedFormat(code:RecordFunctions,input:Row):Expression{
     const end=pattern.indexOf("}",i+1);
     const id=pattern.slice(i+1,end),value=code.locals.get(id);
     if(c!=="{"||end===-1||!identifierToken(id)||!value||
-       !sameType(value.type,ref("str"))&&!sameType(value.type,ref("String")))
+       !sameType(value.type,ref("str"))&&!sameType(value.type,ref("String"))&&
+       !(macro==="write"&&!value.type.def&&/^u(8|16|32)$/.test(value.type.name)))
       throw SyntaxError("expected string capture in format!");
     flush();
-    out+="${"+value.code+"}";
+    chunks.push({value:value.code});
     i=end;
   }
   flush();
-  return {type:ref("String"),code:out+"`"};
+  return chunks;
+}
+
+export function capturedFormat(code:RecordFunctions,input:Row):Expression{
+  const chunks=captures(code,input,"format");
+  const text=chunks.map(c=>c.value===undefined?
+    JSON.stringify(c.text).slice(1,-1).replaceAll("`","\\`").replaceAll("${","\\${"):"${"+c.value+"}");
+  return {type:ref("String"),code:"`"+text.join("")+"`"};
 }

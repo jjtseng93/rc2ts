@@ -55,7 +55,7 @@ export function sameType(a:Ref,b:Ref):boolean{
     x.args.every((p,i)=>sameType(p,y.args[i]));
 }
 export function derives(def:Definition,trait:string){
-  return def.decl?.attrs.some(a=>a[0]==="derive"&&a[1]==="("&&a.at(-1)===")"&&
+  return (def.decl??def.expandedDeclaration)?.attrs.some(a=>a[0]==="derive"&&a[1]==="("&&a.at(-1)===")"&&
     parts(a.slice(2,-1)).some(p=>p.length===1&&p[0]===trait))??false;
 }
 

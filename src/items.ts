@@ -22,6 +22,7 @@ import {scalarTrait} from "./associated-impl-scalar";
 import {vectorRecord} from "./vector-records";
 import {recordArray} from "./record-arrays";
 import {symbolTable} from "./symbol-tables";
+import {numericRecords} from "./numeric-records";
 import {recordModule} from "./record-modules";
 import {catalogModule} from "./record-catalog-module";
 import {textFunctions} from "./scalar-text";
@@ -244,6 +245,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(symbols)return symbols;
     const tables=recordTable(tokens,resolveUse.recordIndex);
     if(tables)return tables;
+    const numbers=numericRecords(tokens,resolveUse.recordIndex);
+    if(numbers)return numbers;
     const records=recordModule(tokens,resolveUse.recordIndex);
     if(records)return records;
   }

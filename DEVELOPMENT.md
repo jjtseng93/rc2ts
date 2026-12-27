@@ -1544,3 +1544,9 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證旗標集合與目標設定
 
 依[快取步驟](#從鎖定檔建立獨立的原始碼快取)準備與鎖定檔相符的 `schemars` 等來源，再做整樹翻譯。`bun test tests/payload-flag-set.test.ts --timeout 120000` 會核對[上游旗標表](compiler/rustc_structures/src/sanitizer_set.rs)、目標設定和測試模組是否共用同一個類別。測試從 Rust 宣告讀出 14 個旗標及 31 對互斥關係，計算所有組合的預期結果，再逐行比對 JIT 和 Native AOT 的輸出。`bun output/rustc_structures/src/tests.ts` 可單獨執行 4 個翻譯後的上游測試。
+
+### 驗證整數欄位解析與版本格式化
+
+執行 `bun test tests/numeric-records.test.ts tests/records.test.ts --timeout 120000`。具備 `../rust/library` 時，測試會另外建立欄位順序不同的 Rust 結構，以 🦀 分隔字串，驗證 `FromStr` 推導出的欄位寬度和欄位求值順序。缺少標準庫原始碼時會跳過這項翻譯測試。
+
+[合併入口](tests/numeric-records-aot.ts)使用完整翻譯的版本型別與 Apple 目標，逐行比對 JIT、Native AOT 和預期輸出。修改格式化或錯誤處理時，應檢查第一個失敗的寫入、捕獲值的時點、空字串、非 ASCII 數字和溢位。測試中的版本號取自目前的上游定義，替換 `compiler/` 後需核對是否變更。

@@ -754,7 +754,7 @@ test("projected record factories follow reachable methods, shared borrows and Ru
 
 test("all Apple target callers retain LLVM names, overrides and environment-dependent defaults",async()=>{
   const {Arch,Os,Env,RustcAbi,FloatAbi,StackProbeType}=await import("../output/rustc_target/src/spec/index");
-  const apple=await import("../output/rustc_target/src/spec/base/apple/mod.base");
+  const apple=await import("../output/rustc_target/src/spec/base/apple/mod");
   const rows=[
     ["aarch64_apple_darwin","arm64-apple-macosx","apple-m1"],
     ["aarch64_apple_ios","arm64-apple-ios","apple-a7"],
