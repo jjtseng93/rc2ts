@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 773／2,277 檔通過，其中 772 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 775／2,277 檔通過，其中 774 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 773 份（33.95%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 723 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 39 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 24 份、`rustc_codegen_cranelift` 20 份、`rustc_data_structures` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_ast` 5 份、`rustc_passes` 5 份、`rustc_hir_analysis` 5 份、`rustc_codegen_ssa` 5 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_driver_impl` 3 份、`rustc_lexer` 2 份、`rustc_parse_format` 2 份、`rustc_hir` 2 份、`rustc_parse` 2 份、`rustc_mir_build` 2 份、`rustc_next_trait_solver` 1 份、`rustc_windows_rc` 1 份、`rustc_error_codes` 1 份、`rustc_ast_passes` 1 份、`rustc_codegen_llvm` 1 份、`rustc_resolve` 1 份、`rustc` 1 份、`rustc_metadata` 1 份、`rustc_lint_defs` 1 份、`rustc_incremental` 1 份、`rustc_infer` 1 份、`rustc_index` 1 份、`rustc_driver` 1 份、`rustc_interface` 1 份、`rustc_thread_pool` 1 份、`rustc_const_eval` 1 份、`rustc_ast_lowering` 1 份、`rustc_pattern_analysis` 1 份、`rustc_expand` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 775 份（34.04%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 725 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 40 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 24 份、`rustc_codegen_cranelift` 20 份、`rustc_data_structures` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_span` 6 份、`rustc_hir_analysis` 6 份、`rustc_type_ir` 6 份、`rustc_ast` 5 份、`rustc_passes` 5 份、`rustc_codegen_ssa` 5 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_attr_ir` 4 份、`rustc_driver_impl` 3 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_abi` 3 份、`rustc_errors` 3 份、`rustc_mir_build` 2 份、`rustc_parse` 2 份、`rustc_hir` 2 份、`rustc_parse_format` 2 份、`rustc_lexer` 2 份、`rustc_lint_defs` 1 份、`rustc_resolve` 1 份、`rustc_const_eval` 1 份、`rustc_interface` 1 份、`rustc` 1 份、`rustc_driver` 1 份、`rustc_expand` 1 份、`rustc_incremental` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_lowering` 1 份、`rustc_thread_pool` 1 份、`rustc_index` 1 份、`rustc_windows_rc` 1 份、`rustc_codegen_llvm` 1 份、`rustc_ast_passes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_metadata` 1 份、`rustc_error_codes` 1 份、`rustc_infer` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4744,6 +4744,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | PowerPC64、變異性運算及巨集屬性 | 3 | 767 |
 | 非同步 trait lint、屬性鍵值與變異性求解 | 3 | 770 |
 | 不穩定功能屬性、借用路徑和內部可變性 | 3 | 773 |
+| 變異性限制、巨集屬性與具名匯入優先順序 | 2 | 775 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6970,3 +6971,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - `disallowed_pass_by_ref.rs` 60.30%。支援具名工具 lint 靜態宣告、`concat!`、`stringify!` 和帶參數的型別路徑。解析結果共用欄位保留空值與索引零的差異。混合呼叫由 1 個原因降為 0。
 - `interior_mutable_consts.rs` 60.03%。檢查函式與方法呼叫的 HIR 接收者，`VecSlice` 的 `into_iter().any()` 在第一個符合條件的值停止。
 - 兩種目標各 773 份，無檔案回退。屬性建構式的索引測試依 Rust 原始宣告次序核對，補進 boxed 指令、自動微分和帶位置的配對。
+
+### 變異性限制、巨集屬性和具名匯入
+
+- `variance/constraints.rs` 61.48%，串起 `terms → constraints → solve`。依來源核對各種型別的欄位、變體與次序，保留展開中的引用與泛型索引。非空函式定義、相互依賴的變異性和查詢失敗都會走實際生成的程式碼。查詢環境由呼叫端提供，尚未計入 `variance/mod.rs`。
+- 選用 tracing 監聽器改在首次註冊時建立集合，避免空集合的未知回呼。帶監聽器和不帶監聽器的完整呼叫各自驗證 AOT。
+- `attributes/macro_attrs.rs` 69.51%。依原始分組、守衛和解析器狀態累積屬性，保留重複輸入診斷與混合 enum 的實際索引。補齊對 `MacroUseArgs`、`CollapseMacroDebuginfo` 的投影測試。
+- 修正單純讀欄位、轉送參數時引入多餘本地型別的問題。原 Rust 有具名匯入時沿用解析得到的來源，找不到真正的子模組仍拒絕。

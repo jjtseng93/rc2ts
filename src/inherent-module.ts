@@ -1,3 +1,4 @@
+import {identifierToken} from "./rust";
 import {diagnosticFunctions} from "./diagnostic-query";
 import {widthFunctions} from "./width-body";
 import {iteratorQueries} from "./iterator-query";
@@ -180,6 +181,20 @@ export function inherentModule(tokens:Row,ctx:RecordIndex,debug=true){
   if(tokens.includes("struct_span_code_err")&&tokens.includes("match")&&m.uses.some(u=>u.glob)&&m.items.every(d=>d.row[d.start]==="fn"))return diagnosticFunctions(m,ctx,debug);
   if(m.uses.some(u=>u.glob)&&tokens.includes("Cow")&&tokens.includes("format")&&tokens.includes("match")&&m.items.every(d=>d.row[d.start]==="fn"))return widthFunctions(m,ctx);
   if(tokens.includes("where")&&tokens.includes("filter_map")&&tokens.includes("Option")&&m.items.every(d=>d.row[d.start]==="fn"))return iteratorQueries(m,ctx);
+  // Let the module resolver keep the original named import or re-export
+  // for pure forwarding functions. An identity or a plain field read does
+  // not require a second, local contract for the imported receiver.
+  if(m.items.every(d=>{
+    if(d.row[d.start]!=="fn")return false;
+    const body=method(d)?.body;
+    if(!body?.length)return false;
+    let i=0;
+    if(body[i]==="return")i++;
+    if(!identifierToken(body[i]))return false;
+    i++;
+    while(body[i]==="."&&i+1<body.length)i+=2;
+    return i===body.length||i+1===body.length&&body[i]===";";
+  }))throw SyntaxError("forwarded input uses the ordinary import path");
   const view=new Inputs(ctx,m.uses),keys=new Set(m.uses.map(u=>u.local)),out:Row=[];
   view.debug=debug;
   if(tokens.includes("?")&&tokens.includes("match")&&tokens.includes("Option")&&m.items.every(d=>d.row[d.start]==="fn"))return optionFunctions(m,ctx);

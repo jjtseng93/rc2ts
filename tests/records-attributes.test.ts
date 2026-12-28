@@ -36,9 +36,9 @@ test("constructor tags use original declaration indices across skipped variants"
   const actual=variants("rustc_attr_ir/src/data_structures.rs","AttributeKind");
   const selected:string[]=[];
   const enums=new Set(["InstructionSetAttr","InstrumentFnAttr","CoverageAttrKind","RustcAbiAttrKind",
-    "UsedBy","Linkage","WindowsSubsystemKind","RustcAssertVarianceKind","Transparency","UnrollAttr"]);
+    "UsedBy","Linkage","WindowsSubsystemKind","RustcAssertVarianceKind","Transparency","UnrollAttr","CollapseMacroDebuginfo"]);
   const vectors=new Set(["Symbol","DebugVisualizer","RustcDumpLayoutKind","RustcShowSpansKind","UnstableRemovedFeature"]);
-  const records=new Set(["Align","Path","Ident","DefaultBodyStability","PartialConstStability","Stability","Span"]);
+  const records=new Set(["Align","Path","Ident","DefaultBodyStability","PartialConstStability","Stability","Span","MacroUseArgs"]);
   const optionalBoxes=new Set(["Directive","RustcAutodiff"]);
   const optionalPairs=new Set(["MirDialect","MirPhase"]);
   function supported(name:string){

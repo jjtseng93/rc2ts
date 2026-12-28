@@ -806,6 +806,9 @@
       "rustc_attr_parsing/attributes/macro_attrs/@check_macro_only.imports": [
         "./rustc_attr_parsing/src/attributes/macro_attrs.check_macro_only.imports.ts"
       ],
+      "rustc_attr_parsing/attributes/macro_attrs/@imports": [
+        "./rustc_attr_parsing/src/attributes/macro_attrs.imports.ts"
+      ],
       "rustc_attr_parsing/attributes/must_not_suspend/@imports": [
         "./rustc_attr_parsing/src/attributes/must_not_suspend.imports.ts"
       ],
@@ -2600,6 +2603,9 @@
       "rustc_span/symbol/@interner": [
         "./rustc_span/src/symbol.interner.ts"
       ],
+      "rustc_structures::collapse_macro_debug_info::CollapseMacroDebuginfo": [
+        "./rustc_structures/src/collapse_macro_debug_info.ts"
+      ],
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
       ],
@@ -3223,6 +3229,9 @@
       ],
       "type:rustc_hir_analysis::outlives::dump::@inputs": [
         "./rustc_hir_analysis/src/outlives/@dump.d.ts"
+      ],
+      "type:rustc_hir_analysis::variance::constraints::@inputs": [
+        "./rustc_hir_analysis/src/variance/@constraints.d.ts"
       ],
       "type:rustc_hir_analysis::variance::dump::@inputs": [
         "./rustc_hir_analysis/src/variance/@dump.d.ts"
@@ -4677,6 +4686,27 @@
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_attr_parsing/src/attributes/macro_attrs.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "rustc_attr_parsing::context::FinalizeContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
+        "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::MetaItemListParser",
+        "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+        "type:rustc_attr_parsing::parser::MetaItemParser",
+        "type:rustc_attr_parsing::parser::NameValueParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts": [
         "rustc_attr_parsing::context::AttributeDiagnosticContext",
         "rustc_attr_parsing::context::FinalizeCheckContext",
@@ -5326,6 +5356,9 @@
       ],
       "./rustc_hir_analysis/src/outlives/dump.ts": [
         "type:rustc_hir_analysis::outlives::dump::@inputs"
+      ],
+      "./rustc_hir_analysis/src/variance/constraints.ts": [
+        "type:rustc_hir_analysis::variance::constraints::@inputs"
       ],
       "./rustc_hir_analysis/src/variance/dump.ts": [
         "type:rustc_hir_analysis::variance::dump::@inputs",
@@ -8761,6 +8794,134 @@
           "source": "rustc_ast::attr::version::RustcVersion",
           "name": "RustcVersion",
           "local": "RustcVersion"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/macro_attrs.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        },
+        {
+          "module": "types/rustc_attr_ir/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+          "name": "AttrErrorGuaranteed",
+          "local": "AttrErrorGuaranteed"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemParser",
+          "name": "MetaItemParser",
+          "local": "MetaItemParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+          "name": "MetaItemOrLitParser",
+          "local": "MetaItemOrLitParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemListParser",
+          "name": "MetaItemListParser",
+          "local": "MetaItemListParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::NameValueParser",
+          "name": "NameValueParser",
+          "local": "NameValueParser"
         }
       ],
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts": [
@@ -16987,6 +17148,9 @@
       "./rustc_attr_parsing/src/attributes/loop_match.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
+      "./rustc_attr_parsing/src/attributes/macro_attrs.ts": [
+        "enum:rustc_span::hygiene::Transparency"
+      ],
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
@@ -17551,6 +17715,19 @@
         "rustc_attr_parsing::attributes::NoArgsAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
+      "./rustc_attr_parsing/src/attributes/macro_attrs.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/diagnostic",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::AstTarget",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/@callbacks",
+        "rustc_attr_parsing/attributes/macro_attrs/@check_macro_only.imports",
+        "rustc_attr_parsing/attributes/macro_attrs/@imports",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::@traits.CombineAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/diagnostic",
@@ -17858,6 +18035,10 @@
       ],
       "./rustc_hir_analysis/src/coherence/unsafety.ts": [
         "rustc_attr_ir/lang_items/@LangItem"
+      ],
+      "./rustc_hir_analysis/src/variance/constraints.ts": [
+        "rustc_type_ir/@Variance",
+        "rustc_type_ir/@xform"
       ],
       "./rustc_hir_analysis/src/variance/dump.ts": [
         "rustc_middle/ty/generic_args/@GenericArgs"
@@ -20503,6 +20684,7 @@
       "./rustc_attr_parsing/src/attributes/instruction_set.ts",
       "./rustc_attr_parsing/src/attributes/lint_helpers.ts",
       "./rustc_attr_parsing/src/attributes/loop_match.ts",
+      "./rustc_attr_parsing/src/attributes/macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts",
       "./rustc_attr_parsing/src/attributes/must_use.ts",
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",
@@ -20564,6 +20746,7 @@
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_hir_analysis/src/outlives/dump.ts",
+      "./rustc_hir_analysis/src/variance/constraints.ts",
       "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
@@ -21148,6 +21331,7 @@
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
       "./rustc_attr_parsing/src/attributes/doc_comment.ts",
+      "./rustc_attr_parsing/src/attributes/macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/unroll.ts",
@@ -21190,6 +21374,7 @@
       "./rustc_feature/src/tests.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
+      "./rustc_hir_analysis/src/variance/constraints.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_lint/src/let_underscore.ts",
@@ -21247,6 +21432,7 @@
       "./rustc_attr_parsing/src/attributes/instruction_set.ts",
       "./rustc_attr_parsing/src/attributes/lint_helpers.ts",
       "./rustc_attr_parsing/src/attributes/loop_match.ts",
+      "./rustc_attr_parsing/src/attributes/macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts",
       "./rustc_attr_parsing/src/attributes/must_use.ts",
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",

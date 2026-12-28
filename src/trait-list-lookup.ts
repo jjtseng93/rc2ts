@@ -14,7 +14,7 @@ import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 import type {Values} from "./trait-values";
 
-export function listLookup(v:Values,id:string,diag:RecordScope,context:RecordScope){
+export function listLookup(v:Values,id:string,expected:RecordScope|undefined,context:RecordScope){
   const {ctx}=v;
   const b=binding(ctx.scope,id,"fn"),owner=b.owner,d=owner.source().items.get(id);
   need(d&&!d.attrs.length&&ctx.scope.accessible(owner,d.vis),"sibling helper visibility");
@@ -26,7 +26,8 @@ export function listLookup(v:Values,id:string,diag:RecordScope,context:RecordSco
   const message=binding(owner,a.issue[0],"struct"),target=binding(owner,"Target","enum");
   const targetModel=v.graph.lookup(target).model?.members.get(a.target[0]);
   need(targetModel&&!targetModel.args.length&&target.owner===ctx.scope.find(["Target"])?.owner,"target case");
-  need(message.owner===diag&&owner.find(["FinalizeCheckContext"])?.owner===context&&
+  const diag=message.owner;
+  need((!expected||expected===diag)&&owner.find(["FinalizeCheckContext"])?.owner===context&&
     owner.find(["Span"])?.owner===context.find(["Span"])?.owner,"checked helper inputs");
   signature(diag,print(a,"pub(crate) struct @issue{#[primary_span]pub @span:Span,"));
   const args=inside(a.args,"("),pattern=read(args,"@cx.parsed_attrs,@@@patterns",a).patterns;
@@ -75,6 +76,7 @@ export function find_attr(attrs: readonly Attribute[], ...kinds: number[]) {
 }
 `);
   checkSimilarity(id,[...uses.lines,d.row.join(" ")].join("\n"),ts);
-  ctx.provide(owner,id,ts);
-  return {spec:ctx.relative(owner,id+".imports"),fn:ctx.relative(owner,id)};
+  if(ctx.scope!==owner)ctx.provide(owner,id,ts);
+  return {spec:ctx.relative(owner,id+".imports"),fn:ctx.relative(owner,id),message,body:ts.slice(ts.indexOf("\n")+1).trimEnd(),
+    imports:["find_attr",message.name,...names]};
 }

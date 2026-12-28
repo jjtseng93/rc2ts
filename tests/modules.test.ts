@@ -4767,10 +4767,15 @@ test("qualified impl headers resolve public traits and crate-relative receivers 
       expect(()=>run(src.replace("Builder<'a, 'gcc, 'tcx>","Builder<'a, 'gcc>"))).toThrow("型別參數");
       expect(()=>run(src.replace("add_coverage","wrong_method"))).toThrow("trait 方法");
       expect(()=>run(src.replace(" for crate::builder::Builder<'a, 'gcc, 'tcx>",""))).toThrow("本 crate 型別");
-      for (const path of ["rustc_borrowck/src/borrowck_errors.rs","rustc_attr_parsing/src/attributes/diagnostic/mod.rs"]) {
+      // The directive parser now supports this impl, but needs its child
+      // modules. This fixture deliberately supplies no translated modules.
+      for (const [path,reason] of [
+        ["rustc_borrowck/src/borrowck_errors.rs","跨模組固有實作"],
+        ["rustc_attr_parsing/src/attributes/diagnostic/mod.rs","missing directive child do_not_recommend"],
+      ]) {
         const f=join(root,path);
         expect(()=>translate(readFileSync(f,"utf8"),m.target(f),m.resolver(f,m.target(f),()=>undefined,true)))
-          .toThrow("跨模組固有實作");
+          .toThrow(reason);
       }
       const alias=join(root,"rustc_public/src/unstable/convert/stable/ty.rs");
       expect(m.resolver(alias,m.target(alias),()=>undefined,true).implPath!(["ty","AliasTyKind"],[],"receiver"))

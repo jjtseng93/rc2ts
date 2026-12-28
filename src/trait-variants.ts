@@ -27,9 +27,11 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
   const members=new Map<string,Choice>(),selected:Row[]=[];
   let units=0,tuples=0,slices=0;
   const entries=parts(row.slice(cursor+1,-1));
+  const explicit=!payload&&entries.every((e,i)=>e.length===3&&e[1]==="="&&e[2]===String(i));
   for(const [tag,entry] of entries.entries()){
     const {end,attrs}=attributes(entry),id=memberName(entry[end]);
-    const rest=entry.slice(end+1);
+    const suffix=entry.slice(end+1);
+    const rest=explicit?[]:suffix;
     if(rest.length&&(!["(","{"].includes(rest[0])||groupEnd(rest,0)!==rest.length))
       throw SyntaxError("non-ordinal variant "+name+"::"+id);
     if(payload&&rest.length){
@@ -71,7 +73,15 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
         if(t.kind==="enum"&&t.name!==name){
           const {row,start}=item;
           // Unit variants and single, losslessly represented scalar payloads.
-          return row[start+2]==="{"&&parts(row.slice(start+3,-1)).every(s=>s.length===1||
+          const list=parts(row.slice(start+3,-1));
+          if(t.owner!==owner&&list.every((s,i)=>s.length===3&&s[1]==="="&&s[2]===String(i)))return true;
+          if(t.owner===owner&&list.some(s=>s.length===1)&&list.every(s=>{
+            if(s.length===1)return true;
+            if(s.length!==7||s[1]!=="("||s[3]!=="<"||s[5]!==">"||s[6]!==")"||!thinVector(owner.find([s[2]])))return false;
+            const field=owner.find([s[4]]);
+            return field?.kind==="struct"&&field.owner!==owner&&field.owner.local&&accepts([s[4]]);
+          }))return true;
+          return row[start+2]==="{"&&list.every(s=>s.length===1||
             s.length===4&&s[1]==="("&&s[3]===")"&&/^[iu](8|16|32)$/.test(s[2])&&t.owner.primitive(s[2]));
         }
         return t.kind==="struct"&&t.owner!==owner&&item.row[item.start+2]==="{"&&

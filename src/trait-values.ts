@@ -1,3 +1,4 @@
+import type {GroupMethods} from "./trait-group-methods";
 import {PairedOptions} from "./trait-paired";
 import {KeyedOptions} from "./trait-keyed-options";
 import {TupleHelper} from "./trait-tuple-helper";
@@ -73,6 +74,8 @@ export class Values{
   constants=new Map<string,AssociatedType>();
   tupleHelper?:TupleHelper|KeyedOptions;
   paired?:PairedOptions;
+  groupMethods?:GroupMethods;
+  forwards=new Set<string>();
   bodyNotes=new Map<number,Row>();
   factories?:Map<string,string>;
   conversionImports?:{names:Row;ts:string};
@@ -135,8 +138,13 @@ export class Values{
     if(!model||!c)throw SyntaxError("missing projected constructor "+v.variant);
     return {c,model};
   }
-  pointer(row:Row,t:AssociatedType){
+  pointer(row:Row,t:AssociatedType):string{
     const ignore=row.slice(0,3).join("")==="|_|";
+    if(!ignore&&row.length===9&&row[0]==="|"&&row[2]==="|"&&row[6]==="("&&row[7]===row[1]&&row[8]===")"){
+      const name=typeName(row[1]);
+      ensure(name!==row[3],"shadowed constructor");
+      return name+" => "+this.pointer(row.slice(3,6),t)+"("+name+")";
+    }
     const {path,end}=pathAt(row,ignore?3:0);
     const [arg,out]=t.args;
     if(t.args.length!==2||end!==row.length)throw SyntaxError("expected a constructor function");
@@ -351,7 +359,9 @@ export class Values{
         if(!this.direct&&c.type.binding&&init.includes("!")&&this.graph.lookup(c.type.binding).model?.layout==="external")
           annotation="";
       }
-      lines.push(...docs.map(indent),indent("readonly "+typeName(c.name)+annotation+" = "+value+";"));
+      const property=typeName(c.name)+annotation;
+      lines.push(...docs.map(indent),indent(this.forwards.has(value)?
+        "get "+typeName(c.name)+"()"+annotation+" { return "+value+"; }":"readonly "+property+" = "+value+";"));
     }
     for(const [key,row] of plan.methods){
       const end=body.indexOf("fn",pos);

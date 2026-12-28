@@ -5,6 +5,7 @@ import { Align } from "types/rustc_abi";
 import { Path } from "types/rustc_ast";
 import { Transparency } from "enum:rustc_span::hygiene::Transparency";
 import { Ident, Span, Symbol } from "types/rustc_span";
+import { CollapseMacroDebuginfo } from "rustc_structures::collapse_macro_debug_info::CollapseMacroDebuginfo";
 import { ThinVec } from "@rc2ts/collections";
 import { DefaultBodyStability, PartialConstStability, Stability } from "types/rustc_attr_ir/stability";
 import { variant as tag, fields, taggedPair, type Variant } from "@rc2ts/compat";
@@ -42,6 +43,15 @@ export enum UsedBy {
     Compiler,
     Linker,
 }
+
+class MacroUseArgsCase<N extends number, T> {
+    constructor(readonly tag: N, readonly v0: T) {}
+}
+export const MacroUseArgs = {
+    UseAll: new MacroUseArgsCase(0, null),
+    UseSpecific: (values: ThinVec<Ident>) => new MacroUseArgsCase(1, values),
+} as const;
+export type MacroUseArgs = Variant<typeof MacroUseArgs>;
 
 export enum Linkage {
     AvailableExternally,
@@ -119,6 +129,7 @@ export const AttributeKind = {
     AutomaticallyDerived: 3,
     CfiEncoding: tag(6)<{ encoding: Symbol }>,
     Cold: 7,
+    CollapseDebugInfo: tag(8)<CollapseMacroDebuginfo>,
     CompilerBuiltins: 9,
     ConstContinue: tag(10)<Span>,
     Coroutine: 11,
@@ -149,6 +160,7 @@ export const AttributeKind = {
     LoopMatch: tag(49)<Span>,
     MacroEscape: 50,
     MacroExport: fields(51)<{ span: Span, local_inner_macros: boolean }>,
+    MacroUse: fields(52)<{ span: Span, arguments: MacroUseArgs }>,
     Marker: 53,
     MayDangle: tag(54)<Span>,
     MustNotSuspend: tag(56)<{ reason: Symbol | null }>,

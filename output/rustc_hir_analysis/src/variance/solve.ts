@@ -108,7 +108,7 @@ function create_map(self: SolveContext): DefIdMap<readonly ty.Variance[]> {
             let count = generics.count();
             let variances = tcx.arena.alloc_slice(solutions.slice(start, start + count));
             enforce_const_invariance(self, generics, variances);
-            if (tcx.type_of(def_id).instantiate_identity().skip_norm_wip().kind() === "FnDef") {
+            if (tcx.type_of(def_id).instantiate_identity().skip_norm_wip().kind().tag === "FnDef") {
                 for (let i = 0; i < variances.length; i++) {
                     if (variances.at(i) === ty.Bivariant) variances.splice(i, 1, ty.Invariant);
                 }

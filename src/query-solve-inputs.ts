@@ -89,7 +89,7 @@ export function solveContract(n:Capture,{terms,paramKinds,tyKinds}:ReturnType<ty
     'export interface TyCtxt extends Input {',
     '    readonly arena: { alloc_slice(values: readonly '+n.param+'[]): '+n.param+'[] };',
     '    generics_of(id: LocalDefId | DefId): Generics;',
-    '    type_of(id: LocalDefId): { instantiate_identity(): { skip_norm_wip(): { kind(): '+tyKinds.map(k=>JSON.stringify(k)).join(" | ") +' } } };',
+    '    type_of(id: LocalDefId): { instantiate_identity(): { skip_norm_wip(): { kind(): { tag: '+tyKinds.map(k=>JSON.stringify(k)).join(" | ") +' } } } };',
     '}','',
   ].join("\n");
 }

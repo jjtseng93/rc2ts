@@ -1773,3 +1773,8 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 組合屬性和工具 lint 回歸
 
 `trait-paired` 檢查重複屬性、符號格式與位置。`lint-tool`、`lint-call` 檢查別名路徑、混合變體與短路順序。`records-attributes` 仍從 Rust enum 讀取原始序號。原生 29 項測試通過，11 個相關 AOT 入口為 0 causes。PRoot 通過嚴格檢查、34 項測試、1,620 個斷言與 11 份範例的雙輸出。
+
+### 變異性、巨集屬性與匯入回歸
+
+- `tests/query-visitor.test.ts` 在兩種架構檢查完整約束，另用 `query-visitor-aot` 與 `query-visitor-trace-aot` 執行非空的求解流程。搭配 `trait-group`、`records-attributes` 和 `inherent` 測試屬性與匯入。
+- 本批 PRoot 與原生環境各跑 42 項測試、1,331 個斷言，原生 211 個入口皆 0 causes。另跑 `modules.test.ts` 592 項、20,590 個斷言，確認具名匯入回歸。11 個範例的 JIT、原生 AOT 兩種輸出逐位元組一致。

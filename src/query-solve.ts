@@ -179,7 +179,7 @@ function @create(self: @context): DefIdMap<readonly ty.@param[]> {
             let @count = @generics.count();
             let @variances = @tcx.arena.alloc_slice(@solutions.slice(@start, @start + @count));
             @enforce(self, @generics, @variances);
-            if (@tcx.type_of(@def).instantiate_identity().skip_norm_wip().kind() === "@fnKind") {
+            if (@tcx.type_of(@def).instantiate_identity().skip_norm_wip().kind().tag === "@fnKind") {
                 for (let i = 0; i < @variances.length; i++) {
                     if (@variances.at(i) === ty.@top) @variances.splice(i, 1, ty.@bottom);
                 }

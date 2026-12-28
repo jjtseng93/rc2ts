@@ -76,6 +76,7 @@ export class ThinVec<T>{
   is_empty(){return this.items.length===0;}
   push(value:T){this.items.push(value);}
   pop(){return this.items.pop();}
+  drain(){return this.items.splice(0);}
   clear(){this.items.length=0;}
   iter():readonly T[]{return this.items;}
   as_slice():readonly T[]{return this.items;}

@@ -189,7 +189,7 @@ export class TraitProjections{
     }
     if(t.name==="ThinVec"&&t.args.length===1){
       const item=t.args[0],b=item.binding,d=g.owner.source().items.get(item.name);
-      if(b?.symbolType||b?.kind==="enum"&&b.owner===g.owner||item.name==="tuple"&&item.args.length===2){
+      if(b?.symbolType||b?.kind==="struct"&&b.owner!==g.owner&&g.uses.has(b.name)||b?.kind==="enum"&&b.owner===g.owner||item.name==="tuple"&&item.args.length===2){
         g.imports.set("ThinVec","@rc2ts/collections");
         return "ThinVec<"+this.type(g,item)+">";
       }
@@ -246,7 +246,19 @@ export class TraitProjections{
         if(arg.binding?.owner!==g.owner&&arg.binding)g.opaqueAliases.add(arg.name);
     }else{
       g.tagged=true;
-      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&c.args.length>1||c.args.length===1&&c.args[0].name==="ThinVec"?"fields":"tag"))),
+      // A mutable choice between a unit and a vector keeps a fixed object
+      // layout so Bun can devirtualize vector methods after the state changes.
+      const unit=values.find(v=>!v.args.length),vec=values.find(v=>!v.fields&&v.args.length===1&&v.args[0].name==="ThinVec");
+      if(values.length===2&&unit&&vec){
+        const klass=name+"Case";
+        if(g.owner.source().items.has(klass)||g.imports.has(klass))throw SyntaxError("choice helper collision");
+        ts=["class "+klass+"<N extends number, T> {",
+          "    constructor(readonly tag: N, readonly v0: T) {}","}",
+          "export const "+name+" = {",...values.map(v=>indent(v===unit?
+            v.name+": new "+klass+"("+v.tag+", null),":
+            v.name+": (values: "+type(v.args[0])+") => new "+klass+"("+v.tag+", values),")),
+          "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
+      }else ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&c.args.length>1||c.args.length===1&&c.args[0].name==="ThinVec"?"fields":"tag"))),
         "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
     }
     g.parts.set(name,{source,ts});

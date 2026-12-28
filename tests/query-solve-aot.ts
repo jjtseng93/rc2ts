@@ -18,7 +18,7 @@ class Kind{
   constructor(private id:number){}
   instantiate_identity(){return this;}
   skip_norm_wip(){return this;}
-  kind(){return this.id===5?"FnDef" as const:"Adt" as const;}
+  kind(){return {tag:this.id===5?"FnDef" as const:"Adt" as const};}
 }
 const arena={
   alloc(term:VarianceTerm){return term;},

@@ -19,6 +19,7 @@ import {TraitProjections} from "./trait-projections";
 import {globValueImports} from "./trait-value-imports";
 import {Values} from "./trait-values";
 import {readDirective,visibility,type Directives} from "./use";
+import {parserGroup} from "./trait-group";
 import {mappingFamily,type Mapping} from "./trait-mapping-contract";
 
 function callback(v:Values,contract:Mapping,fields:Map<string,Type>,row:Row){
@@ -105,6 +106,8 @@ function render(v:Values,m:Mapping,plan:Implementation,star:Row){
 export function mappingModule(input:Row,get:()=>RecordIndex){
   if(!input.includes("impl")||!input.includes("const")||!input.includes("Default")||
     !input.includes("Self")||!input.includes("|")||!input.includes("derive"))return;
+  if(input.includes("finalize_check")&&input.includes("AcceptMapping")&&input.includes("CREATE")&&input.includes("mixed"))
+    return parserGroup(input,get());
   const tokens=input.filter(t=>!t.startsWith("//"));
   const dirs:Directives={uses:[],modules:[]};
   let i=0;

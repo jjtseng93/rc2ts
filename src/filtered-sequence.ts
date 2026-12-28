@@ -38,6 +38,10 @@ export class AppendVec<V>{
   readonly #items:V[]=[];
   len(){return this.#items.length;}
   extend(iter:{append(output:V[]):void}){iter.append(this.#items);}
+  index(i:number){
+    if(!Number.isSafeInteger(i)||i<0||i>=this.#items.length)throw RangeError("index out of bounds");
+    return this.#items.at(i)!;
+  }
   iter():readonly V[]{return this.#items;}
 }
 

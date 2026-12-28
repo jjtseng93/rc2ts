@@ -56,7 +56,7 @@ function match(c:MethodSyntax,left:string,right:string,ns:string,b:RecordBinding
   return ["    return match_pairs("+left+", "+right+",",...arms,"    )"];
 }
 
-export function lattice(ctx:RecordIndex,b:RecordBinding,glb:Row,method:string){
+export function pairTransform(ctx:RecordIndex,b:RecordBinding,method:string){
   const {owner,name}=b,{ts,keys}=enumWriter(b);
   signature(owner,"pub use "+name+"::*;");
   need(keys.size<=256,"enum exceeds byte storage");
@@ -79,6 +79,11 @@ export function lattice(ctx:RecordIndex,b:RecordBinding,glb:Row,method:string){
   ].join("\n");
   const source="pub use "+name+"::*;\n"+impl.row.join(" ");
   const report=checkSimilarity(owner.id+"::"+method+" 片段",source,code);
+  return {writer,keys,report,spec:ctx.provide(owner,method,code)};
+}
+
+export function lattice(ctx:RecordIndex,b:RecordBinding,glb:Row,method:string){
+  const transform=pairTransform(ctx,b,method),{keys}=transform,{name}=b;
   const g=new MethodSyntax(glb);
   g.need("fn");
   const fn=typeName(g.take());
@@ -88,5 +93,5 @@ export function lattice(ctx:RecordIndex,b:RecordBinding,glb:Row,method:string){
   bindings(fn,a,d,"ty","match_pairs");
   const lines=["function "+fn+"("+a+": ty."+name+", "+d+": ty."+name+"): ty."+name+" {",
     ...match(g,a,d,"ty",b,keys,ctx.scope),"}"];
-  return {writer,fn,lines,keys,report,spec:ctx.provide(owner,method,code)};
+  return {...transform,fn,lines};
 }

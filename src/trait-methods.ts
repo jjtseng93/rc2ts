@@ -219,6 +219,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string,state?:State
   const iter=shape(fn.result,"impl IntoIterator<Item = Self::@item>");
   const item=iter&&plan.types.get(iter.item);
   if(iter&&(!item||!scope.prelude("IntoIterator")||fn.result.join(" ")!==formal.result.join(" ")))throw SyntaxError("invalid iterable");
+  if(!state&&!item&&v.groupMethods)return v.groupMethods.method(plan,key,fn.body,locals,args,unit);
   if(!state&&v.paired&&(item||unit))return v.paired.method(plan,key,fn.body,locals,args,item);
   const element=item&&inputType(scope,item,vars);
   const result=element?ty("Option",[element]):unit?ty("()"):inputType(scope,fn.result,vars);

@@ -13,5 +13,5 @@ export interface Generics {
 export interface TyCtxt extends Input {
     readonly arena: { alloc_slice(values: readonly Variance[]): Variance[] };
     generics_of(id: LocalDefId | DefId): Generics;
-    type_of(id: LocalDefId): { instantiate_identity(): { skip_norm_wip(): { kind(): "Bool" | "Char" | "Int" | "Uint" | "Float" | "Adt" | "Foreign" | "Str" | "Array" | "Pat" | "Slice" | "RawPtr" | "Ref" | "FnDef" | "FnPtr" | "UnsafeBinder" | "Dynamic" | "Closure" | "CoroutineClosure" | "Coroutine" | "CoroutineWitness" | "Never" | "Tuple" | "View" | "Alias" | "Param" | "Bound" | "Placeholder" | "Infer" | "Error" } } };
+    type_of(id: LocalDefId): { instantiate_identity(): { skip_norm_wip(): { kind(): { tag: "Bool" | "Char" | "Int" | "Uint" | "Float" | "Adt" | "Foreign" | "Str" | "Array" | "Pat" | "Slice" | "RawPtr" | "Ref" | "FnDef" | "FnPtr" | "UnsafeBinder" | "Dynamic" | "Closure" | "CoroutineClosure" | "Coroutine" | "CoroutineWitness" | "Never" | "Tuple" | "View" | "Alias" | "Param" | "Bound" | "Placeholder" | "Infer" | "Error" } } } };
 }
