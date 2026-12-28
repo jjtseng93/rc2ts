@@ -614,6 +614,9 @@
       "rustc_ast/attr/version": [
         "./@deps/compiler/rustc_ast/attr/version.exports.d.ts"
       ],
+      "rustc_ast/entry": [
+        "./rustc_ast/src/entry.ts"
+      ],
       "rustc_ast/expand/allocator": [
         "./rustc_ast/src/expand/allocator.ts"
       ],
@@ -1379,6 +1382,9 @@
       "rustc_data_structures/small_c_str": [
         "./rustc_data_structures/src/small_c_str.ts"
       ],
+      "rustc_data_structures/snapshot_map": [
+        "./rustc_data_structures/src/snapshot_map/mod.ts"
+      ],
       "rustc_data_structures/sorted_map": [
         "./@deps/compiler/rustc_data_structures/sorted_map.exports.d.ts"
       ],
@@ -1717,6 +1723,21 @@
       ],
       "rustc_infer::infer::resolve::DeepResolverIgnoringRegions": [
         "./rustc_infer/src/infer/resolve.ts"
+      ],
+      "rustc_infer::traits::MismatchedProjectionTypes": [
+        "./rustc_infer/src/traits/project.ts"
+      ],
+      "rustc_infer::traits::Normalized": [
+        "./rustc_infer/src/traits/project.ts"
+      ],
+      "rustc_infer::traits::NormalizedTerm": [
+        "./rustc_infer/src/traits/project.ts"
+      ],
+      "rustc_infer::traits::ProjectionCache": [
+        "./rustc_infer/src/traits/project.ts"
+      ],
+      "rustc_infer::traits::ProjectionCacheEntry": [
+        "./rustc_infer/src/traits/project.ts"
       ],
       "rustc_infer/infer/canonical/instantiate/@inputs": [
         "./rustc_infer/src/infer/canonical/instantiate.inputs.ts"
@@ -2969,6 +2990,12 @@
       "rustc_passes::delegation::check_glob_and_list_delegations_target_expr": [
         "./rustc_passes/src/delegation.ts"
       ],
+      "rustc_passes::entry": [
+        "./rustc_passes/src/entry.ts"
+      ],
+      "rustc_passes::entry::provide": [
+        "./rustc_passes/src/entry.ts"
+      ],
       "rustc_passes/delegation/@imports": [
         "./rustc_passes/src/delegation.imports.ts"
       ],
@@ -3140,6 +3167,9 @@
       "rustc_session/config/native_libs/@split": [
         "./rustc_session/src/config/native_libs.split.ts"
       ],
+      "rustc_session/config/sigpipe": [
+        "./rustc_session/src/config/sigpipe.ts"
+      ],
       "rustc_session/filesearch/@paths": [
         "./rustc_session/src/filesearch.paths.ts"
       ],
@@ -3289,6 +3319,9 @@
       ],
       "rustc_target/asm/@catalog.InlineAsmReg": [
         "./rustc_target/src/asm/index.ts"
+      ],
+      "rustc_target/spec/@OnBrokenPipe": [
+        "./rustc_target/src/spec/mod.OnBrokenPipe.ts"
       ],
       "rustc_target/spec/@records.LinkOutputKind": [
         "./rustc_target/src/spec/mod.records.LinkOutputKind.ts"
@@ -4187,6 +4220,9 @@
       "type:rustc_infer::traits::@inputs": [
         "./rustc_infer/src/traits/@mod.d.ts"
       ],
+      "type:rustc_infer::traits::project::@inputs": [
+        "./rustc_infer/src/traits/@project.d.ts"
+      ],
       "type:rustc_interface::diagnostics::@use": [
         "./rustc_interface/src/@diagnostics.d.ts"
       ],
@@ -4612,6 +4648,9 @@
       ],
       "type:rustc_passes::eii::@inputs": [
         "./rustc_passes/src/@eii.d.ts"
+      ],
+      "type:rustc_passes::entry::@inputs": [
+        "./rustc_passes/src/@entry.d.ts"
       ],
       "type:rustc_passes::fake_doc_items::@inputs": [
         "./rustc_passes/src/@fake_doc_items.d.ts"
@@ -5062,6 +5101,11 @@
       "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_infer::infer::canonical::instantiate_value": "./rustc_infer/src/infer/canonical/mod.ts",
+      "rustc_infer::traits::MismatchedProjectionTypes": "./rustc_infer/src/traits/mod.ts",
+      "rustc_infer::traits::Normalized": "./rustc_infer/src/traits/mod.ts",
+      "rustc_infer::traits::NormalizedTerm": "./rustc_infer/src/traits/mod.ts",
+      "rustc_infer::traits::ProjectionCache": "./rustc_infer/src/traits/mod.ts",
+      "rustc_infer::traits::ProjectionCacheEntry": "./rustc_infer/src/traits/mod.ts",
       "rustc_lint::std_or_core": "./rustc_lint/src/lib.ts",
       "rustc_middle::dep_graph::DepNodeFilter": "./rustc_middle/src/dep_graph/mod.ts",
       "rustc_middle::dep_graph::EdgeFilter": "./rustc_middle/src/dep_graph/mod.ts",
@@ -6554,6 +6598,9 @@
       "./rustc_infer/src/infer/snapshot/undo_log.ts": [
         "type:rustc_infer::infer::snapshot::undo_log::@inputs"
       ],
+      "./rustc_infer/src/traits/project.ts": [
+        "type:rustc_infer::traits::project::@inputs"
+      ],
       "./rustc_interface/src/diagnostics.ts": [
         "rustc_target::spec::TargetTuple",
         "type:rustc_interface::diagnostics::@use",
@@ -7306,6 +7353,9 @@
       ],
       "./rustc_passes/src/eii.ts": [
         "type:rustc_passes::eii::@inputs"
+      ],
+      "./rustc_passes/src/entry.ts": [
+        "type:rustc_passes::entry::@inputs"
       ],
       "./rustc_passes/src/fake_doc_items.ts": [
         "type:rustc_passes::fake_doc_items::@inputs"
@@ -21605,6 +21655,9 @@
         "rustc_errors/diagnostic/@state_api",
         "rustc_passes/diagnostics/@imports"
       ],
+      "./rustc_passes/src/entry.ts": [
+        "rustc_target/spec/@OnBrokenPipe"
+      ],
       "./rustc_pattern_analysis/src/pat_column.ts": [
         "rustc_pattern_analysis/pat/@wild"
       ],
@@ -24230,6 +24283,7 @@
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/diagnostics.ts",
+      "./rustc_passes/src/entry.ts",
       "./rustc_passes/src/fake_doc_items.ts",
       "./rustc_pattern_analysis/src/diagnostics.ts",
       "./rustc_pattern_analysis/src/pat_column.ts",
@@ -24751,7 +24805,8 @@
       "./rustc_infer/src/infer/opaque_types/table.ts",
       "./rustc_infer/src/infer/snapshot/fudge.ts",
       "./rustc_infer/src/infer/snapshot/mod.ts",
-      "./rustc_infer/src/infer/snapshot/undo_log.ts"
+      "./rustc_infer/src/infer/snapshot/undo_log.ts",
+      "./rustc_infer/src/traits/project.ts"
     ],
     "deriveBuilderUsers": [
       "./rustc_builtin_macros/src/deriving/const_param_ty.ts",
@@ -25048,6 +25103,7 @@
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/eii.ts",
+      "./rustc_passes/src/entry.ts",
       "./rustc_passes/src/fake_doc_items.ts",
       "./rustc_public/src/tests.ts",
       "./rustc_public_bridge/src/bridge.ts",

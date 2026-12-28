@@ -11,7 +11,22 @@ export type OpaqueTypeKey<T>={readonly def_id:number;readonly args:Handle<"Gener
 export type Ty<T>=Handle<"Ty",T>;
 export type ProvisionalHiddenType<T>={readonly span:bigint;readonly ty:Ty<T>};
 export namespace region_constraints {type UndoLog<T>=Handle<"region_constraints::UndoLog",T>}
-export namespace traits {type UndoLog<T>=Handle<"traits::UndoLog",T>}
+export namespace traits {
+    type DefId={readonly krate:number;readonly index:number};
+    type AliasTerm<T>={
+        readonly kind:{readonly tag:"ProjectionTy"|"InherentTy"|"OpaqueTy"|"FreeTy"|"AnonConst"|"ProjectionConst"|"FreeConst"|"InherentConstSelf"|"InherentConstImpl";readonly def_id:DefId};
+        readonly args:Handle<"GenericArgs",T>;
+        readonly _use_alias_new_instead:undefined;
+    };
+    type ParamEnv<T>={readonly caller_bounds:Handle<"Clauses",T>};
+    type PredicateObligations<T>=import("@rc2ts/snapshot").PredicateObligations<Handle<"PredicateObligation",T>>;
+    type Term<T>=Handle<"Term",T>;
+    type NormalizedTerm<T>={value:Term<T>;obligations:PredicateObligations<T>};
+    type Key<T>=import("@rc2ts/snapshot").InternedKey<AliasTerm<T>,ParamEnv<T>>;
+    type Entry<T>=import("@rc2ts/snapshot").Unit<0|1|2|3>|
+      import("@rc2ts/snapshot").Loaded<4,NormalizedTerm<T>,Option<0|1|2|3|4|5>>;
+    type UndoLog<T>={tag:"Inserted";key:Key<T>}|{tag:"Overwrite";key:Key<T>;old_value:Entry<T>}|{tag:"Purged"};
+}
 export namespace type_variable {
     type TyVidEqKey<T>=Handle<"TyVidEqKey",T>;
     type TyVidSubKey=Handle<"TyVidSubKey",number>;

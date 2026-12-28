@@ -1,3 +1,4 @@
+import {cacheTypes} from "./projection-inputs";
 // Tuple enum constructors and the repeated From<T> macro. The emitted
 // dictionary is keyed by the destination variant and, for a nested
 // conversion, its inner variant. The caller supplies an explicit From
@@ -44,7 +45,7 @@ export function logInputs(ctx:RecordIndex){
   for(const name of ["ConstVidKey","RegionVidKey"])definition(s,name,"struct",owner.id+"::unify_key");
   for(const name of ["TyVidEqKey","TyVidSubKey"])definition(s,"type_variable::"+name,"struct",owner.id+"::type_variable");
   definition(s,"region_constraints::UndoLog","enum",owner.id+"::region_constraints");
-  definition(s,"traits::UndoLog","type","rustc_infer::traits::project");
+  const project=definition(s,"traits::UndoLog","type","rustc_infer::traits::project");
   const v=definition(s,"type_variable::UndoLog","enum",owner.id+"::type_variable");
   const fields=owner.source().items.get("InferCtxtInner")!;
   for(const key of ["undo_log","projection_cache","type_variable_storage","const_unification_storage","int_unification_storage",
@@ -62,7 +63,7 @@ export type OpaqueTypeKey<T>={readonly def_id:number;readonly args:Handle<"Gener
 export type Ty<T>=Handle<"Ty",T>;
 export type ProvisionalHiddenType<T>={readonly span:bigint;readonly ty:Ty<T>};
 export namespace region_constraints {type UndoLog<T>=Handle<"region_constraints::UndoLog",T>}
-export namespace traits {type UndoLog<T>=Handle<"traits::UndoLog",T>}
+${cacheTypes(project)}
 export namespace type_variable {
     type TyVidEqKey<T>=Handle<"TyVidEqKey",T>;
     type TyVidSubKey=Handle<"TyVidSubKey",number>;

@@ -64,7 +64,8 @@ export function verify(){
     logs.push(log(handle("FloatVid",7)),from.FloatUnificationTable);
     logs.push(log(handle("ConstVidKey",sample)),from.ConstUnificationTable);
     logs.push(log(handle("RegionVidKey",sample)),from.RegionUnificationTable);
-    logs.push(handle("traits::UndoLog",sample),from.ProjectionCache);
+    const purged={tag:"Purged" as const};labels.set(purged,sample);
+    logs.push(purged,from.ProjectionCache);
     self.type_outlives_constraints.push(handle("TypeOutlivesConstraint",sample));
     logs.push(new Tag("PushTypeOutlivesConstraint",null,null),direct);
     self.region_assumptions.push(handle("ArgOutlivesClause",sample));

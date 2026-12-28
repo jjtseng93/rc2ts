@@ -110,3 +110,12 @@ export function into<T extends Tag<string,unknown,unknown>>():From<T,T>;
 export function into(){
   return direct;
 }
+export {InternedKey} from "./snapshot-key";
+export {Ok,Err,type Result} from "./compat";
+let sink:{pattern:string;args:unknown[]}[]|undefined;
+export function captureInfo(target?:{pattern:string;args:unknown[]}[]){sink=target;}
+export function info(pattern:string){
+  const target=sink;
+  if(target)return (...args:unknown[])=>{target.push({pattern,args});};
+}
+export {row,Loaded,unit,type Unit,storage,clone,PredicateObligations,withFrom} from "./snapshot-payload";

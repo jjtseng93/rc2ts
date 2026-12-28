@@ -1,6 +1,7 @@
 // ena::undo_log (0.14.4), synchronous VecLog and by-reference map
 // operations. The consuming Rust impl supplies reverse(), including all
 // domain-specific handling of insert/overwrite/purge.
+import {InternedKey} from "./snapshot-key";
 import type {Ref} from "./linked";
 import {panic} from "./c-bytes";
 
@@ -43,17 +44,18 @@ export class VecLog<T> {
     this.depth--;
   }
 }
-// Only scalar Copy keys can be cloned without an explicit equality and
-// hashing dictionary. Reject structural records before mutating the map.
+// In addition to scalar Copy keys, accept records whose hash and equality
+// reduce to an interned identity. Reject ordinary objects before mutating the map.
 export function clone<K>(key:K):K{
   switch(typeof key){
     case "bigint": case "string": case "boolean":return key;
     case "number":if(Number.isSafeInteger(key))return key;
   }
+  if(key instanceof InternedKey)return key;
   throw TypeError("expected scalar Copy key");
 }
 export class FxHashMap<K,V>{
-  private data=new Map<K,Ref<V>>();
+  private data=new Map<K|object,Ref<V>>();
   static default<K,V>(){return new FxHashMap<K,V>();}
   borrow(){return this;}
   borrow_mut(){return this;}
@@ -67,7 +69,7 @@ export class FxHashMap<K,V>{
       return value;
     }};
   }
-  get(k:K){return this.data.get(clone(k))??null;}
+  get(k:K){return this.data.get(k instanceof InternedKey?k.identity:clone(k))??null;}
   index(k:K){
     const item=this.get(k);
     if(item===null)panic("no entry found for key");
@@ -75,12 +77,12 @@ export class FxHashMap<K,V>{
   }
   insert(k:K,v:V){
     const old=this.get(k);
-    this.data.set(k,{value:v});
+    this.data.set(k instanceof InternedKey?k.identity:k,{value:v});
     return old;
   }
   remove(k:K){
     const old=this.get(k);
-    this.data.delete(k);
+    this.data.delete(k instanceof InternedKey?k.identity:k);
     return old;
   }
   clear(){this.data.clear();}
