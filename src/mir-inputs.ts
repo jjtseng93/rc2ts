@@ -5,3 +5,4 @@ export type {Place,Operand,TerminatorKind,ConstOperand} from "../output/rustc_mi
 export {if_} from "../output/rustc_middle/src/mir/terminator.partial";
 export {BlockAnd,LocalPlace,FnOnce} from "./host-block";
 export {BlockVec,FinalVec,Either,ThinVec,Constant,Rvalue,WithRetag} from "./mir-cfg";
+export {from_assign_op,BinOp} from "../output/rustc_middle/src/mir/syntax.partial";

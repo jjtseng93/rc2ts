@@ -36,6 +36,7 @@ export type RecordScope={
   privateIndex?:(path:Row,input:Row)=>{name:string;max:string;restricted?:boolean}|undefined;
   quoted?:(path:Row,input:Row)=>Row|undefined;
   expand:(path:Row,input:Row)=>Row|undefined;
+  derive?:(name:string,helper:string)=>RecordScope|undefined;
   macro:(path:Row)=>{name:string;owner:RecordScope;rules:readonly import("./macro-imports").Rule[]}|undefined;
 };
 export type RecordIndex={

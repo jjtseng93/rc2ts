@@ -20,20 +20,20 @@ export const StatementKind={
     PlaceMention<T>(data:Place<T>){return {tag:"PlaceMention",PlaceMention:data} as const;}
 };
 type Jump={target:BasicBlock,loop_hint_attrs:ThinVec<UnrollAttr>};
-export type TerminatorKind<T>=Exclude<Kind<T>,{tag:"Goto"}>|({tag:"Goto"}&Jump);
+export type TerminatorKind<T, Tail=never>=Tail|Exclude<Kind<T>,{tag:"Goto"}>|({tag:"Goto"}&Jump);
 export const TerminatorKind={Goto({target,loop_hint_attrs}:Jump){return {tag:"Goto",target,loop_hint_attrs} as const;}};
-export interface Terminator<T>{source_info:SourceInfo,kind:TerminatorKind<T>}
+export interface Terminator<T, Tail>{source_info:SourceInfo,kind:TerminatorKind<T, Tail>}
 export interface UnterminatedBlockData<T>{statements:ThinVec<Statement<T>>,is_cleanup:boolean}
 export const UnterminatedBlockData={
     new<T>(statements:ThinVec<Statement<T>>,is_cleanup:boolean){return {statements,is_cleanup};},
 };
-export interface BasicBlockData<T> extends UnterminatedBlockData<T>{after_last_stmt_debuginfos:StmtDebugInfos<T>,terminator:Terminator<T>}
+export interface BasicBlockData<T, Tail> extends UnterminatedBlockData<T>{after_last_stmt_debuginfos:StmtDebugInfos<T>,terminator:Terminator<T, Tail>}
 export const BasicBlockData={
-    new_stmts<T>(statements:ThinVec<Statement<T>>,terminator:Terminator<T>,is_cleanup:boolean):BasicBlockData<T>{
+    new_stmts<T,Tail>(statements:ThinVec<Statement<T>>,terminator:Terminator<T, Tail>,is_cleanup:boolean):BasicBlockData<T, Tail>{
         return {statements,after_last_stmt_debuginfos:StmtDebugInfos.default(),terminator,is_cleanup};
     },
 };
-export type CFGBlock<T>=Either<BasicBlockData<T>,UnterminatedBlockData<T>>;
+export type CFGBlock<T, Tail>=Either<BasicBlockData<T, Tail>,UnterminatedBlockData<T>>;
 export const debug_assertions=true;
 export function debug_assert(ok:boolean,fmt:string,block:number,bb:unknown){
     if(!ok){const [head,sep,tail]=fmt.split("{:?}");throw Error(head+block+sep+JSON.stringify(bb)+tail);}

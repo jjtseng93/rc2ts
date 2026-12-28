@@ -3137,8 +3137,14 @@
       "rustc_mir_build/builder/expr/as_temp/@api": [
         "./rustc_mir_build/src/builder/expr/as_temp.api.ts"
       ],
+      "rustc_mir_build/builder/expr/stmt/@api": [
+        "./rustc_mir_build/src/builder/expr/stmt.api.ts"
+      ],
       "rustc_mir_build/builder/matches/user_ty/@api": [
         "./rustc_mir_build/src/builder/matches/user_ty.api.ts"
+      ],
+      "rustc_mir_build/thir/cx/block/@api": [
+        "./rustc_mir_build/src/thir/cx/block.api.ts"
       ],
       "rustc_mir_dataflow::debuginfo": [
         "./rustc_mir_dataflow/src/debuginfo.ts"
@@ -3769,6 +3775,15 @@
       ],
       "rustc_trait_selection::traits::query::type_op::prove_predicate::type_op_prove_predicate_with_cause": [
         "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts"
+      ],
+      "rustc_trait_selection/diagnostics/@variant_derive": [
+        "./rustc_trait_selection/src/diagnostics.variant_derive.ts"
+      ],
+      "rustc_trait_selection/diagnostics/@variants": [
+        "./rustc_trait_selection/src/diagnostics.variants.ts"
+      ],
+      "rustc_trait_selection/error_reporting/infer/nice_region_error/placeholder_relation/@api": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.api.ts"
       ],
       "rustc_trait_selection/error_reporting/traits/suggestions/@desugar": [
         "./rustc_trait_selection/src/error_reporting/traits/suggestions.desugar.ts"
@@ -8125,6 +8140,13 @@
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange"
+      ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_trait_selection/src/traits/outlives_bounds.ts": [
         "type:rustc_middle::infer::canonical::@inputs",
@@ -21000,6 +21022,43 @@
           "local": "Hash64"
         }
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        }
+      ],
       "./rustc_ty_utils/src/diagnostics.ts": [
         {
           "module": "types/rustc_middle/ty",
@@ -21608,6 +21667,10 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel",
         "enum:rustc_passes::check_attr::ProcMacroKind"
+      ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
       ],
       "./rustc_trait_selection/src/traits/outlives_bounds.ts": [
         "enum:rustc_type_ir::solve::VisibleForLeakCheck"
@@ -22811,12 +22874,18 @@
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "@/rustc_middle/thir/ExprKind"
       ],
+      "./rustc_mir_build/src/builder/expr/stmt.ts": [
+        "rustc_mir_build/builder/expr/stmt/@api"
+      ],
       "./rustc_mir_build/src/builder/matches/user_ty.ts": [
         "rustc_abi/layout/@indices",
         "rustc_middle/mir/@projection",
         "rustc_middle/ty/@projection",
         "rustc_middle/ty/typeck_results/@indices",
         "rustc_mir_build/builder/matches/user_ty/@api"
+      ],
+      "./rustc_mir_build/src/thir/cx/block.ts": [
+        "rustc_mir_build/thir/cx/block/@api"
       ],
       "./rustc_mir_build/src/thir/util.ts": [
         "rustc_hir/def/@DefKind"
@@ -25340,6 +25409,14 @@
         "rustc_abi/canon_abi/@records.Target",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_trait_selection/diagnostics/@variant_derive",
+        "rustc_trait_selection/diagnostics/@variants",
+        "rustc_trait_selection/error_reporting/infer/nice_region_error/placeholder_relation/@api"
+      ],
       "./rustc_trait_selection/src/traits/outlives_bounds.ts": [
         "rustc_middle/infer/canonical/@regions",
         "rustc_middle/traits/@cause",
@@ -26130,6 +26207,7 @@
       "./rustc_target/src/spec/targets/xtensa_esp32s3_espidf.ts",
       "./rustc_target/src/spec/targets/xtensa_esp32s3_none_elf.ts",
       "./rustc_thread_pool/src/unwind.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/type_op/normalize.ts",
       "./rustc_trait_selection/src/traits/query/type_op/outlives.ts",
@@ -26215,7 +26293,8 @@
       "./rustc_mir_build/src/builder/cfg.ts",
       "./rustc_mir_build/src/builder/coverageinfo.ts",
       "./rustc_mir_build/src/builder/expr/as_operand.ts",
-      "./rustc_mir_build/src/builder/expr/as_temp.ts"
+      "./rustc_mir_build/src/builder/expr/as_temp.ts",
+      "./rustc_mir_build/src/builder/expr/stmt.ts"
     ],
     "deriveBuilderUsers": [
       "./rustc_builtin_macros/src/deriving/const_param_ty.ts",
@@ -26337,6 +26416,8 @@
       "./rustc_mir_build/src/builder/cfg.ts",
       "./rustc_mir_build/src/builder/expr/as_operand.ts",
       "./rustc_mir_build/src/builder/expr/as_temp.ts",
+      "./rustc_mir_build/src/builder/expr/stmt.ts",
+      "./rustc_mir_build/src/thir/cx/block.ts",
       "./rustc_mir_build/src/thir/util.ts",
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
@@ -26360,6 +26441,7 @@
       "./rustc_session/src/utils.ts",
       "./rustc_span/src/caching_source_map_view.ts",
       "./rustc_structures/src/crate_type.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_traits/src/evaluate_obligation.ts",
@@ -26411,6 +26493,7 @@
       "./rustc_middle/src/ty/erase_regions.ts",
       "./rustc_next_trait_solver/src/delegate.ts",
       "./rustc_passes/src/diagnostics.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
       "./rustc_type_ir/src/data_structures/delayed_map.ts",
       "./rustc_type_ir/src/search_graph/global_cache.ts",
       "./rustc_type_ir/src/search_graph/stack.ts"
@@ -26524,6 +26607,7 @@
       "./rustc_mir_build/src/builder/expr/as_temp.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_build/src/builder/matches/user_ty.ts",
+      "./rustc_mir_build/src/thir/cx/block.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_dataflow/src/framework/cursor.ts",
       "./rustc_mir_dataflow/src/framework/direction.ts",

@@ -15,11 +15,11 @@ export class LocalPlace<T,E=PlaceElem<T>>{
 // Keep distinct unary continuation sites separate without evaluating
 // any closure eagerly. A Rust FnOnce is consumed even if it throws.
 type Call<T,R>=(arg:T)=>R;
-export function FnOnce<T,R>(invoke:{method:Call<T,R>}|{direct:Call<T,R>}|{temporary:Call<T,R>}):Call<T,R>{
+export function FnOnce<T,R>(invoke:{method:Call<T,R>}|{direct:Call<T,R>}|{temporary:Call<T,R>}|{stmt:Call<T,R>}|{tail:Call<T,R>}):Call<T,R>{
     let pending=true;
     return arg=>{
         if(!pending)throw Error("already called");
         pending=false;
-        return "method" in invoke?invoke.method(arg):"direct" in invoke?invoke.direct(arg):invoke.temporary(arg);
+        return "method" in invoke?invoke.method(arg):"direct" in invoke?invoke.direct(arg):"temporary" in invoke?invoke.temporary(arg):"stmt" in invoke?invoke.stmt(arg):invoke.tail(arg);
     };
 }

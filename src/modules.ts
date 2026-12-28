@@ -3432,6 +3432,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const rules=def&&invocationRules(def);
         if(def&&rules)return expandImports(rules,input,macroOrigin(def.owner.crate,scope.crate));
       },
+      derive(name,helper){
+        const accepts=(def?:SymbolDef)=>def?.derive===true&&def.deriveHelpers?.includes(helper);
+        for(const u of scope.uses){
+          if(!u.glob&&u.local===name){
+            const def=imported(scope,u)?.def;
+            if(def&&accepts(def))return recordScope(def.owner);
+          }
+        }
+        const def=lookup(scope,name,new Set())?.def;
+        if(def&&accepts(def))return recordScope(def.owner);
+      },
       macro(path){
         const def=definition(path);
         if(def?.kind==="macro")return {name:def.name,owner:recordScope(def.owner),rules:invocationRules(def)};

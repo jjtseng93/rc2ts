@@ -5,22 +5,22 @@ import { BasicBlock, BasicBlockData, SourceInfo, Terminator, TerminatorKind, Sta
 import { TyCtxt, debug_assertions, debug_assert } from "./cfg.api";
 import { debug } from "@rc2ts/host";
 
-export class CFG<tcx> {
-    basic_blocks = new IndexVec<BasicBlock, CFGBlock<tcx>>();
+export class CFG<tcx, Tail extends {tag:"TailCall"}=never> {
+    basic_blocks = new IndexVec<BasicBlock, CFGBlock<tcx, Tail>>();
 
-    block_data(blk: BasicBlock): CFGBlock<tcx> {
+    block_data(blk: BasicBlock): CFGBlock<tcx, Tail> {
         return this.basic_blocks.get(blk);
     }
 
-    block_data_mut(blk: BasicBlock): CFGBlock<tcx> {
+    block_data_mut(blk: BasicBlock): CFGBlock<tcx, Tail> {
         return this.basic_blocks.get(blk);
     }
 
-    assert_terminator(bb: BasicBlock): Terminator<tcx> {
+    assert_terminator(bb: BasicBlock): Terminator<tcx, Tail> {
         return this.block_data(bb).as_ref().left().terminator;
     }
 
-    assert_terminator_mut(bb: BasicBlock): Terminator<tcx> {
+    assert_terminator_mut(bb: BasicBlock): Terminator<tcx, Tail> {
         return this.block_data_mut(bb).as_mut().left().terminator;
     }
 
@@ -34,8 +34,8 @@ export class CFG<tcx> {
         return bb.is_left() ? bb.left().statements : bb.right().statements;
     }
 
-    into_basic_blocks(): IndexVec<BasicBlock, BasicBlockData<tcx>> {
-        const blocks = new FinalVec<BasicBlock, BasicBlockData<tcx>>();
+    into_basic_blocks(): IndexVec<BasicBlock, BasicBlockData<tcx, Tail>> {
+        const blocks = new FinalVec<BasicBlock, BasicBlockData<tcx, Tail>>();
         for (const bb of this.basic_blocks.raw) blocks.push(bb.left());
         return blocks;
     }
@@ -86,7 +86,7 @@ export class CFG<tcx> {
         this.push(block, stmt);
     }
 
-    terminate(block: BasicBlock, source_info: SourceInfo, kind: TerminatorKind<tcx>): Terminator<tcx> {
+    terminate(block: BasicBlock, source_info: SourceInfo, kind: TerminatorKind<tcx, Tail>): Terminator<tcx, Tail> {
         debug("terminating block {:?} <- {:?}")?.([block, kind]);
         if (debug_assertions && !this.block_data(block).is_right()) {
             debug_assert(false, "terminate: block {:?}={:?} already has a terminator set", block, this.block_data(block));
@@ -94,18 +94,18 @@ export class CFG<tcx> {
         let unfinished = this.block_data_mut(block).as_mut().right();
         let { statements, is_cleanup } = unfinished;
         unfinished.statements = [];
-        this.block_data_mut(block).replace(Either.Left(BasicBlockData.new_stmts<tcx>(
+        this.block_data_mut(block).replace(Either.Left(BasicBlockData.new_stmts<tcx, Tail>(
             statements, { source_info, kind }, is_cleanup,
         )));
         return this.block_data_mut(block).as_mut().left().terminator;
     }
 
     /// In the `origin` block, push a `goto -> target` terminator.
-    goto(origin: BasicBlock, source_info: SourceInfo, target: BasicBlock): Terminator<tcx> {
+    goto(origin: BasicBlock, source_info: SourceInfo, target: BasicBlock): Terminator<tcx, Tail> {
         return this.goto_with_hints(origin, source_info, target, []);
     }
 
-    goto_with_hints(origin: BasicBlock, source_info: SourceInfo, target: BasicBlock, loop_hint_attrs: ThinVec<UnrollAttr>): Terminator<tcx> {
+    goto_with_hints(origin: BasicBlock, source_info: SourceInfo, target: BasicBlock, loop_hint_attrs: ThinVec<UnrollAttr>): Terminator<tcx, Tail> {
         return this.terminate(origin, source_info, TerminatorKind.Goto({ target, loop_hint_attrs }));
     }
 }

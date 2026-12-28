@@ -12,19 +12,19 @@ import {visitorSource} from "./visitor-source";
 
 const methods:[string,string][]=[
   [`fn @op_block_data(&self, @blk: BasicBlock) -> &CFGBlock<'@tcx> { &self.basic_blocks[@blk] }`,
-`    @op_block_data(@blk: BasicBlock): CFGBlock<@tcx> {
+`    @op_block_data(@blk: BasicBlock): CFGBlock<@tcx, Tail> {
         return this.basic_blocks.get(@blk);
     }`],
   [`fn @op_block_data_mut(&mut self, @blk: BasicBlock) -> &mut CFGBlock<'@tcx> { &mut self.basic_blocks[@blk] }`,
-`    @op_block_data_mut(@blk: BasicBlock): CFGBlock<@tcx> {
+`    @op_block_data_mut(@blk: BasicBlock): CFGBlock<@tcx, Tail> {
         return this.basic_blocks.get(@blk);
     }`],
   [`pub(crate) fn @op_assert_terminator(&self, @bb: BasicBlock) -> &Terminator<'@tcx> { &self.@op_block_data(@bb).as_ref().left().unwrap().terminator }`,
-`    @op_assert_terminator(@bb: BasicBlock): Terminator<@tcx> {
+`    @op_assert_terminator(@bb: BasicBlock): Terminator<@tcx, Tail> {
         return this.@op_block_data(@bb).as_ref().left().terminator;
     }`],
   [`pub(crate) fn @op_assert_terminator_mut(&mut self, @bb: BasicBlock) -> &mut Terminator<'@tcx> { &mut self.@op_block_data_mut(@bb).as_mut().left().unwrap().terminator }`,
-`    @op_assert_terminator_mut(@bb: BasicBlock): Terminator<@tcx> {
+`    @op_assert_terminator_mut(@bb: BasicBlock): Terminator<@tcx, Tail> {
         return this.@op_block_data_mut(@bb).as_mut().left().terminator;
     }`],
   [`pub(crate) fn @op_statements(&self, @blk: BasicBlock) -> &[Statement<'@tcx>] { match &self.basic_blocks[@blk] { CFGBlock::Left(@bb) => &@bb.statements, CFGBlock::Right(@bb) => &@bb.statements, } }`,
@@ -38,8 +38,8 @@ const methods:[string,string][]=[
         return @bb.is_left() ? @bb.left().statements : @bb.right().statements;
     }`],
   [`pub(crate) fn @op_into_basic_blocks(self) -> IndexVec<BasicBlock, BasicBlockData<'@tcx>> { self.basic_blocks.into_iter().map(|@bb| @bb.left().unwrap()).collect() }`,
-`    @op_into_basic_blocks(): IndexVec<BasicBlock, BasicBlockData<@tcx>> {
-        const blocks = new FinalVec<BasicBlock, BasicBlockData<@tcx>>();
+`    @op_into_basic_blocks(): IndexVec<BasicBlock, BasicBlockData<@tcx, Tail>> {
+        const blocks = new FinalVec<BasicBlock, BasicBlockData<@tcx, Tail>>();
         for (const @bb of this.basic_blocks.raw) blocks.push(@bb.left());
         return blocks;
     }`],
@@ -86,7 +86,7 @@ const methods:[string,string][]=[
         this.@op_push(@block, @stmt);
     }`],
   [`pub(crate) fn @op_terminate( &mut self, @block: BasicBlock, source_info: SourceInfo, kind: TerminatorKind<'@tcx>, ) -> &mut Terminator<'@tcx> { debug!("terminating block {:?} <- {:?}", @block, kind); debug_assert!( self.@op_block_data(@block).is_right(), "terminate: block {:?}={:?} already has a terminator set", @block, self.@op_block_data(@block) ); let UnterminatedBlockData { statements, is_cleanup } = self.@op_block_data_mut(@block).as_mut().right().unwrap(); *self.@op_block_data_mut(@block) = Either::Left(BasicBlockData::new_stmts( std::mem::take(statements), Terminator { source_info, kind }, *is_cleanup, )); &mut self.@op_block_data_mut(@block).as_mut().left().unwrap().terminator }`,
-`    @op_terminate(@block: BasicBlock, source_info: SourceInfo, kind: TerminatorKind<@tcx>): Terminator<@tcx> {
+`    @op_terminate(@block: BasicBlock, source_info: SourceInfo, kind: TerminatorKind<@tcx, Tail>): Terminator<@tcx, Tail> {
         debug("terminating block {:?} <- {:?}")?.([@block, kind]);
         if (debug_assertions && !this.@op_block_data(@block).is_right()) {
             debug_assert(false, "terminate: block {:?}={:?} already has a terminator set", @block, this.@op_block_data(@block));
@@ -94,17 +94,17 @@ const methods:[string,string][]=[
         let unfinished = this.@op_block_data_mut(@block).as_mut().right();
         let { statements, is_cleanup } = unfinished;
         unfinished.statements = [];
-        this.@op_block_data_mut(@block).replace(Either.Left(BasicBlockData.new_stmts<@tcx>(
+        this.@op_block_data_mut(@block).replace(Either.Left(BasicBlockData.new_stmts<@tcx, Tail>(
             statements, { source_info, kind }, is_cleanup,
         )));
         return this.@op_block_data_mut(@block).as_mut().left().terminator;
     }`],
   [`pub(crate) fn @op_goto( &mut self, @origin: BasicBlock, source_info: SourceInfo, target: BasicBlock, ) -> &mut Terminator<'@tcx> { self.@op_goto_with_hints(@origin, source_info, target, ThinVec::new()) }`,
-`    @op_goto(@origin: BasicBlock, source_info: SourceInfo, target: BasicBlock): Terminator<@tcx> {
+`    @op_goto(@origin: BasicBlock, source_info: SourceInfo, target: BasicBlock): Terminator<@tcx, Tail> {
         return this.@op_goto_with_hints(@origin, source_info, target, []);
     }`],
   [`#[inline(always)] pub(crate) fn @op_goto_with_hints( &mut self, @origin: BasicBlock, source_info: SourceInfo, target: BasicBlock, loop_hint_attrs: ThinVec<UnrollAttr>, ) -> &mut Terminator<'@tcx> { self.@op_terminate(@origin, source_info, TerminatorKind::Goto { target, loop_hint_attrs }) }`,
-`    @op_goto_with_hints(@origin: BasicBlock, source_info: SourceInfo, target: BasicBlock, loop_hint_attrs: ThinVec<UnrollAttr>): Terminator<@tcx> {
+`    @op_goto_with_hints(@origin: BasicBlock, source_info: SourceInfo, target: BasicBlock, loop_hint_attrs: ThinVec<UnrollAttr>): Terminator<@tcx, Tail> {
         return this.@op_terminate(@origin, source_info, TerminatorKind.Goto({ target, loop_hint_attrs }));
     }`],
 ];
@@ -157,8 +157,8 @@ import { BasicBlock, BasicBlockData, SourceInfo, Terminator, TerminatorKind, Sta
 import { TyCtxt, debug_assertions, debug_assert } from "${api}";
 import { debug } from "@rc2ts/host";
 
-export class CFG<${a.tcx[0]}> {
-    basic_blocks = new IndexVec<BasicBlock, CFGBlock<${a.tcx[0]}>>();
+export class CFG<${a.tcx[0]}, Tail extends {tag:"TailCall"}=never> {
+    basic_blocks = new IndexVec<BasicBlock, CFGBlock<${a.tcx[0]}, Tail>>();
 
 ${content}
 ${notes(4)}}

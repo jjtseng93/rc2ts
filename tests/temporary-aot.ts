@@ -1,35 +1,14 @@
 import {Builder} from "../output/rustc_mir_build/src/builder/expr/as_temp";
-import {ExprIndex,BlockIndex,Mutability,type Expr,type ExprId,type LocalDecl,type Block} from "../output/rustc_mir_build/src/builder/expr/as_temp.api";
+import {BlockIndex,Mutability,type Expr,type ExprId} from "../output/rustc_mir_build/src/builder/expr/as_temp.api";
 import {Move,NeedsTemporary,type Scope,type Place,type Operand,type LintLevel} from "../output/rustc_mir_build/src/builder/expr/as_operand.api";
 import {BlockAnd} from "../src/host-block";
 import type {SourceInfo} from "../src/mir-inputs";
 import {ItemLocalId} from "../src/hir-id";
-import {Graph,Types,hir_id} from "./temp-state";
+import {Graph,Types,hir_id,Tables,Locals} from "./temp-state";
 
 type Span=SourceInfo["span"];
 function scope(tag:"IfThenRescope"|"Node",i=4){return {local_id:new ItemLocalId(i),data:{tag}};}
 const region_scope=scope("IfThenRescope");
-class Type{
-  constructor(readonly never=false){}
-  is_never(){return this.never;}
-  needs_drop(){return true;}
-  is_sized(){return true;}
-}
-class Tables{
-  readonly blocks=new Map<number,Block>();
-  readonly exprs=new Map<number,Expr<null>>();
-  at(id:number){const v=this.exprs.get(id);if(!v)throw RangeError("id");return v;}
-  block(id:number){const b=this.blocks.get(id);if(!b)throw RangeError("block");return b;}
-  add<K extends Expr<null>["kind"]>(kind:K,never=false){
-    const lo=this.exprs.size,ty=new Type(never);
-    this.exprs.set(lo,{kind,ty,temp_scope_id:hir_id.local_id,span:{lo,hi:lo+1}});return ExprIndex.new(lo);
-  }
-}
-class Locals{
-  readonly rows=new Map<number,LocalDecl<null>>();
-  at(id:number){const v=this.rows.get(id);if(!v)throw RangeError("local");return v;}
-  push(v:LocalDecl<null>){const n=this.rows.size;this.rows.set(n,v);return n;}
-}
 class BlockContext{
   tail=false;
   currently_in_block_tail(){return this.tail?{tail_result_is_ignored:true,span:{lo:24,hi:25}}:null;}

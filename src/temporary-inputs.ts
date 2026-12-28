@@ -75,7 +75,7 @@ export const Scope={eq(a:Region,b:Region|null){
         (a.data.tag!=="Remainder"||b.data.tag==="Remainder"&&a.data.data===b.data.data);
 }};
 type Span=SourceInfo["span"];
-type BlockTailInfo={tail_result_is_ignored:boolean;span:Span};
+export type BlockTailInfo={tail_result_is_ignored:boolean;span:Span};
 export const LocalInfo={
     StaticRef({def_id,is_thread_local}:{def_id:DefId;is_thread_local:boolean}){return {tag:"StaticRef",def_id,is_thread_local} as const;},
     ConstRef({def_id}:{def_id:DefId}){return {tag:"ConstRef",def_id} as const;},
