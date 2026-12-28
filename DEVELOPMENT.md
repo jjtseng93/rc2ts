@@ -1693,3 +1693,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 重測巨集 edition、語言項目、覆蓋率和外部工具
 
 執行 `bun test ./tests/{tool-command,filtered-records,lookup-checks,edition-expansion,symbol-fragment,expansion-match,query-lookups,project-build}.test.ts --timeout 300000`。在 Termux 與 PRoot 各通過 18 項、409 次斷言。修改 edition 名稱後先執行 `bun src/symbol-fragment.ts`，再跑整樹翻譯。原生環境以 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,mbe,edition-expansion,tool-command,lookup-checks,filtered-records}-aot.ts` 確認八個入口均為 0 causes。另核對 11 個範例的兩種輸出，以及 Hello 的 TS 與 LLVM 執行結果。
+
+### 驗證符號與查詢註冊
+
+執行 `bun test ./tests/{jit-builtins,jit-builtins-source,query-notes,query-chain,enum-collector,clock-records,lint-alias,lookup-checks}.test.ts --timeout 300000`。Termux 和 Linux PRoot 各通過 16 項測試、511 次斷言。JIT 透過 bun:ffi 取得程序內 libm 的 sin 位址，Native AOT 用固定測試位址驗證全部 98 個註冊，未測動態載入。執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,jit-builtins,enum-collector,enum-collector-generated,clock-records,lookup-checks}-aot.ts` 確認八個入口均為 0 causes。另比對 11 個範例在 JIT 和 AOT 下的兩種輸出以及 Hello 的執行結果。

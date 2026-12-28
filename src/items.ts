@@ -3,6 +3,8 @@ import {tableLookup} from "./table-lookup";
 import {pairModule} from "./pair-module";
 import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
+import {queryNotes} from "./query-notes";
+import {queryChain} from "./query-chain";
 import {lookupMethods} from "./lookup-methods";
 import {lookupChecks} from "./lookup-checks";
 import {pathVectors} from "./path-vectors";
@@ -40,6 +42,7 @@ import {diagnosticMethods} from "./diagnostic-methods";
 import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
+import {enumCollector} from "./enum-collector";
 import {filteredRecords} from "./filtered-records";
 import {callFold} from "./call-fold";
 import {indexFold} from "./index-fold";
@@ -315,6 +318,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     }
     const collecting=collectingVisitor(tokens,resolveUse.recordIndex);
     if(collecting)return collecting;
+    const collector=enumCollector(tokens,resolveUse.recordIndex);
+    if(collector)return collector;
     const filtered=filteredRecords(tokens,resolveUse.recordIndex);
     if(filtered)return filtered;
     const loweredCall=callFold(tokens,resolveUse.recordIndex);
@@ -363,6 +368,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(editions)return editions;
     const expansion=expansionMatch(tokens,resolveUse.recordIndex);
     if(expansion)return expansion;
+    const notes=queryNotes(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(notes)return notes;
+    const chain=queryChain(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(chain)return chain;
     const lint=lintPass(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath,resolveUse);
     if(lint)return lint;
     const statics=staticRecords(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

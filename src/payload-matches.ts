@@ -1,7 +1,7 @@
 // Exhaustive inherent matches on a data enum defined in another module.
 // Keep the receiver boundary used by input-module. No prototype mutation.
 import {attributeComment,metadataAttribute} from "./item-attributes";
-import {attributes,type Declaration,type RecordIndex} from "./record-index";
+import {attributes,type Declaration,type RecordBinding,type RecordIndex} from "./record-index";
 import {typeName,memberName,pathAt,variants} from "./record-fields";
 import {enumAttribute} from "./record-schema";
 import {unitEnum} from "./unit-enum";
@@ -71,7 +71,7 @@ function readBody(fn:Method,m:Module,result:string){
   return {rows,globs,offset:i+3};
 }
 
-function translate(m:Module,ctx:RecordIndex){
+function translate(m:Module,ctx:RecordIndex,constructor?:(spec:string)=>void){
   const {scope}=ctx,{row,owner,u,open,notes}=m,root=scope.find(u.path);
   if(!root||root.owner===scope||root.kind!=="enum"||!sameBinding(scope.find([owner]),root)||
      root.owner.id.split("::")[0]!==scope.id.split("::")[0])return;
@@ -151,6 +151,7 @@ function translate(m:Module,ctx:RecordIndex){
   const p=payloadProjection(ctx,root,cases,arms.observed,arms.receivers);
   arms.contracts.publish();
   const spec=ctx.provide(root.owner,root.name+".variants",p.ts);
+  constructor?.(spec);
   const binding=root.name===owner?owner:root.name+" as "+owner;
   const imports=['import type { '+binding+' } from '+JSON.stringify(spec)+';'];
   for(const [type,path]of arms.enums)imports.push("import { "+type+" } from "+JSON.stringify(path)+";");
@@ -167,4 +168,22 @@ export function payloadMatches(tokens:Row,index:()=>RecordIndex){
   if(!tokens.includes("impl")||!tokens.includes("use")||!tokens.some((t,i)=>t==="match"&&tokens[i+1]==="self"))return;
   const m=parse(tokens);
   if(m)return translate(m,index());
+}
+
+// Reuse the constructor table selected by an exhaustive method, including
+// its payload receiver slots. Resolve the method's own use and all variant
+// imports in its original scope even when the constructor user comes first.
+export function constructorTable(ctx:RecordIndex,type:RecordBinding){
+  const candidates=[];
+  for(const scope of type.owner.implementations(type.name)){
+    if(!scope.local||scope===type.owner)continue;
+    const plan=parse(scope.source().tokens);
+    if(plan&&sameBinding(scope.find(plan.u.path),type))candidates.push({scope,plan});
+  }
+  if(candidates.length!==1)throw SyntaxError("missing or ambiguous enum constructor owner "+type.name);
+  const {scope,plan}=candidates[0];
+  let spec:string|undefined;
+  translate(plan,{...ctx,scope},module=>{spec=module;});
+  if(!spec)throw SyntaxError("unsupported constructor table "+type.name);
+  return spec;
 }

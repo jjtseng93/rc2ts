@@ -2,3 +2,4 @@
 export type { DefaultBodyStability } from "type:rustc_attr_ir::stability::DefaultBodyStability";
 export type { PartialConstStability } from "type:rustc_attr_ir::stability::PartialConstStability";
 export type { Stability } from "type:rustc_attr_ir::stability::Stability";
+export type { StableSince } from "type:rustc_attr_ir::stability::StableSince";

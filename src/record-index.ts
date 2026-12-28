@@ -15,6 +15,7 @@ export type RecordBinding={
 };
 export type RecordScope={
   id:string;file:string;local:boolean;registry?:string;packageTokens?:()=>Row;
+  buildInput?:(dependency:string)=>{script:Row;provider:RecordScope}|undefined;
   directory:()=>boolean;
   parent?:()=>RecordScope|undefined;
   child:(name:string)=>RecordScope|undefined;

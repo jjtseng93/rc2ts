@@ -55,3 +55,16 @@ export class ByteInputs<T>{
   iter(){return this;}
   map(fn:(item:T)=>number|null){return new ByteMap(this.items,fn);}
 }
+
+// Lexicographic UTF-8 order equals scalar-value order. JavaScript's
+// default sort compares UTF-16 code units instead, which puts astral
+// characters before scalars in U+E000..U+FFFF.
+export function cmp_str(a:string,b:string){
+  let i=0;
+  while(i<a.length&&i<b.length){
+    const x=a.codePointAt(i)!,y=b.codePointAt(i)!;
+    if(x!==y)return x<y?-1:1;
+    i+=x>0xffff?2:1;
+  }
+  return a.length===b.length?0:a.length<b.length?-1:1;
+}

@@ -1,5 +1,7 @@
 export {primary_span} from "./host-diagnostics";
 import {text} from "./host-text";
+export {Instant,Lock} from "./host-clock";
+export {JITBuilder} from "./host-jit";
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";
 export {env,HostPath,OsString,expect,extend} from "./host-exec";

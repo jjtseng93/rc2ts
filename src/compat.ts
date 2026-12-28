@@ -1,6 +1,6 @@
 export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
-export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,$freeze} from "./lint-runtime";
+export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_data_attr,$freeze} from "./lint-runtime";
 import {Option,None,type $Result} from "./std-checked";
 import {Components,writeNumbers} from "./host-components";
 import {formatText} from "./host-token-stream";
@@ -94,6 +94,7 @@ export class FxHashSet<T extends string|number=string> {
   readonly #keys=new Set<T>();
   static default<T extends string|number=string>(){return new FxHashSet<T>();}
   contains(key:T){return this.#keys.has(key);}
+  remove(key:T){return this.#keys.delete(key);}
   insert(key:T){
     const size=this.#keys.size;
     this.#keys.add(key);
@@ -505,7 +506,7 @@ export class FromFn<T> {
 
 import {Zipped} from "./zip";
 import {from_utf8} from "./std-utf8";
-export {Utf8Error,as_u8,ByteInputs} from "./std-utf8";
+export {Utf8Error,as_u8,ByteInputs,cmp_str} from "./std-utf8";
 export const std = {
   process: {abort():never { return process.abort(); }},
   str: {from_utf8},

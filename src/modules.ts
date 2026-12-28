@@ -3271,6 +3271,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const view:RecordScope={
       id:rustPath(scope),file:scope.file,registry:packageRoots.get(scope.crate.sourceRoot),
+      // Build dependencies have their own extern prelude, independent of
+      // normal source imports. Keep the selected Cargo.lock workspace.
+      buildInput(dependency){
+        if(outDirs.has(packageRoots.get(scope.crate.sourceRoot)??scope.crate.name))return;
+        const build=generators.get(scope.crate),path=build?.deps.get(dependency);
+        const provider=path&&owners.get(path);
+        if(!build||!provider||!packageRoots.has(provider.sourceRoot))return;
+        return {script:configure(rustTokens(readFileSync(build.file,"utf8")),scope.crate.cfg,true),
+          provider:recordScope(rootScope(provider))};
+      },
       packageTokens:packageRoots.has(scope.crate.sourceRoot)&&!scope.inline.length&&!scope.crate.fragments
         ?()=>configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg):undefined,
       local:scope.crate.sourceRoot===root&&!scope.inline.length&&!scope.crate.fragments,

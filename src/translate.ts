@@ -1,3 +1,5 @@
+import {clockRecords} from "./clock-records";
+import {jitBuiltins} from "./jit-builtins";
 import {nestedEnumDisplay} from "./nested-enum-display";
 import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
@@ -56,6 +58,15 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.recordIndex&&tokens.includes("Instant")&&tokens.includes("Lock")&&tokens.includes("FxHashSet")&&tokens.includes("Drop")){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)return clockRecords(ready.tokens,resolveUse.recordIndex());
+  }
+  if(resolveUse?.recordIndex&&resolveUse.cfg?.has("target_pointer_width=64")&&tokens.includes("macro_rules")&&
+     tokens.includes("extern")&&tokens.includes("symbol")&&tokens.includes("stringify")){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);
+    if(!ready.inactive)return jitBuiltins(ready.tokens,resolveUse.cfg,resolveUse.recordIndex());
+  }
   if(resolveUse?.recordIndex&&tokens.includes("Display")&&tokens.includes("enum")&&tokens.includes("match")&&tokens.includes("fmt")){
     const ready=configuredItems(tokens,resolveUse.cfg??hostCfg());
     if(!ready.inactive){

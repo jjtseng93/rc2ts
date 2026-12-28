@@ -13,6 +13,8 @@ export type Vec<T> = T[];
 export {Pairs,type Metric} from "./collection-pairs";
 export {MetricFamily} from "./collection-metric";
 
+export {iter,CopySlice} from "./collection-chain";
+
 // Vec, ThinVec and the optional buffer use separate retain loops.
 // A single generic loop mixes all three element types in Bun AOT,
 // including when the callback is wrapped in a local closure.
@@ -23,6 +25,11 @@ export class OwnedVec<T>{
   static new<T>(){return new OwnedVec<T>();}
   push(value:T){this.items.push(value);}
   iter():readonly T[]{return this.items;}
+  // The translator uses this operation only for immutable Copy values.
+  extend_from_slice(other:OwnedVec<T>){
+    if(other===this)throw TypeError("cannot extend from the same vector");
+    for(const item of other.items)this.items.push(item);
+  }
   retain(test:(item:T)=>boolean){
     const data=this.items;
     let read=0,write=0;

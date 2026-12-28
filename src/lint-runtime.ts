@@ -48,3 +48,16 @@ export class MutableOption<T extends {}>{
     return current;
   }
 }
+
+// Projection for patterns that only accept enum variants carrying data.
+// Unit attributes have numeric discriminants and cannot match these arms.
+export function find_data_attr<C,A extends {readonly tag:number}>(tcx:C,
+  id:{get_attrs(cx:C):readonly ({readonly tag:0;readonly v0:number|A}|{readonly tag:1|2})[]},
+  accept:(attribute:A)=>boolean){
+  for(const attr of id.get_attrs(tcx)){
+    if(attr.tag!==0)continue;
+    const value=attr.v0;
+    if(typeof value!=="number"&&accept(value))return true;
+  }
+  return false;
+}
