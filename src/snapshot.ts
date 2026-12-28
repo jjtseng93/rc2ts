@@ -119,3 +119,6 @@ export function info(pattern:string){
   if(target)return (...args:unknown[])=>{target.push({pattern,args});};
 }
 export {row,Loaded,unit,type Unit,storage,clone,PredicateObligations,withFrom} from "./snapshot-payload";
+export {matches,_,ty,payload} from "./solver-match";
+export {instrument_ret} from "./host-spans";
+export {ThinVec} from "./collections";

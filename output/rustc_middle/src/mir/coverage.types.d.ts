@@ -4,7 +4,7 @@ declare const $rustType: unique symbol;
 export type BasicCoverageBlock = number & { private_use_as_methods_instead: "rustc_middle/mir/coverage/BasicCoverageBlock" };
 export type CounterId = number & { private_use_as_methods_instead: "rustc_middle/mir/coverage/CounterId" };
 export type CoverageCodegenInfo = { readonly [$rustType]: readonly ["rustc_middle::mir::coverage::CoverageCodegenInfo"]; readonly num_counters: number; };
-export type CoverageKind = { readonly [$rustType]: readonly ["rustc_middle::mir::coverage::CoverageKind"] };
+export type CoverageKind = import("./coverage").CoverageKind;
 export type CoverageMirInfo = { readonly [$rustType]: readonly ["rustc_middle::mir::coverage::CoverageMirInfo"] };
 export type CovTerm = { readonly [$rustType]: readonly ["rustc_middle::mir::coverage::CovTerm"] };
 export type Expression = { readonly [$rustType]: readonly ["rustc_middle::mir::coverage::Expression"] };

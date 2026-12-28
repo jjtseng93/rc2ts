@@ -1166,6 +1166,9 @@
       "rustc_codegen_ssa/diagnostics/@command": [
         "./rustc_codegen_ssa/src/diagnostics.command.ts"
       ],
+      "rustc_const_eval::const_eval::provide": [
+        "./rustc_const_eval/src/const_eval/fn_queries.ts"
+      ],
       "rustc_const_eval::util::most_packed_projection": [
         "./rustc_const_eval/src/util/alignment.ts"
       ],
@@ -1177,6 +1180,9 @@
       ],
       "rustc_const_eval::util::sub_types": [
         "./rustc_const_eval/src/util/compare_types.ts"
+      ],
+      "rustc_const_eval/const_eval/fn_queries/@imports": [
+        "./rustc_const_eval/src/const_eval/fn_queries.imports.ts"
       ],
       "rustc_const_eval/util/alignment": [
         "./rustc_const_eval/src/util/alignment.ts"
@@ -2525,8 +2531,38 @@
       "rustc_middle::middle::resolve::MainDefinition": [
         "./rustc_middle/src/middle/resolve.types.d.ts"
       ],
+      "rustc_middle::mir::coverage": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::CoverageCodegenInfo": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
       "rustc_middle::mir::coverage::CoverageKind": [
-        "./rustc_middle/src/mir/coverage.types.d.ts"
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::CoverageMirInfo": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::CovTerm": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::Expression": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::Mapping": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::MappingKind": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::NodeFlowData": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::Op": [
+        "./rustc_middle/src/mir/coverage.ts"
+      ],
+      "rustc_middle::mir::coverage::PointKind": [
+        "./rustc_middle/src/mir/coverage.ts"
       ],
       "rustc_middle::mir::graphviz": [
         "./rustc_middle/src/mir/graphviz.ts"
@@ -2719,6 +2755,12 @@
       ],
       "rustc_middle/mir/coverage": [
         "./@deps/compiler/rustc_middle/mir/coverage.exports.d.ts"
+      ],
+      "rustc_middle/mir/coverage/@api": [
+        "./rustc_middle/src/mir/coverage.api.ts"
+      ],
+      "rustc_middle/mir/coverage/@rustc_index": [
+        "./rustc_middle/src/mir/coverage.rustc_index.ts"
       ],
       "rustc_middle/mir/mut": [
         "./rustc_middle/src/mir/mod.mut.ts"
@@ -2920,6 +2962,9 @@
       ],
       "rustc_next_trait_solver::delegate::SolverDelegate": [
         "./rustc_next_trait_solver/src/delegate.ts"
+      ],
+      "rustc_next_trait_solver/solve/eval_ctxt/@rerun": [
+        "./rustc_next_trait_solver/src/solve/eval_ctxt/mod.rerun.ts"
       ],
       "rustc_parse_format": [
         "./rustc_parse_format/src/lib.ts"
@@ -3620,6 +3665,9 @@
       "rustc_type_ir/generic_arg/@imports": [
         "./rustc_type_ir/src/generic_arg.imports.ts"
       ],
+      "rustc_type_ir/inherent/@kind": [
+        "./rustc_type_ir/src/inherent.kind.ts"
+      ],
       "rustc_type_ir/ir_print/@types": [
         "./rustc_type_ir/src/ir_print.types.ts"
       ],
@@ -3661,6 +3709,9 @@
       ],
       "rustc_type_ir/solve/@NoSolution": [
         "./rustc_type_ir/src/solve/mod.NoSolution.ts"
+      ],
+      "rustc_type_ir/solve/@stalled": [
+        "./rustc_type_ir/src/solve/mod.stalled.ts"
       ],
       "rustc_type_ir/sty/@placeholder": [
         "./rustc_type_ir/src/sty/mod.placeholder.ts"
@@ -4625,6 +4676,9 @@
       "type:rustc_next_trait_solver::solve::eval_ctxt::EvalCtxt::@input": [
         "./rustc_next_trait_solver/src/solve/eval_ctxt/mod.EvalCtxt.input.d.ts"
       ],
+      "type:rustc_next_trait_solver::solve::eval_ctxt::fast_path::@inputs": [
+        "./rustc_next_trait_solver/src/solve/eval_ctxt/@fast_path.d.ts"
+      ],
       "type:rustc_next_trait_solver::solve::project_goals::@inputs": [
         "./rustc_next_trait_solver/src/solve/project_goals/@mod.d.ts"
       ],
@@ -4795,6 +4849,9 @@
       ],
       "type:rustc_type_ir::generic_visit::@inputs": [
         "./rustc_type_ir/src/@generic_visit.d.ts"
+      ],
+      "type:rustc_type_ir::inherent::@inputs": [
+        "./rustc_type_ir/src/@inherent.d.ts"
       ],
       "type:rustc_type_ir::interner::Interner::@input": [
         "./rustc_type_ir/src/interner.Interner.input.d.ts"
@@ -5091,6 +5148,7 @@
       "rustc_codegen_ssa::traits::TypeCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::TypeMembershipCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::WriteBackendMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_const_eval::const_eval::provide": "./rustc_const_eval/src/const_eval/mod.ts",
       "rustc_const_eval::util::most_packed_projection": "./rustc_const_eval/src/util/mod.ts",
       "rustc_const_eval::util::place_unalignment": "./rustc_const_eval/src/util/mod.ts",
       "rustc_const_eval::util::relate_types": "./rustc_const_eval/src/util/mod.ts",
@@ -6344,7 +6402,6 @@
       ],
       "./rustc_codegen_gcc/src/coverageinfo.ts": [
         "rustc_codegen_gcc::builder::Builder",
-        "rustc_middle::mir::coverage::CoverageKind",
         "rustc_middle::ty::Instance"
       ],
       "./rustc_codegen_ssa/src/mir/coverageinfo.ts": [
@@ -6387,7 +6444,6 @@
         "type:rustc_middle::mir::interpret::pointer::CtfeProvenance"
       ],
       "./rustc_codegen_ssa/src/traits/coverageinfo.ts": [
-        "rustc_middle::mir::coverage::CoverageKind",
         "rustc_middle::ty::Instance"
       ],
       "./rustc_codegen_ssa/src/traits/debuginfo.ts": [
@@ -7290,6 +7346,10 @@
       "./rustc_next_trait_solver/src/delegate.ts": [
         "type:rustc_next_trait_solver::delegate::@inputs",
         "type:rustc_type_ir::canonical::@inputs"
+      ],
+      "./rustc_next_trait_solver/src/solve/eval_ctxt/fast_path.ts": [
+        "type:rustc_next_trait_solver::solve::eval_ctxt::fast_path::@inputs",
+        "type:rustc_type_ir::inherent::@inputs"
       ],
       "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts": [
         "type:rustc_next_trait_solver::delegate::SolverDelegate::@input",
@@ -21084,6 +21144,9 @@
       "./rustc_codegen_ssa/src/back/rpath.ts": [
         "rustc_fs_util/@try_canonicalize"
       ],
+      "./rustc_const_eval/src/const_eval/fn_queries.ts": [
+        "rustc_const_eval/const_eval/fn_queries/@imports"
+      ],
       "./rustc_const_eval/src/util/compare_types.ts": [
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_infer/traits/@Obligation",
@@ -21430,6 +21493,10 @@
       "./rustc_middle/src/middle/resolve_bound_vars.ts": [
         "rustc_middle/middle/resolve_bound_vars/@api"
       ],
+      "./rustc_middle/src/mir/coverage.ts": [
+        "rustc_middle/mir/coverage/@api",
+        "rustc_middle/mir/coverage/@rustc_index"
+      ],
       "./rustc_middle/src/mir/graphviz.ts": [
         "@/rustc_graphviz/escape_html"
       ],
@@ -21627,6 +21694,12 @@
       "./rustc_next_trait_solver/src/delegate.ts": [
         "rustc_data_structures/sso/map/@SsoHashMap",
         "rustc_type_ir/canonical/@state"
+      ],
+      "./rustc_next_trait_solver/src/solve/eval_ctxt/fast_path.ts": [
+        "rustc_next_trait_solver/solve/eval_ctxt/@rerun",
+        "rustc_type_ir/inherent/@kind",
+        "rustc_type_ir/solve/@certainty",
+        "rustc_type_ir/solve/@stalled"
       ],
       "./rustc_next_trait_solver/src/solve/project_goals/free_alias.ts": [
         "rustc_type_ir/unnormalized/@constructors"
@@ -24170,6 +24243,7 @@
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
+      "./rustc_const_eval/src/const_eval/fn_queries.ts",
       "./rustc_const_eval/src/util/compare_types.ts",
       "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_data_structures/src/small_c_str/tests.ts",
@@ -24247,6 +24321,7 @@
       "./rustc_middle/src/middle/debugger_visualizer.ts",
       "./rustc_middle/src/middle/deduced_param_attrs.ts",
       "./rustc_middle/src/middle/lang_items.ts",
+      "./rustc_middle/src/mir/coverage.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",
       "./rustc_middle/src/query/arena_cached.ts",
       "./rustc_middle/src/query/system.ts",
@@ -24806,7 +24881,8 @@
       "./rustc_infer/src/infer/snapshot/fudge.ts",
       "./rustc_infer/src/infer/snapshot/mod.ts",
       "./rustc_infer/src/infer/snapshot/undo_log.ts",
-      "./rustc_infer/src/traits/project.ts"
+      "./rustc_infer/src/traits/project.ts",
+      "./rustc_next_trait_solver/src/solve/eval_ctxt/fast_path.ts"
     ],
     "deriveBuilderUsers": [
       "./rustc_builtin_macros/src/deriving/const_param_ty.ts",
@@ -24883,6 +24959,7 @@
       "./rustc_codegen_ssa/src/back/linker/tests.ts",
       "./rustc_codegen_ssa/src/back/rpath.ts",
       "./rustc_codegen_ssa/src/back/rpath/tests.ts",
+      "./rustc_const_eval/src/const_eval/fn_queries.ts",
       "./rustc_const_eval/src/util/alignment.ts",
       "./rustc_const_eval/src/util/compare_types.ts",
       "./rustc_data_structures/src/fingerprint.ts",
@@ -25041,6 +25118,7 @@
       "./rustc_borrowck/src/used_muts.ts",
       "./rustc_codegen_cranelift/src/analyze.ts",
       "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.ts",
+      "./rustc_const_eval/src/const_eval/fn_queries.ts",
       "./rustc_data_structures/src/graph/dominators/mod.ts",
       "./rustc_data_structures/src/graph/dominators/tests.ts",
       "./rustc_data_structures/src/graph/iterate/mod.ts",
@@ -25075,6 +25153,7 @@
       "./rustc_middle/src/dep_graph/edges.ts",
       "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/middle/dead_code.ts",
+      "./rustc_middle/src/mir/coverage.ts",
       "./rustc_middle/src/mir/generic_graph.ts",
       "./rustc_middle/src/mir/graphviz.ts",
       "./rustc_middle/src/traits/structural_impls.ts",

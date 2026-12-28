@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 889／2,277 檔通過，其中 888 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 892／2,277 檔通過，其中 891 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 889 份（39.04%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 839 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 41 份、`rustc_codegen_gcc` 37 份、`rustc_middle` 32 份、`rustc_lint` 31 份、`rustc_data_structures` 26 份、`rustc_codegen_cranelift` 22 份、`rustc_type_ir` 17 份、`rustc_builtin_macros` 15 份、`rustc_borrowck` 15 份、`rustc_mir_transform` 13 份、`rustc_infer` 12 份、`rustc_macros` 10 份、`rustc_hir_analysis` 10 份、`rustc_codegen_llvm` 9 份、`rustc_mir_dataflow` 8 份、`rustc_session` 8 份、`rustc_passes` 7 份、`rustc_span` 6 份、`rustc_ast` 5 份、`rustc_next_trait_solver` 5 份、`rustc_codegen_ssa` 5 份、`rustc_trait_selection` 4 份、`rustc_feature` 4 份、`rustc_structures` 4 份、`rustc_attr_ir` 4 份、`rustc_pattern_analysis` 3 份、`rustc_serialize` 3 份、`rustc_hir_typeck` 3 份、`rustc_driver_impl` 3 份、`rustc_abi` 3 份、`rustc_hir` 3 份、`rustc_errors` 3 份、`rustc_const_eval` 2 份、`rustc_ast_ir` 2 份、`rustc_ty_utils` 2 份、`rustc_lexer` 2 份、`rustc_metadata` 2 份、`rustc_parse_format` 2 份、`rustc_public` 2 份、`rustc_mir_build` 2 份、`rustc_parse` 2 份、`rustc_sanitizers` 1 份、`rustc_index` 1 份、`rustc_expand` 1 份、`rustc_thread_pool` 1 份、`rustc_ty_walk` 1 份、`rustc_driver` 1 份、`rustc_resolve` 1 份、`rustc_llvm` 1 份、`rustc_error_codes` 1 份、`rustc_hashes` 1 份、`rustc_lint_defs` 1 份、`rustc_ast_lowering` 1 份、`rustc_public_bridge` 1 份、`rustc` 1 份、`rustc_ast_passes` 1 份、`rustc_windows_rc` 1 份、`rustc_traits` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 892 份（39.17%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 842 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 41 份、`rustc_codegen_gcc` 37 份、`rustc_middle` 33 份、`rustc_lint` 31 份、`rustc_data_structures` 26 份、`rustc_codegen_cranelift` 22 份、`rustc_type_ir` 17 份、`rustc_borrowck` 15 份、`rustc_builtin_macros` 15 份、`rustc_mir_transform` 13 份、`rustc_infer` 12 份、`rustc_hir_analysis` 10 份、`rustc_macros` 10 份、`rustc_codegen_llvm` 9 份、`rustc_session` 8 份、`rustc_mir_dataflow` 8 份、`rustc_passes` 7 份、`rustc_span` 6 份、`rustc_next_trait_solver` 6 份、`rustc_codegen_ssa` 5 份、`rustc_ast` 5 份、`rustc_attr_ir` 4 份、`rustc_structures` 4 份、`rustc_trait_selection` 4 份、`rustc_feature` 4 份、`rustc_serialize` 3 份、`rustc_pattern_analysis` 3 份、`rustc_driver_impl` 3 份、`rustc_const_eval` 3 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_hir_typeck` 3 份、`rustc_hir` 3 份、`rustc_parse_format` 2 份、`rustc_metadata` 2 份、`rustc_parse` 2 份、`rustc_ast_ir` 2 份、`rustc_mir_build` 2 份、`rustc_public` 2 份、`rustc_ty_utils` 2 份、`rustc_lexer` 2 份、`rustc_hashes` 1 份、`rustc_resolve` 1 份、`rustc_ast_lowering` 1 份、`rustc_traits` 1 份、`rustc_incremental` 1 份、`rustc_expand` 1 份、`rustc_ty_walk` 1 份、`rustc_index` 1 份、`rustc_error_codes` 1 份、`rustc_driver` 1 份、`rustc_sanitizers` 1 份、`rustc_public_bridge` 1 份、`rustc_llvm` 1 份、`rustc` 1 份、`rustc_interface` 1 份、`rustc_thread_pool` 1 份、`rustc_ast_passes` 1 份、`rustc_windows_rc` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4775,6 +4775,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 內建 derive、字組記錄、不透明型別與屬性索引 | 7 | 884 |
 | 雙字指紋、上游指紋測試與跨 crate 宣告檢查 | 3 | 887 |
 | 投影快取和入口查詢 | 2 | 889 |
+| MIR 覆蓋率、常數函式與求解器快速路徑 | 3 | 892 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -7213,3 +7214,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [traits/project.rs](compiler/rustc_infer/src/traits/project.rs) 60.12%。快照鍵包含索引值及 intern 後的參數與環境串列。插入時複製並凍結鍵，保留參數及 caller_bounds 的物件身分。共用 undo log 只接受可驗證的鍵，沒有擴大任意物件的複製範圍。測試交錯操作投影、區域和不透明型別快照。Term 與 PredicateObligation 仍由外部上下文提供。
 - [entry.rs](compiler/rustc_passes/src/entry.rs) 62.96%。透過查詢提供者呼叫已翻譯的 AST 入口分類、CrateType、sigpipe 與 NoMainErr 診斷。OnBrokenPipe 只對應目標規格中的局部列舉。涵蓋函式庫、no_main、四種訊號設定、重複入口、外部入口、空檔與非函式入口。完整 HIR 與名稱解析仍由 TyCtxt 的介面提供，CLI 尚未切換到這個提供者。
+
+### 覆蓋率索引、常數函式與求解器快速路徑
+
+- [mir/coverage.rs](compiler/rustc_middle/src/mir/coverage.rs) 60.50%。從三個 newtype_index! 取得索引與起點，保留攜帶資料的變體及其方法。最初把變體的方法表誤認為另一種列舉，產生不存在的 CoverageKindValue，連帶倒退 18 份。現在按值和型別分開解析，既有的型別引入仍指向實際 CoverageKind。兩種設定均已恢復全部舊檔。
+- [const_eval/fn_queries.rs](compiler/rustc_const_eval/src/const_eval/fn_queries.rs) 60.29%。辨識六種 HIR 節點、trait 屬性、閉包錯誤與 debug_assertions，只有需要時才求值診斷內容。
+- [eval_ctxt/fast_path.rs](compiler/rustc_next_trait_solver/src/solve/eval_ctxt/fast_path.rs) 63.10%。從上游抽取重跑判斷、型別種類與停滯原因，逐一核對變體所屬型別、名稱和參數個數。數字與物件共用迭代器及分開 push 各留下 1 個 AOT cause，以閉包分流仍有 8 個。採用既有有序 Vec<number> 表示數字索引，記錄保留 ThinVec，兩處呼叫仍是 iter()，混合呼叫端降至 0。這項表示方式只涵蓋已測試的集合操作。

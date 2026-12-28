@@ -3702,6 +3702,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return false;
   }
+  // Even with a same-named method dictionary, a tagged union is its
+  // own type. No synthetic FooValue exists in such modules.
+  function variantAlias(ts:string|undefined,def:SymbolDef){
+    return ts!==undefined&&def.kind==="enum"&&!def.unitOnly&&!def.parameters?.length&&!def.lifetimes&&
+      recordHeader(ts,"export type "+def.name+" = Variant<{");
+  }
   // An exported data union is already the value type. The Rust tuple
   // syntax alone does not imply a TS constructor exists at runtime.
   function dataAlias(ts:string|undefined,def:SymbolDef){
@@ -4214,8 +4220,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (item.variant || (item.route && !nestedRoute) || (!restricted && (def.vis!=="pub" || !accessible)) ||
           via.crate.sourceRoot!==root || provider.crate.sourceRoot!==root || provider.inline.length ||
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) ||
-          tsName(item.name)!==item.name || load(via.file)!==undefined) return;
-      const existing=load(provider.file);
+          tsName(item.name)!==item.name) return;
+      // Retain the same type-only routes used before the implementation
+      // was translated. The generated index type uses precisely the same
+      // numeric brand. Tagged unions link to the implementation at write.
+      const viaCode=load(via.file);
+      const complete=provider===via&&viaCode!==undefined&&(
+        variantAlias(viaCode,def)||def.kind==="struct"&&def.expansion&&indexType(def.name,def.expansion)&&
+          viaCode.split("\n").some(line=>line.startsWith("export { ")&&line.endsWith(" }")&&
+            line.slice(9,-2).split(", ").includes(def.name)));
+      if(!complete&&viaCode!==undefined)return;
+      const existing=complete ? undefined : load(provider.file);
       if (dataAlias(existing,def)){
         const source=rustPath(provider,def.name);
         const spec=(route==="public" ? "" : route+"/")+rustPath(via).replaceAll("::","/");
@@ -5621,7 +5636,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             aliases && managed && via!==scope && !def.owner.inline.length &&
             def.owner.crate.sourceRoot===root && def.vis==="pub" && !def.inferred &&
             !def.generated && (!def.foreign || def.foreignType) && !def.external && !directives.valueUses?.has(u.local) &&
-            ["struct","enum","type"].includes(def.kind) && (def.expansion || load(via.file)===undefined)) {
+            ["struct","enum","type"].includes(def.kind) && (def.expansion || load(via.file)===undefined ||
+              def.owner===via&&variantAlias(load(via.file),def))) {
           const generic=defaultedType(def,directives.traitTypes?.has(u.local) && !item.route &&
             item.name===def.name && item.vis==="pub" ? rustPath(via,item.name) : undefined);
           if (generic) {
@@ -8494,7 +8510,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       if ((item?.def.layout==="tuple" || signature && item?.def.layout==="payload") &&
           !item.variant && item.def.owner.file!==scope.file && !item.def.expandedEnum &&
-          dataAlias(load(item.def.owner.file),item.def)) return;
+          (dataAlias(load(item.def.owner.file),item.def)||variantAlias(load(item.def.owner.file),item.def))) return;
       return item?.variant ? undefined : item?.def.enumMethods?"methods":item?.def.layout;
     };
     if (aliases && managed) resolveItems.enumPattern=(path,uses)=>{
@@ -10351,6 +10367,38 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const deriveUsers=await derivePaths.write(paths,outputs,disk,previousDerives);
     const typeUsers=await typePaths.write(paths,outputs,disk,previousTypes,implementations);
+    // A concrete tagged union supersedes a pure nominal marker at the
+    // same Rust enum. Keep the declaration paths for selective rebuilds
+    // and direct .input imports. A requested field or lifetime projection
+    // is a different contract and must remain untouched.
+    const variantsByFile=new Map<string,string>();
+    for(const spec of new Set(Object.values(typeUsers??{}).flat())){
+      if(!spec.startsWith("type:"))continue;
+      const id=spec.slice(5).replace(/::@input$/,""),name=id.slice(id.lastIndexOf("::")+2);
+      const provider=paths.get(id),decl=paths.get(spec);
+      if(!provider||provider.endsWith(".d.ts")||!decl||!/^\w+$/.test(name))continue;
+      if(decl!==provider.replace(/\.ts$/,".types.d.ts")&&decl!==provider.replace(/\.ts$/,"."+name+".input.d.ts"))continue;
+      const path=resolve(root,provider.replace(/\.ts$/,".rs"));
+      if(!owner(path)||!existsSync(path))continue;
+      const def=locate(path).names.get(name);
+      if(def?.kind!=="enum"||def.vis!=="pub"||rustPath(def.owner,name)!==id)continue;
+      const dest=resolve(out,decl),generated="// Generated by rc2ts.\n";
+      if(!existsSync(dest))continue;
+      let ts=outputs.get(path);
+      if(ts===undefined){
+        if(!incremental||!existsSync(resolve(out,provider)))continue;
+        ts=readFileSync(resolve(out,provider),"utf8");
+        if(!ts.startsWith(generated))continue;
+      }
+      const body=variantsByFile.get(dest)??readFileSync(dest,"utf8");
+      if(!body.startsWith(generated))continue;
+      const line="export type "+name+' = { readonly [$rustType]: readonly ["'+id+'"] };';
+      const alias="export type "+name+' = import("'+modulePath(dest,resolve(out,provider))+'").'+name+";";
+      const concrete=ts.split("\n").includes("export type "+name+" = Variant<{");
+      const [from,to]=concrete?[line,alias]:[alias,line];
+      if(body.includes("\n"+from+"\n"))variantsByFile.set(dest,body.replace("\n"+from+"\n","\n"+to+"\n"));
+    }
+    for(const [dest,text] of variantsByFile)await Bun.write(dest,text);
     // Namespace reexports use type: keys. Once the defining module exports
     // the actual alias, both routes must describe the same type, including
     // when the consumer and provider were translated in separate passes.

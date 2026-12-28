@@ -39,7 +39,11 @@ export function sequenceDerives(s:RecordScope,attrs:Row[],used:Set<string>){
         need(m.name===key&&m.owner.id==="rustc_macros","derive origin "+key);
         signature(m.owner,"decl_derive!("+syntax+")");
         used.add(key);
-      }else need(["Clone","Copy","Debug","PartialEq","Eq","Hash","Ord","PartialOrd"].includes(key)&&s.prelude(key),"unknown sequence derive "+key);
+      }else{
+        const debug=key==="Debug"&&s.find([key])?.external==="core::fmt::Debug"&&s.macro([key])?.owner.id==="core::fmt::macros";
+        need(["Clone","Copy","Debug","PartialEq","Eq","Hash","Ord","PartialOrd"].includes(key)&&
+          (s.prelude(key)||debug),"unknown sequence derive "+key);
+      }
     }
   }
 }

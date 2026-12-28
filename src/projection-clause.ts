@@ -10,7 +10,7 @@ import type {RecordIndex,RecordScope} from "./record-index";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
-function ambiguous(ctx:RecordIndex,s:RecordScope){
+export function ambiguous(ctx:RecordIndex,s:RecordScope){
   const info="pub struct MaybeInfo{pub cause:MaybeCause,pub opaque_types_jank:OpaqueTypesJank,pub stalled_on_coroutines:StalledOnCoroutines,}";
   const initial=`impl MaybeInfo{pub const AMBIGUOUS:MaybeInfo=MaybeInfo{
     cause:MaybeCause::Ambiguity,opaque_types_jank:OpaqueTypesJank::AllGood,stalled_on_coroutines:StalledOnCoroutines::No,

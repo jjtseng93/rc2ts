@@ -318,3 +318,12 @@ export {ValueDef,Opcode,Imm64,InstructionData,type FunctionBuilder,type Value} f
 export {ArgSlice,os} from "./os-slice";
 export {range} from "./mapped-range";
 export {IdIndexMap,JoinMap,Pair,CopiedRows} from "./collection-id-index";
+
+// The caller checks this pair's format string and evaluates both arguments
+// before formatting either. Replacement text must never be scanned again.
+type DebugInput={debug(pretty:boolean):string};
+export function format_debug_pair(pattern:string,first:DebugInput,second:DebugInput){
+  let n=0;
+  return pattern.replace(/\{[^{}:]*:(#?)\?\}/g,(_match,pretty:string)=>
+    n++===0?first.debug(pretty==="#"):second.debug(pretty==="#"));
+}
