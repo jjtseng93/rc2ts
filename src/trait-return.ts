@@ -13,6 +13,15 @@ import {groupEnd} from "./rust";
 import {bind,methodStatements,scope,type Context} from "./trait-control";
 import {borrowedMatch} from "./trait-match";
 
+export function integerTags(ctx:import("./record-index").RecordIndex,ast:import("./record-index").RecordScope,
+                            literal:string,variant:string,integer:string,get:string){
+  const alias=typeName(literal),suffix=typeName(integer),tag=alias+"."+typeName(variant);
+  const text=[variantTags(ast,alias),variantTags(ast,suffix),
+    "export type Input = { readonly tag: "+tag+"; readonly int: { "+get+"(): bigint }; readonly suffix: "+suffix+" }",
+    "    | { readonly tag: Exclude<"+alias+", "+tag+">; readonly int: null; readonly suffix: null };",""].join("\n");
+  return ctx.provide(ast,alias+"-"+suffix,text);
+}
+
 function checkedInteger(ctx:Context,body:Row,out:Row,finish:(expr:Row,body:Row)=>void){
   const open=body.indexOf("{"),and=outside(body.slice(0,open),"&&");
   if(and===open)return;
@@ -54,11 +63,7 @@ function checkedInteger(ctx:Context,body:Row,out:Row,finish:(expr:Row,body:Row)=
     return row.some((word,i)=>word==="pub"&&row.slice(i,i+9).join(" ")==="pub fn "+test.get+" ( self ) -> u128 {");
   }),"unknown integer accessor");
   const names=[capture,unit],tags=[pattern.enum,pattern.suffix];
-  const alias=typeName(capture.name),suffix=typeName(unit.name),tag=alias+"."+typeName(capture.variant);
-  const text=[...names.map(n=>variantTags(ast,n.name)),
-    "export type Input = { readonly tag: "+tag+"; readonly int: { "+test.get+"(): bigint }; readonly suffix: "+suffix+" }",
-    "    | { readonly tag: Exclude<"+alias+", "+tag+">; readonly int: null; readonly suffix: null };",""].join("\n");
-  const spec=v.ctx.provide(ast,alias+"-"+suffix,text);
+  const spec=integerTags(v.ctx,ast,capture.name,capture.variant,unit.name,test.get);
   for(const [i,name] of tags.entries()){
     const id=typeName(name),b=owner.find([name]);
     ensure(b&&b.name===names[i].name&&b.owner===ast&&!v.imports.has(id),"ambiguous literal enum");

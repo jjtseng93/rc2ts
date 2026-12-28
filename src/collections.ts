@@ -48,6 +48,16 @@ export class OwnedVec<T>{
 }
 
 export function thin_vec<T>(...values:T[]){return ThinVec.collect(values);}
+// A borrowed slice iterator can look ahead without consuming the next
+// element. Stop exactly at the first error, including in the loop tail.
+export class SliceIter<T extends {}>{
+  private at=0;
+  constructor(private readonly items:readonly T[]){}
+  peekable(){return this;}
+  peek():T|null{return this.items[this.at]??null;}
+  next():T|null{return this.at<this.items.length?this.items[this.at++]:null;}
+}
+
 export class ThinVec<T>{
   private readonly items:T[]=[];
   static new<T>(){return new ThinVec<T>();}
@@ -62,6 +72,7 @@ export class ThinVec<T>{
   }
   is_empty(){return this.items.length===0;}
   push(value:T){this.items.push(value);}
+  pop(){return this.items.pop();}
   clear(){this.items.length=0;}
   iter():readonly T[]{return this.items;}
   as_slice():readonly T[]{return this.items;}

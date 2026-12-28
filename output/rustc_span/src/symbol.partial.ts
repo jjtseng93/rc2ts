@@ -89,6 +89,7 @@ export const sym = {
     bool: "bool",
     char: "char",
     edition_panic: "edition_panic",
+    empty: "",
     f16: "f16",
     f32: "f32",
     f64: "f64",
@@ -153,6 +154,9 @@ class Symbol {
     public is_bool_lit(): bool {
         return this.text === kw.True || this.text === kw.False;
     }
+    public can_be_raw(): bool {
+        return this.text !== sym.empty && this.text !== kw.Underscore && !this.is_path_segment_keyword();
+    }
 }
 
 export class Ident {
@@ -179,6 +183,9 @@ export class Ident {
     }
     public is_path_segment_keyword(): bool {
         return this.sym.is_path_segment_keyword();
+    }
+    public is_raw_guess(): bool {
+        return this.sym.can_be_raw() && this.is_reserved();
     }
     static is_special(id: Ident) { return id.is_special(); }
     static is_used_keyword(id: Ident) { return id.is_used_keyword(); }

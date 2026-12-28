@@ -46,16 +46,16 @@ export enum TyKind {
 export interface Ty { readonly kind: TyKind }
 // Distinct success classes preserve the concrete value type through
 // the same Result ABI, including in a mixed family of parsed enums.
-class SuccessDM<T> {
+class SuccessM<T> {
     readonly ok = true;
     constructor(readonly value: T) {}
 }
-export function OkDM<T>(value: T): Result<T,void> { return new SuccessDM(value); }
-class SuccessDA<T> {
+export function OkM<T>(value: T): Result<T,void> { return new SuccessM(value); }
+class SuccessA<T> {
     readonly ok = true;
     constructor(readonly value: T) {}
 }
-export function OkDA<T>(value: T): Result<T,void> { return new SuccessDA(value); }
+export function OkA<T>(value: T): Result<T,void> { return new SuccessA(value); }
 export function Err() { return failure(undefined); }
 export function matches<T>(subject: T, ...choices: T[]) { return choices.includes(subject); }
 
@@ -118,5 +118,23 @@ export function match10<T,R>(value: T,
     if (value === key7) return then7();
     if (value === key8) return then8();
     if (value === key9) return then9();
+    return otherwise();
+}
+
+export function match6<T,R>(value: T,
+    key0: T, then0: () => R,
+    key1: T, then1: () => R,
+    key2: T, then2: () => R,
+    key3: T, then3: () => R,
+    key4: T, then4: () => R,
+    key5: T, then5: () => R,
+    otherwise: () => R,
+): R {
+    if (value === key0) return then0();
+    if (value === key1) return then1();
+    if (value === key2) return then2();
+    if (value === key3) return then3();
+    if (value === key4) return then4();
+    if (value === key5) return then5();
     return otherwise();
 }

@@ -1,7 +1,9 @@
 // Borrowed method families for constructing generic arguments. Follow
 // Self:: calls into their declaring impl, including the recursive fill.
 // Non-projected methods and enum variants cannot be requested by a caller.
-import {sameBinding} from "./input-shapes";
+import {InputContracts} from "./input-contracts";
+import {readField} from "./input-operations";
+import {recordVars,sameBinding} from "./input-shapes";
 import {signature} from "./lint-handler";
 import {MethodSyntax} from "./method-syntax";
 import {decl,members} from "./receiver-types";
@@ -156,16 +158,15 @@ function instance(b:RecordBinding,entry:string,spec:string){
   return {report,ts};
 }
 
-export function argumentBuilders(ctx:RecordIndex,query:RecordScope,generic:RecordBinding,inst:RecordBinding,
-  identity:string,constructor:string){
-  const g=generic.owner,i=inst.owner,t=g.find(["TyCtxt"]),defs=g.find(["ty","Generics"]),params=g.find(["ty","GenericParamDef"]);
-  const id=ctx.scope.find(["DefId"]),vec=g.find(["SmallVec"]);
-  need(g.id==="rustc_middle::ty::generic_args"&&i.id==="rustc_middle::ty::instance"&&
-    generic.name==="GenericArgs"&&inst.name==="Instance"&&generic.kind==="struct"&&inst.kind==="struct"&&
-    sameBinding(i.find(["GenericArgs"]),generic)&&id&&sameBinding(g.find(["DefId"]),id)&&sameBinding(i.find(["DefId"]),id)&&
+export function argumentBuilder(ctx:RecordIndex,query:RecordScope,generic:RecordBinding,identity:string){
+  const g=generic.owner,t=g.find(["TyCtxt"]),defs=g.find(["ty","Generics"]),params=g.find(["ty","GenericParamDef"]);
+  const id=g.find(["DefId"]),vec=g.find(["SmallVec"]);
+  need(g.id==="rustc_middle::ty::generic_args"&&
+    generic.name==="GenericArgs"&&generic.kind==="struct"&&
+    id?.owner.id==="rustc_span::def_id"&&
     sameBinding(query.find(["DefId"]),id)&&t&&sameBinding(ctx.scope.find(["TyCtxt"]),t)&&
     defs?.owner.id==="rustc_middle::ty::generics"&&params?.owner===defs.owner&&
-    sameBinding(query.find(["ty","Generics"]),defs)&&sameBinding(query.find(["ty","Instance"]),inst)&&
+    sameBinding(query.find(["ty","Generics"]),defs)&&
     g.find(["GenericArg"])?.owner===g&&g.prelude("Some")&&g.prelude("Into")&&g.prelude("FnMut")&&
     (vec?.external==="smallvec::SmallVec"||vec?.owner.id==="smallvec"&&vec.kind==="struct"&&!vec.owner.local),
     "generic builder inputs");
@@ -175,6 +176,9 @@ export function argumentBuilders(ctx:RecordIndex,query:RecordScope,generic:Recor
   signature(query,"query generics_of(key:DefId)->&'tcx ty::Generics{");
   signature(t.owner,"pub fn mk_param_from_def(self,param:&ty::GenericParamDef)->GenericArg<'tcx>{");
   signature(t.owner,"pub fn mk_args(self,args:&[GenericArg<'tcx>])->ty::GenericArgs<'tcx>{");
+  const inputs=new InputContracts(ctx);
+  for(const key of ["index","krate"])inputs.field(readField(g,{name:id.name,binding:id,args:[]},key,recordVars(id).vars));
+  inputs.publish();
   const dep=ctx.contractExport(["rustc_span","def_id","DefId"],id);
   const input=ctx.inputs(g,`import type { DebugValue } from "@rc2ts/collections";
 export type DefId = import("${dep}").DefId;
@@ -198,9 +202,20 @@ export interface TyCtxt<tcx> {
     mk_args(args: readonly GenericArg<tcx>[]): GenericArgs<tcx>;
 }
 `);
+  const a=build(generic,identity,input);
+  return {generic:ctx.provide(g,generic.name,a.ts),input,report:a.report};
+}
+
+export function argumentBuilders(ctx:RecordIndex,query:RecordScope,generic:RecordBinding,inst:RecordBinding,
+  identity:string,constructor:string){
+  const i=inst.owner,id=ctx.scope.find(["DefId"]);
+  need(i.id==="rustc_middle::ty::instance"&&inst.name==="Instance"&&inst.kind==="struct"&&
+    sameBinding(i.find(["GenericArgs"]),generic)&&id&&sameBinding(generic.owner.find(["DefId"]),id)&&
+    sameBinding(i.find(["DefId"]),id)&&sameBinding(query.find(["ty","Instance"]),inst),"instance inputs");
+  const a=argumentBuilder(ctx,query,generic,identity),input=a.input;
   const raw=ctx.inputs(i,`export type DefId = import("${input}").DefId & import("@rc2ts/collections").DebugValue;
 export type { GenericArgs } from "${input}";
 `);
-  const a=build(generic,identity,input),b=instance(inst,constructor,raw);
-  return {generic:ctx.provide(g,generic.name,a.ts),instance:ctx.provide(i,inst.name,b.ts),reports:[a.report,b.report]};
+  const b=instance(inst,constructor,raw);
+  return {generic:a.generic,instance:ctx.provide(i,inst.name,b.ts),reports:[a.report,b.report]};
 }

@@ -15,7 +15,7 @@ import {readDirective,type Directives} from "./use";
 import {substitute} from "./visitor-walker";
 
 const quote=(text:string)=>JSON.stringify(text);
-function diagnostic(s:RecordScope,key:string){
+export function diagnostic(s:RecordScope,key:string){
   const b=s.find(["diagnostics",key]),d=b?.owner.source().items.get(key);
   need(b?.name===key&&b.kind==="struct"&&d&&d.attrs.some(t=>shape(t,"derive(Diagnostic)")),"derived span diagnostic");
   const attr=d.attrs.find(t=>t[0]==="diag"),message=attr?.length===4?stringToken(attr[2]):undefined;

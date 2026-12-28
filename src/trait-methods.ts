@@ -1,3 +1,4 @@
+import {peekableConversion} from "./trait-peekable";
 import {tailMatch} from "./trait-return";
 import {vectorTail} from "./trait-vector";
 import {shape} from "./record-repetitions";
@@ -291,6 +292,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string,state?:State
     return ctor+"("+args.map(checked).join(", ")+")";
   }
   const body=fn.body,lines:string[]=[];
+  if(!unit&&!element&&!state&&body.includes("peekable"))return peekableConversion(v,key,body,locals,args,target);
   const i=methodStatements(ctx,body,lines);
   for(const vector of ctx.vectors?.values()??[])if(!vector.lines[vector.at])throw SyntaxError("unknown vector element");
   if(unit){

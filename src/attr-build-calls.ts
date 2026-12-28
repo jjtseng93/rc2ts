@@ -51,6 +51,8 @@ export class BuilderBlock{
   }
   expr(row:Row):Value{
     const a:Capture={};
+    if(this.state.reserved.has("Delimiter")&&shape(row,"Delimiter::Parenthesis"))return value("Delimiter","Delimiter.Parenthesis");
+    if(this.state.reserved.has("TokenStream")&&shape(row,"TokenStream::default()"))return value("TokenStream","TokenStream.default()");
     if(shape(row,"sym::@key",a)){
       symbol(this.state,a.key);
       return value("Symbol","sym."+a.key);

@@ -1757,3 +1757,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 屬性建構與數值邊界
 
 `tests/attr-access.test.ts`、`tests/attr-builder.test.ts` 驗證來源符號、配置方法表與診斷重試。更新文件型別要連同 doc-diagnostics、doc-target、lint-token-walker 等入口測試，以確認共用型別仍能一起編譯。enum-predicate、float-program、slot-program 和 packed-entry 涵蓋解析失敗、捨入、位元順序和非對齊欄位。這批 44 項回歸通過，20 個重點原生入口均為 0 causes。
+
+### 自動微分、展開與變異性回歸
+
+`trait-peekable`、`trait-vector` 覆蓋混用探看和消耗迭代器。`attr-stream`、`attr-builder` 和 `attr-fn-aot` 驗證從權杖到 AST 的真實呼叫。`query-variance` 涵蓋查詢結果與 UTF-8 診斷。原生及 PRoot 各 67 項測試、3,746 個斷言通過，原生 199 個 AOT 入口均為 0 causes。另重跑修正空白後的檔案及兩個呼叫端，結果一致。

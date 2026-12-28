@@ -32,5 +32,9 @@ class Enumerated<A,B>{
 export class Zipped<A,B>{
   constructor(private left:readonly A[],private right:readonly B[]){}
   map<T extends {}>(fn:(a:A,b:B)=>T){return new ZipMap(this.left,this.right,fn);}
+  for_each(f:(a:A,b:B)=>void){
+    const pairs=this.map((a,b)=>{f(a,b);return true;});
+    while(pairs.next()!==null){}
+  }
   enumerate(){return new Enumerated(this.left,this.right);}
 }

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 760／2,277 檔通過，其中 759 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 764／2,277 檔通過，其中 763 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 760 份（33.38%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 710 份包含 `rustc_target` 430 份、`rustc_codegen_gcc` 37 份、`rustc_attr_parsing` 35 份、`rustc_lint` 21 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_macros` 10 份、`rustc_builtin_macros` 9 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_passes` 5 份、`rustc_ast` 5 份、`rustc_codegen_ssa` 5 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_attr_ir` 4 份、`rustc_driver_impl` 3 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_hir_analysis` 2 份、`rustc_parse` 2 份、`rustc_mir_build` 2 份、`rustc_parse_format` 2 份、`rustc_lexer` 2 份、`rustc_hir` 2 份、`rustc_error_codes` 1 份、`rustc` 1 份、`rustc_pattern_analysis` 1 份、`rustc_infer` 1 份、`rustc_ast_lowering` 1 份、`rustc_resolve` 1 份、`rustc_lint_defs` 1 份、`rustc_codegen_llvm` 1 份、`rustc_incremental` 1 份、`rustc_thread_pool` 1 份、`rustc_ast_passes` 1 份、`rustc_windows_rc` 1 份、`rustc_metadata` 1 份、`rustc_index` 1 份、`rustc_interface` 1 份、`rustc_next_trait_solver` 1 份、`rustc_expand` 1 份、`rustc_driver` 1 份、`rustc_const_eval` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 764 份（33.55%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 714 份包含 `rustc_target` 430 份、`rustc_codegen_gcc` 37 份、`rustc_attr_parsing` 36 份、`rustc_lint` 21 份、`rustc_codegen_cranelift` 20 份、`rustc_data_structures` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_passes` 5 份、`rustc_codegen_ssa` 5 份、`rustc_ast` 5 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_driver_impl` 3 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_hir_analysis` 3 份、`rustc_abi` 3 份、`rustc_errors` 3 份、`rustc_parse` 2 份、`rustc_hir` 2 份、`rustc_mir_build` 2 份、`rustc_lexer` 2 份、`rustc_parse_format` 2 份、`rustc_resolve` 1 份、`rustc_infer` 1 份、`rustc_const_eval` 1 份、`rustc_incremental` 1 份、`rustc_windows_rc` 1 份、`rustc_lint_defs` 1 份、`rustc_codegen_llvm` 1 份、`rustc_expand` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_passes` 1 份、`rustc_driver` 1 份、`rustc_pattern_analysis` 1 份、`rustc` 1 份、`rustc_metadata` 1 份、`rustc_interface` 1 份、`rustc_thread_pool` 1 份、`rustc_error_codes` 1 份、`rustc_ast_lowering` 1 份、`rustc_index` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4740,6 +4740,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 衍生編解碼、對齊與 lint 模式 | 6 | 746 |
 | 呼叫慣例、切片與診斷 | 6 | 752 |
 | 配置器、文件註解與數值處理 | 8 | 760 |
+| 自動微分、巨集權杖和變異性查詢 | 4 | 764 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6939,3 +6940,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 文件註解保留位置、適用目標和診斷標籤。曾因共用 MultiSpan 及 Token 投影變動，讓原有的 lint 模組低於門檻。將私有建構子移到欄位後，整組重新產出並通過。無資料列舉的解析與帶資料列舉共用條件檢查，遇到未知值保留失敗路徑。
 - f32 在運算邊界以 Math.fround 捨入，位元轉換保留負零。exp 使用 JS 數學函式，不承諾與每種原生數學函式庫末位相同。128 位元整數透過 Uint8Array 與 DataView 驗證 17 位元組 packed 配置、非對齊偏移和尾端填充。只處理相對位址及不逸出的讀寫，未保證主機緩衝區的實際位址對齊。
 - 兩組 Linux cfg 各通過 760 份，新增 8 份，未增加相似度例外。
+
+### 自動微分、巨集權杖和變異性查詢
+
+- 自動微分屬性處理器的 `let … else` 與 `ThinVec` 迭代器需要保留先探看再取值的順序。從單欄元組包裝取出實際向量，短的 `FromStr` 分支沿用條件式，混合呼叫的 AOT 原因由 8 降為 0。自動微分屬性檔 61.85%，共用展開模組 60.04%。共用縮排保留空行且不加尾端空白。
+- 合約巨集從實際 lexer 的權杖流建立識別字，保留原始識別字判定。展開結果的成功與失敗物件分開建模，讀取第一個權杖前先保存位置，整合呼叫從 64 個原因降為 0。輸入端仍需提供屬性巨集的展開器。合約檔 70.00%。
+- offload 巨集的兩個函式共用 AST 建構路徑。`Extern` 的無資料分支保留穩定物件形狀，消除 14 個原因。外部提供複製與展開上下文，範圍限於巨集展開，未含 GPU 後端。檔案 66.73%。
+- 變異性診斷共用 `GenericArgs::identity_for_item`、索引配對與格式化，外部提供查詢與顯示值。緩衝字串的 `pop` 移除一個 Unicode 純量。診斷檔 60.82%。兩組目標皆完整 764 份，保留前一輪全部通過檔。

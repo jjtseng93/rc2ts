@@ -54,7 +54,7 @@ export class EnumPredicates {
     }
     need(!remaining.size&&!!fallback===!!c.payload,"exhaustive display");
     c.methods.add("fmt");
-    c.fields.push("fmt = fmt"+c.alias+";");
+    c.fields.push("fmt = fmt"+c.alias);
     return "function fmt"+c.alias+"(this: "+c.name+", "+f+": Formatter): fmt.Result "+braces(this.match("this",arms,fallback));
   }
   parse(row:Row,c:Choice){
@@ -66,11 +66,19 @@ export class EnumPredicates {
     const arms=cases.map(({pattern,expr})=>{
       const text=stringToken(pattern[0]),tag=read(expr,"Ok(@name::@key)",a);
       need(text!==undefined&&pattern.length===1&&c.units.has(tag.key[0]),"string to unit");
-      return JSON.stringify(text)+", () => Ok"+c.alias+"("+c.name+"."+tag.key[0]+")";
+      return {key:JSON.stringify(text),value:"Ok"+c.alias+"("+c.name+"."+tag.key[0]+")"};
     });
     c.methods.add("from_str");
-    c.statics.push("from_str: parse"+c.alias);
-    return "function parse"+c.alias+"("+arg+": str): Result<"+c.name+", void> "+braces(this.match(arg,arms,"() => Err()"));
+    // Use simple conditional expressions for short lists. For a long
+    // match, keep at most six lazy cases in the tail: passing many more
+    // callbacks through the same method loses the Result shape in Bun.
+    const inline=arms.length<=6?arms.length:arms.length-6;
+    const tests=arms.slice(0,inline).map(({key,value})=>arg+" === "+key+" ? "+value+" :");
+    const rest=arms.slice(inline).map(({key,value})=>key+", () => "+value);
+    const fallback=rest.length?this.match(arg,rest,"() => Err()").slice("return ".length):"Err();";
+    c.statics.push("from_str: from_str"+c.alias);
+    return "function from_str"+c.alias+"("+arg+": str): Result<"+c.name+", void> "+
+      braces("return "+tests.join("\n    ")+"\n    "+fallback);
   }
   labels(row:Row,c:Choice){
     const a=read(row,"pub fn @method()->&'static[Symbol]{&@@values}");
@@ -100,7 +108,7 @@ export class EnumPredicates {
     const method=bind(row,"@arg.@method()");
     if(method){
       const c=this.choice(vars.get(name)??""),id=method.method[0];
-      need(c.fields.includes(id+" = "+id+";"),"predicate receiver");
+      need(c.fields.includes(id+" = "+id),"predicate receiver");
       return code+"."+id+"()";
     }
     const eq=bind(row,"@arg == @name::@key");

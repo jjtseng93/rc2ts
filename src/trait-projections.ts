@@ -210,6 +210,7 @@ export class TraitProjections{
     if(t.name==="&str")return "string";
     if(t.name==="Box"&&t.args.length===1&&t.args[0].binding){
       const b=t.args[0].binding;
+      if(b.owner===g.owner&&b.kind==="struct"&&b.name===t.args[0].name)return "import("+JSON.stringify(this.ctx.typeImport(b.owner,[b.name]))+")."+b.name;
       if(g.uses.has(b.name)||t.args[0].name!==b.name||b.owner===g.owner)throw SyntaxError("unverified boxed record");
       const glob=g.owner.source().uses.flatMap(row=>{
         const d:Directives={uses:[],modules:[]};
@@ -244,7 +245,7 @@ export class TraitProjections{
         if(arg.binding?.owner!==g.owner&&arg.binding)g.opaqueAliases.add(arg.name);
     }else{
       g.tagged=true;
-      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&(c.args.length>1||c.args.some(arg=>arg.name==="ThinVec"))?"fields":"tag"))),
+      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&c.args.length>1||c.args.length===1&&c.args[0].name==="ThinVec"?"fields":"tag"))),
         "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
     }
     g.parts.set(name,{source,ts});

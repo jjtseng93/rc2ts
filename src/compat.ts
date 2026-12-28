@@ -512,6 +512,7 @@ export class FromFn<T> {
   }
 }
 
+export {BufferString} from "./buffer-string";
 import {Zipped} from "./zip";
 import {from_utf8} from "./std-utf8";
 export {Utf8Error,as_u8,ByteInputs,cmp_str} from "./std-utf8";

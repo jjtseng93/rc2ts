@@ -74,3 +74,18 @@ export * as builder from "./attr-build-input";
 export {Const,Extern,TyKind,type FnHeader,type Generics} from "../output/rustc_ast/src/ast.partial";
 export {Mutability} from "./ast";
 export {DUMMY_SP} from "./token-compat";
+export {Quad,Vec as TokenVec,token as tokens} from "./stream";
+export type {ErrorGuaranteed} from "./builtin";
+
+// The lexer also returns Result, with unrelated scalar payloads. Keep
+// expansion records distinct so native callers can read value and error
+// without widening the lexer's own result layout.
+import {OkValue,type Result} from "./compat";
+class ExpansionError<E>{
+  readonly ok=false;
+  constructor(readonly error:E){}
+}
+export function expansionOk<T>(value:T):Result<T,never>{return new OkValue(value);}
+export function expansionErr<E>(error:E):Result<never,E>{return new ExpansionError(error);}
+export * as fnInput from "./attr-fn-input";
+export {Annotatable as FnAnnotatable} from "./attr-fn-input";

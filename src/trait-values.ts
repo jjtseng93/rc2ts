@@ -1,3 +1,4 @@
+import {ensure} from "./body-inputs";
 import {mappedAdapters} from "./trait-mapping-contract";
 import {DirectImports} from "./trait-direct";
 import {CrateImports} from "./trait-crate-imports";
@@ -56,6 +57,9 @@ function units(tokens:Row){
 }
 
 export class Values{
+  bodyNotes=new Map<number,Row>();
+  factories?:Map<string,string>;
+  conversionImports?:{names:Row;ts:string};
   direct?:DirectImports;
   readonly imports=new Map<string,ValueImport>();
   readonly used=new Set<string>();
@@ -171,8 +175,10 @@ export class Values{
       const init="{ "+entries.map(([id,expr])=>id+": "+expr).join(", ")+" }";
       // Preserve a record macro as a call. Only structural defaults may
       // move to its factory, all caller-provided values stay in the call.
-      if(this.glob&&path.length===1&&this.glob.names.has(t.name)&&!this.glob.names.has(path[0])&&!this.glob.direct.has(path[0])){
-        const from=scope.macro([...this.glob.path,...path]),actual=scope.macro(path);
+      const glob=this.glob&&this.glob.names.has(t.name)&&!this.glob.names.has(path[0])&&!this.glob.direct.has(path[0])?this.glob:undefined;
+      const factories=glob?.factories??this.factories;
+      if(factories&&path.length===1){
+        const actual=scope.macro(path),from=glob?scope.macro([...glob.path,...path]):actual;
         const args=entries.filter(([,expr])=>expr==="false"?input.includes("false"):
           expr==="null"?input.includes("None"):expr==="[]"?input.some((t,i)=>t==="["&&input[i+1]==="]"):true);
         if(from&&from.owner===actual?.owner&&from.name===actual.name&&args.length&&args.length<entries.length){
@@ -180,10 +186,10 @@ export class Values{
           const params=args.map(([key])=>key+": "+t.name+"["+JSON.stringify(key)+"]").join("; ");
           const body=entries.map(([id,expr])=>id+": "+(keys.has(id)?"args."+id:expr)).join(", ");
           const factory="export const "+name+" = (args: { "+params+" }): "+t.name+" => ({ "+body+" });";
-          const prior=this.glob.factories.get(name);
+          const prior=factories.get(name);
           if(!prior||prior===factory){
-            this.glob.factories.set(name,factory);
-            return this.glob.alias+"."+name+"({ "+args.map(([id,expr])=>id+": "+expr).join(", ")+" })";
+            factories.set(name,factory);
+            return (glob?glob.alias+".":"")+name+"({ "+args.map(([id,expr])=>id+": "+expr).join(", ")+" })";
           }
         }
       }
@@ -322,7 +328,16 @@ export class Values{
       if(end<pos||body.slice(pos,end).some(t=>!comment(t)))throw SyntaxError("unexpected trait member");
       const next=itemEnd(body,end),part=body.slice(pos,next);
       if(part.filter(t=>!comment(t)).join(" ")!==row.join(" "))throw SyntaxError("inconsistent trait method");
-      lines.push("",...part.filter(comment).map(indent),indent(traitMethod(this,plan,key)));
+      const notes:Row=[];
+      this.bodyNotes.clear();
+      let depth=0;
+      for(const token of part){
+        if(!comment(token)){depth++;continue;}
+        const at=depth-row.indexOf("{")-1;
+        if(!this.factories||at<0||at>=row.length-row.indexOf("{")-2)notes.push(token);
+        else this.bodyNotes.set(at,[...this.bodyNotes.get(at)??[],token]);
+      }
+      lines.push("",...notes.map(indent),indent(traitMethod(this,plan,key)));
       pos=next;
     }
     if(body.slice(pos,-1).some(t=>!comment(t)))throw SyntaxError("untranslated associated item");
@@ -415,6 +430,11 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   const lines:string[]=[];
   for(const trait of sharedContracts(ctx,impls))graph.trait(trait);
   mappedAdapters(graph,impls[0].trait.binding.owner);
+  if(impls.length===1&&[...impls[0].methods.values()].some(row=>row.includes("peekable"))){
+    values.factories=new Map();
+    values.symbols=new Map();
+    values.namedUnits=true;
+  }
   for(const plan of impls){
     lines.push(...values.implementation(plan,module.values.get(plan.name)!));
   }
@@ -423,6 +443,15 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     if(u.glob)continue;
     if(!values.imports.has(u.local)&&!values.used.has(u.local))throw SyntaxError("unused associated import "+u.local);
     order.push(u.local);
+  }
+  if(values.conversionImports){
+    const {names,ts}=values.conversionImports;
+    ensure(impls.length===1&&module.uses.every(u=>!u.glob)&&!values.optional&&!values.hooks,"single borrowed conversion");
+    const ordered=module.uses.map(u=>u.local).filter(name=>names.includes(name));
+    const selected=[...new Set([...ordered,...names])];
+    graph.publish();
+    ctx.provide(ctx.scope,"imports",ts);
+    return renderModule(module,values,['import { '+selected.join(", ")+' } from '+JSON.stringify(ctx.relative(ctx.scope,"imports"))+';'],lines,false);
   }
   const render=(v:Values,imports:string[],body:string[],adapters=true)=>renderModule(module,v,imports,body,adapters);
   const group=values.optional||values.hooks?globValueImports(ctx,graph,module.uses,values.imports,values.inputs,values.optional):undefined;

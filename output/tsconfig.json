@@ -563,6 +563,9 @@
       "rustc_ast/expand/allocator": [
         "./rustc_ast/src/expand/allocator.ts"
       ],
+      "rustc_ast/expand/autodiff_attrs": [
+        "./rustc_ast/src/expand/autodiff_attrs.ts"
+      ],
       "rustc_ast/expand/autodiff_attrs/@imports": [
         "./rustc_ast/src/expand/autodiff_attrs.imports.ts"
       ],
@@ -719,6 +722,9 @@
       "rustc_attr_parsing/attributes/@callbacks": [
         "./rustc_attr_parsing/src/attributes/mod.callbacks.ts"
       ],
+      "rustc_attr_parsing/attributes/autodiff/@imports": [
+        "./rustc_attr_parsing/src/attributes/autodiff.imports.ts"
+      ],
       "rustc_attr_parsing/attributes/body/@imports": [
         "./rustc_attr_parsing/src/attributes/body.imports.ts"
       ],
@@ -842,14 +848,23 @@
       "rustc_borrowck/type_check/liveness/local_use_map/@imports": [
         "./rustc_borrowck/src/type_check/liveness/local_use_map.imports.ts"
       ],
+      "rustc_builtin_macros::contracts": [
+        "./rustc_builtin_macros/src/contracts.ts"
+      ],
       "rustc_builtin_macros/alloc_error_handler/@imports": [
         "./rustc_builtin_macros/src/alloc_error_handler.imports.ts"
       ],
       "rustc_builtin_macros/cfg_accessible/@imports": [
         "./rustc_builtin_macros/src/cfg_accessible.imports.ts"
       ],
+      "rustc_builtin_macros/contracts/@imports": [
+        "./rustc_builtin_macros/src/contracts.imports.ts"
+      ],
       "rustc_builtin_macros/global_allocator/@imports": [
         "./rustc_builtin_macros/src/global_allocator.imports.ts"
+      ],
+      "rustc_builtin_macros/offload/@imports": [
+        "./rustc_builtin_macros/src/offload.imports.ts"
       ],
       "rustc_builtin_macros/rustdoc_skip_body/@imports": [
         "./rustc_builtin_macros/src/rustdoc_skip_body.imports.ts"
@@ -3173,6 +3188,9 @@
       "type:rustc_hir_analysis::outlives::dump::@inputs": [
         "./rustc_hir_analysis/src/outlives/@dump.d.ts"
       ],
+      "type:rustc_hir_analysis::variance::dump::@inputs": [
+        "./rustc_hir_analysis/src/variance/@dump.d.ts"
+      ],
       "type:rustc_hir_id::HirId": [
         "./rustc_hir_id/src/lib.types.d.ts"
       ],
@@ -4269,10 +4287,33 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_attr_parsing/src/attributes/autodiff.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::MetaItemLit",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
+        "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::@inputs",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::MetaItemListParser",
+        "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+        "type:rustc_attr_parsing::parser::MetaItemParser",
+        "type:rustc_attr_parsing::parser::NameValueParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_attr_parsing/src/attributes/body.ts": [
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4286,6 +4327,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4305,6 +4347,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4324,6 +4367,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4344,6 +4388,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4373,6 +4418,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4388,6 +4434,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4403,6 +4450,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4418,6 +4466,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4433,6 +4482,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4448,6 +4498,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4463,6 +4514,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4485,6 +4537,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4502,6 +4555,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4528,6 +4582,7 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::attr::Attribute",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4547,6 +4602,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4560,6 +4616,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4580,6 +4637,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4599,6 +4657,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4610,6 +4669,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4622,6 +4682,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4634,6 +4695,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4651,6 +4713,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4662,6 +4725,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4681,6 +4745,7 @@
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4700,6 +4765,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4712,6 +4778,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -4725,6 +4792,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4748,6 +4816,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4770,6 +4839,7 @@
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -4790,6 +4860,7 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::MetaItemLit",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
@@ -5150,6 +5221,13 @@
       "./rustc_hir_analysis/src/outlives/dump.ts": [
         "type:rustc_hir_analysis::outlives::dump::@inputs"
       ],
+      "./rustc_hir_analysis/src/variance/dump.ts": [
+        "type:rustc_hir_analysis::variance::dump::@inputs",
+        "type:rustc_middle::ty::generic_args::@inputs",
+        "type:rustc_span::def_id::CrateNum::@input",
+        "type:rustc_span::def_id::DefId::@input",
+        "type:rustc_span::def_id::DefIndex::@input"
+      ],
       "./rustc_hir/src/lints.ts": [
         "type:rustc_errors::DiagCtxtHandle",
         "type:rustc_errors::Level",
@@ -5257,6 +5335,7 @@
       "./rustc_lint/src/utils.ts": [
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -5774,7 +5853,10 @@
       "./rustc_passes/src/canonical_symbols.ts": [
         "type:rustc_middle::ty::generic_args::@inputs",
         "type:rustc_middle::ty::instance::@inputs",
-        "type:rustc_passes::canonical_symbols::@inputs"
+        "type:rustc_passes::canonical_symbols::@inputs",
+        "type:rustc_span::def_id::CrateNum::@input",
+        "type:rustc_span::def_id::DefId::@input",
+        "type:rustc_span::def_id::DefIndex::@input"
       ],
       "./rustc_passes/src/delegation.ts": [
         "type:rustc_passes::delegation::@inputs"
@@ -6486,6 +6568,155 @@
           "local": "Symbol"
         }
       ],
+      "./rustc_attr_parsing/src/attributes/autodiff.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        },
+        {
+          "module": "types/rustc_span/span_encoding",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemParser",
+          "name": "MetaItemParser",
+          "local": "MetaItemParser"
+        },
+        {
+          "module": "types/rustc_ast/ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::MetaItemLit",
+          "name": "MetaItemLit",
+          "local": "MetaItemLit"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+          "name": "MetaItemOrLitParser",
+          "local": "MetaItemOrLitParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemListParser",
+          "name": "MetaItemListParser",
+          "local": "MetaItemListParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::NameValueParser",
+          "name": "NameValueParser",
+          "local": "NameValueParser"
+        },
+        {
+          "module": "types/rustc_attr_ir/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+          "name": "AttrErrorGuaranteed",
+          "local": "AttrErrorGuaranteed"
+        }
+      ],
       "./rustc_attr_parsing/src/attributes/body.ts": [
         {
           "module": "types/rustc_span",
@@ -6514,6 +6745,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -6600,6 +6838,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -6709,6 +6954,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -6793,6 +7045,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -6949,6 +7208,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -7116,6 +7382,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -7200,6 +7473,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -7288,6 +7568,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -7372,6 +7659,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -7460,6 +7754,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -7546,6 +7847,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -7630,6 +7938,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -7762,6 +8077,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -7846,6 +8168,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -7990,6 +8319,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -8118,6 +8454,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -8202,6 +8545,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -8318,6 +8668,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -8411,6 +8768,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -8474,6 +8838,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -8546,6 +8917,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -8634,6 +9012,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -8713,6 +9098,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -8776,6 +9168,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -8876,6 +9275,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -9006,6 +9412,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -9069,6 +9482,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -9155,6 +9575,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -9306,6 +9733,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -9434,6 +9868,13 @@
           "local": "Align"
         },
         {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
@@ -9539,6 +9980,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -11336,6 +11784,15 @@
           "local": "Symbol"
         }
       ],
+      "./rustc_hir_analysis/src/variance/dump.ts": [
+        {
+          "module": "rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId::@input",
+          "name": "DefId",
+          "local": "DefId"
+        }
+      ],
       "./rustc_hir/src/lints.ts": [
         {
           "module": "types/rustc_span",
@@ -11652,6 +12109,13 @@
           "source": "type:rustc_abi::Align",
           "name": "Align",
           "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
         },
         {
           "module": "types/rustc_attr_ir/stability",
@@ -15853,6 +16317,9 @@
         "enum:rustc_span::hygiene::Transparency",
         "enum:rustc_structures::crate_type::CrateType"
       ],
+      "./rustc_attr_parsing/src/attributes/autodiff.ts": [
+        "enum:rustc_span::hygiene::Transparency"
+      ],
       "./rustc_attr_parsing/src/attributes/body.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
@@ -16215,6 +16682,17 @@
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_attr_ir::target::Target"
+      ],
+      "./rustc_attr_parsing/src/attributes/autodiff.ts": [
+        "rustc_ast/ast/@LitKind-LitIntType",
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/diagnostic",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/autodiff/@imports",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::SingleAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
       "./rustc_attr_parsing/src/attributes/body.ts": [
         "rustc_ast::visit::AssocCtxt",
@@ -16639,6 +17117,9 @@
         "rustc_builtin_macros/cfg_accessible/@imports",
         "rustc_lint_defs/@Applicability"
       ],
+      "./rustc_builtin_macros/src/contracts.ts": [
+        "rustc_builtin_macros/contracts/@imports"
+      ],
       "./rustc_builtin_macros/src/global_allocator.ts": [
         "rustc_attr_ir/attr/@AttrPath",
         "rustc_attr_ir/attr/@path",
@@ -16648,6 +17129,9 @@
         "rustc_builtin_macros/util/@check_builtin_macro_attribute",
         "rustc_builtin_macros/util/@word",
         "rustc_lint_defs/@Applicability"
+      ],
+      "./rustc_builtin_macros/src/offload.ts": [
+        "rustc_builtin_macros/offload/@imports"
       ],
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts": [
         "rustc_builtin_macros/rustdoc_skip_body/@imports"
@@ -16720,6 +17204,9 @@
       ],
       "./rustc_hir_analysis/src/coherence/unsafety.ts": [
         "rustc_attr_ir/lang_items/@LangItem"
+      ],
+      "./rustc_hir_analysis/src/variance/dump.ts": [
+        "rustc_middle/ty/generic_args/@GenericArgs"
       ],
       "./rustc_hir/src/lints.ts": [
         "rustc_error_messages/@labels",
@@ -19310,6 +19797,7 @@
       "./rustc_attr_ir/src/canonical_symbols.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_ir/src/lang_items.ts",
+      "./rustc_attr_parsing/src/attributes/autodiff.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/confusables.ts",
@@ -19351,7 +19839,9 @@
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_builtin_macros/src/alloc_error_handler.ts",
       "./rustc_builtin_macros/src/cfg_accessible.ts",
+      "./rustc_builtin_macros/src/contracts.ts",
       "./rustc_builtin_macros/src/global_allocator.ts",
+      "./rustc_builtin_macros/src/offload.ts",
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts",
       "./rustc_codegen_cranelift/example/dst-field-align.ts",
       "./rustc_codegen_cranelift/src/linkage.ts",
@@ -19385,6 +19875,7 @@
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_hir_analysis/src/outlives/dump.ts",
+      "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_interface/src/diagnostics.ts",
@@ -19921,10 +20412,12 @@
     "expansionUsers": [
       "./rustc_builtin_macros/src/alloc_error_handler.ts",
       "./rustc_builtin_macros/src/cfg_accessible.ts",
+      "./rustc_builtin_macros/src/contracts.ts",
       "./rustc_builtin_macros/src/define_opaque.ts",
       "./rustc_builtin_macros/src/edition_panic.ts",
       "./rustc_builtin_macros/src/global_allocator.ts",
       "./rustc_builtin_macros/src/iter.ts",
+      "./rustc_builtin_macros/src/offload.ts",
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts",
       "./rustc_builtin_macros/src/test_binder_constraints.ts",
       "./rustc_builtin_macros/src/trace_macros.ts"
@@ -19954,6 +20447,7 @@
     ],
     "hostUsers": [
       "./rustc/build.ts",
+      "./rustc_attr_parsing/src/attributes/autodiff.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
       "./rustc_attr_parsing/src/attributes/doc_comment.ts",
@@ -20034,6 +20528,7 @@
       "./rustc_abi/src/extern_abi/tests.ts",
       "./rustc_attr_ir/src/diagnostic_items.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
+      "./rustc_attr_parsing/src/attributes/autodiff.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/confusables.ts",
@@ -20084,6 +20579,7 @@
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir/src/stable_hash_impls.ts",
+      "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_index/src/vec/tests.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_lint/src/expect.ts",

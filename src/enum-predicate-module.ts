@@ -134,7 +134,8 @@ export function enumPredicateModule(input:Row,index:()=>RecordIndex){
     if(row[1]==="enum"){
       const name=reserve(typeName(read(row,"pub enum @name @@variants").name[0]));
       const initials=name.replace(/[^A-Z]/g,"");
-      const alias=reserve(typeName(initials&&!names.has(initials)?initials:name+"Value"));
+      const short=initials.slice(-1);
+      const alias=reserve(typeName([short,initials].find(k=>k&&!names.has(k)&&!scope.source().items.has(k))??name+"Value"));
       const keys=parts(inside(read(attrs[0]??[],"derive @@traits").traits,"("));
       need(attrs.length===1&&keys.every(k=>k.length===1&&derives.has(k[0]))&&
         ["Eq","PartialEq","Copy","Clone"].every(k=>keys.some(r=>r[0]===k)),"copyable comparable enum");
@@ -175,7 +176,7 @@ export function enumPredicateModule(input:Row,index:()=>RecordIndex){
       if(a.trait){
         const tr=a.trait[0];
         need(tr==="FromStr"||tr==="Display","conversion trait");
-        reserve((tr==="Display"?"fmt":"parse")+c.alias);
+        reserve((tr==="Display"?"fmt":"from_str")+c.alias);
         line=tr==="Display"?v.display(methods,c):v.parse(methods,c);
       }else{
         const all:Row=[];
@@ -191,7 +192,7 @@ export function enumPredicateModule(input:Row,index:()=>RecordIndex){
             need(!c.methods.has(name)&&name!=="fmt"&&name!=="from_str","predicate name");
             const body=v.body(inside(fn.body),new Map([["self",c.name]]));
             c.methods.add(name);
-            c.fields.push(name+" = "+name+";");
+            c.fields.push(name+" = "+name);
             all.push("function "+name+"(this: "+c.name+"): bool "+body);
           }
         }

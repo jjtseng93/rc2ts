@@ -11,7 +11,7 @@ import {importRules} from "./macro-imports";
 export type Expression={code:string;type:Ref;literal?:string};
 export type Local=Expression&{mutable?:boolean;borrow?:boolean;shared?:boolean;iterator?:boolean;input?:Ref};
 export type Imports=Map<string,{id:string;scope?:RecordScope;value:boolean}>;
-export const indent=(s:string)=>s.split("\n").map(line=>"    "+line).join("\n");
+export const indent=(s:string)=>s.split("\n").map(line=>line?"    "+line:line).join("\n");
 export const hasDefaults=(d:Definition)=>!!d.fields?.size&&[...d.fields.values()].every(f=>f.initial);
 
 export function stringToken(text:string){

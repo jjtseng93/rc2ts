@@ -1,5 +1,5 @@
 // Partial translation by rc2ts. Token data, constructors and token operations.
-import { match, matchBool, flag, Some, None, tag, cases, variants, splitRules, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, test, type bool, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/token-compat";
+import { match, matchBool, flag, Some, None, tag, cases, variants, splitRules, pairRules, _, returnNone, Span, Ident, TokenPair, DUMMY_SP, id, lt, is_some, is_some_and, test, type bool, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/token-compat";
 
 export enum CommentKind {
     Line,
@@ -155,6 +155,10 @@ export class Token {
         return new Token(kind, span);
     }
     public static dummy() { return Token.new(TokenKind.Question, DUMMY_SP) }
+    public static from_ast_ident(ident: Ident): Token {
+        let kind = ident.is_raw_guess() ? IdentKind.Raw : IdentKind.Normal;
+        return Token.new(new TokenPair(TokenKind.Ident, ident.name, kind), ident.span);
+    }
     public ident(): Option<{id: Ident, kind: IdentKind}> {
         return id(this.kind,
             K.Ident, (name, kind) => Some({ id: Ident.new(name, this.span), kind }),

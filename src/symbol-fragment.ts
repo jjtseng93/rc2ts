@@ -35,6 +35,7 @@ export async function symbolFragment(input?:string) {
   // Edition dispatch uses the base symbol, each edition's entry point and
   // the associated allow_internal_unstable feature, all from the same table.
   const entriesByEdition=new Set<string>(),all=new Set(symbols.map(p=>p[0]));
+  check(all.has("empty"),["sym","empty"]);
   for(const [name] of symbols){
     const stem=name.match(/^(.+)_20\d{2}$/)?.[1];
     if(stem&&all.has(stem)&&all.has(stem+"_2015")&&all.has(stem+"_2021")){
@@ -43,7 +44,7 @@ export async function symbolFragment(input?:string) {
       entriesByEdition.add("edition_"+stem);
     }
   }
-  const selected=symbols.filter(p=>entriesByEdition.has(p[0])||/^(?:bool|char|str|[iu](?:size|8|16|32|64|128)|f(?:16|32|64|128))$/.test(p[0]));
+  const selected=symbols.filter(p=>p[0]==="empty"||entriesByEdition.has(p[0])||/^(?:bool|char|str|[iu](?:size|8|16|32|64|128)|f(?:16|32|64|128))$/.test(p[0]));
   const source=["use crate::{Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } Symbols { "+selected.map(p=>p.join(" ")).join(",")+" } }"];
   const out=[
     'import { Edition, at_least_rust_2018, at_least_rust_2024 } from "'+
@@ -57,8 +58,13 @@ export async function symbolFragment(input?:string) {
   }
   out.push("} as const;","","export const sym = {");
   for(const p of selected){
-    check(p.length===1,p);
-    out.push("    "+p[0]+": "+JSON.stringify(p[0])+",");
+    if(p[0]==="empty"){
+      check(p.length===3&&p[1]===":"&&p[2]==='""',p);
+      out.push("    "+p[0]+": "+p[2]+",");
+    }else{
+      check(p.length===1,p);
+      out.push("    "+p[0]+": "+JSON.stringify(p[0])+",");
+    }
   }
   out.push("} as const;","",
     "const ranks = new Map<string, number>();",
@@ -98,6 +104,17 @@ export async function symbolFragment(input?:string) {
       out.push("    "+(head[0]==="pub"?"public ":"")+method+"("+(head.includes("edition")?"edition: Edition":"")+"): bool {",
         "        return "+predicate(owner,body)+";","    }");
     }
+    const raw=owner==="Ident"?"is_raw_guess":"can_be_raw";
+    const defs=impls.flatMap(impl=>groups(impl.body,"fn",raw));
+    check(defs.length===1,[owner,raw]);
+    const {head,body,tokens}=defs[0];
+    check(head.join("")==="pubfn"+raw+"(self)->bool",head);
+    check(body.join("")===(owner==="Ident"?"self.name.can_be_raw()&&self.is_reserved()":
+      "self!=sym::empty&&self!=kw::Underscore&&!self.is_path_segment_keyword()"),body);
+    source.push(tokens.join(" "));
+    out.push("    public "+raw+"(): bool {",
+      owner==="Ident"?"        return this.sym.can_be_raw() && this.is_reserved();":
+      "        return this.text !== sym.empty && this.text !== kw.Underscore && !this.is_path_segment_keyword();","    }");
     source.push("}");
     if(owner==="Ident") for(const method of methods) if(method!=="is_reserved")
       out.push("    static "+method+"(id: Ident) { return id."+method+"(); }");

@@ -296,8 +296,18 @@ export const LocalKind = {
 };
 export type LocalKind = Variant<typeof LocalKind>;
 
-export type AttrKind = Pair<CommentKind, Symbol>;
-export const AttrKind = { DocComment: pair<CommentKind, Symbol>() };
+class Normal {
+    readonly second = null;
+    constructor(readonly first: Box<NormalAttr>) {}
+}
+export type AttrKind = Pair<CommentKind, Symbol> | Normal;
+export const AttrKind = { Normal: (first: Box<NormalAttr>) => new Normal(first), DocComment: pair<CommentKind, Symbol>() };
+
+export const AttrArgs = {
+    Empty: unit("Empty"),
+    Delimited: variant<DelimArgs>()("Delimited"),
+};
+export type AttrArgs = Variant<typeof AttrArgs>;
 
 export const LitKind = {
     Str: scalar<Symbol, StrStyle>()("Str"),
@@ -345,13 +355,41 @@ export const ItemKind = {
 };
 export type ItemKind = Variant<typeof ItemKind>;
 
+class ExplicitAbi { readonly tag = "Explicit"; constructor(readonly first: StrLit, readonly second: Span) {} }
+const abiKinds = {
+    None: { tag: "None" as const },
+    Implicit: marked<Span>()("Implicit"),
+    Explicit: (first: StrLit, second: Span) => new ExplicitAbi(first, second),
+};
+export type Extern = Variant<typeof abiKinds>;
+export const Extern = { ...abiKinds,
+    from_abi(abi: Option<StrLit>, span: Span): Extern {
+        return abi !== null ? Extern.Explicit(abi, span) : Extern.Implicit(span);
+    }
+};
+
+export interface AttrItem {
+    unsafety: Safety,
+    path: Path,
+    args: AttrArgs,
+    span: Span,
+}
+
+export interface NormalAttr {
+    item: AttrItem,
+    tokens: Option<LazyTokenStream>,
+}
+
+export const NormalAttr = {
+    from_ident(ident: Ident): NormalAttr {
+        return { item: { unsafety: Safety.Default, path: Path.from_ident(ident),
+            args: AttrArgs.Empty, span: ident.span }, tokens: null };
+    }
+};
+
 export enum AttrStyle {
     Outer,
     Inner,
-}
-
-export enum Extern {
-    None,
 }
 
 export enum VisibilityKind {

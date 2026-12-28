@@ -16,7 +16,7 @@ import {substitute} from "./visitor-walker";
 function string(lit:string){
   const text=stringToken(lit);need(text!==undefined,"expected static text");return text;
 }
-function formatted(lit:string,params:Row){
+export function formatted(lit:string,params:Row){
   const text=string(lit);
   need(!/[{}]/.test(text.replace(/\{\w+\}/g,"")),"unsupported interpolation");
   const value=text.replaceAll("\\","\\\\").replaceAll("`","\\`").replaceAll("$","\\$").replace(/\{(\w+)\}/g,(_,id)=>{

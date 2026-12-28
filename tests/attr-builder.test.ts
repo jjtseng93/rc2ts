@@ -57,6 +57,32 @@ test("checked external vector expansion, builder calls and shadowed paths",async
     ]){
       expect(source).toContain(before);expect(()=>run(source.replace(before,after)),after).toThrow();
     }
+    const split="rustc_builtin_macros/src/offload";
+    const fn=join(root,split+".rs"),raw=readFileSync(fn,"utf8"),result=index.target(fn);
+    const trans=(input:string)=>translate(input,result,index.resolver(fn,result,()=>undefined,true));
+    const emitted=trans(raw);
+    expect(similarity(raw,emitted)).toBeGreaterThanOrEqual(.6);
+    expect(readFileSync(join(out,split+".ts"),"utf8")).toEndWith(emitted);
+    for(const line of raw.match(/\/\/[^\n]*/g)??[])expect(emitted).toContain(line);
+    const change=raw.replaceAll("expand_kernel","wrap").replaceAll("device_fn","accelerator")
+      .replaceAll("Offload::Device(","Offload::HostMetadata(");
+    expect(trans(change)).toContain("function wrap(");
+    expect(trans(change)).toContain("accelerator.sig.header");
+    expect(trans(change)).toContain('o.tag === "HostMetadata"');
+    const changed=moduleIndex(root,dir,hostCfg(),new Map(),undefined,[dep]);
+    const updated=translate(change.replaceAll("sym::never","sym::inline"),result,changed.resolver(fn,result,()=>undefined,true));
+    expect(updated).toContain("TokenKind.Ident, sym.inline,");
+    for(const [before,after] of [
+      ["Offload::Device(","Offload::Host("],["sym::gpu_kernel","sym::MissingAbi"],
+      ["sig.clone()","sig"],["normal.clone()","other.clone()"],
+      ["inline_never_attr, new_id","rustc_offload_kernel_attr, new_id"],
+      ["ast::Safety::Unsafe","ast::Safety::Safe"],["ecx.block(span,","ecx.block(stmt,"],
+      ["ecx.pat_wild","ecx.unknown"],["sym::inline","sym::UnknownInline"],
+      ["thin_vec![stmt]","thin_vec![stmt, span]"],["OffloadKernelInvalidApplication","UnknownError"],
+      ["Fn(host_fn)","Fn(device_fn)"],["Spacing::Joint","Spacing::Alone"]
+    ]){
+      expect(raw).toContain(before);expect(()=>trans(raw.replace(before,after)),after).toThrow();
+    }
     const path=join(root,methods+".rs"),input=readFileSync(path,"utf8"),target=index.target(path);
     const tableRun=(s:string,provider=data)=>translate(s,target,index.resolver(path,target,f=>f===join(root,table+".rs")?provider:undefined,true));
     const emit=tableRun(input);
@@ -128,6 +154,28 @@ test("JIT and Native AOT build each method from the translated allocator table",
       const result=Bun.spawnSync(command);
       expect(result.exitCode,result.stderr.toString()).toBe(0);
       expect(result.stdout.toString().trim().split("\n")).toEqual([...expected,"4","40","true Stmt"]);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120000);
+
+test("function expansion preserves statement wrappers, attribute copies, GPU ABI and token spans",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-fn-build-"));
+  try{
+    for(const name of ["offload","offload.imports"]){
+      const audit=auditProbe(dir,join(out,"rustc_builtin_macros/src/"+name+".ts"));
+      expect(audit.causes,audit.log).toBe(0);
+    }
+    const entry=join(import.meta.dir,"attr-fn-aot.ts"),{probe,log,causes}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    const builds=["unimplemented true","1","wild 3","wild 8"];
+    for(const command of [[process.execPath,entry],[probe]]){
+      const result=Bun.spawnSync(command);
+      expect(result.exitCode,result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString().trim().split("\n")).toEqual([
+        "3 offload_kernel must be applied to function","true 10",
+        ...builds,"2 true true","inline never true","10 10 true",
+        ...builds,"核🦀 1 gpu-kernel Unsafe 8 14","true true true",
+      ]);
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120000);

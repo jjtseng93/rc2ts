@@ -1,6 +1,7 @@
 import {DiffActivity as A,DiffMode as M,valid_input_activity,valid_ret_activity,valid_ty_for_activity} from "../output/rustc_ast/src/expand/autodiff_attrs";
 import {TyKind,type fmt} from "../output/rustc_ast/src/expand/autodiff_attrs.imports";
 
+class AstTy { constructor(readonly kind:TyKind){} }
 class Writer {
   text="";
   readonly error=new Error("formatter stopped");
@@ -32,14 +33,14 @@ for(const label of ["Error",...M.all_modes()]){
     if(valid_ret_activity(m,a)!==(key==="None"||ret)||valid_input_activity(m,a)!==(ret||m.is_rev()&&dup))throw Error(label+key);
     for(const kind of [TyKind.Ptr,TyKind.Ref,TyKind.PinnedRef,TyKind.Infer]){
       const pointer=kind===TyKind.Ptr||kind===TyKind.Ref;
-      if(valid_ty_for_activity({kind},a)!==(dual||active||dup&&pointer))throw Error(key+kind);
+      if(valid_ty_for_activity(new AstTy(kind),a)!==(dual||active||dup&&pointer))throw Error(key+kind);
     }
     count++;
   }
 }
 for(const width of [null,0,4294967295]){
   const a=A.FakeActivitySize(width),out=new Writer(),fail=new Writer(1);
-  if(a.is_dual_or_const()||valid_ty_for_activity({kind:TyKind.Ref},a)||valid_input_activity(M.Reverse,a))throw Error("tuple");
+  if(a.is_dual_or_const()||valid_ty_for_activity(new AstTy(TyKind.Ref),a)||valid_input_activity(M.Reverse,a))throw Error("tuple");
   if(!a.fmt(out).ok||out.text!=="FakeActivitySize("+(width===null?"None":"Some("+width+")")+")")throw Error(out.text);
   const result=a.fmt(fail);
   if(result.ok||result.error!==fail.error||fail.text!=="FakeActivitySize(")throw Error("writer");

@@ -1,3 +1,5 @@
+import {functionExpansion} from "./attr-fn";
+import {streamExpansion} from "./attr-stream";
 import {attrBuilder} from "./attr-builder";
 import {accessExpansion} from "./attr-access";
 import {bodyExpansion} from "./attr-body";
@@ -14,7 +16,9 @@ import {requireShape,shape,type Capture} from "./record-repetitions";
 import {need} from "./traversal-model";
 
 export function attrExpansion(input:Row,index:(()=>RecordIndex)|undefined){
+  if(index&&input.includes("AttrProcMacro")&&input.includes("FnOnce")&&input.includes("TokenTree"))return streamExpansion(input,index());
   if(!index||!input.includes("Annotatable"))return;
+  if(input.includes("NormalAttr")&&input.includes("item_fn")&&input.includes("stmt_item"))return functionExpansion(input,index());
   if(input.includes("item_const_underscore")&&input.includes("fn_decl"))return attrBuilder(input,index());
   if(input.includes("attr_nested")&&input.includes("expr_block"))return bodyExpansion(input,index());
   if(!input.includes("meta_item_list"))return;

@@ -97,6 +97,15 @@ function dataEnum(name:string,body:Tokens) {
     return ["export type "+name+" = Pair<"+ty+">;",
       "export const "+name+" = { "+p[0]+": pair<"+ty+">() };",""];
   }
+  if(name==="AttrKind"){
+    check(body.join("")==="Normal(Box<NormalAttr>),DocComment(CommentKind,Symbol),",body);
+    return ["class Normal {",
+      "    readonly second = null;",
+      "    constructor(readonly first: Box<NormalAttr>) {}",
+      "}",
+      "export type AttrKind = Pair<CommentKind, Symbol> | Normal;",
+      "export const AttrKind = { Normal: (first: Box<NormalAttr>) => new Normal(first), DocComment: pair<CommentKind, Symbol>() };",""];
+  }
   const fields=variants.map(p=>{
     const tag=JSON.stringify(p[0]);
     if(p.length===1){
@@ -252,7 +261,7 @@ export async function astFragment(input?:string) {
     }
     out.push("};","");
   }
-  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str","ByteStr","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Closure","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs","Err"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn","TestBinderConstraints"]]] as const) {
+  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["Normal","DocComment"]],["AttrArgs",["Empty","Delimited"]],["LitKind",["Str","ByteStr","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Closure","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs","Err"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn","TestBinderConstraints"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);
@@ -260,8 +269,38 @@ export async function astFragment(input?:string) {
     source.push(def.head.join(" ")+" { "+kinds.join(" ")+" }");
     out.push(...dataEnum(name,kinds));
   }
+  // Use an object for the unit case alongside the two payload variants. Both
+  // cases carry spans and, for explicit ABIs, the complete literal.
+  const ext=item(t,"enum","Extern"),abi=item(item(t,"impl","Extern").body,"fn","from_abi");
+  check(ext.body.join("")==="None,Implicit(Span),Explicit(StrLit,Span),",ext.body);
+  check(abi.tokens.join("")==="pubfnfrom_abi(abi:Option<StrLit>,span:Span)->Extern{matchabi{Some(name)=>Extern::Explicit(name,span),None=>Extern::Implicit(span),}}",abi.tokens);
+  source.push(ext.tokens.join(" "),"impl Extern {",abi.tokens.join(" "),"}");
+  out.push('class ExplicitAbi { readonly tag = "Explicit"; constructor(readonly first: StrLit, readonly second: Span) {} }',
+    "const abiKinds = {",
+    '    None: { tag: "None" as const },',
+    '    Implicit: marked<Span>()("Implicit"),',
+    '    Explicit: (first: StrLit, second: Span) => new ExplicitAbi(first, second),',
+    "};",
+    "export type Extern = Variant<typeof abiKinds>;",
+    "export const Extern = { ...abiKinds,",
+    "    from_abi(abi: Option<StrLit>, span: Span): Extern {",
+    "        return abi !== null ? Extern.Explicit(abi, span) : Extern.Implicit(span);",
+    "    }",
+    "};",
+    "");
+  record("AttrItem");
+  record("NormalAttr");
+  const make=item(item(t,"impl","NormalAttr").body,"fn","from_ident");
+  check(make.tokens.join("")==="pubfnfrom_ident(ident:Ident)->Self{Self{item:AttrItem{unsafety:Safety::Default,path:Path::from_ident(ident),args:AttrArgs::Empty,span:ident.span,},tokens:None,}}",make.tokens);
+  source.push("impl NormalAttr {",make.tokens.join(" "),"}");
+  out.push("export const NormalAttr = {",
+    "    from_ident(ident: Ident): NormalAttr {",
+    "        return { item: { unsafety: Safety.Default, path: Path.from_ident(ident),",
+    "            args: AttrArgs.Empty, span: ident.span }, tokens: null };",
+    "    }",
+    "};","");
   // Only fieldless variants are reachable in unqualified free functions.
-  for(const name of ["AttrStyle","Extern","VisibilityKind","Defaultness"]) {
+  for(const name of ["AttrStyle","VisibilityKind","Defaultness"]) {
     const def=item(t,"enum",name);
     const variants=parts(def.body).filter(p=>p.length===1);
     check(variants.length>0,def.body);

@@ -126,7 +126,11 @@ export namespace std.slice {
     private pos=0;
     constructor(private readonly data:readonly T[]){}
     as_slice(){return this;}
-    first(){return this.pos===this.data.length?null:this.data[this.pos];}
+    first(){
+      const i=this.pos;
+      if(i>=this.data.length)return null;
+      return this.data[i];
+    }
     next(){return this.pos===this.data.length?null:this.data[this.pos++];}
     size_hint():[number,number]{
       const left=this.data.length-this.pos;

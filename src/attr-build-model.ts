@@ -75,6 +75,8 @@ export function thinVector(s:RecordScope,n:number){
   need(expanded&&!expanded.includes("provider")&&shape(expanded.map(t=>t===crate?"provider":t),pattern),"thin_vec expansion");
   const unit=s.expand(["thin_vec"],["@","UNIT","item"]);
   need(unit&&shape(unit,"()"),"thin_vec count");
+  const pkg=owner.packageTokens?.()??[];
+  need(includes(pkg,"pub fn with_capacity(cap:usize)->Self")&&includes(pkg,"pub fn push(&mut self,val:T)"),"thin_vec allocation");
   return owner;
 }
 
@@ -102,14 +104,17 @@ export function buildInputs(s:RecordScope){
   signature(ast,"pub struct Fn{pub defaultness:Defaultness,pub ident:Ident,pub generics:Generics,pub sig:FnSig,");
   defaults(ast);
   need(["Some","Default","Clone","Vec","vec"].every(id=>s.prelude(id))&&!s.macro(["vec"]),"builder prelude");
-  const pkg=thinVector(s,1).packageTokens?.()??[];
-  need(includes(pkg,"pub fn with_capacity(cap:usize)->Self")&&includes(pkg,"pub fn push(&mut self,val:T)"),"thin_vec allocation");
+  thinVector(s,1);
   return {base,ast};
 }
 
 // Every accepted builder method supplies both the Rust signature to resolve
 // and the TS contract to expose. Check each method where it is actually used.
 const methods=[
+  "macro_call(&self,span:Span,path:Path,delim:Delimiter,tokens:TokenStream,)->Box<ast::MacCall>",
+  "expr_macro_call(&self,span:Span,call:Box<ast::MacCall>)->Box<ast::Expr>",
+  "stmt_expr(&self,expr:Box<ast::Expr>)->ast::Stmt",
+  "pat_wild(&self,span:Span)->ast::Pat",
   "std_path(&self,span:Span,components:&[Symbol])->Path",
   "path_ident(&self,span:Span,id:Ident)->Path",
   "ty(&self,span:Span,kind:ast::TyKind)->Box<ast::Ty>",

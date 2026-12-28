@@ -7,7 +7,7 @@ function check(ok:unknown,t:string[]):asserts ok {
 export function identifierMethods(t:string[]) {
   const impls=groups(t,"impl","Token");
   const source=["impl Token {"],lines:string[]=[];
-  for(const name of ["dummy","ident","lifetime","is_ident","is_lifetime","is_ident_named","non_raw_ident","is_keyword","is_forced_keyword",
+  for(const name of ["dummy","from_ast_ident","ident","lifetime","is_ident","is_lifetime","is_ident_named","non_raw_ident","is_keyword","is_forced_keyword",
     "is_path_segment_keyword","is_special_ident","is_used_keyword","is_unused_keyword","is_reserved_ident",
     "is_qpath_start","is_path_start","is_non_reserved_ident","non_reserved_ident"]) {
     const methods=impls.flatMap(impl=>groups(impl.body,"fn",name));
@@ -31,6 +31,14 @@ export function identifierMethods(t:string[]) {
     source.push(tokens.join(" "));
     const open=top(body,"{");
     const code=body.join("");
+    if(name==="from_ast_ident"){
+      check(head.join("")==="pubfnfrom_ast_ident(ident:sp::Ident)->Self"&&
+        code==="letkind=ifident.is_raw_guess(){IdentKind::Raw}else{IdentKind::Normal};Token::new(Ident(ident.name,kind),ident.span)",body);
+      lines.push("public static from_ast_ident(ident: Ident): Token {",
+        "    let kind = ident.is_raw_guess() ? IdentKind.Raw : IdentKind.Normal;",
+        "    return Token.new(new TokenPair(TokenKind.Ident, ident.name, kind), ident.span);","}");
+      continue;
+    }
     if(head.includes("const")) {
       check(/^Token::new\(TokenKind::\w+,DUMMY_SP\)$/.test(code),body);
       lines.push("public static "+name+"() { return "+code.replaceAll("::",".").replace(",",", ")+" }");
