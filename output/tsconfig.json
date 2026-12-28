@@ -125,6 +125,9 @@
       "@rc2ts/expand": [
         "./../src/expansion-runtime.ts"
       ],
+      "@rc2ts/ffi": [
+        "./../src/std-ffi.ts"
+      ],
       "@rc2ts/flow": [
         "./../src/flow.ts"
       ],
@@ -424,6 +427,9 @@
       ],
       "rustc_arena": [
         "./@deps/compiler/rustc_arena.exports.d.ts"
+      ],
+      "rustc_ast_ir/visit/@unit": [
+        "./rustc_ast_ir/src/visit.unit.ts"
       ],
       "rustc_ast::attr::version": [
         "./rustc_ast/src/attr/version.ts"
@@ -2054,6 +2060,9 @@
       "rustc_lint/nonstandard_style/@case": [
         "./rustc_lint/src/nonstandard_style.case.ts"
       ],
+      "rustc_lint/noop_method_call/@imports": [
+        "./rustc_lint/src/noop_method_call.imports.ts"
+      ],
       "rustc_lint/ptr_nulls/@imports": [
         "./rustc_lint/src/ptr_nulls.imports.ts"
       ],
@@ -2080,6 +2089,18 @@
       ],
       "rustc_lint/utils/@imports": [
         "./rustc_lint/src/utils.imports.ts"
+      ],
+      "rustc_llvm": [
+        "./rustc_llvm/src/lib.ts"
+      ],
+      "rustc_llvm::initialize_available_targets": [
+        "./rustc_llvm/src/lib.ts"
+      ],
+      "rustc_llvm::LLVMRustStringWriteImpl": [
+        "./rustc_llvm/src/lib.ts"
+      ],
+      "rustc_llvm::RustString": [
+        "./rustc_llvm/src/lib.ts"
       ],
       "rustc_macros": [
         "./rustc_macros/src/lib.derive.d.ts"
@@ -2294,6 +2315,12 @@
       "rustc_middle/ty/instance/@Instance": [
         "./rustc_middle/src/ty/instance.Instance.ts"
       ],
+      "rustc_middle/ty/instance/@resolve": [
+        "./rustc_middle/src/ty/instance.resolve.ts"
+      ],
+      "rustc_middle/ty/instance/@resolve.inputs": [
+        "./rustc_middle/src/ty/instance.resolve.inputs.ts"
+      ],
       "rustc_middle/ty/predicate/@Upcast": [
         "./rustc_middle/src/ty/predicate.Upcast.ts"
       ],
@@ -2482,6 +2509,9 @@
       ],
       "rustc_public_bridge::context::TyHelpers": [
         "./rustc_public_bridge/src/context/helpers.ts"
+      ],
+      "rustc_sanitizers::ignorelist::Blame": [
+        "./rustc_sanitizers/src/ignorelist/ffi.ts"
       ],
       "rustc_serialize::int_overflow": [
         "./rustc_serialize/src/int_overflow.ts"
@@ -2930,8 +2960,17 @@
       "rustc_type_ir/solve/@NoSolution": [
         "./rustc_type_ir/src/solve/mod.NoSolution.ts"
       ],
+      "rustc_type_ir/unnormalized/@constructors": [
+        "./rustc_type_ir/src/unnormalized.constructors.ts"
+      ],
       "rustc_type_ir/upcast": [
         "./rustc_type_ir/src/upcast.ts"
+      ],
+      "rustc_type_ir/visit/@inputs": [
+        "./rustc_type_ir/src/visit.inputs.ts"
+      ],
+      "rustc_type_ir/visit/@visitor": [
+        "./rustc_type_ir/src/visit.visitor.ts"
       ],
       "rustc_windows_rc": [
         "./rustc_windows_rc/src/lib.ts"
@@ -3467,6 +3506,9 @@
       "type:rustc_lint::unqualified_local_imports::@inputs": [
         "./rustc_lint/src/@unqualified_local_imports.d.ts"
       ],
+      "type:rustc_llvm::@inputs": [
+        "./rustc_llvm/src/@lib.d.ts"
+      ],
       "type:rustc_metadata::foreign_modules::@inputs": [
         "./rustc_metadata/src/@foreign_modules.d.ts"
       ],
@@ -3935,6 +3977,9 @@
       "type:rustc_type_ir::interner::Interner::@input": [
         "./rustc_type_ir/src/interner.Interner.input.d.ts"
       ],
+      "type:rustc_type_ir::macros::@inputs": [
+        "./rustc_type_ir/src/@macros.d.ts"
+      ],
       "type:rustc_type_ir::pattern::@inputs": [
         "./rustc_type_ir/src/@pattern.d.ts"
       ],
@@ -4236,6 +4281,7 @@
       "rustc_parse::parser::TokenType": "./rustc_parse/src/parser/mod.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
+      "rustc_sanitizers::ignorelist::Blame": "./rustc_sanitizers/src/ignorelist/mod.ts",
       "rustc_session::DataTypeKind": "./rustc_session/src/lib.ts",
       "rustc_session::FieldInfo": "./rustc_session/src/lib.ts",
       "rustc_session::FieldKind": "./rustc_session/src/lib.ts",
@@ -5636,6 +5682,9 @@
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::multiple_supertrait_upcastable::@inputs"
       ],
+      "./rustc_lint/src/noop_method_call.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
       "./rustc_lint/src/precedence.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::precedence::@inputs"
@@ -5680,6 +5729,9 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_llvm/src/lib.ts": [
+        "type:rustc_llvm::@inputs"
       ],
       "./rustc_metadata/src/foreign_modules.ts": [
         "type:rustc_abi::extern_abi::ExternAbi::@input",
@@ -6543,6 +6595,9 @@
         "type:rustc_type_ir::generic_arg::@inputs",
         "type:rustc_type_ir::sty::Region",
         "type:rustc_type_ir::sty::consts::Const"
+      ],
+      "./rustc_type_ir/src/macros.ts": [
+        "type:rustc_type_ir::macros::@inputs"
       ],
       "./rustc_type_ir/src/opaque_ty.ts": [
         "derive_where"
@@ -13109,6 +13164,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/noop_method_call.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_lint/src/precedence.ts": [
         {
           "module": "rustc_ast/attr/version",
@@ -19036,6 +19100,17 @@
       "./rustc_lint/src/nonstandard_style/tests.ts": [
         "rustc_lint/nonstandard_style/@case"
       ],
+      "./rustc_lint/src/noop_method_call.ts": [
+        "rustc_ast_ir/visit/@unit",
+        "rustc_lint/noop_method_call/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint",
+        "rustc_middle/ty/instance/@resolve",
+        "rustc_middle/ty/instance/@resolve.inputs",
+        "rustc_type_ir/unnormalized/@constructors",
+        "rustc_type_ir/visit/@inputs",
+        "rustc_type_ir/visit/@visitor"
+      ],
       "./rustc_lint/src/precedence.ts": [
         "rustc_ast/ast/@ExprKind.tags",
         "rustc_lint_defs/@Lint.pass"
@@ -21737,6 +21812,7 @@
       "./rustc_lint/src/map_unit_fn.ts",
       "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
+      "./rustc_lint/src/noop_method_call.ts",
       "./rustc_lint/src/precedence.ts",
       "./rustc_lint/src/ptr_nulls.ts",
       "./rustc_lint/src/raw_borrows_via_references.ts",
@@ -22357,6 +22433,7 @@
       "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_lint/src/let_underscore.ts",
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
+      "./rustc_lint/src/noop_method_call.ts",
       "./rustc_macros/src/diagnostics/msg_macro.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_mir_build/src/thir/util.ts",
@@ -22377,6 +22454,7 @@
       "./rustc_structures/src/crate_type.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_type_ir/src/error.ts",
+      "./rustc_type_ir/src/macros.ts",
       "./rustc_type_ir/src/predicate_kind.ts",
       "./rustc_type_ir/src/ty_info.ts",
       "./rustc_windows_rc/src/lib.ts"
@@ -22460,6 +22538,7 @@
       "./rustc_index/src/vec/tests.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_lint/src/expect.ts",
+      "./rustc_lint/src/noop_method_call.ts",
       "./rustc_lint/src/utils.ts",
       "./rustc_middle/src/middle/dead_code.ts",
       "./rustc_middle/src/mir/generic_graph.ts",
@@ -22493,6 +22572,10 @@
     ],
     "bitSetUsers": [
       "./rustc_mir_dataflow/src/debuginfo.ts"
+    ],
+    "ffiUsers": [
+      "./rustc_llvm/src/lib.ts",
+      "./rustc_sanitizers/src/ignorelist/ffi.ts"
     ],
     "cRuntimeUsers": [
       "./rustc_codegen_gcc/tests/run/abort1.ts",

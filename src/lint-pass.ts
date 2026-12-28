@@ -1,3 +1,4 @@
+import {noopLint} from "./lint-noop";
 import {ownershipLint} from "./lint-ownership";
 import {referenceLint} from "./lint-reference";
 import {pointerLint} from "./lint-pointer";
@@ -186,6 +187,12 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     const late=scope.find(["LateLintPass"]);
     requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===2&&!native.size&&!table.freezes,"ownership lint");
     return ownershipLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,keys,statics,notes},d.uses,c.rest(),
+      fn=>traitMethod(late.owner,fn,owner,"Expr",false));
+  }
+  if(c.peek()==="impl"&&c.rest().includes("try_resolve")&&c.rest().includes("expr_adjustments")){
+    const late=scope.find(["LateLintPass"]);
+    requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===2&&!native.size&&!table.freezes,"instance lint");
+    return noopLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,keys,statics,notes},d.uses,c.rest(),
       fn=>traitMethod(late.owner,fn,owner,"Expr",false));
   }
   const symbols=c.peek()==="const"?symbolTable(c):undefined;

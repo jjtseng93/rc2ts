@@ -1,0 +1,85 @@
+// The ABI shim passes borrowed byte views, never JS numbers as addresses.
+// The native owner of a foreign handle is responsible for dereferencing it.
+import type {$Result} from "./std-checked";
+export type {u8,u32,bool,usize as size_t} from "./compat";
+export type c_char=number;
+export type FnOnce<T>=(value:T)=>void;
+export type String=string;
+export type Result<T,E>=$Result<T,E>;
+export type Vec<T extends number>=Uint8Array;
+export type $const<T>=T extends number?Uint8Array:
+  T extends Uint8Array?readonly T[]:T extends ptr.Opaque?T|null:ptr.Ref<T>;
+export type $mut<T>=T|null;
+
+export namespace ptr {
+  export class Opaque {
+    readonly #handle:object;
+    constructor(handle:object){this.#handle=handle;}
+    handle(){return this.#handle;}
+  }
+  // Only identical backing types may cross the opaque boundary.
+  export class Ref<T>{
+    constructor(readonly value:T){}
+    cast(){return this;}
+  }
+  export function from_ref<T>(value:T){return new Ref(value);}
+  export function deref<T>(reference:Ref<T>):T{return reference.value;}
+}
+
+export namespace slice {
+  export function from_raw_parts(bytes:Uint8Array,length:number):Uint8Array{
+    if(!Number.isSafeInteger(length)||length<0||length>bytes.byteLength)
+      throw RangeError("invalid byte slice length");
+    return Uint8Array.prototype.subarray.call(bytes,0,length);
+  }
+}
+
+// The only supported mutable borrow is one synchronous extend_from_slice.
+// Each write copies now, including incomplete UTF-8. Decode once on consume.
+export class RefCell<T extends Uint8Array>{
+  private storage=new Uint8Array(0);
+  private used=0;
+  private live=true;
+  private check(){if(!this.live)throw ReferenceError("expired byte buffer");}
+  borrow_mut(){this.check();return this;}
+  extend_from_slice(bytes:T){
+    this.check();
+    const end=this.used+bytes.length;
+    if(end>this.storage.length){
+      const grown=new Uint8Array(Math.max(16,end,2*this.storage.length));
+      Uint8Array.prototype.set.call(grown,this.storage);
+      this.storage=grown;
+    }
+    Uint8Array.prototype.set.call(this.storage,bytes,this.used);
+    this.used=end;
+  }
+  into_inner():Uint8Array{
+    this.check();
+    const result=Uint8Array.prototype.subarray.call(this.storage,0,this.used);
+    this.close();
+    return result;
+  }
+  close(){if(this.live){this.live=false;this.storage=new Uint8Array(0);}}
+}
+
+export abstract class Owner{
+  abstract readonly bytes:RefCell<Uint8Array>;
+  static default<T extends Owner>(this:new()=>T){return new this();}
+  [Symbol.dispose](){this.bytes.close();}
+}
+
+export class FromUtf8Error{
+  constructor(private readonly bytes:Uint8Array){}
+  into_bytes(){return this.bytes;}
+}
+
+const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
+export const String={
+  from_utf8(bytes:Uint8Array):Result<string,FromUtf8Error>{
+    try{return {ok:true,value:TextDecoder.prototype.decode.call(decoder,bytes)};}
+    catch(error){
+      if(!(error instanceof TypeError))throw error;
+      return {ok:false,error:new FromUtf8Error(bytes)};
+    }
+  }
+};

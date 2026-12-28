@@ -1798,3 +1798,8 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 
 - `iterator-state` 和 `place-extension` 檢查交錯迭代、停止條件、巢狀投影與 thread-local。`symbol-enums` 在完整型別供應端已載入時重測匯入順序和相依診斷，也檢查非 ASCII 字串、填補失敗與實際符號別名。`generic` 檢查深度上限。
 - PRoot 和原生 Termux 各通過 49 項測試、1,731 個斷言，230 個原生入口均為 0 causes。Linux arm64、x64 設定各通過 795 份，原來 792 份無缺漏。11 個範例的 JIT 與 Native AOT 產物逐位元組一致，LLVM IR 經 Clang 執行和 Bun 執行 TS 皆印出 `Hello, 測試🦀!`。
+
+### 目標初始化、外部位元組和空操作診斷
+
+- `ffi-buffers` 以實際 LLVM 和 sanitizer 模組互寫，驗證跨寫入的 UTF-8、錯誤位元組、界限、借用失效與複製行為。另一組用 x86、NVPTX 設定檢查回呼順序和 ARM 排除，沒有載入外部 LLVM 函式庫。`trivial-impls` 和 `lint-noop` 驗證 trait、實際接收者、快取與診斷。
+- PRoot 和原生 Termux 各通過 42 項測試、1,763 個斷言，原生 233 個入口皆為 0 causes。Linux arm64、x64 設定各通過 799 份，原有 795 份全部保留。11 個範例的 TS、LLVM IR 在 JIT 和 Native AOT 逐位元組相同，Hello 執行結果均為 `Hello, 測試🦀!`。

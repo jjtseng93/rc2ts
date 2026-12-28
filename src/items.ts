@@ -1,3 +1,4 @@
+import {ffiBuffers} from "./ffi-buffers";
 import {ownedForeign} from "./owned-foreign";
 import {inlineLint} from "./inline-lint";
 import {borrowLint} from "./borrow-lint";
@@ -21,6 +22,7 @@ import {debugVariants} from "./debug-variants";
 import {variantConditions} from "./variant-conditions";
 import {fieldDelegates} from "./field-delegates";
 import {symbolEnums} from "./symbol-enums";
+import {trivialImpls} from "./trivial-impls";
 import {termQuery} from "./query-terms";
 import {varianceQuery} from "./query-variance";
 import {queryNotes} from "./query-notes";
@@ -280,6 +282,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   }
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
+  if(resolveUse.recordIndex&&tokens.includes("RefCell")&&tokens.includes("as_opaque")&&tokens.includes("FnOnce")){
+    const module=ffiBuffers(tokens,resolveUse.recordIndex,resolveUse.cfg??hostCfg());
+    if(module)return module;
+  }
   if(resolveUse.recordIndex&&resolveUse.cRuntimePath&&tokens.includes("SmallVec")&&tokens.includes("from_bytes_with_nul_unchecked")&&tokens.includes("Deref"))
     return byteWrapper(tokens,resolveUse.recordIndex().scope,resolveUse.cRuntimePath).ts;
   if(!inactive){
@@ -466,6 +472,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(delegates)return delegates;
     const symbolMethods=symbolEnums(tokens,resolveUse);
     if(symbolMethods)return symbolMethods;
+    const trivial=trivialImpls(tokens,resolveUse.recordIndex);
+    if(trivial)return trivial;
     const terms=termQuery(tokens,resolveUse.recordIndex);
     if(terms)return terms;
     const dump=varianceQuery(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
