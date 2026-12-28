@@ -61,12 +61,12 @@ test("only free regions form keys and impossible inference states retain diagnos
   }
   const cx:I=new Ctx(),map:RequiredClauses<unknown>=RequiredClauses.default();
   function region(tag:0|1|2|3|4|5|6):Region<unknown>{
-    const packed:GenericArg<unknown>={kind:()=>({tag:G.Lifetime,r:lt})};
+    const packed:GenericArg<unknown>={kind:()=>({tag:G.Lifetime,r:lt}),has_rigid_aliases:()=>false};
     const lt:Region<unknown>={kind:()=>({tag,node:0}),debug:()=>"區域🌏",is_bound:()=>tag===1,into:()=>packed};
     return lt;
   }
   function type(k:Kind<I>){
-    const arg:GenericArg<unknown>={kind:()=>({tag:G.Type,ty:t})};
+    const arg:GenericArg<unknown>={kind:()=>({tag:G.Type,ty:t}),has_rigid_aliases:()=>k.tag===ty.Alias&&k.is_rigid===0};
     const t:Ty<unknown>={kind:()=>k,into:()=>arg,visit_with(v){v.visit_ty(t)},super_visit_with(){throw Error("unexpected subtree")}};
     return arg;
   }
@@ -76,7 +76,7 @@ test("only free regions form keys and impossible inference states retain diagnos
     insert(cx,region(tag).into(),early,1n,map);
   }
   for(const tag of [2,4,5,6] as const)expect(()=>insert(cx,region(tag).into(),early,2n,map)).toThrow("區域🌏");
-  insert(cx,{kind:()=>({tag:G.Const})},early,1n,map);
+  insert(cx,{kind:()=>({tag:G.Const}),has_rigid_aliases:()=>false},early,1n,map);
   expect(()=>insert(cx,type({tag:ty.Placeholder,p:{}}),early,33n,map)).toThrow("at span 33");
   expect(()=>insert(cx,type({tag:ty.Infer,infer_ty:{}}),early,4n,map)).toThrow("not using infcx");
   expect(map.iter()).toEqual([]);

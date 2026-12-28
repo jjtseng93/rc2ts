@@ -25,6 +25,7 @@ export interface Region<I>{
 export enum GenericArgKind{Lifetime,Type,Const}
 // As in pack(), equal argument handles must have identical reference identity.
 export interface GenericArg<I>{
+    has_rigid_aliases():boolean;
     kind():{tag:GenericArgKind.Type,ty:Ty<I>}|{tag:GenericArgKind.Lifetime,r:Region<I>}|{tag:GenericArgKind.Const};
 }
 export namespace ty{

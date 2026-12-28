@@ -25,5 +25,36 @@ export class PairIndexMap<K extends Key,V>{
       return value;
     }};
   }
+  clone(){
+    const copy=new PairIndexMap<K,V>();
+    for(const row of this.rows)copy.entry(row.key).or_insert(row.value);
+    return copy;
+  }
+  into_iter(){
+    const rows=this.rows;
+    return {for_each(f:(row:{key:K,value:V})=>void){for(const row of rows)f(row)}};
+  }
   iter():readonly Readonly<{key:K,value:V}>[]{return this.rows}
+}
+
+// Fixed-width pairs can be encoded without converting an arbitrary
+// caller record to JSON. Keep all 64 bits, including high crate indices.
+function word(n:number){
+  if(!Number.isInteger(n)||n<0||n>0xffffffff)throw RangeError("expected u32");
+  return BigInt(n);
+}
+export class WordIndexMap<K,V extends object>{
+  private readonly table=new Map<bigint,V>();
+  constructor(private readonly hi:(key:K)=>number,private readonly lo:(key:K)=>number){}
+  entry(key:K){
+    const k=word(this.hi(key))<<32n|word(this.lo(key));
+    const table=this.table;
+    return {or_insert_with(create:()=>V){
+      const prev=table.get(k);
+      if(prev!==undefined)return prev;
+      const value=create();
+      table.set(k,value);
+      return value;
+    }};
+  }
 }

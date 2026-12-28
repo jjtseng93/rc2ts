@@ -41,7 +41,9 @@ export function VisitorResultForResult<E extends {}>(): VisitorResult<Result<voi
             return b === undefined ? Ok(undefined) : Err(b)
         }
         branch(self: Self): ControlFlow<SelfResidual> {
-            return self.ok ? ControlFlow.Continue() : ControlFlow.Break(self.error)
+            if (self.ok) return ControlFlow.Continue()
+            if (!("error" in self)) throw TypeError("invalid Err")
+            return ControlFlow.Break(self.error)
         }
     }
 }

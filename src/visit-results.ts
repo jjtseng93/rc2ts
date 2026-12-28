@@ -42,6 +42,8 @@ function resultImpl(r:Row){
     }
   }`);
   need(result&&!["Ok","Err","undefined"].includes(result.b)&&result.r!=="Err","residual conversion");
+  // The tagged union omits error on Ok. Verify the Err field before
+  // reading it through a generic callback so Bun can refine the object.
   return substitute(`export function VisitorResultForResult<@e extends {}>(): VisitorResult<Result<void, @e>, @e> {
     type Self = Result<void, @e>;
     type SelfResidual = @e;
@@ -52,7 +54,9 @@ function resultImpl(r:Row){
             return @b === undefined ? Ok(undefined) : Err(@b)
         }
         branch(self: Self): ControlFlow<SelfResidual> {
-            return self.ok ? ControlFlow.Continue() : ControlFlow.Break(self.error)
+            if (self.ok) return ControlFlow.Continue()
+            if (!("error" in self)) throw TypeError("invalid Err")
+            return ControlFlow.Break(self.error)
         }
     }
 }`,result);

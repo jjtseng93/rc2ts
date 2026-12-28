@@ -1891,3 +1891,7 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 ### 模式欄位與查詢輸入回歸驗證
 
 `pattern-check`、`inherent` 和 `query-proof` 納入混合呼叫端檢查。兩個 Linux 設定各通過 865 份，295 個 Native AOT 入口均為 0 causes。PRoot 嚴格檢查通過 3,221 檔，16 個測試檔共通過 47 項、2,243 個斷言。11 個範例的 JIT、Native AOT 入口輸出 TS 和 LLVM IR 逐位元組相同，兩種入口的 UTF-8 測試通過。
+
+### 走訪器、明確生命週期與 undo log 回歸驗證
+
+`type-folder-explicit` 檢查快取與重複來源，`spanned-walk` 連同三個獨立走訪器入口檢查順序與早停，`infer-snapshot` 檢查混合型別 push、回滾和二層快照。兩個 Linux 設定各通過 868 個完整檔，301 個 Native AOT 入口全部為 0 causes。PRoot 嚴格型別檢查通過 3,245 個檔案，18 個測試檔共 51 項、2,400 個斷言通過。11 個範例的兩種入口產生相同 TS 和 LLVM IR，UTF-8 測試輸出一致。

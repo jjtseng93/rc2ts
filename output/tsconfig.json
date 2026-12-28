@@ -152,6 +152,9 @@
       "@rc2ts/slice": [
         "./../src/host-slice.ts"
       ],
+      "@rc2ts/snapshot": [
+        "./../src/snapshot.ts"
+      ],
       "@rc2ts/syn": [
         "./../src/host-syn.ts"
       ],
@@ -466,6 +469,9 @@
       ],
       "rustc_ast_ir/@sym": [
         "./rustc_ast_ir/src/lib.sym.ts"
+      ],
+      "rustc_ast_ir/visit": [
+        "./rustc_ast_ir/src/visit.ts"
       ],
       "rustc_ast_ir/visit/@unit": [
         "./rustc_ast_ir/src/visit.unit.ts"
@@ -1585,6 +1591,9 @@
       ],
       "rustc_hir_analysis/check_unused/@imports": [
         "./rustc_hir_analysis/src/check_unused.imports.ts"
+      ],
+      "rustc_hir_analysis/outlives/explicit/@types": [
+        "./rustc_hir_analysis/src/outlives/explicit.types.ts"
       ],
       "rustc_hir_analysis/outlives/utils/@types": [
         "./rustc_hir_analysis/src/outlives/utils.types.ts"
@@ -3293,6 +3302,15 @@
       "rustc_traits/normalize_erasing_regions/@inputs": [
         "./rustc_traits/src/normalize_erasing_regions.inputs.ts"
       ],
+      "rustc_ty_walk": [
+        "./rustc_ty_walk/src/lib.ts"
+      ],
+      "rustc_ty_walk::SpannedTypeVisitor": [
+        "./rustc_ty_walk/src/lib.ts"
+      ],
+      "rustc_ty_walk::walk_types": [
+        "./rustc_ty_walk/src/lib.ts"
+      ],
       "rustc_type_ir": [
         "./@deps/compiler/rustc_type_ir.exports.d.ts"
       ],
@@ -3424,6 +3442,12 @@
       ],
       "rustc_type_ir/binder/@bounds": [
         "./rustc_type_ir/src/binder.bounds.ts"
+      ],
+      "rustc_type_ir/binder/@early": [
+        "./rustc_type_ir/src/binder.early.ts"
+      ],
+      "rustc_type_ir/binder/@iter": [
+        "./rustc_type_ir/src/binder.iter.ts"
       ],
       "rustc_type_ir/binder/@placeholder": [
         "./rustc_type_ir/src/binder.placeholder.ts"
@@ -4037,6 +4061,9 @@
       "type:rustc_infer::infer::relate::higher_ranked::@inputs": [
         "./rustc_infer/src/infer/relate/@higher_ranked.d.ts"
       ],
+      "type:rustc_infer::infer::snapshot::undo_log::@inputs": [
+        "./rustc_infer/src/infer/snapshot/@undo_log.d.ts"
+      ],
       "type:rustc_infer::traits::@inputs": [
         "./rustc_infer/src/traits/@mod.d.ts"
       ],
@@ -4567,6 +4594,9 @@
       ],
       "type:rustc_trait_selection::traits::outlives_bounds::@inputs": [
         "./rustc_trait_selection/src/traits/@outlives_bounds.d.ts"
+      ],
+      "type:rustc_ty_walk::@inputs": [
+        "./rustc_ty_walk/src/@lib.d.ts"
       ],
       "type:rustc_type_ir::binder::BoundRegion": [
         "./rustc_type_ir/src/binder.types.d.ts"
@@ -6368,6 +6398,9 @@
       "./rustc_infer/src/infer/relate/higher_ranked.ts": [
         "type:rustc_infer::infer::relate::higher_ranked::@inputs"
       ],
+      "./rustc_infer/src/infer/snapshot/undo_log.ts": [
+        "type:rustc_infer::infer::snapshot::undo_log::@inputs"
+      ],
       "./rustc_interface/src/diagnostics.ts": [
         "rustc_target::spec::TargetTuple",
         "type:rustc_interface::diagnostics::@use",
@@ -7370,6 +7403,9 @@
         "rustc_span::Span",
         "type:rustc_middle::ty::Ty",
         "type:rustc_middle::ty::generic_args::GenericArg"
+      ],
+      "./rustc_ty_walk/src/lib.ts": [
+        "type:rustc_ty_walk::@inputs"
       ],
       "./rustc_type_ir/src/error.ts": [
         "derive_where",
@@ -20833,6 +20869,11 @@
         "rustc_type_ir/visit/@inputs",
         "rustc_type_ir/visit/@visitor"
       ],
+      "./rustc_hir_analysis/src/outlives/explicit.ts": [
+        "rustc_hir_analysis/outlives/explicit/@types",
+        "rustc_type_ir/binder/@early",
+        "rustc_type_ir/binder/@iter"
+      ],
       "./rustc_hir_analysis/src/outlives/utils.ts": [
         "rustc_hir_analysis/outlives/utils/@types"
       ],
@@ -23662,6 +23703,12 @@
         "rustc_middle/traits/@cause.inputs",
         "rustc_traits/normalize_erasing_regions/@inputs"
       ],
+      "./rustc_ty_walk/src/lib.ts": [
+        "rustc_ast_ir/visit/@unit",
+        "rustc_hir/def/@DefKind",
+        "rustc_type_ir/visit/@inputs",
+        "rustc_type_ir/visit/@visitor"
+      ],
       "./rustc_type_ir/src/error.ts": [
         "rustc_type_ir/error/@variants",
         "rustc_type_ir/solve/@NoSolution"
@@ -23825,6 +23872,7 @@
       "./rustc_hir_analysis/src/constrained_generic_params.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_hir_analysis/src/outlives/dump.ts",
+      "./rustc_hir_analysis/src/outlives/explicit.ts",
       "./rustc_hir_analysis/src/variance/constraints.ts",
       "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
@@ -24429,6 +24477,9 @@
     "columnUsers": [
       "./rustc_pattern_analysis/src/pat_column.ts"
     ],
+    "snapshotUsers": [
+      "./rustc_infer/src/infer/snapshot/undo_log.ts"
+    ],
     "matchUsers": [
       "./rustc_type_ir/src/transmute.ts"
     ],
@@ -24507,6 +24558,7 @@
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
       "./rustc_hir_analysis/src/constrained_generic_params.ts",
+      "./rustc_hir_analysis/src/outlives/explicit.ts",
       "./rustc_hir_analysis/src/outlives/utils.ts",
       "./rustc_hir_analysis/src/variance/constraints.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
@@ -24540,6 +24592,7 @@
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_traits/src/normalize_erasing_regions.ts",
+      "./rustc_ty_walk/src/lib.ts",
       "./rustc_type_ir/src/error.ts",
       "./rustc_type_ir/src/ir_print.ts",
       "./rustc_type_ir/src/macros.ts",
@@ -24658,6 +24711,7 @@
       "./rustc_hir/src/stable_hash_impls.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_hir_analysis/src/constrained_generic_params.ts",
+      "./rustc_hir_analysis/src/outlives/explicit.ts",
       "./rustc_hir_analysis/src/outlives/utils.ts",
       "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
@@ -24706,6 +24760,7 @@
       "./rustc_public/src/tests.ts",
       "./rustc_public_bridge/src/bridge.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
+      "./rustc_ty_walk/src/lib.ts",
       "./rustc_type_ir/src/ir_print.ts",
       "./rustc_type_ir/src/outlives.ts",
       "./rustc_type_ir/src/search_graph/global_cache.ts",

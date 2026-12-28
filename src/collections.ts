@@ -243,4 +243,4 @@ export {ByteIndexVec,ReusableVec,PoolRows,prefix,next_power_of_two,repeat} from 
 export * as pair_ops from "./collection-ops";
 export {PairRows,zip_iter} from "./collection-zip";
 export {MapFilters,InternedSet,VectorList,smallvec as small_rows} from "./collection-filter-pair";
-export {PairIndexMap} from "./collection-pair-index";
+export {PairIndexMap,WordIndexMap} from "./collection-pair-index";
