@@ -1,3 +1,5 @@
+import {pointerLint} from "./lint-pointer";
+import {adjustmentLint} from "./lint-adjustment";
 import {iteratorLint} from "./lint-iterator";
 import {folderLint} from "./lint-folder";
 import {callLint} from "./lint-call";
@@ -72,6 +74,12 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     requireMatch(!u.vis&&!u.glob&&!u.extern&&!locals.has(u.local),"import");
     const b=scope.find(u.path),local=scope.find([u.local]);
     if(u.local==="_"){requireMatch(b?.kind==="trait","unnamed trait");continue;}
+    if(!local&&!b){
+      const v=scope.variant(u.path),alias=scope.variant([u.local]);
+      requireMatch(v&&v.owner===alias?.owner&&v.name===alias.name&&v.variant===alias.variant,u.local);
+      locals.add(u.local);
+      continue;
+    }
     requireMatch(local&&(b?b.owner===local.owner&&b.name===local.name&&b.kind===local.kind:local.kind==="mod"&&local.owner.id===u.path.join("::")),u.local);
     locals.add(u.local);
   }
@@ -160,6 +168,12 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     const methods=callbacks(late.owner,owner,false);
     return folderLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,keys,statics,notes},d.uses,c.rest(),sig=>has(methods,sig));
   }
+  if(c.rest().find(t=>!t.startsWith("//"))==="fn"&&c.rest().includes("RawPtr")){
+    const late=scope.find(["LateLintPass"]);
+    requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===2&&!native.size&&!table.freezes,"pointer lint");
+    return pointerLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,keys,statics,notes},d.uses,c.rest(),
+      fn=>traitMethod(late.owner,fn,owner,"Expr",false));
+  }
   const symbols=c.peek()==="const"?symbolTable(c):undefined;
   const functions=helpers(c);
   c.need("impl");
@@ -203,10 +217,12 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     return typeLint(index,compat,owner,binding.owner,()=>table.publish("pass",false).spec,
       {key,name,fn,trait,params:ambiguous,docs,notes,def,body},d.uses,c.rest());
   }
-  const after=generic?[]:helpers(c);
+  const adjustment=!early&&!generic&&method.rest().includes("adjustments")&&c.rest().find(t=>!t.startsWith("//"))==="fn";
+  const after=generic||adjustment?[]:helpers(c);
   const explicit=shape(header,early?"&mut self,@cx:&@context<'_>,@arg:&@expr":"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @module::@expr<'@lt>",{lt:lifetime});
   const params=explicit??(!early&&(shape(header,"&mut self,@cx:&@context<'_>,@arg:&@module::@expr<'_>")??
     shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&@expr<'_>",{lt:lifetime})??
+    shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @expr<'_>",{lt:lifetime})??
     shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @expr<'@lt>",{lt:lifetime})));
   requireMatch(params,"callback parameters");
   traitMethod(binding.owner,fn,owner,params.expr,early);
@@ -234,6 +250,13 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     const cg=ctx.owner.source().tokens;
     requireMatch(has(cg,early?"impl LintContext for EarlyContext<'_> {":"impl<'tcx> LintContext for LateContext<'tcx> {")&&
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
+  }
+  if(adjustment){
+    requireMatch(expression&&!rooted&&!qualified&&!symbols&&!functions.length&&keys.length===1&&
+      table.used.size===2&&!native.size&&!table.freezes,"expression adjustment");
+    const body=method.group("{");method.done();
+    return adjustmentLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses,c.rest());
   }
   if(symbols){
     requireMatch(!early&&!qualified&&!rooted&&params.module&&params.expr==="LetStmt"&&!functions.length&&

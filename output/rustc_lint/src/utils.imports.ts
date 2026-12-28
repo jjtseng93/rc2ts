@@ -11,7 +11,8 @@ export const sym = {
     unsafe_cell_raw_get: "unsafe_cell_raw_get",
     transmute: "transmute",
 } as const;
-export interface Expr<T> {
+export type Expr<T> = ExprView<T> & T;
+interface ExprView<T> {
     readonly hir_id: unknown;
     readonly kind: {
         readonly Cast: { expr: Expr<T>; ty: unknown } | null;

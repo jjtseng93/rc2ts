@@ -377,6 +377,9 @@
       "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds": [
         "./rustc_type_ir/src/interner.IncludeSizedImplicitBounds.enum.ts"
       ],
+      "enum:rustc_type_ir::predicate::ClausePolarity": [
+        "./rustc_type_ir/src/predicate.ClausePolarity.enum.ts"
+      ],
       "enum:rustc_type_ir::solve::GoalSource": [
         "./rustc_type_ir/src/solve/mod.GoalSource.enum.ts"
       ],
@@ -1994,6 +1997,9 @@
       "rustc_lint/async_fn_in_trait/@imports": [
         "./rustc_lint/src/async_fn_in_trait.imports.ts"
       ],
+      "rustc_lint/autorefs/@imports": [
+        "./rustc_lint/src/autorefs.imports.ts"
+      ],
       "rustc_lint/builtin/@is_hexagon_register_span": [
         "./rustc_lint/src/builtin.is_hexagon_register_span.ts"
       ],
@@ -2026,6 +2032,9 @@
       ],
       "rustc_lint/nonstandard_style/@case": [
         "./rustc_lint/src/nonstandard_style.case.ts"
+      ],
+      "rustc_lint/ptr_nulls/@imports": [
+        "./rustc_lint/src/ptr_nulls.imports.ts"
       ],
       "rustc_lint/raw_borrows_via_references/@imports": [
         "./rustc_lint/src/raw_borrows_via_references.imports.ts"
@@ -2092,6 +2101,9 @@
       ],
       "rustc_middle::hir::place::ProjectionKind": [
         "./rustc_middle/src/hir/place.ts"
+      ],
+      "rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags": [
+        "./rustc_middle/src/middle/codegen_fn_attrs.CodegenFnAttrFlags.flags.ts"
       ],
       "rustc_middle::middle::dead_code": [
         "./rustc_middle/src/middle/dead_code.ts"
@@ -2245,6 +2257,9 @@
       ],
       "rustc_middle/traits/@fmt": [
         "./rustc_middle/src/traits/mod.fmt.ts"
+      ],
+      "rustc_middle/traits/query/@DropckOutlivesResult": [
+        "./rustc_middle/src/traits/query.DropckOutlivesResult.ts"
       ],
       "rustc_middle/ty/@Ref": [
         "./rustc_middle/src/ty/mod.Ref.ts"
@@ -2714,6 +2729,9 @@
       "rustc_target/spec/targets/x86_64_apple_watchos_sim": [
         "./rustc_target/src/spec/targets/x86_64_apple_watchos_sim.ts"
       ],
+      "rustc_trait_selection::traits::query::dropck_outlives::trivial_dropck_outlives": [
+        "./rustc_trait_selection/src/traits/query/dropck_outlives.trivial_dropck_outlives.ts"
+      ],
       "rustc_trait_selection::traits::query::method_autoderef": [
         "./rustc_trait_selection/src/traits/query/method_autoderef.ts"
       ],
@@ -2726,11 +2744,29 @@
       "rustc_trait_selection::traits::query::method_autoderef::MethodAutoderefStepsResult": [
         "./rustc_trait_selection/src/traits/query/method_autoderef.ts"
       ],
+      "rustc_trait_selection::traits::query::type_op::normalize": [
+        "./rustc_trait_selection/src/traits/query/type_op/normalize.ts"
+      ],
+      "rustc_trait_selection::traits::query::type_op::normalize::Normalizable": [
+        "./rustc_trait_selection/src/traits/query/type_op/normalize.ts"
+      ],
+      "rustc_trait_selection::traits::query::type_op::outlives": [
+        "./rustc_trait_selection/src/traits/query/type_op/outlives.ts"
+      ],
       "rustc_trait_selection/error_reporting/traits/suggestions/@desugar": [
         "./rustc_trait_selection/src/error_reporting/traits/suggestions.desugar.ts"
       ],
+      "rustc_trait_selection/traits/query/dropck_outlives/@ty": [
+        "./rustc_trait_selection/src/traits/query/dropck_outlives.ty.ts"
+      ],
       "rustc_trait_selection/traits/query/method_autoderef": [
         "./rustc_trait_selection/src/traits/query/method_autoderef.ts"
+      ],
+      "rustc_trait_selection/traits/query/type_op/normalize/@imports": [
+        "./rustc_trait_selection/src/traits/query/type_op/normalize.imports.ts"
+      ],
+      "rustc_trait_selection/traits/query/type_op/outlives/@imports": [
+        "./rustc_trait_selection/src/traits/query/type_op/outlives.imports.ts"
       ],
       "rustc_type_ir": [
         "./@deps/compiler/rustc_type_ir.exports.d.ts"
@@ -2749,6 +2785,15 @@
       ],
       "rustc_type_ir::AliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
+      ],
+      "rustc_type_ir::error": [
+        "./rustc_type_ir/src/error.ts"
+      ],
+      "rustc_type_ir::error::ExpectedFound": [
+        "./rustc_type_ir/src/error.ts"
+      ],
+      "rustc_type_ir::error::TypeError": [
+        "./rustc_type_ir/src/error.ts"
       ],
       "rustc_type_ir::FreeAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
@@ -2813,6 +2858,9 @@
       "rustc_type_ir/binder/@Binder": [
         "./rustc_type_ir/src/binder.Binder.ts"
       ],
+      "rustc_type_ir/error/@variants": [
+        "./rustc_type_ir/src/error.variants.ts"
+      ],
       "rustc_type_ir/generic_arg": [
         "./rustc_type_ir/src/generic_arg.ts"
       ],
@@ -2822,8 +2870,14 @@
       "rustc_type_ir/opaque_ty/@imports": [
         "./rustc_type_ir/src/opaque_ty.imports.ts"
       ],
+      "rustc_type_ir/predicate_kind/@variants": [
+        "./rustc_type_ir/src/predicate_kind.variants.ts"
+      ],
       "rustc_type_ir/solve": [
         "./@deps/compiler/rustc_type_ir/solve.exports.d.ts"
+      ],
+      "rustc_type_ir/solve/@NoSolution": [
+        "./rustc_type_ir/src/solve/mod.NoSolution.ts"
       ],
       "rustc_type_ir/upcast": [
         "./rustc_type_ir/src/upcast.ts"
@@ -2884,6 +2938,9 @@
       ],
       "type:rustc_abi::callconv::HomogeneousAggregate": [
         "./rustc_abi/src/callconv.types.d.ts"
+      ],
+      "type:rustc_abi::extern_abi::ExternAbi": [
+        "./rustc_abi/src/extern_abi.types.d.ts"
       ],
       "type:rustc_abi::extern_abi::ExternAbi::@input": [
         "./rustc_abi/src/extern_abi.ExternAbi.input.d.ts"
@@ -3512,6 +3569,9 @@
       "type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}": [
         "./rustc_middle/src/traits/query.15f36f3fbdc910b85ef4.types.d.ts"
       ],
+      "type:rustc_middle::traits::query::@inputs": [
+        "./rustc_middle/src/traits/@query.d.ts"
+      ],
       "type:rustc_middle::ty::adjustment::PointerCoercion": [
         "./rustc_middle/src/ty/adjustment.types.d.ts"
       ],
@@ -3655,6 +3715,9 @@
       ],
       "type:rustc_mir_transform::body_is_nounwind::@providers": [
         "./rustc_mir_transform/src/@body_is_nounwind.d.ts"
+      ],
+      "type:rustc_mir_transform::check_inline::@inputs": [
+        "./rustc_mir_transform/src/@check_inline.d.ts"
       ],
       "type:rustc_mir_transform::check_packed_ref::@inputs": [
         "./rustc_mir_transform/src/@check_packed_ref.d.ts"
@@ -3805,6 +3868,9 @@
       ],
       "type:rustc_trait_selection::error_reporting::traits::suggestions::@inputs": [
         "./rustc_trait_selection/src/error_reporting/traits/@suggestions.d.ts"
+      ],
+      "type:rustc_type_ir::binder::BoundRegion": [
+        "./rustc_type_ir/src/binder.types.d.ts"
       ],
       "type:rustc_type_ir::canonical::Canonical": [
         "./rustc_type_ir/src/canonical.types.d.ts"
@@ -4246,6 +4312,9 @@
       "./rustc_ty_utils/src/diagnostics.ts": [
         "derive:rustc_macros"
       ],
+      "./rustc_type_ir/src/error.ts": [
+        "rustc_type_ir_macros"
+      ],
       "./rustc_type_ir/src/generic_arg.ts": [
         "rustc_macros",
         "rustc_type_ir_macros"
@@ -4255,6 +4324,10 @@
         "rustc_type_ir_macros"
       ],
       "./rustc_type_ir/src/pattern.ts": [
+        "rustc_macros",
+        "rustc_type_ir_macros"
+      ],
+      "./rustc_type_ir/src/predicate_kind.ts": [
         "rustc_macros",
         "rustc_type_ir_macros"
       ],
@@ -5452,6 +5525,9 @@
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_trait_selection::error_reporting::traits::suggestions::@inputs"
       ],
+      "./rustc_lint/src/autorefs.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
       "./rustc_lint/src/c_void_returns.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
@@ -5500,6 +5576,9 @@
       "./rustc_lint/src/precedence.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::precedence::@inputs"
+      ],
+      "./rustc_lint/src/ptr_nulls.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
       "./rustc_lint/src/raw_borrows_via_references.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
@@ -5750,6 +5829,22 @@
         "type:rustc_middle::ty::context::TyCtxt",
         "type:rustc_mir_transform::body_is_nounwind::@providers",
         "type:rustc_span::def_id::LocalDefId"
+      ],
+      "./rustc_mir_transform/src/check_inline.ts": [
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_mir_transform::check_inline::@inputs",
+        "type:rustc_mir_transform::pass_manager::@inputs",
+        "type:rustc_session::session::Session",
+        "type:rustc_span::def_id::DefId",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_mir_transform/src/check_packed_ref.ts": [
         "type:rustc_abi::layout::FieldIdx",
@@ -6355,11 +6450,22 @@
         "type:rustc_middle::traits::query",
         "type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}"
       ],
+      "./rustc_trait_selection/src/traits/query/type_op/outlives.ts": [
+        "type:rustc_middle::traits::query::@inputs"
+      ],
       "./rustc_ty_utils/src/diagnostics.ts": [
         "rustc_errors::codes::E0792",
         "rustc_span::Span",
         "type:rustc_middle::ty::Ty",
         "type:rustc_middle::ty::generic_args::GenericArg"
+      ],
+      "./rustc_type_ir/src/error.ts": [
+        "derive_where",
+        "type:rustc_abi::extern_abi::ExternAbi",
+        "type:rustc_type_ir::binder::BoundRegion",
+        "type:rustc_type_ir::sty::Region",
+        "type:rustc_type_ir::sty::consts::Const",
+        "type:rustc_type_ir::term_kind::AliasTermKind"
       ],
       "./rustc_type_ir/src/generic_arg.ts": [
         "derive_where",
@@ -6374,6 +6480,9 @@
         "derive_where",
         "type:rustc_type_ir::pattern::@inputs",
         "type:rustc_type_ir::sty::consts::Const"
+      ],
+      "./rustc_type_ir/src/predicate_kind.ts": [
+        "derive_where"
       ],
       "./rustc_type_ir/src/solve/inspect.ts": [
         "derive_where",
@@ -12814,6 +12923,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/autorefs.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_lint/src/c_void_returns.ts": [
         {
           "module": "rustc_ast/attr/version",
@@ -12930,6 +13048,15 @@
         }
       ],
       "./rustc_lint/src/precedence.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
+      "./rustc_lint/src/ptr_nulls.ts": [
         {
           "module": "rustc_ast/attr/version",
           "pkg": "compiler",
@@ -13947,6 +14074,99 @@
           "source": "type:rustc_middle::mir::syntax::PlaceElem",
           "name": "PlaceElem",
           "local": "PlaceElem"
+        }
+      ],
+      "./rustc_mir_transform/src/check_inline.ts": [
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "types/rustc_session",
+          "pkg": "compiler",
+          "source": "type:rustc_session::session::Session",
+          "name": "Session",
+          "local": "Session"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
         }
       ],
       "./rustc_mir_transform/src/check_packed_ref.ts": [
@@ -17461,6 +17681,50 @@
           "local": "Ty"
         }
       ],
+      "./rustc_type_ir/src/error.ts": [
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::extern_abi::ExternAbi",
+          "name": "ExternAbi",
+          "local": "ExternAbi"
+        },
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "enum:rustc_type_ir::predicate::ClausePolarity",
+          "name": "ClausePolarity",
+          "local": "ClausePolarity"
+        },
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::sty::consts::Const",
+          "name": "Const",
+          "local": "Const"
+        },
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::sty::Region",
+          "name": "Region",
+          "local": "Region"
+        },
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::binder::BoundRegion",
+          "name": "BoundRegion",
+          "local": "BoundRegion"
+        },
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::term_kind::AliasTermKind",
+          "name": "AliasTermKind",
+          "local": "AliasTermKind"
+        }
+      ],
       "./rustc_type_ir/src/generic_arg.ts": [
         {
           "module": "types/rustc_type_ir",
@@ -17837,6 +18101,11 @@
         "enum:rustc_ast_ir::Mutability",
         "enum:rustc_type_ir::Variance"
       ],
+      "./rustc_mir_transform/src/check_inline.ts": [
+        "enum:rustc_attr_ir::data_structures::OptimizeAttr",
+        "enum:rustc_session::config::MirStripDebugInfo",
+        "enum:rustc_span::hygiene::Transparency"
+      ],
       "./rustc_mir_transform/src/check_packed_ref.ts": [
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_middle::mir::syntax::BackwardIncompatibleDropReason",
@@ -17921,6 +18190,9 @@
       ],
       "./rustc_resolve/src/late/weak_lang_items.ts": [
         "enum:rustc_structures::crate_type::CrateType"
+      ],
+      "./rustc_type_ir/src/error.ts": [
+        "enum:rustc_type_ir::predicate::ClausePolarity"
       ],
       "./rustc_type_ir/src/opaque_ty.ts": [
         "enum:rustc_type_ir::Variance"
@@ -18610,6 +18882,11 @@
         "rustc_lint_defs/@declare_lint",
         "rustc_trait_selection/error_reporting/traits/suggestions/@desugar"
       ],
+      "./rustc_lint/src/autorefs.ts": [
+        "rustc_lint/autorefs/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint"
+      ],
       "./rustc_lint/src/c_void_returns.ts": [
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_lint/c_void_returns/@imports",
@@ -18676,6 +18953,11 @@
       "./rustc_lint/src/precedence.ts": [
         "rustc_ast/ast/@ExprKind.tags",
         "rustc_lint_defs/@Lint.pass"
+      ],
+      "./rustc_lint/src/ptr_nulls.ts": [
+        "rustc_lint/ptr_nulls/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint"
       ],
       "./rustc_lint/src/raw_borrows_via_references.ts": [
         "rustc_ast/ast/@BorrowKind",
@@ -18795,6 +19077,13 @@
       ],
       "./rustc_mir_dataflow/src/un_derefer.ts": [
         "rustc_mir_dataflow/un_derefer/@imports"
+      ],
+      "./rustc_mir_transform/src/check_inline.ts": [
+        "@/rustc_mir_transform",
+        "@/rustc_session/config",
+        "rustc_attr_ir/diagnostic",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags"
       ],
       "./rustc_mir_transform/src/check_packed_ref.ts": [
         "@/rustc_middle/mir/visit/walk",
@@ -21187,11 +21476,27 @@
         "rustc_abi/canon_abi/@records.Target",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_trait_selection/src/traits/query/type_op/normalize.ts": [
+        "rustc_trait_selection/traits/query/type_op/normalize/@imports"
+      ],
+      "./rustc_trait_selection/src/traits/query/type_op/outlives.ts": [
+        "rustc_middle/traits/query/@DropckOutlivesResult",
+        "rustc_trait_selection/traits/query/dropck_outlives/@ty",
+        "rustc_trait_selection/traits/query/type_op/outlives/@imports",
+        "rustc_trait_selection::traits::query::dropck_outlives::trivial_dropck_outlives"
+      ],
+      "./rustc_type_ir/src/error.ts": [
+        "rustc_type_ir/error/@variants",
+        "rustc_type_ir/solve/@NoSolution"
+      ],
       "./rustc_type_ir/src/generic_arg.ts": [
         "rustc_type_ir/generic_arg/@imports"
       ],
       "./rustc_type_ir/src/opaque_ty.ts": [
         "rustc_type_ir/opaque_ty/@imports"
+      ],
+      "./rustc_type_ir/src/predicate_kind.ts": [
+        "rustc_type_ir/predicate_kind/@variants"
       ],
       "./rustc_windows_rc/src/lib.ts": [
         "dep:text:rustc_windows_rc/rustc.rc.in"
@@ -21309,6 +21614,7 @@
       "./rustc_lexer/src/tests.ts",
       "./rustc_lint/src/async_closures.ts",
       "./rustc_lint/src/async_fn_in_trait.ts",
+      "./rustc_lint/src/autorefs.ts",
       "./rustc_lint/src/c_void_returns.ts",
       "./rustc_lint/src/disallowed_pass_by_ref.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",
@@ -21324,6 +21630,7 @@
       "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
       "./rustc_lint/src/precedence.ts",
+      "./rustc_lint/src/ptr_nulls.ts",
       "./rustc_lint/src/raw_borrows_via_references.ts",
       "./rustc_lint/src/redundant_semicolon.ts",
       "./rustc_lint/src/shadowed_into_iter.ts",
@@ -21352,6 +21659,7 @@
       "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_dataflow/src/impls/borrowed_locals.ts",
       "./rustc_mir_dataflow/src/un_derefer.ts",
+      "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_mir_transform/src/cleanup_post_borrowck.ts",
       "./rustc_mir_transform/src/coverage/from_mir.ts",
@@ -21814,6 +22122,8 @@
       "./rustc_target/src/spec/targets/xtensa_esp32s3_espidf.ts",
       "./rustc_target/src/spec/targets/xtensa_esp32s3_none_elf.ts",
       "./rustc_thread_pool/src/unwind.ts",
+      "./rustc_trait_selection/src/traits/query/type_op/normalize.ts",
+      "./rustc_trait_selection/src/traits/query/type_op/outlives.ts",
       "./rustc_ty_utils/src/diagnostics.ts",
       "./rustc_type_ir/src/generic_arg.ts",
       "./rustc_type_ir/src/opaque_ty.ts",
@@ -21824,6 +22134,7 @@
     "flowUsers": [
       "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
+      "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_mir_transform/src/cleanup_post_borrowck.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
@@ -21938,6 +22249,7 @@
       "./rustc_macros/src/diagnostics/msg_macro.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_mir_build/src/thir/util.ts",
+      "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_passes/src/delegation.ts",
       "./rustc_passes/src/diagnostics.ts",
@@ -21951,6 +22263,8 @@
       "./rustc_session/src/config/native_libs/tests.ts",
       "./rustc_session/src/macros.ts",
       "./rustc_session/src/search_paths.ts",
+      "./rustc_type_ir/src/error.ts",
+      "./rustc_type_ir/src/predicate_kind.ts",
       "./rustc_windows_rc/src/lib.ts"
     ],
     "linkedUsers": [
@@ -22046,6 +22360,7 @@
       "./rustc_mir_dataflow/src/impls/borrowed_locals.ts",
       "./rustc_mir_dataflow/src/points.ts",
       "./rustc_mir_dataflow/src/un_derefer.ts",
+      "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_mir_transform/src/cleanup_post_borrowck.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow.ts",

@@ -1783,3 +1783,8 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 
 - `tests/mir-borrow.test.ts` 覆蓋共享與可變借用、假借用、寫入、內建 derive、缺少 trait impl、跨 crate 未對齊查詢和診斷位置。搭配 `lint-folder`、`lint-iterator`、`trait-deferred` 與 `records-attributes` 檢查條件、遍歷和屬性變體次序。
 - 兩環境各通過 54 項測試、1,324 個斷言，另跑 5 項屬性次序測試、539 個斷言。原生 215 個 AOT 入口都是 0 causes。PRoot 重建單一執行檔後核對 11 個範例的兩種輸出和 UTF-8 執行結果。
+
+### 強制內聯和型別查詢回歸
+
+- `mir-inline` 涵蓋拒絕順序、跳過查詢、尾端呼叫和 Unicode 診斷。`lint-adjustment` 與 `lint-pointer` 驗證借用、符號、引數位置及零大小布局。`debug-variants`、`variant-conditions` 核對格式化錯誤和變體轉換，`query-type-op`、`query-default` 檢查正規化分派與遞迴。
+- 原生 Termux 與 PRoot 各跑 64 項測試、2,070 個斷言。原生 222 個入口都是 0 causes。Linux arm64、x64 兩組設定各通過 786 份完整翻譯，原有 779 份全部保留。11 個範例在 PRoot 的 JIT 與 Native AOT 各自輸出相同的 TS 及 LLVM IR，Hello 範例經 Bun 和 Clang 執行皆印出 `Hello, 測試🦀!`。

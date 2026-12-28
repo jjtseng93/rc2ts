@@ -61,6 +61,7 @@ class OptionMethods<T> {
   }
   constructor(readonly value:Option<T>){}
   unwrap():T {return unwrapOption(this.value);}
+  map_or<U>(other:U,fn:(value:T)=>U):U{return this.value===null?other:fn(this.value);}
   map<U extends {}>(fn:(value:T)=>U):OptionMethods<U> {
     return new OptionMethods(this.value===null?null:fn(this.value));
   }

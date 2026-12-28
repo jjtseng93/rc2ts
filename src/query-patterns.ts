@@ -36,7 +36,7 @@ export type Binding={name:string;source:string};
 // without reading a heterogeneous positional array.
 export function position(name:string,i:number){return name+(i===0?"":String(i));}
 
-function pattern(row:Row,domain:Domain){
+export function pattern(row:Row,domain:Domain){
   const c=new MethodSyntax(row);
   for(const component of domain.path.split("::"))c.need(component,"::");
   const name=c.take(),v=domain.variants.get(name);

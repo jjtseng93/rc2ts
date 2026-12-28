@@ -612,6 +612,12 @@ export function single<const N extends number>(tag:N){
 export function fields<const N extends number>(tag:N){
   return <T extends object>(v0:T)=>({tag,v0} as const);
 }
+// A lone named payload in a numeric enum has no second field. Keep
+// that position explicitly absent to distinguish it from the general
+// {tag, v0} and tuple layouts when both occur in one native caller.
+export function recordFields<const N extends number>(tag:N){
+  return <T extends object>(v0:T)=>({tag,v0,v1:undefined} as const);
+}
 export function taggedPair<const N extends number>(tag:N){
   return <A,B>(v0:A,v1:B)=>({tag,v0,v1,input:undefined} as const);
 }

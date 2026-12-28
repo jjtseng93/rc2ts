@@ -63,8 +63,9 @@ function projection(g:Plan):TypedProjection{
   for(const [spec,ids] of groups)imports.push("import { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
   if(g.tagged){
     const pair=[...g.parts.values()].some(p=>p.ts.includes(": taggedPair("));
+    const record=[...g.parts.values()].some(p=>p.ts.includes(": recordFields("));
     const fields=[...g.parts.values()].some(p=>p.ts.includes(": fields("));
-    imports.push('import { '+(fields||pair?"variant":"single")+' as tag, '+(fields?"fields, ":"")+(pair?"taggedPair, ":"")+'type Variant } from "@rc2ts/compat";');
+    imports.push('import { '+(fields||record||pair?"variant":"single")+' as tag, '+(record?"recordFields, ":"")+(fields?"fields, ":"")+(pair?"taggedPair, ":"")+'type Variant } from "@rc2ts/compat";');
   }
   const body=[...g.owner.source().items.keys()].flatMap(id=>g.parts.get(id)??[]);
   const source=[...lines,...body.map(d=>d.source)].join("\n");
@@ -249,6 +250,9 @@ export class TraitProjections{
       // A mutable choice between a unit and a vector keeps a fixed object
       // layout so Bun can devirtualize vector methods after the state changes.
       const unit=values.find(v=>!v.args.length),vec=values.find(v=>!v.fields&&v.args.length===1&&v.args[0].name==="ThinVec");
+      // Keep a record among unit variants separate from tuples and the
+      // multi-payload constructors that also carry scalar positions.
+      const record=unit&&values.filter(v=>v.args.length).length===1;
       if(values.length===2&&unit&&vec){
         const klass=name+"Case";
         if(g.owner.source().items.has(klass)||g.imports.has(klass))throw SyntaxError("choice helper collision");
@@ -258,7 +262,11 @@ export class TraitProjections{
             v.name+": new "+klass+"("+v.tag+", null),":
             v.name+": (values: "+type(v.args[0])+") => new "+klass+"("+v.tag+", values),")),
           "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
-      }else ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&c.args.length>1||c.args.length===1&&c.args[0].name==="ThinVec"?"fields":"tag"))),
+      }else ts=["export const "+name+" = {",...values.map(c=>{
+        const ctor=c.fields&&c.args.length>1?(record?"recordFields":"fields"):
+          c.args.length===1&&c.args[0].name==="ThinVec"?"fields":"tag";
+        return indent(taggedChoice(c,type,ctor));
+      }),
         "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
     }
     g.parts.set(name,{source,ts});

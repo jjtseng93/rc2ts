@@ -2,7 +2,9 @@
 export type { AliasConstKind } from "type:rustc_type_ir::const_kind::AliasConstKind";
 export type { AliasTermKind } from "type:rustc_type_ir::term_kind::AliasTermKind";
 export type { AliasTyKind } from "type:rustc_type_ir::ty_kind::AliasTyKind";
+export type { BoundRegion } from "type:rustc_type_ir::binder::BoundRegion";
 export type { Canonical } from "type:rustc_type_ir::canonical::Canonical";
+export type { ClausePolarity } from "enum:rustc_type_ir::predicate::ClausePolarity";
 export type { Const } from "type:rustc_type_ir::sty::consts::Const";
 export type { Region } from "type:rustc_type_ir::sty::Region";
 export type { Variance } from "enum:rustc_type_ir::Variance";

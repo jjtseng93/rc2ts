@@ -265,6 +265,7 @@ export {type Result,Ok,Err} from "./compat";
 export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";
 export type Into<T> = T;
 export {type fmt,write,AppendVec} from "./compat";
+export {type Variant,type Arms,type DebugPayload,variant,write_fields} from "./host-variants";
 export {span as instrument} from "./host-spans";
 export {slice_index as index} from "./collection-pair-set";
 // A Rust Span is passed by value. Snapshot its UTF-8 byte range before the diagnostic escapes.
@@ -285,3 +286,4 @@ export {DirEntry,TreeFs,AtomicBool,Ordering,not_found,join_path} from "./host-tr
 export * as proc_macro from "./host-token-stream";
 export {TokenStream,quote,Span,Level,Diagnostic,type MultiSpan} from "./host-token-stream";
 export {LitStr,parse_macro_input} from "./host-macro-input";
+export * as result from "./host-result";

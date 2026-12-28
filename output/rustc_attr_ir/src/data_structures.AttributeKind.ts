@@ -8,14 +8,14 @@ import { Ident, Span, Symbol } from "types/rustc_span";
 import { CollapseMacroDebuginfo } from "rustc_structures::collapse_macro_debug_info::CollapseMacroDebuginfo";
 import { ThinVec } from "@rc2ts/collections";
 import { DefaultBodyStability, PartialConstStability, Stability } from "types/rustc_attr_ir/stability";
-import { variant as tag, fields, taggedPair, type Variant } from "@rc2ts/compat";
+import { variant as tag, recordFields, fields, taggedPair, type Variant } from "@rc2ts/compat";
 
 export const InlineAttr = {
     None: 0,
     Hint: 1,
     Always: 2,
     Never: 3,
-    Force: fields(4)<{ attr_span: Span, reason: Symbol | null }>,
+    Force: recordFields(4)<{ attr_span: Span, reason: Symbol | null }>,
 } as const;
 export type InlineAttr = Variant<typeof InlineAttr>;
 

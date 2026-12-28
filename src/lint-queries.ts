@@ -55,7 +55,10 @@ function inputs(ctx:RecordIndex,s:State){
     'export const sym = {',
     ...[...s.symbols].map(([k,v])=>"    "+k+": "+quote(v)+","),
     '} as const;',
-    'export interface Expr<T> {',
+    // A caller may refine the borrowed HIR with extra fields. Each child
+    // and initializer must retain those fields when the walker returns it.
+    'export type Expr<T> = ExprView<T> & T;',
+    'interface ExprView<T> {',
     '    readonly hir_id: unknown;',
     '    readonly kind: {',
     '        readonly Cast: { expr: Expr<T>; ty: unknown } | null;',
@@ -114,16 +117,40 @@ function query(s:State,entry:Entry){
     indent(code.join("\n")),"}"];
 }
 
-function symbols(s:State,c:MethodSyntax,cx:string,def:string){
-  c.need("&&","matches","!","(",cx,".","tcx",".","get_diagnostic_name","(",def,")",",","Some","(");
+export function diagnosticAlternatives(c:MethodSyntax,collect:(name:string)=>void){
   const values:Row=[];
   do{
     c.need("sym","::");
-    const name=typeName(c.take()),value=s.scope.find(["sym",name])?.symbolValue;
+    const id=typeName(c.take());
+    collect(id);
+    values.push("sym."+id);
+  }while(c.accept("|"));
+  return values;
+}
+
+export function diagnosticGroups(plain:Row,collect:(name:string)=>void){
+  // Extract each Some(sym::A | sym::B | ...) independently. Reject input
+  // containing the placeholder token so no arm can bypass the parser.
+  need(!plain.includes("#"),"unexpected attributes in diagnostic guard");
+  const c=new MethodSyntax(plain),out:Row=[],groups:string[]=[];
+  while(c.peek()!==undefined){
+    if(c.peek()==="Some"&&c.rest()[1]==="("&&c.rest()[2]==="sym"&&c.rest()[3]==="::"){
+      c.need("Some","(");
+      groups.push(diagnosticAlternatives(c,collect).join(", "));
+      c.need(")");
+      out.push("Some","(","#",String(groups.length-1),")");
+    }else out.push(c.take());
+  }
+  return {out,groups};
+}
+
+function symbols(s:State,c:MethodSyntax,cx:string,def:string){
+  c.need("&&","matches","!","(",cx,".","tcx",".","get_diagnostic_name","(",def,")",",","Some","(");
+  const values=diagnosticAlternatives(c,name=>{
+    const value=s.scope.find(["sym",name])?.symbolValue;
     need(value!==undefined,"expected an interned name");
     s.symbols.set(name,value);
-    values.push("sym."+name);
-  }while(c.accept("|"));
+  });
   c.need(")");c.accept(",");c.need(")");
   return def+" != null && matches("+cx+".tcx.get_diagnostic_name("+def+"), "+values.join(", ")+")";
 }
