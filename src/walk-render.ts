@@ -38,6 +38,10 @@ function records(c:WalkBody,imports:ProjectionImports,extension?:WalkExtension){
   function field(t:Type){
     if(t.binding&&!c.roles.has(t.name)&&!w.schema.defs.has(t.name)&&!imports.has(t.name))extra.add(t.name);
     for(const x of t.args)field(x);
+    if(t.name==="CastKind"&&t.binding?.kind==="enum"){
+      const marker=enumChoices(t.binding).get("Subtype");
+      if(marker&&!marker.fields&&!marker.tuple)return show(t)+' | {tag:"Subtype"}';
+    }
     return show(t);
   }
   for(const [name,kind] of c.roles){
@@ -62,8 +66,11 @@ function records(c:WalkBody,imports:ProjectionImports,extension?:WalkExtension){
     }else if(kind==="enum"){
       const rows:Row=[];
       for(const [k,v] of enumChoices(b)){
-        const types=v.fields?"{ "+[...v.fields.values()].map(f=>f.name+": "+type(f.type)).join(", ")+" }":
-          "["+(v.tuple??[]).map(type).join(", ")+"]";
+        const tuple=v.tuple?.map(type);
+        const inner=v.tuple?.length===1?c.sub(t,v.tuple[0]):undefined;
+        const types=k==="Assign"&&inner?.name==="tuple"&&inner.args.length===2?
+          "[{lhs:"+show(inner.args[0])+",rvalue:"+show(inner.args[1])+"}]":v.fields?"{ "+[...v.fields.values()].map(f=>f.name+": "+type(f.type)).join(", ")+" }":
+          "["+(tuple??[]).join(", ")+"]";
         rows.push(typeName(k)+": "+types+",");
       }
       const choices=enumChoices(b);

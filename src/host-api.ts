@@ -154,7 +154,7 @@ export const str={
 export function match<T,A,B,C,D>(v:T|null,arms:{Some:(x:T)=>[A,B];None:()=>[C,D]}):[A|C,B|D]{
   return v===null?arms.None():arms.Some(v);
 }
-export {quoted} from "./host-numbers";
+export {quoted,parse_usize} from "./host-numbers";
 
 // Keep text and subprocess results at distinct allocation sites. Combining
 // their payloads in one generic class loses the output record's AOT type.
@@ -336,3 +336,5 @@ export function format_debug_pair(pattern:string,first:DebugInput,second:DebugIn
 }
 export {odht,u8 as ByteArray,Little64,Little32} from "./host-odht";
 export {WordMap,BorrowedOption,byteRange} from "./collection-word-map";
+export {Json,JsonMap,Text as JsonText,Values as JsonValues,serde as JsonSerde,json,fromInteger,
+    type Integer as JsonInteger,type Result as JsonResult,type FromStr as JsonFromStr,ParseResult as JsonParseResult} from "./host-json";

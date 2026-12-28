@@ -98,7 +98,7 @@ function fixture(length:number){
     basic_blocks:{
       len(){return blocks.length;},
       at(bb){return blocks[bb];},
-      iter_enumerated(){return blocks.map((b,i):[BasicBlock,typeof block]=>[BasicBlock.new(i),b]);},
+      iter_enumerated(){return blocks.map((b,i)=>({bb:BasicBlock.new(i),block:b}));},
       as_mut(){return blocks;},
       as_mut_preserves_cfg(){return blocks;},
     },
@@ -136,8 +136,8 @@ test("single insertions, empty blocks and repeated locations keep original spans
       const {kind,source_info}=block.statements[j++];
       expect(source_info).toBe(end);
       if(kind.kind!=="Assign")throw Error("assignment expected");
-      expect(kind.Assign[0]).toBe(place);
-      expect(kind.Assign[1]).toBe(rv);
+      expect(kind.Assign.lhs).toBe(place);
+      expect(kind.Assign.rvalue).toBe(rv);
     }
     expect(block.statements).toHaveLength(j);
   }
@@ -175,12 +175,12 @@ test("make_nop retains AssignRef only when requested and a second nop is harmles
   const from:Place<unknown>={local:Local.new(1),projection:[]};
   const borrow:Rvalue<unknown>={kind:"Ref",Ref:[region,{tag:"Shared"},from]};
   const source=SourceInfo.outermost(span);
-  const stmt=Statement.new(source,StatementKind.Assign([place,borrow]));
+  const stmt=Statement.new(source,StatementKind.Assign({lhs:place,rvalue:borrow}));
   stmt.make_nop(false);
   stmt.make_nop(false);
   expect(stmt.kind).toBe(StatementKind.Nop);
   expect(stmt.debuginfos).toEqual([{kind:"AssignRef",AssignRef:[place.local,from]}]);
-  const noDebug=Statement.new(source,StatementKind.Assign([place,borrow]));
+  const noDebug=Statement.new(source,StatementKind.Assign({lhs:place,rvalue:borrow}));
   noDebug.make_nop(true);
   expect(noDebug.debuginfos).toHaveLength(0);
   const other=Statement.new<unknown>(source,{kind:"Nop"});

@@ -112,6 +112,7 @@ export function patchBranches(tokens:Row,get:()=>RecordIndex){
   if(!["MirPatch","MirPass","NonDivergingIntrinsic","try_eval_bool","target_for_value"].every(t=>tokens.includes(t)))return;
   const {a,d,notes,emit}=visitorSource(tokens,parse);
   const {api,patch}=branchInputs(get(),d,a.label3[0]);
+  const field=(key:string)=>a[key][0]===key?key:key+":"+typeName(a[key][0]);
   return `${notes(0,"use")}import {Operand,Place,ConstOperand,Body,TyCtxt,TerminatorKind,Location,Some,None,Option,PlaceEq} from "${api}";
 import {trace} from "@rc2ts/flow";
 import * as crate from ".";
@@ -154,10 +155,11 @@ ${notes(16,"Operand","::","Copy")}                case Operand.Copy:case Operand
                 case Operand.RuntimeChecks:return None;
             }
         }
-        blocks:for(let [@bb,block] of body.basic_blocks.iter_enumerated()){
+        blocks:for(let {${field("bb")},block} of body.basic_blocks.iter_enumerated()){
             let @pre_place_const:Option<[Place<@life>,ConstOperand<@life>]>=None;
             let @statement_index=0;
             for(let @stmt of block.statements){
+                if(!("kind" in @stmt))throw Error();
                 let @has_place_const=@pre_place_const;@pre_place_const=None;
 ${notes(16,"if","let","StatementKind")}                if(@stmt.kind.kind==="Intrinsic" && @stmt.kind.Intrinsic.tag==="Assume"){
                     let discr=@stmt.kind.Intrinsic.payload;
@@ -174,8 +176,9 @@ ${notes(16,"if","let","StatementKind")}                if(@stmt.kind.kind==="Int
                         }
                     }
                 }else if(@stmt.kind.kind==="Assign"){
-                    let [@lhs,@rvalue]=@stmt.kind.Assign;
-                    if(@rvalue.kind==="Use" && @rvalue.Use[0].tag==="Constant"){
+                    let {${field("lhs")},${field("rvalue")}}=@stmt.kind.Assign;
+                    if(!("kind" in @rvalue))throw Error();
+                    if("Use" in @rvalue && @rvalue.kind==="Use" && @rvalue.Use[0].tag==="Constant"){
                         let c=@rvalue.Use[0].payload;
                         @pre_place_const=[@lhs,c];
                     }

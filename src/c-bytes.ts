@@ -116,6 +116,9 @@ export namespace ffi {
       Uint8Array.prototype.set.call(bytes,data.view());
       return new CStr(bytes);
     }
+    to_string_lossy(){
+      return Buffer.from(this.raw).toString("utf8").slice(0,-1);
+    }
     to_bytes_with_nul(){return this.raw;}
     as_ptr(){return this.raw;}
     equals(other:CStr){return Bun.deepEquals(this.raw,other.raw,true);}

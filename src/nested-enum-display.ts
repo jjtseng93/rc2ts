@@ -18,6 +18,13 @@ function readEnum(tokens:Row,docs:Row):Data{
   const cases=variants(row.slice(start+3,-1)),tags=new Map<string,number>();
   const tuple=[...cases.values()].some(v=>v.tuple);
   const out=docs.concat(tuple?"export const "+name+" = {":"export enum "+name+" {");
+  // Nested constructors can appear together with the record-family projection.
+  // Keep the display-capable dictionary distinct so Native Bun can resolve
+  // each tuple constructor to a single implementation.
+  if(tuple){
+    ensure(!cases.has("display"),"display name collision");
+    out.push("    display,");
+  }
   const entries=parts(tokens.slice(tokens.indexOf("{",tokens.indexOf("enum"))+1,-1));
   for(const [key,v] of cases){
     const tag=tags.size;
@@ -28,7 +35,7 @@ function readEnum(tokens:Row,docs:Row):Data{
     out.push("    "+key+(tuple?": "+value:"")+",");
   }
   out.push(tuple?"} as const;":"}");
-  if(tuple)out.push("export type "+name+" = Variant<typeof "+name+">;");
+  if(tuple)out.push("export type "+name+" = FmtVariant<typeof "+name+">;");
   return {name,cases,tags,text:out.join("\n"),tuple};
 }
 
@@ -87,7 +94,7 @@ export function nestedEnumDisplay(tokens:Row,ctx:RecordIndex){
   const {scope}=ctx,types=new Map<string,Data>(),items:string[]=[],uses=new Set<string>();
   let dest="",spec="",table="",method="",displayed="";
   const comments:Row=[],seen=new Set<string>();
-  const reserved=new Set(["variant","Variant","unreachable","fmt","display"]);
+  const reserved=new Set(["variant","FmtVariant","unreachable","fmt","display"]);
   for(const [name,d] of scope.source().items)
     if(d.row[d.start]==="enum"){
       ensure(!reserved.has(name),"enum name collision");
@@ -153,6 +160,6 @@ export function nestedEnumDisplay(tokens:Row,ctx:RecordIndex){
   const dep=scope.find([dest]);
   ensure(displayed&&dep&&seen.size===types.size&&uses.has("fmt")&&[...types.values()].every(t=>!t.tuple||t.name===displayed),"missing Display mapping");
   ctx.provide(dep.owner,dest+"."+method,table);
-  return ['import { fmt, unreachable, variant, Variant } from "@rc2ts/compat";',
+  return ['import { fmt, unreachable, variant, FmtVariant } from "@rc2ts/compat";',
     "import { "+dest+" } from "+JSON.stringify(spec)+";","",items.concat(comments).join("\n\n"),""].join("\n");
 }

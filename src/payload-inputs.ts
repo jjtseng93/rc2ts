@@ -1,3 +1,4 @@
+import {tupleExports} from "./tuple-exports";
 // Project every declared payload, including the fields ignored by a pattern.
 // Constructor ordinals always come from the configured enum, never arm order.
 import {parametersAt,parts,type Row} from "./item-syntax";
@@ -88,8 +89,9 @@ export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<s
     const projected=observed.has(id(b))?"type:"+id(b)+"::@input":undefined;
     const source=projected?undefined:ctx.load(b.owner);
     if(source!==undefined&&!completeField(b,source)){
-      const header=setHeader(b);
-      if(!header||!ctx.recordExport?.(b.owner,b.name,header))throw SyntaxError("unverified field export "+first);
+      const header=setHeader(b),tuple=b.kind==="struct"&&tupleExports(b.owner,b.name);
+      const headers=header?[header]:tuple&&!tuple.lifetimes?tuple.headers:undefined;
+      if(!headers?.every(h=>ctx.recordExport?.(b.owner,b.name,h)))throw SyntaxError("unverified field export "+first);
     }
     const spec=projected??linked.get(first)??(source?ctx.link(b.owner):undefined);
     return imports.field(path,b,spec?{spec,name:b.name}:undefined);

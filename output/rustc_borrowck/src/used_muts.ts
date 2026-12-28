@@ -71,7 +71,7 @@ class GatherUsedMutsVisitor<tcx> extends Visitor<tcx> {
     visit_statement(statement: Statement<tcx>, location: Location) {
         const { self } = this;
         if (statement.kind.kind === "Assign") {
-            const { 0: into } = statement.kind.Assign;
+            const { lhs: into } = statement.kind.Assign;
             debug("visit_statement: statement={:?} local={:?} never_initialized_mut_locals={:?}")?.(
                 statement, into.local, self.never_initialized_mut_locals
             );

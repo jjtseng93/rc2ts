@@ -80,7 +80,7 @@ test("ordered interned keys, duplicate edges, failed maps and immutable snapshot
   builder.add("🌸","a");builder.add("🌸","a");builder.add("a","b");builder.add("b","a");
   const r=builder.freeze();
   builder.add("b","c");
-  expect(r.elements()).toEqual(["🌸","a","b"]);
+  expect([...r.elements()]).toEqual(["🌸","a","b"]);
   expect(r.is_empty()).toBe(false);
   expect(r.base_edges()).toHaveLength(3);
   expect(r.clone().contains("a","c")).toBe(false);
@@ -92,7 +92,7 @@ test("ordered interned keys, duplicate edges, failed maps and immutable snapshot
   const calls:string[]=[];
   expect(r.maybe_map(s=>{calls.push(s);return s==="a"?null:s;})).toBeNull();
   expect(calls).toEqual(["🌸","a"]);
-  expect(r.maybe_map(s=>s.length)?.elements()).toEqual([2,1]);
+  expect([...r.maybe_map(s=>s.length)!.elements()]).toEqual([2,1]);
   expect(()=>Builder.default<object>().add({},{})).toThrow();
 });
 

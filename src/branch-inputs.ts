@@ -75,7 +75,7 @@ export type Operand<T>=Exclude<m.Operand<T>,{tag:"Constant"}>|{tag:"Constant";pa
 type Intrinsic<T>=Exclude<m.NonDivergingIntrinsic<T>,{tag:"Assume"}>|{tag:"Assume";payload:Operand<T>};
 type Rvalue<T>=Exclude<m.Rvalue<T>,{kind:"Use"}>|{kind:"Use";Use:[Operand<T>,Extract<m.Rvalue<T>,{kind:"Use"}>["Use"][1]]};
 export type StatementKind<T>=Exclude<m.StatementKind<T>,{kind:"Assign"|"Intrinsic"}>|
-    {kind:"Intrinsic";Intrinsic:Intrinsic<T>}|{kind:"Assign";Assign:[Place<T>,Rvalue<T>]};
+    {kind:"Intrinsic";Intrinsic:Intrinsic<T>}|{kind:"Assign";Assign:{lhs:Place<T>,rvalue:Rvalue<T>}};
 type Switch<T>=Extract<TerminatorKind<T>,{tag:"SwitchInt"}>;
 export type Targets<T>=Switch<T>["targets"]&{target_for_value(value:bigint):p.BasicBlock};
 export type Branch<T>=Exclude<TerminatorKind<T>,{tag:"SwitchInt"|"Assert"}>|
@@ -89,7 +89,7 @@ export interface Body<T> extends p.Body<T>{
     source:MirSource<T>;
     typing_env(tcx:TyCtxt<T>):TypingEnv<T>;
     basic_blocks:Omit<p.Body<T>["basic_blocks"],"iter_enumerated">&{
-        iter_enumerated():Iterable<[p.BasicBlock,Block<T>]>;
+        iter_enumerated():Iterable<{bb:p.BasicBlock,block:Block<T>}>;
     };
 }
 `);

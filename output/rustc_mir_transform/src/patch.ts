@@ -5,7 +5,7 @@
 /// once with `apply`. This is useful for MIR transformation passes.
 import { Option, None, Some, Vec, Box, usize, bool, assert, debug_assert_eq } from "@rc2ts/compat";
 import { instrument, debug } from "@rc2ts/host";
-import { BasicBlock, Local, Statement, StatementKind, TerminatorKind, BasicBlockData, Body, LocalInfo, LocalDecl, Location, Place, Rvalue, SourceInfo, Ty, Span, UnwindTerminateReason, compare, Cell, bound, ThinVec } from "./patch.inputs";
+import { Assignment, BasicBlock, Local, Statement, StatementKind, TerminatorKind, BasicBlockData, Body, LocalInfo, LocalDecl, Location, Place, Rvalue, SourceInfo, Ty, Span, UnwindTerminateReason, compare, Cell, bound, ThinVec } from "./patch.inputs";
 
 export class MirPatch<$tcx> {
     private term_patch_map = new Map<BasicBlock, Cell<TerminatorKind<$tcx>>>();
@@ -42,7 +42,7 @@ export class MirPatch<$tcx> {
     static new<$tcx>(body: Body<$tcx>): MirPatch<$tcx> {
         let result = new MirPatch<$tcx>(body);
 
-        for (let [bb, block] of body.basic_blocks.iter_enumerated()) {
+        for (let {bb:bb, block:block} of body.basic_blocks.iter_enumerated()) {
             if (block.terminator.kind.tag === "UnwindResume" && !block.statements.length) {
                 result._resume_block = Some(bb);
                 continue;
@@ -216,7 +216,7 @@ export class MirPatch<$tcx> {
 
     /// Like `add_statement`, but specialized for assignments.
     add_assign(loc: Location, place: Place<$tcx>, rv: Rvalue<$tcx>) {
-        this.add_statement(loc, StatementKind.Assign(Box.new([place, rv])));
+        this.add_statement(loc, StatementKind.Assign(Box.new(new Assignment(place, rv))));
     }
 
     /// Applies the queued changes.

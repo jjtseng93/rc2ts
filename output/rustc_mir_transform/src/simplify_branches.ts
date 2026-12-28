@@ -44,10 +44,11 @@ export class Pass<tcx> extends crate.MirPass<tcx,Body<tcx>>{
                 case Operand.RuntimeChecks:return None;
             }
         }
-        blocks:for(let [bb,block] of body.basic_blocks.iter_enumerated()){
+        blocks:for(let {bb,block} of body.basic_blocks.iter_enumerated()){
             let pre_place_const:Option<[Place<tcx>,ConstOperand<tcx>]>=None;
             let statement_index=0;
             for(let stmt of block.statements){
+                if(!("kind" in stmt))throw Error();
                 let has_place_const=pre_place_const;pre_place_const=None;
                 // Simplify `assume` of a known value: either a NOP or unreachable.
                 if(stmt.kind.kind==="Intrinsic" && stmt.kind.Intrinsic.tag==="Assume"){
@@ -65,8 +66,9 @@ export class Pass<tcx> extends crate.MirPass<tcx,Body<tcx>>{
                         }
                     }
                 }else if(stmt.kind.kind==="Assign"){
-                    let [lhs,rvalue]=stmt.kind.Assign;
-                    if(rvalue.kind==="Use" && rvalue.Use[0].tag==="Constant"){
+                    let {lhs,rvalue}=stmt.kind.Assign;
+                    if(!("kind" in rvalue))throw Error();
+                    if("Use" in rvalue && rvalue.kind==="Use" && rvalue.Use[0].tag==="Constant"){
                         let c=rvalue.Use[0].payload;
                         pre_place_const=[lhs,c];
                     }

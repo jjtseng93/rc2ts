@@ -46,8 +46,8 @@ interface Methods<T>{
 }
 export interface Deref<T> extends Omit<Methods<T>,"with_closure">{
     is_empty():boolean
-    elements():T[]
+    elements():IterableIterator<T>
 }
 export function Deref<T>(a:Build<T>,b:Methods<T>):Deref<T>{
-    return Object.assign(b,{is_empty:a.is_empty,elements:a.elements})
+    return Object.assign(b,{is_empty:a.is_empty,elements(){return a.elements().values()}})
 }

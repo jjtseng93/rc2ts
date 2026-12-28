@@ -1,7 +1,7 @@
-import {Blocks} from "./patch-blocks";
+import {Cfg,Blocks,Instruction,Data} from "./patch-blocks";
 import {SimplifyConstCondition,Pass} from "../output/rustc_mir_transform/src/simplify_branches";
 import type {Operand,Block,Body,Branch,TyCtxt,Place,StatementKind} from "../output/rustc_mir_transform/src/simplify_branches.api";
-import {Statement,Local,BasicBlock,SourceInfo,TerminatorKind} from "../output/rustc_mir_transform/src/patch.inputs";
+import {Assignment,Local,BasicBlock,SourceInfo,TerminatorKind} from "../output/rustc_mir_transform/src/patch.inputs";
 import type * as mir from "../output/rustc_middle/src/mir/mod.mut";
 import {WithRetag} from "../output/rustc_middle/src/mir/syntax.WithRetag.enum";
 import {span,ty} from "./mir-handles";
@@ -45,23 +45,17 @@ function select(discr:Operand<T>){
     const targets=new Targets() as Targets&Switch["targets"];
     return {tag:"SwitchInt" as const,data:undefined,target:undefined,loop_hint_attrs:undefined,discr,targets,cond:undefined,expected:undefined,msg:undefined,unwind:undefined};
 }
-class Instruction extends Statement<T>{
-    constructor(public override kind:StatementKind<T>){super(source,kind,[]);}
-}
+
 function assume(payload:Operand<T>){
-    const k={kind:"Intrinsic" as const,Intrinsic:new Assume(payload),Assign:undefined,StorageLive:undefined};return new Instruction(k);
+    const k={kind:"Intrinsic" as const,Intrinsic:new Assume(payload),Assign:undefined,StorageLive:undefined};return new Instruction(source,k);
 }
 function assign(p:Place<T>,n:bigint){
     const use:{kind:"Use";Use:[Operand<T>,WithRetag];CopyForDeref:undefined}={kind:"Use",Use:[number(n),WithRetag.No],CopyForDeref:undefined};
-    const k:Extract<StatementKind<T>,{kind:"Assign"}>&{Intrinsic:undefined,StorageLive:undefined}={kind:"Assign",Intrinsic:undefined,Assign:[p,use],StorageLive:undefined};
-    return new Instruction(k);
+    const k:Extract<StatementKind<T>,{kind:"Assign"}>&{Intrinsic:undefined,StorageLive:undefined}={kind:"Assign",Intrinsic:undefined,Assign:new Assignment(p,use),StorageLive:undefined};
+    return new Instruction(source,k);
 }
-class Data {
-    readonly after_last_stmt_debuginfos=[];
-    readonly is_cleanup=false;
-    constructor(public statements:Instruction[],public terminator:Block<T>["terminator"]){}
-}
-function block(kind:Branch<T>,...statements:Instruction[]):Block<T>{
+
+function block(kind:Branch<T>,...statements:Instruction<StatementKind<T>>[]):Block<T>{
     return new Data(statements,{source_info:source,kind});
 }
 export function run(){
@@ -81,11 +75,7 @@ export function run(){
         block(select(number(2n**117n))),
         block(assertion(number(2n),true)),
     ]);
-    const body:Body<T>={
-        span,source:{} as Body<T>["source"],local_decls:[],basic_blocks:blocks,
-        typing_env(cx){if(cx!==tcx)throw Error("context");return env;},
-        clone_kind(kind){return {...kind};}
-    };
+    const body=new Cfg(blocks,[],tcx,env);
     const pass=new Pass<T>(SimplifyConstCondition.Final);
     pass.run_pass(tcx,body);
     if(blocks.changes!==1)throw Error("missing CFG invalidation");

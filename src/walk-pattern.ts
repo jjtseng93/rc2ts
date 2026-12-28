@@ -110,8 +110,11 @@ export class WalkPatterns extends WalkTypes {
         continue;
       }
       const root=parts[1],slots=parts[2].match(/\d+/g)!;
+      if(slots.length===1)locals.get(key)!.tuple=root;
       const tuple=roots.get(root)??{parts:new Map<string,Tuple|string>()};
       roots.set(root,tuple);
+      if(root.endsWith(".Assign")&&slots.length===1&&Number(slots[0])<2)
+        slots[0]=slots[0]==="0"?"lhs":"rvalue";
       let current=tuple;
       for(const slot of slots.slice(0,-1)){
         const child=current.parts.get(slot)??{parts:new Map<string,Tuple|string>()};

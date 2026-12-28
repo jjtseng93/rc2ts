@@ -8,7 +8,7 @@ import { Transparency } from "types/rustc_span/hygiene";
 import { Ident, Span, Symbol } from "types/rustc_span";
 import { CollapseMacroDebuginfo } from "rustc_structures/collapse_macro_debug_info";
 import { CrateType } from "rustc_structures/crate_type";
-import { Limit } from "types/rustc_structures";
+import { Limit } from "rustc_structures/limit";
 import { SanitizerSet } from "rustc_structures/sanitizer_set";
 import { ThinVec } from "@rc2ts/collections";
 import { Directive } from "types/rustc_attr_ir/diagnostic";

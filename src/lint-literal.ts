@@ -16,6 +16,22 @@ function check(test:unknown,what:string):asserts test{
 }
 const quote=(text:string)=>JSON.stringify(text);
 
+export function literalPayloads(index:RecordIndex,ast:RecordScope){
+  signature(ast,"Byte(u8),");
+  signature(ast,"Int(Pu128,LitIntType),");
+  signature(ast,"ByteStr(ByteSymbol,StrStyle),");
+  signature(ast.find(["Pu128"])?.owner,"pub fn get(self)->u128");
+  signature(ast.find(["ByteSymbol"])?.owner,"pub fn as_byte_str(&self)->&[u8]");
+  return index.provide(ast,"LitKind",[
+    variantTags(ast,"LitKind"),
+    'export type Literal =',
+    '    | { tag: LitKind.Byte; b: number; byte_sym: null; int: null }',
+    '    | { tag: LitKind.Int; b: null; byte_sym: null; int: { get(): bigint } }',
+    '    | { tag: LitKind.ByteStr; b: null; byte_sym: { as_byte_str(): Uint8Array }; int: null }',
+    '    | { tag: Exclude<LitKind, LitKind.Byte | LitKind.Int | LitKind.ByteStr>; b: null; byte_sym: null; int: null };',''
+  ].join("\n"));
+}
+
 function literalTypes(index:RecordIndex,cx:RecordScope,hir:RecordScope,compat:string){
   const {scope}=index,ast=scope.find(["LitKind"])?.owner,span=scope.find(["Spanned"])?.owner;
   check(ast&&span&&hir.find(["LitKind"])?.owner===ast&&hir.find(["Spanned"])?.owner===span&&
@@ -32,25 +48,13 @@ function literalTypes(index:RecordIndex,cx:RecordScope,hir:RecordScope,compat:st
   signature(hir,"Path(QPath<'hir>),");
   signature(hir,"AddrOf(BorrowKind,Mutability,&'hir Expr<'hir>),");
   signature(hir,"Lit(Lit),");
-  signature(ast,"Byte(u8),");
-  signature(ast,"Int(Pu128,LitIntType),");
-  signature(ast,"ByteStr(ByteSymbol,StrStyle),");
-  signature(ast.find(["Pu128"])?.owner,"pub fn get(self)->u128");
-  signature(ast.find(["ByteSymbol"])?.owner,"pub fn as_byte_str(&self)->&[u8]");
   signature(span,"pub struct Spanned<T>{pub node:T,pub span:Span,}");
   signature(cx,"pub tcx:TyCtxt<'tcx>,");
   signature(cx,"pub fn qpath_res(&self,qpath:&hir::QPath<'_>,id:hir::HirId)->Res");
   signature(cx.find(["Res"])?.owner,"pub fn opt_def_id(&self)->Option<DefId>");
   signature(cx.find(["TyCtxt"])?.owner,"pub fn get_diagnostic_name(self,id:DefId)->Option<Symbol>");
   signature(cx,"pub fn expr_or_init_with_outside_body<'a>(&self,mut expr:&'a hir::Expr<'tcx>,)->&'a hir::Expr<'tcx>");
-  const literals=index.provide(ast,"LitKind",[
-    variantTags(ast,"LitKind"),
-    'export type Literal =',
-    '    | { tag: LitKind.Byte; b: number; byte_sym: null; int: null }',
-    '    | { tag: LitKind.Int; b: null; byte_sym: null; int: { get(): bigint } }',
-    '    | { tag: LitKind.ByteStr; b: null; byte_sym: { as_byte_str(): Uint8Array }; int: null }',
-    '    | { tag: Exclude<LitKind, LitKind.Byte | LitKind.Int | LitKind.ByteStr>; b: null; byte_sym: null; int: null };',''
-  ].join("\n"));
+  const literals=literalPayloads(index,ast);
   // Stable property layouts let native Bun track both the expression
   // reached through an address and elements reached through the iterator.
   const slots=new Map([

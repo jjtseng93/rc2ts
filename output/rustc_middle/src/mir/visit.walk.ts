@@ -23,7 +23,7 @@ export class Visitor<$tcx> {
     visit_statement(statement: Statement<$tcx>, location: Location) {
         this.super_statement(statement, location);
     }
-    visit_assign(place: Place<$tcx>, rvalue: Rvalue<$tcx>, location: Location) {
+    visit_assign(place: Place<$tcx>, rvalue: Rvalue<$tcx>, location: Location, _assign: {lhs:Place<$tcx>,rvalue:Rvalue<$tcx>}) {
         this.super_assign(place, rvalue, location);
     }
     visit_terminator(terminator: Terminator<$tcx>, location: Location) {
@@ -54,6 +54,7 @@ export class Visitor<$tcx> {
         this.super_projection_elem(place_ref, elem, context, location);
     }
     super_place(place: Place<$tcx>, context: PlaceContext, location: Location) {
+        if (!("local" in place && "projection" in place)) throw TypeError("invalid place");
         if (place.projection.length && is_use(context)) {
             context = is_mutating_use(context) ? PlaceContext.MutatingUse(MutatingUseContext.Projection) : PlaceContext.NonMutatingUse(NonMutatingUseContext.Projection);
         }
@@ -226,8 +227,8 @@ export class Visitor<$tcx> {
         }
         if (typeof kind !== "object" || kind === null) throw TypeError("invalid enum");
         if (kind.kind === "Assign") {
-            let { 0: place, 1: rvalue } = kind.Assign;
-            self.visit_assign(place, rvalue, location);
+            let { lhs: place, rvalue: rvalue } = kind.Assign;
+            self.visit_assign(place, rvalue, location, kind.Assign);
         } else if (kind.kind === "FakeRead") {
             let { 1: place } = kind.FakeRead;
             self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect), location);

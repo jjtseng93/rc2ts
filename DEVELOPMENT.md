@@ -1971,3 +1971,7 @@ Linux arm64 和 x64 目標各新增 5 份，931 份原始分達標，1 份沿用
 ### 938 份完整翻譯的回歸驗證
 
 Linux arm64 與 x64 目標各新增 6 份，937 份原始分達標，1 份沿用既有核准。無掉檔，建置失敗和 AOT causes 皆為 0。原生 Termux 與 PRoot 分別檢查 3,662 和 3,664 份 TS，各通過 13 份測試的 50 項、5,503 次斷言。354 個混合入口全部 0 causes。11 組範例在 JIT 和 Native 產生的 TS 與 LLVM IR 均逐位元組一致。以 Bun 和 clang 實跑兩路 Hello 都印出 `Hello, 測試🦀!`。
+
+### 947 份完整翻譯的回歸驗證
+
+Linux arm64 與 x64 目標各新增 9 份，946 份原始分達標，1 份沿用既有核准。無掉檔，建置失敗和 AOT causes 都是 0。原生 Termux 與 PRoot 分別檢查 3,724 和 3,726 份 TS，各通過 21 份測試的 70 項、5,062 次斷言。366 個混合入口全部 0 causes。11 組範例在 JIT 和 Native 下的 TS 與 LLVM IR 逐位元組相同。兩路 Hello 以 Bun 和 clang 實跑均印出 `Hello, 測試🦀!`。

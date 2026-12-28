@@ -28,6 +28,9 @@ class Checked{
  constructor(private n:number){}
  map(f:(n:number)=>number){return this.n===-1?null:f(this.n)}
 }
+// Explicitly interned handles compare by identity. Plain JS objects do
+// not satisfy Rust Copy + Eq + Hash.
+export abstract class Interned {declare private readonly interned:never}
 export class FxIndexSet<T>{
  private data:T[]=[]
  private index=new Map<T,number>()
@@ -35,7 +38,7 @@ export class FxIndexSet<T>{
  iter(){return this.data.slice()}
  len(){return this.data.length}
  at(i:number){return this.data.at(i)!}
- private validate(x:T){if(typeof x!=="string"&&typeof x!=="boolean"&&typeof x!=="bigint"&&!Number.isSafeInteger(x)) throw TypeError("non-scalar key")}
+ private validate(x:T){if(typeof x!=="string"&&typeof x!=="boolean"&&typeof x!=="bigint"&&!Number.isSafeInteger(x)&&!(x instanceof Interned)) throw TypeError("non-scalar key")}
  get_index_of(x:T){this.validate(x);return new Checked(this.index.get(x)??-1)}
  insert_full(x:T):[number,boolean]{
    this.validate(x)

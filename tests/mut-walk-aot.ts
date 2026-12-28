@@ -25,7 +25,7 @@ class Decl {
 function copy():Rvalue<unknown>{return {kind:"CopyForDeref",CopyForDeref:place};}
 function block(value:Rvalue<unknown>):BasicBlockData<unknown>{
   return {
-    statements:[{source_info,kind:{kind:"Assign",Assign:[place,value]},debuginfos:[]}],
+    statements:[{source_info,kind:{kind:"Assign",Assign:{lhs:place,rvalue:value}},debuginfos:[]}],
     after_last_stmt_debuginfos:[],terminator:{source_info,kind:{tag:"Return"}}
   };
 }

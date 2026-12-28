@@ -645,6 +645,7 @@ export type Tag<N extends number, Fields> = N & { readonly [payload]: Fields };
 type Value<T> = T extends Tag<infer N, infer Fields> ? { tag: N } & Fields :
   T extends (...args: never[]) => infer V ? V : T;
 export type Variant<T> = Value<T[keyof T]>;
+export type FmtVariant<T> = Variant<Omit<T,"display">>;
 // Keep both tuple positions visible to native Bun. A method receiver has
 // a separate, object-only slot so integer fields never reach a method call.
 export function variant<const N extends number>(tag:N){

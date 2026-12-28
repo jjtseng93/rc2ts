@@ -32,10 +32,11 @@ const StmtDebugInfo = {
 };
 const StmtDebugInfos = { default<$tcx>(): StmtDebugInfo<$tcx>[] {return [];} };
 function as_local<$tcx>(place:Place<$tcx>) { return place.projection.length ? None : Some(place.local); }
+export class Assignment<A,B>{constructor(public lhs:A,public rvalue:B){}}
 export const StatementKind = {
     as_debuginfo<$tcx>(self: StatementKind<$tcx>): Option<StmtDebugInfo<$tcx>> {
         if (self.kind==="Assign") {
-            let [place, rv] = self.Assign;
+            let {lhs:place, rvalue:rv} = self.Assign;
             if (rv.kind === "Ref") {
                 let [, , ref_place] = rv.Ref;
                 let local = as_local(place);
@@ -45,7 +46,7 @@ export const StatementKind = {
         return None;
     },
     Nop: {kind:"Nop",Intrinsic:undefined,Assign:undefined,StorageLive:undefined} as const,
-    Assign<$tcx>(Assign: [Place<$tcx>, Rvalue<$tcx>]): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined};return k; }
+    Assign<$tcx>(Assign: Assignment<Place<$tcx>, Rvalue<$tcx>>): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined};return k; }
 };
 export class Statement<$tcx> implements Stmt<$tcx> {
     constructor(public source_info: SourceInfo, public kind: StatementKind<$tcx>, public debuginfos: StmtDebugInfo<$tcx>[]) {}
@@ -103,7 +104,7 @@ export interface Body<$tcx> {
     local_decls: Decl<$tcx>[];
     basic_blocks: {
         len(): usize;
-        iter_enumerated(): Iterable<[BasicBlock, BasicBlockData<$tcx>]>;
+        iter_enumerated(): Iterable<{bb:BasicBlock,block:BasicBlockData<$tcx>}>;
         at(bb: BasicBlock): BasicBlockData<$tcx>;
         as_mut(): BasicBlockData<$tcx>[];
         as_mut_preserves_cfg(): BasicBlockData<$tcx>[];

@@ -1,3 +1,4 @@
+import {tupleExports} from "./tuple-exports";
 import {exportedComponents} from "./numeric-component";
 import type {DependencyPins,LockWorkspace} from "./source-options";
 import { renderMarkers } from "./marker-trait";
@@ -3729,6 +3730,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return ts!==undefined&&def.kind==="enum"&&!def.unitOnly&&!def.parameters?.length&&!def.lifetimes&&
       !hasRuntimeExport(ts,def.name)&&recordHeader(ts,"export type "+def.name+" =");
   }
+  // Tuple structs may carry their constructor and their type through
+  // separate exports. Check the public payload and the erased lifetime
+  // slots before linking grouped or qualified type imports to this pair.
+  function verifiedTupleExports(def:SymbolDef,full:string){
+    if(def.kind!=="struct"||def.vis!=="pub"||def.sharedName||def.expansion||def.foreign||
+       def.external||def.parameters?.length||def.owner.localMacros.has(def.name)||!hasRuntimeExport(full,def.name))return false;
+    const tuple=tupleExports(recordScope(def.owner),def.name);
+    return !!tuple&&(def.lifetimes??0)===tuple.lifetimes&&tuple.headers.every(h=>recordHeader(full,h));
+  }
   // An opaque declaration may have been replaced by its complete,
   // concrete class. Verify the scalar fields or preserve the bound Idx
   // parameter intact. In particular, never allocate a second nominal type
@@ -3859,6 +3869,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return declaration("function") ||
         new RegExp("^export const "+name+" = \\(\\): (\\w+(?:\\.\\w+)+) => \\1\\.\\w+;$","m").test(ts);
     }
+    if (def.kind==="struct" && def.hasConstructor && ts.includes("export type "+name+" = Self")
+        && verifiedTupleExports(def,ts)) return true;
     if (def.kind==="struct") return declaration(def.unitStruct ? "class" : "(?:abstract )?class");
     if (def.stringSource) return declaration("const");
     if (def.choice) {
@@ -4246,12 +4258,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             line.slice(9,-2).split(", ").includes(def.name)));
       if(!complete&&viaCode!==undefined)return;
       const existing=complete ? undefined : load(provider.file);
-      if (dataAlias(existing,def)){
+      if (dataAlias(existing,def) || existing!==undefined && verifiedTupleExports(def,existing)){
         const source=rustPath(provider,def.name);
         const spec=(route==="public" ? "" : route+"/")+rustPath(via).replaceAll("::","/");
         register(resolve(file),source,provider.file);
         externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
-        return {spec,compiler:true,arity:0,minimum:0,lifetimes:0};
+        return {spec,compiler:true,arity:0,minimum:0,lifetimes:def.lifetimes??0};
       }
       if (existing!==undefined && !(def.aliasHeader && (publicScope(provider) || !def.parameters?.length) &&
           recordHeader(existing,def.aliasHeader))) return;
@@ -4919,7 +4931,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       let star:Scope|undefined;
       const dependencyNamespaces=new Map<Use,string>();
-      function availableProvider(item:Resolved):Resolved {
+      function availableProvider(item:Resolved,groupedType=false):Resolved {
         if (aliases && managed && item.vis==="crate" && !item.variant && !item.route && item.via!==scope) {
           const provider=tableProvider(scope,item.def);
           if (provider && (provider===item.via || load(item.via.file)===undefined))
@@ -4927,6 +4939,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         if (item.route || item.via===scope || !directProvider(item) || load(item.via.file)!==undefined) return item;
         const ts=load(item.def.owner.file);
+        // A type-only group keeps the public Rust path even when a
+        // constructor in a private child becomes available first.
+        if(groupedType&&ts&&verifiedTupleExports(item.def,ts))return item;
         if (!ts || !hasExport(ts,item.def,load)) {
           // A loaded generic payload must keep its concrete fields. An
           // opaque fallback would give the same public path a second type.
@@ -5099,7 +5114,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (u.local!=="_") enumProvider(item,{runtime,publicPath:u.group===undefined ? publicPath : undefined});
         // An associated-type projection reads the Rust definition directly.
         // Loading its reexporting parent here would create a false cycle.
-        if (!u.glob && u.local!=="_" && !directives.associated?.has(u.local) && !parentTypes.has(u)) item=availableProvider(item);
+        if (!u.glob && u.local!=="_" && !directives.associated?.has(u.local) && !parentTypes.has(u))
+          item=availableProvider(item,u.group!==undefined&&!u.vis&&directives.typeUses?.has(u.local)&&
+            !directives.valueUses?.has(u.local)&&!directives.fieldReads?.has(u.local));
         if (!u.glob && u.local!=="_" && !item.route && !item.def.module && !item.def.external) {
           if (item.def.integer && item.via===item.def.owner && packageRoots.has(item.via.crate.sourceRoot)) {
             const requested=constants.get(item.via) ?? new Map<string,IntegerLiteral>();
@@ -10257,6 +10274,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const priorTypeNames=new Set(Object.values(previousTypes ?? {}).flat());
     const implementations=new Map<string,string>();
+    function concreteType(spec:string,file:string){
+      const decl=target(file).replace(/\.ts$/,".types.d.ts");
+      const oldPath=paths.get(spec);
+      if (oldPath && priorTypeNames.has(spec) && resolve(out,oldPath)===decl &&
+          readFileSync(decl,"utf8").startsWith("// Generated by rc2ts.\n")) paths.delete(spec);
+      implementations.set(spec,decl);
+    }
+    // A public use through a private module can already have type readers.
+    // Only replace the exact provider's generated declaration after both
+    // the resolver and this build agree on a public type with that name.
+    function forwardedType(spec:string,file:string,def?:SymbolDef){
+      const ts=outputs.get(file);
+      if(ts===undefined)return;
+      const name=spec.slice(spec.lastIndexOf("::")+2);
+      def??=locate(file).names.get(name);
+      if(!def||def.name!==name||def.owner.file!==file||def.vis!=="pub"||
+         !["struct","enum","type"].includes(def.kind))return;
+      for(const x of ts.matchAll(/^export (?:enum|class|type|interface|declare class) (\w+)/gm)) {
+        if(x[1]===name){concreteType(spec,file);return;}
+      }
+    }
     function add(name:string,file:string) {
       const path = disk(file);
       if (paths.has(name) && paths.get(name)!==path) throw new SyntaxError("Rust 路徑衝突 " + name);
@@ -10320,8 +10358,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!outputs.has(dep) && !(incremental && existsSync(target(dep)))) {
           throw new SyntaxError("缺少匯入目標 " + spec);
         }
-        add(spec,dep);
         const facade=forwardedBy.get(spec);
+        if (facade) forwardedType(spec,dep);
+        else if (spec.includes("::") && outputs.has(dep)) {
+          // If the public module itself is built, the request points to
+          // its named export, but the declaration still belongs to the child.
+          const name=spec.slice(spec.lastIndexOf("::")+2);
+          const ts=outputs.get(dep)!;
+          if ([...ts.matchAll(/^export (?:type )?\{ ([^}]+) \}/gm)].some(m=>m[1].split(", ").some(n=>n===name||n==="type "+name))) {
+            const scope=locate(dep);
+            if (spec===rustPath(scope,name)) {
+              const item=lookup(scope,name,new Set());
+              if(item && item.via===scope && directProvider(item))
+                forwardedType(spec,item.def.owner.file,item.def);
+            }
+          }
+        }
+        add(spec,dep);
         if (facade) {
           fallbackOwners.set(spec,disk(facade));
           if (spec.includes("/@")) {
@@ -10357,6 +10410,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           if (!item || item.via!==parent || item.def!==def || !directProvider(item)) continue;
           const spec=rustPath(parent,name);
+          forwardedType(spec,file,def);
           add(spec,file);
           fallbackOwners.set(spec,disk(parent.file));
         }
@@ -10379,11 +10433,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // Only supersede that exact module's generated declaration, never an
         // alias, an unrelated producer or a value-only export.
         if (["struct","enum","type"].includes(def.kind) && !/^export (const|function) /.test(match[0])) {
-          const decl=target(file).replace(/\.ts$/,".types.d.ts");
-          const oldPath=paths.get(spec);
-          if (oldPath && priorTypeNames.has(spec) && resolve(out,oldPath)===decl &&
-              readFileSync(decl,"utf8").startsWith("// Generated by rc2ts.\n")) paths.delete(spec);
-          implementations.set(spec,decl);
+          concreteType(spec,file);
         }
         add(spec,file);
       }

@@ -14,7 +14,7 @@ import {need} from "./traversal-model";
 import type {Walk} from "./walk-setup";
 
 export type Type={name:string;args:Type[];binding?:RecordBinding};
-export type Value={code:string;t:Type;range?:string};
+export type Value={code:string;t:Type;tuple?:string;range?:string};
 export type Env=Map<string,Value>;
 export const ty=(name:string,...args:Type[]):Type=>({name,args});
 export const value=(code:string,t:Type):Value=>({code,t});

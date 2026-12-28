@@ -12,7 +12,7 @@ import {need} from "./traversal-model";
 import type {ResolveUse} from "./use";
 import {substitute} from "./visitor-walker";
 
-export function delayedStorage(tokens:Row,resolve:ResolveUse){
+export function delayedStorage(tokens:Row,resolve:Pick<ResolveUse,"recordIndex">){
   if(!resolve.recordIndex||!["const","Default","Hash","u32","clear","cold","HashSet","HashMap"].every(t=>tokens.includes(t)))return;
   const plan=implementationItems(tokens,["struct","impl","const"]);
   if(!plan||!/^const(,struct,impl,impl)+$/.test(plan.items.map(d=>d.kind).join()))return;

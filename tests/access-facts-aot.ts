@@ -16,7 +16,7 @@ const body:Body<unknown>={
  basic_blocks:Array.from({length:2},(_,i)=>({
    statements:[
     {source_info,kind:{kind:"StorageLive",StorageLive:one},debuginfos:[]},
-    {source_info,kind:{kind:"Assign",Assign:[ref,{kind:"Ref",Ref:[region,{tag:"Mut",kind:{} as MutBorrowKind},ref]}]},debuginfos:[]},
+    {source_info,kind:{kind:"Assign",Assign:{lhs:ref,rvalue:{kind:"Ref",Ref:[region,{tag:"Mut",kind:{} as MutBorrowKind},ref]}}},debuginfos:[]},
     {source_info,kind:{kind:"PlaceMention",PlaceMention:{local:other,projection:[{kind:"Index",Index:one}]}},debuginfos:[]},
     {source_info,kind:{kind:"StorageDead",StorageDead:other},debuginfos:[]}
    ],

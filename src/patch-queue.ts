@@ -145,7 +145,7 @@ export function patchQueue(tokens:Row,get:()=>RecordIndex,debug:boolean){
   const inputs=patchEnv(ctx);
   return [...pre,`import { Option, None, Some, Vec, Box, usize, bool, assert${debug?", debug_assert_eq":""} } from "@rc2ts/compat";
 import { instrument, debug } from "@rc2ts/host";
-import { BasicBlock, Local, Statement, StatementKind, TerminatorKind, BasicBlockData, Body, LocalInfo, LocalDecl, Location, Place, Rvalue, SourceInfo, Ty, Span, UnwindTerminateReason, compare, Cell, bound, ThinVec } from "${inputs}";`,"",
+import { Assignment, BasicBlock, Local, Statement, StatementKind, TerminatorKind, BasicBlockData, Body, LocalInfo, LocalDecl, Location, Place, Rvalue, SourceInfo, Ty, Span, UnwindTerminateReason, compare, Cell, bound, ThinVec } from "${inputs}";`,"",
     render("export class @owner<$@life> {",a),indent([...layout,...body].join("\n")),"}","",
     ...notes(Infinity),render(mergeRule.ts,a),""].join("\n");
 }

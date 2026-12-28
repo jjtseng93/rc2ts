@@ -277,7 +277,7 @@ ${note("self","        ")}        this.self.@remain.swap_remove(@into.@k);
     @statementEvent(@statement: @statementType<@life>, @pos: @location) {
         const { self } = this;
         if (@statement.kind.kind === "@assign") {
-            const { 0: @into } = @statement.kind.@assign;
+            const { lhs: @into } = @statement.kind.@assign;
             debug(${literal(a.statementLog)})?.(
                 @statement, @into.@k, self.@remain
             );

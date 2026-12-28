@@ -24,6 +24,9 @@ function standard(s:RecordScope){
     impl<@T> Frozen<@T>{pub fn freeze(@v:@T)->Self{Frozen(@v)}}
     impl<@T> std::ops::Deref for Frozen<@T>{type Target=@T;fn deref(&self)->&@T{&self.0}}`,{});
   need(frozen.owner.find(["std","ops","Deref"])?.external==="core::ops::deref::Deref","frozen deref");
+  edgeSets(s);
+}
+export function edgeSets(s:RecordScope){
   const set=binding(s,"FxIndexSet","type"),fx=set.owner;
   need(shape(fx.source().items.get(set.name)?.row??[],"pub type FxIndexSet<@V>=indexmap::IndexSet<@V,FxBuildHasher>;"),"ordered key set");
   function external(owner:RecordScope,path:Row,id:string){
@@ -72,10 +75,10 @@ interface Methods<T>{
 }
 export interface Deref<T> extends Omit<Methods<T>,"@view_with_closure">{
     @build_is_empty():boolean
-    @build_elements():T[]
+    @build_elements():IterableIterator<T>
 }
 export function Deref<T>(a:Build<T>,b:Methods<T>):Deref<T>{
-    return Object.assign(b,{@build_is_empty:a.@build_is_empty,@build_elements:a.@build_elements})
+    return Object.assign(b,{@build_is_empty:a.@build_is_empty,@build_elements(){return a.@build_elements().values()}})
 }
 `,a)].join("\n");
 }

@@ -38,7 +38,7 @@ export function runBorrow(derived:boolean,hasImpl:boolean,packed:boolean,span={l
   const region={} as Region<1>;
   function block(bk:BorrowKind){
     const Ref:[Region<1>,BorrowKind,Place<1>]=[region,bk,place];
-    const Assign:[Place<1>,{kind:"Ref";Ref:typeof Ref}]=[place,{kind:"Ref",Ref}];
+    const Assign={lhs:place,rvalue:{kind:"Ref" as const,Ref}};
     const stmt={source_info,debuginfos:[],kind:{kind:"Assign" as const,Assign}};
     return {statements:[stmt],after_last_stmt_debuginfos:[],terminator:{source_info,kind:{tag:"Return" as const}}};
   }

@@ -12,7 +12,7 @@ import {signature} from "./lint-handler";
 import {collectionGraph,publishPortions} from "./collection-graph";
 import {publishMutable} from "./mut-walk";
 import {need} from "./traversal-model";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordScope} from "./record-index";
 import type {Capture} from "./record-repetitions";
 
 // Reuse the mutable visitor projection. Its Body extends the shared pass graph.
@@ -50,6 +50,37 @@ export function sharedMir(ctx:RecordIndex){
   throw SyntaxError("missing shared body");
 }
 type Part={rs:string[];ts:string[]};
+
+// Disjoint fields of these MIR variants share one physical layout.
+// Test the actual discriminant, because inactive payloads are undefined.
+export const branchSlots="discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined";
+
+
+// Group the actual constructor bodies from the MIR module. The edit
+// queue and the CFG edge passes consume different views of its fields.
+export function blockConstructors(s:RecordScope,group?:Part){
+  const target=binding(s,"BasicBlockData","struct"),rs:string[]=[],ts:string[]=[];
+  function part(name:string,syntax:string,code:string){
+    const row=api(target,name);
+    requireShape(row,syntax,{});
+    rs.push("pub "+row.join(" "));ts.push(code);
+    return code;
+  }
+  const newBlock=part("new",
+    `fn new(terminator:Terminator<'tcx>,is_cleanup:bool)->BasicBlockData<'tcx>{BasicBlockData::new_stmts(ThinVec::new(),terminator,is_cleanup)}`,
+`    static new<$tcx>(terminator: Terminator<$tcx>, is_cleanup: bool) {
+        return BasicBlockData.new_stmts([], terminator, is_cleanup);
+    }`);
+  const newStatements=part("new_stmts",
+    `fn new_stmts(statements:ThinVec<Statement<'tcx>>,terminator:Terminator<'tcx>,is_cleanup:bool,)->BasicBlockData<'tcx>{
+      BasicBlockData {statements,after_last_stmt_debuginfos:StmtDebugInfos::default(),terminator,is_cleanup,}}`,
+`    static new_stmts<$tcx>(statements: ThinVec<Statement<$tcx>>, terminator: Terminator<$tcx>, is_cleanup: bool) {
+        return new BasicBlockData(statements, StmtDebugInfos.default(), terminator, is_cleanup);
+    }`);
+  checkSimilarity(target.owner.id+"::"+target.name,rs.join("\n"),ts.join("\n"));
+  if(group){group.rs.push(...rs);group.ts.push(...ts);}
+  return {newBlock,newStatements};
+}
 
 export function patchEnv(ctx:RecordIndex){
   const s=ctx.scope,mir="rustc_middle::mir";
@@ -105,7 +136,7 @@ export function patchEnv(ctx:RecordIndex){
 }`,
 `    as_debuginfo<$tcx>(self: StatementKind<$tcx>): Option<StmtDebugInfo<$tcx>> {
         if (self.kind==="Assign") {
-            let [place, rv] = self.Assign;
+            let {lhs:place, rvalue:rv} = self.Assign;
             if (rv.kind === "Ref") {
                 let [, , ref_place] = rv.Ref;
                 let local = as_local(place);
@@ -148,22 +179,9 @@ export function patchEnv(ctx:RecordIndex){
             ty, None, source_info,
         );
     }`);
-  const newBlock=part(blocks,"BasicBlockData","new",
-    `fn new(terminator:Terminator<'tcx>,is_cleanup:bool)->BasicBlockData<'tcx>{BasicBlockData::new_stmts(ThinVec::new(),terminator,is_cleanup)}`,
-`    static new<$tcx>(terminator: Terminator<$tcx>, is_cleanup: bool) {
-        return BasicBlockData.new_stmts([], terminator, is_cleanup);
-    }`);
-  const newStatements=part(blocks,"BasicBlockData","new_stmts",
-    `fn new_stmts(statements:ThinVec<Statement<'tcx>>,terminator:Terminator<'tcx>,is_cleanup:bool,)->BasicBlockData<'tcx>{
-      BasicBlockData {statements,after_last_stmt_debuginfos:StmtDebugInfos::default(),terminator,is_cleanup,}}`,
-`    static new_stmts<$tcx>(statements: ThinVec<Statement<$tcx>>, terminator: Terminator<$tcx>, is_cleanup: bool) {
-        return new BasicBlockData(statements, StmtDebugInfos.default(), terminator, is_cleanup);
-    }`);
+  const {newBlock,newStatements}=blockConstructors(s,blocks);
   checkSimilarity(info.id+"::constructors",blocks.rs.join("\n"),blocks.ts.join("\n"));
   checkSimilarity(statement.id+"::edits",statements.rs.join("\n"),statements.ts.join("\n"));
-  // Disjoint fields of these MIR variants share one physical layout.
-  // Test the actual discriminant, because inactive payloads are undefined.
-  const branchSlots="discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined";
   ctx.provide(s,"inputs",`import { Index as Key, Box, None, Option, Some, std } from "@rc2ts/compat";
 import { type bool, type usize } from "@rc2ts/compat";
 import { type Ty, type Span, SourceInfo, LocalInfo, compare, type Place, type Rvalue,
@@ -197,10 +215,11 @@ const StmtDebugInfo = {
 };
 const StmtDebugInfos = { default<$tcx>(): StmtDebugInfo<$tcx>[] {return [];} };
 function as_local<$tcx>(place:Place<$tcx>) { return place.projection.length ? None : Some(place.local); }
+export class Assignment<A,B>{constructor(public lhs:A,public rvalue:B){}}
 export const StatementKind = {
 ${asDebuginfo}
     Nop: {kind:"Nop",Intrinsic:undefined,Assign:undefined,StorageLive:undefined} as const,
-    Assign<$tcx>(Assign: [Place<$tcx>, Rvalue<$tcx>]): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined};return k; }
+    Assign<$tcx>(Assign: Assignment<Place<$tcx>, Rvalue<$tcx>>): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined};return k; }
 };
 export class Statement<$tcx> implements Stmt<$tcx> {
     constructor(public source_info: SourceInfo, public kind: StatementKind<$tcx>, public debuginfos: StmtDebugInfo<$tcx>[]) {}
@@ -235,7 +254,7 @@ export interface Body<$tcx> {
     local_decls: Decl<$tcx>[];
     basic_blocks: {
         len(): usize;
-        iter_enumerated(): Iterable<[BasicBlock, BasicBlockData<$tcx>]>;
+        iter_enumerated(): Iterable<{bb:BasicBlock,block:BasicBlockData<$tcx>}>;
         at(bb: BasicBlock): BasicBlockData<$tcx>;
         as_mut(): BasicBlockData<$tcx>[];
         as_mut_preserves_cfg(): BasicBlockData<$tcx>[];

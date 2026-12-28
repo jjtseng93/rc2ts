@@ -27,7 +27,7 @@ b.add("😎","c");
 b.add("d","e");
 b.add("e","😎");
 const r=b.freeze();
-console.log(r.is_empty(),r.elements().length,r.contains("a","c"),r.contains("c","a"),r.postdom_upper_bound("a","d"));
+console.log(r.is_empty(),Array.from(r.elements()).length,r.contains("a","c"),r.contains("c","a"),r.postdom_upper_bound("a","d"));
 console.log(r.parents("a").join(),r.minimal_upper_bounds("😎","c").join(),r.reachable_from("a").join());
 console.log(r.minimal_scc_representative("a"),r.base_edges().length,r.clone().parents("e").join(),r.maybe_map(x=>x.length)?.base_edges().length);
 const chain=Builder.default<number>();

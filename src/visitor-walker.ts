@@ -4,7 +4,7 @@ import {binding} from "./flow-bindings";
 import {parametersAt,type Row} from "./item-syntax";
 import {decl,formals,type Method} from "./receiver-types";
 import {indent} from "./record-code";
-import {typeName,variants} from "./record-fields";
+import {recordFields,typeName,variants} from "./record-fields";
 import type {RecordBinding} from "./record-index";
 import {requireShape,shape,type Capture} from "./record-repetitions";
 import {remember} from "./visitor-body";
@@ -18,7 +18,7 @@ export function substitute(template:string,a:Capture){
   return template.replace(/@(\w+)/g,(_,k)=>typeName(a[k]));
 }
 
-export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema,factory?:(slot:Row)=>string){
+export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema,factory?:(slot:Row)=>string,mutableInput=false){
   const {head,life,items}=visitorMethods(trait),scope=trait.owner;
   if(life!==a.life)throw SyntaxError("unresolved visitor lifetime");
   const code=new Map<string,string>(),active=new Set<string>();
@@ -188,7 +188,16 @@ export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema,
       if(name!=="_")local(env,name,{type,code:name,mutable});
       return name+": "+schema.signature(plain(type));
     });
-    const body=emit(fn.body!,env);
+    let body=emit(fn.body!,env);
+    if(mutableInput&&fn.name==="super_place"&&a.projection){
+      // A shared walker may receive a narrower mutable input through
+      // any override. Check its index and projection before reading it.
+      const place=fn.params[0].name,b=schema.select(plain(fn.params[0].type)[0],"struct");
+      const fields=recordFields(decl(b).row.slice(formals(b).end+1,-1));
+      const indices=[...fields.values()].filter(f=>f.type.join("")===a.index);
+      if(indices.length!==1||!fields.has(a.projection))throw SyntaxError("invalid place input");
+      body='if (!("'+indices[0].name+'" in '+place+' && "'+a.projection+'" in '+place+')) throw TypeError("invalid place");\n'+body;
+    }
     code.set(fn.name,typeName(fn.name)+"("+params.join(", ")+") {"+(body?"\n"+indent(body)+"\n":"")+"}");
     active.delete(fn.name);
   }

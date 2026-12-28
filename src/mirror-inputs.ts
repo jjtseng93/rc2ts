@@ -75,15 +75,16 @@ export namespace hir{
         hir_id:HirId; span:Span; kind:{tag:"Expr"|"Semi";statement:Expr<T>}|{tag:"Item";item:object}|{tag:"Let";local:LetStmt<T>};
     }
 }
+class Tagged<K extends string,T>{constructor(readonly tag:K,readonly data:T){}}
 export namespace region{
     export const FirstStatementIndex=newtype_index<number>(${max("region::FirstStatementIndex")});
-    export const ScopeData={Node:{tag:"Node",data:undefined},Remainder(data:number){return {tag:"Remainder",data} as const;}} as const;
+    export const ScopeData={Node:new Tagged("Node",undefined),Remainder(data:number){return new Tagged("Remainder",data);}} as const;
     export type Scope={local_id:hir.ItemLocalId;data:typeof ScopeData.Node|ReturnType<typeof ScopeData.Remainder>};
     export function Scope(value:Scope){return value;}
 }
 export const BlockSafety={
     Safe:{tag:"Safe"},BuiltinUnsafe:{tag:"BuiltinUnsafe"},
-    ExplicitUnsafe(data:HirId){return {tag:"ExplicitUnsafe",data} as const;}
+    ExplicitUnsafe(data:HirId){return new Tagged("ExplicitUnsafe",data);}
 } as const;
 export interface Block{
     targeted_by_break:boolean;region_scope:region.Scope;span:Span;stmts:StmtId[];expr:ExprId|null;

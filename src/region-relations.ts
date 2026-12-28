@@ -14,8 +14,8 @@ import {requireShape,type Capture} from "./record-repetitions";
 import {need} from "./traversal-model";
 import {substitute} from "./visitor-walker";
 
-export function internedRegions(s:RecordScope){
-  const module=definition(s,"Region","type","rustc_middle::ty::region");
+export function internedRegions(s:RecordScope,path="Region"){
+  const module=definition(s,path,"type","rustc_middle::ty::region");
   signature(module,"pub type Region<'tcx>=IrRegion<TyCtxt<'tcx>>;");
   const b=module.find(["IrRegion"]);
   need(b?.kind==="struct"&&b.name==="Region"&&b.owner.id==="rustc_type_ir::sty","IR region");

@@ -1,6 +1,6 @@
-import {Blocks} from "./patch-blocks";
+import {Cfg,Blocks} from "./patch-blocks";
 import {MirPatch} from "../output/rustc_mir_transform/src/patch";
-import {BasicBlock, BasicBlockData, Local, LocalInfo, SourceInfo, Statement, TerminatorKind, UnwindTerminateReason,
+import {Assignment,BasicBlock, BasicBlockData, Local, LocalInfo, SourceInfo, Statement, TerminatorKind, UnwindTerminateReason,
   type Body,type Location,type Place,StatementKind} from "../output/rustc_mir_transform/src/patch.inputs";
 import {span,ty} from "./mir-handles";
 
@@ -24,15 +24,7 @@ export function exercise(){
   blocks.values.push(block(TerminatorKind.UnwindTerminate(UnwindTerminateReason.InCleanup),true));
   blocks.values.push(block(TerminatorKind.Unreachable,false));
   blocks.values.push(block(TerminatorKind.UnwindResume,true));
-  let copies=0;
-  const body:Body<unknown>={
-    span,local_decls:[],basic_blocks:blocks,
-    clone_kind(kind){
-      copies++;
-      if(kind.tag==="Goto")return TerminatorKind.Goto(kind.target, kind.loop_hint_attrs.slice());
-      throw Error("unexpected clone");
-    }
-  };
+  const body=new Cfg(blocks,[]);
   const first=SourceInfo.outermost(span),second=SourceInfo.outermost(span);
   const old=blocks.at(start).statements;
   old.push(Statement.new(first,live(8)),Statement.new(second,live(9)));
@@ -64,7 +56,7 @@ export function exercise(){
   }
   });
   const original=blocks.at(start).terminator.kind;
-  check(original.tag==="Goto"&&original.target===next&&copies===1&&patch.is_term_patched(start),"copy on first mutation");
+  check(original.tag==="Goto"&&original.target===next&&body.copies===1&&patch.is_term_patched(start),"copy on first mutation");
   patch.patch_terminator(BasicBlock.new(5),TerminatorKind.Unreachable);
   patch.add_statement(at(5),live(2));
   check(blocks.len()===6&&old.length===2&&blocks.changes===0,"deferred edits");
@@ -76,7 +68,7 @@ export function exercise(){
   const data=blocks.at(start),entries=data.statements;
   check(data.terminator.kind.tag==="Goto"&&data.terminator.kind.target===created,"patched terminator");
   check(entries[4].kind===StatementKind.Nop&&entries[1]===old[0]&&entries[4]===old[1],"nop and identity");
-  const expected=[live(1),live(8),live(2),live(3),StatementKind.Nop,StatementKind.Assign([place,deref])];
+  const expected=[live(1),live(8),live(2),live(3),StatementKind.Nop,StatementKind.Assign(new Assignment(place,deref))];
   check(JSON.stringify(entries.map(e=>e.kind))===JSON.stringify(expected),"stable merge and assignment");
   check(entries[0].source_info===first&&entries[3].source_info===second&&entries[5].source_info===source,"old indices");
   const inline=MirPatch.new(body);

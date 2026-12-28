@@ -83,6 +83,10 @@ export class WalkBody extends WalkExpressions {
       this.calls.add(t.name);
       return p.name+": "+show(t);
     });
+    if(k==="visit_assign"){
+      need(params.length===3,"unexpected assign operands");
+      params.push("_assign: {lhs:"+show(this.type(fn.params[0].type))+",rvalue:"+show(this.type(fn.params[1].type))+"}");
+    }
     let body=k===this.w.forward?this.w.expanded:fn.body;
     let wildcard:string|undefined;
     if(body[0]==="use"){

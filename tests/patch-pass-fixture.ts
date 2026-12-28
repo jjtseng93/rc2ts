@@ -1,0 +1,44 @@
+import {expect} from "bun:test";
+import {existsSync,mkdtempSync,readFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {translationIndex} from "../src/main";
+import {hostCfg} from "../src/rust";
+import {sourceOptions} from "../src/source-options";
+import {similarity} from "../src/similarity";
+import {translate} from "../src/translate";
+import {passSources} from "./pass-sources";
+
+export async function verifyPass(name:string,probe:(source:string,gen:(text:string)=>string)=>void){
+  const root=resolve(import.meta.dir,".."),compiler=join(root,"compiler");
+  const file=join(compiler,"rustc_mir_transform/src/"+name+".rs"),source=readFileSync(file,"utf8");
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-queue-"));
+  try{
+    const options=sourceOptions(["--compiler-targets"]),vec=join(dir,"thin-vec-0.2.21");
+    const [tracing,hash,attr]=await passSources(dir);
+    const macros=join(tracing,"src/macros.rs");
+    await Bun.write(macros,readFileSync(macros,"utf8")+`
+#[macro_export]
+macro_rules! debug {
+    ($($arg:tt)*) => { $crate::event!(target: module_path!(), $crate::Level::DEBUG, $($arg)*) };
+}
+`);
+    await Bun.write(join(vec,"Cargo.toml"),'[package]\nname="thin-vec"\nversion="0.2.21"\nedition="2021"\n');
+    await Bun.write(join(vec,"src/lib.rs"),"pub struct ThinVec<T>(Vec<T>);");
+    options.crateSources=[tracing,hash,attr,vec];
+    for(const arch of ["arm64","x64"]){
+      const index=translationIndex(compiler,join(root,"output"),hostCfg(arch,"linux"),options);
+      const target=index.target(file);
+      const r=index.resolver(file,target,dep=>{
+        const path=index.target(dep);
+        if(existsSync(path))return readFileSync(path,"utf8");
+      },true);
+      const ts=translate(source,target,r);
+      expect(readFileSync(target,"utf8")).toEndWith(ts);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+      for(const note of source.match(/\/\/[^\n]+/g)!)expect(ts).toContain(note);
+      const gen=(text:string)=>translate(text,target,r);
+      probe(source,gen);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+}

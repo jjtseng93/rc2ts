@@ -88,3 +88,18 @@ export function is_ascii_alphabetic(ch:string){
   const x=ch.charCodeAt(0)|32;
   return x>=97&&x<=122;
 }
+
+// The parser reports the first bad digit or overflow while consuming the
+// original UTF-8 string. An unsigned 64-bit word never goes through Number.
+export function parse_usize(text:string):Result<bigint,ParseIntError>{
+  if(!text.length)return {ok:false,error:new ParseIntError("Empty")};
+  let i=Number(text[0]==="+"),value=0n;
+  if(i===text.length)return {ok:false,error:new ParseIntError("InvalidDigit")};
+  for(;i<text.length;i++){
+    const digit=text.charCodeAt(i)-48;
+    if(digit<0||digit>9)return {ok:false,error:new ParseIntError("InvalidDigit")};
+    value=value*10n+BigInt(digit);
+    if(value>0xffff_ffff_ffff_ffffn)return {ok:false,error:new ParseIntError("PosOverflow")};
+  }
+  return {ok:true,value};
+}

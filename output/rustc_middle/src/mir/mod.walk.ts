@@ -131,7 +131,7 @@ export type StmtDebugInfo<$tcx> = NamedCases<{
 }>;
 
 export type StatementKind<$tcx> = NamedCases<{
-    Assign: [[Place<$tcx>, Rvalue<$tcx>]],
+    Assign: [{lhs:Place<$tcx>,rvalue:Rvalue<$tcx>}],
     FakeRead: [[FakeReadCause, Place<$tcx>]],
     SetDiscriminant: { place: Place<$tcx>, variant_index: VariantIdx },
     StorageLive: [Local],
@@ -152,7 +152,7 @@ export type Rvalue<$tcx> = NamedCases<{
     Ref: [Region<$tcx>, BorrowKind, Place<$tcx>],
     ThreadLocalRef: [DefId],
     RawPtr: [RawPtrKind, Place<$tcx>],
-    Cast: [CastKind, Operand<$tcx>, Ty<$tcx>],
+    Cast: [CastKind | {tag:"Subtype"}, Operand<$tcx>, Ty<$tcx>],
     BinaryOp: [BinOp, [Operand<$tcx>, Operand<$tcx>]],
     UnaryOp: [UnOp, Operand<$tcx>],
     Discriminant: [Place<$tcx>],

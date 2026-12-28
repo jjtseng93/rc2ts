@@ -78,7 +78,7 @@ export function setup(ctx:RecordIndex,trait:RecordBinding,a:Capture,callbackScop
   const idx=binding(root,a.index,"struct"),vector=binding(root,a.vector,"struct");
   need(idx.indexType&&indexedStorage(vector,binding(vector.owner,"Idx","trait")).has("usize"),"invalid indexed traversal");
   const schema=visitorSchema(root,trait.owner,a.bodyType),projected={...a,entry:a.recordEntry};
-  const base=recordWalker(trait,projected,schema,([name,k])=>unit(binding(trait.owner,name,"enum"),k));
+  const base=recordWalker(trait,projected,schema,([name,k])=>unit(binding(trait.owner,name,"enum"),k),true);
   Object.assign(a,projected,{entry:start.name});
 
   const location=binding(root,a.location,"struct");

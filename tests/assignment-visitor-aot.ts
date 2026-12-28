@@ -14,7 +14,7 @@ const body:Body<unknown>={
  basic_blocks:[{
    statements:[
     {source_info,kind:{kind:"StorageLive",StorageLive:four},debuginfos:[]},
-    {source_info,kind:{kind:"Assign",Assign:[local,{kind:"Use",Use:[{tag:"Move",payload:second},{} as WithRetag]}]},debuginfos:[]},
+    {source_info,kind:{kind:"Assign",Assign:{lhs:local,rvalue:{kind:"Use",Use:[{tag:"Move",payload:second},{} as WithRetag]}}},debuginfos:[]},
     {source_info,kind:{kind:"PlaceMention",PlaceMention:local},debuginfos:[]},
    ],
    after_last_stmt_debuginfos:[],

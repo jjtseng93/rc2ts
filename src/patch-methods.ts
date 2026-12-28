@@ -83,7 +83,7 @@ export const operations:Operation[]=[
 static @create<$@life>(@varBody: Body<$@life>): @owner<$@life> {
     let @varResult = new @owner<$@life>(@varBody);
 
-    for (let [@varBb, @varBlock] of @varBody.basic_blocks.iter_enumerated()) {
+    for (let {bb:@varBb, block:@varBlock} of @varBody.basic_blocks.iter_enumerated()) {
         if (@varBlock.terminator.kind.tag === "UnwindResume" && !@varBlock.statements.length) {
             @varResult._@resume = Some(@varBb);
             continue;
@@ -237,7 +237,7 @@ static @create<$@life>(@varBody: Body<$@life>): @owner<$@life> {
 }`},
   {key:"assign",rs:`pub(crate) fn @assign(&mut self, @varLoc: Location, @varPlace: Place<'@life>, @varRv: Rvalue<'@life>) { self.@enqueue(@varLoc, StatementKind::Assign(Box::new((@varPlace, @varRv)))); }`,
    ts:`@assign(@varLoc: Location, @varPlace: Place<$@life>, @varRv: Rvalue<$@life>) {
-    this.@enqueue(@varLoc, StatementKind.Assign(Box.new([@varPlace, @varRv])));
+    this.@enqueue(@varLoc, StatementKind.Assign(Box.new(new Assignment(@varPlace, @varRv))));
 }`},
   {key:"apply",rs:`pub(crate) fn @apply(self, @varBody: &mut Body<'@life>) {
     debug!(trace0,
