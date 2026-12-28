@@ -88,12 +88,13 @@ class SetInfo<T>{
     as_mut(){return this;}
     unwrap_crate_local(){return this;}
 }
+class Source{constructor(public span:Span,readonly scope:number){}}
 export class LocalDecl<T> {
     mutability=Mutability.Mut;
     readonly local_info=new SetInfo<T>();
     readonly user_ty=null;
     private constructor(readonly ty:Ty<T>,readonly source_info:SourceInfo){}
-    static new<T>(ty:Ty<T>,span:Span){return new LocalDecl(ty, {span,scope:0});}
+    static new<T>(ty:Ty<T>,span:Span){return new LocalDecl(ty, new Source(span,0));}
     immutable(){this.mutability=Mutability.Not;return this;}
 }
 export interface Ty<T> extends BaseTy<T>{is_never():boolean}

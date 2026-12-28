@@ -79,8 +79,8 @@ export interface Spanned<T>{node:T;span:Span}
 export function Spanned<T>(x:Spanned<T>){return x;}
 export function BlockTailInfo(info:TailInfo){return info;}
 export const BlockFrame={
-    SubExpr:{tag:"SubExpr"},
-    TailExpr({info}:{info:TailInfo}){return {tag:"TailExpr",info} as const;}
+    SubExpr:{tag:"SubExpr",info:undefined,ignores_expr_result:undefined},
+    TailExpr({info}:{info:TailInfo}){return {tag:"TailExpr",info,ignores_expr_result:undefined} as const;}
 } as const;
 export type Frame=typeof BlockFrame.SubExpr|ReturnType<typeof BlockFrame.TailExpr>;
 export const BreakableTarget={

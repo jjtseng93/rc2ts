@@ -35,7 +35,7 @@ function table(scope:RecordScope,key:string,imports:ProjectionImports){
   imports.path([map],mb,{spec:flowSpecifier,name:mb.name});
   const init=imports.add("thread_local",flowSpecifier);
   const ty=map+"<str<'static'>, str<'static'>>";
-  const ts="const "+key+" = "+init+"<"+cell+"<"+ty+">>(() => {\n    return "+cell+".new("+map+".default());\n});";
+  const ts="const "+key+" = "+init+"<"+cell+"<"+ty+">>(() => "+cell+".new("+map+".default()));";
   return {source:row.join(" "),ts};
 }
 
@@ -123,8 +123,10 @@ export function threadString(b:RecordBinding,imports:ProjectionImports){
   c.done();
   const lines=[
     "let "+e+" = "+names+".borrow_mut().entry("+arg+");",
-    "if ("+e+".tag === "+entry+".Occupied) return "+e+".get();",
-    "else {\n"+indent(branch)+"\n}",
+    "switch ("+e+".tag) {",
+    "    case "+entry+".Occupied: return "+e+".get();",
+    "    case "+entry+".Vacant: {\n"+indent(indent(branch))+"\n    }",
+    "}",
   ];
   const ts=header+" {\n    return "+key+".with("+names+" => {\n"+indent(indent(lines.join("\n")))+"\n    });\n}";
   return {key,storage,source,ts};

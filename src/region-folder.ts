@@ -5,6 +5,7 @@ import {basename} from "node:path";
 import {print,read} from "./choice-head";
 import {definition,distinct} from "./expansion-bridge";
 import {signature,variantTags} from "./lint-handler";
+import {verifyEvent} from "./linked-schema";
 import {stringToken} from "./record-code";
 import type {RecordIndex,RecordScope} from "./record-index";
 import {itemEnd} from "./rust";
@@ -146,6 +147,7 @@ where
     @@@rest
 }`);
   const msgs=[a.msg0,a.msg1,a.msg2].map(m=>{
+    verifyEvent(scope,"debug",["?","self",".",a.current_index[0],",",m[0]]);
     const message=stringToken(m[0]);
     need(message!==undefined&&!/[{}]/.test(message),"literal fold trace");
     return JSON.stringify(message);

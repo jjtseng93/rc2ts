@@ -38,6 +38,14 @@ export function paramInputs(ctx:RecordIndex,receiver:string,folding:string){
   signature(ir,"pub fn kind(self)->RegionKind<I>");
   const type=definition(s,"Ty","struct","rustc_middle::ty");
   const tcx=definition(s,"TyCtxt","struct",type.id+"::context");
+  // The region passed to the callback is the interned handle. Equality
+  // compares these handles even when distinct regions display alike.
+  signature(ir,"pub struct Region<I:Interner>(pub I::InternedRegionKind);");
+  const interner=tcx.child("impl_interner");
+  signature(interner,"type InternedRegionKind=Interned<'tcx,ty::RegionKind<'tcx>>;");
+  need(interner,"region interner");
+  const intern=definition(interner,"Interned","struct","rustc_data_structures::intern");
+  signature(intern,"impl<'a,T> PartialEq for Interned<'a,T>{#[inline] fn eq(&self,other:&Self)->bool{ptr::eq(self.0,other.0)}}");
   signature(tcx,"pub fn get_impl_future_output_ty(self,ty:Ty<'tcx>)->Option<Ty<'tcx>>");
   signature(type,"pub fn parent(self,id:DefId)->DefId");
   signature(type,"pub fn opt_associated_item(self,def_id:DefId)->Option<AssocItem>");

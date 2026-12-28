@@ -112,7 +112,7 @@ export function selector(b:RecordBinding,info:Conditional,context:ReadContext,po
   const result=boolean(rows[0].expr[0]);
   const body=override(scope,rows[1].expr,use.name,info.field,key,imports);
   const op=imports.add("select",flowSpecifier),life="$"+lt[1];
-  const signature=`${name}<${life}, ${P} extends ${b.name}<${life}>>(${pass}: ${P}, ${arg}: ${context.type.name}<unknown>): bool`;
+  const signature=`${name}<${life}, B, ${P} extends ${b.name}<${life}, B>>(${pass}: ${P}, ${arg}: ${context.type.name}<'_'>): bool`;
   // Bun can infer one concrete target per call site here. A generic
   // specialization splits the call on its supplied constructor. The
   // other implementation must still receive the very same method call.

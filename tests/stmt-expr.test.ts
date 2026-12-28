@@ -91,9 +91,9 @@ test("tail spans, statement-scope assertions and both invalid become shapes surv
       expect(()=>s.stmt_expr(entry,call,null)).toThrow("thir_check_tail_calls");
     }
     const inner=BlockIndex.new(0),outer=BlockIndex.new(1);
-    s.thir.blocks.set(inner,{expr:scoped,targeted_by_break:false});
+    s.thir.blocks.set(inner,{expr:scoped,targeted_by_break:false,region_scope,span:{lo:1,hi:3},stmts:[]});
     const nested=s.thir.add({tag:"Block",block:inner});
-    s.thir.blocks.set(outer,{expr:nested,targeted_by_break:false});
+    s.thir.blocks.set(outer,{expr:nested,targeted_by_break:false,region_scope,span:{lo:1,hi:3},stmts:[]});
     const statement=s.thir.add({tag:"Block",block:outer});
     s.stmt_expr(entry,statement,region_scope);
     expect(s.local_decls.at(0).source_info.span.lo).toBe(0);

@@ -335,3 +335,4 @@ export function format_debug_pair(pattern:string,first:DebugInput,second:DebugIn
     n++===0?first.debug(pretty==="#"):second.debug(pretty==="#"));
 }
 export {odht,u8 as ByteArray,Little64,Little32} from "./host-odht";
+export {WordMap,BorrowedOption,byteRange} from "./collection-word-map";

@@ -36,5 +36,5 @@ export const BasicBlockData={
 export type CFGBlock<T, Tail>=Either<BasicBlockData<T, Tail>,UnterminatedBlockData<T>>;
 export const debug_assertions=true;
 export function debug_assert(ok:boolean,fmt:string,block:number,bb:unknown){
-    if(!ok){const [head,sep,tail]=fmt.split("{:?}");throw Error(head+block+sep+JSON.stringify(bb)+tail);}
+    if(!ok){const [head,sep,tail]=fmt.split("{:?}");throw Error(head+String(block)+sep+JSON.stringify(bb)+tail);}
 }

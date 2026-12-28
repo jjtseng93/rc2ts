@@ -1,3 +1,4 @@
+import {SparseIntervalMatrix} from "../output/rustc_index/src/interval";
 import {DeferredRegionLiveness,RegionLiveness} from "../output/rustc_borrowck/src/polonius/liveness";
 import {ConstraintDirection as D,IndexVec,type RegionVid,type Local,type PointIndex,type GenericArg,type Ty,type Region,type LivenessValues,type UniversalRegions,type LiveRegionVariances} from "../output/rustc_borrowck/src/polonius/liveness.imports";
 const id=(i:number)=>i as RegionVid;
@@ -17,8 +18,8 @@ const tcx={
   }
 };
 const ty=[new R(id(1),0),new R(id(2),0),new R(id(3),1),new R(id(4),2)] as unknown as Ty<"ctx">;
-const points={contains(p:PointIndex){return p===7;}};
-const matrix={row(r:RegionVid){return r===1?points:null;}};
+const matrix=SparseIntervalMatrix.new<RegionVid,PointIndex>(20);
+matrix.insert(id(1),point(7));
 const variances:LiveRegionVariances=IndexVec.default();
 variances.insert(id(1),D.Backward);
 const first=RegionLiveness.new(id(1),variances,all,matrix);

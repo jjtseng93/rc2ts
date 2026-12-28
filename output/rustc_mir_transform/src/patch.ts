@@ -12,7 +12,7 @@ export class MirPatch<$tcx> {
     /// Set of statements that should be replaced by `Nop`.
     private nop_statements: Vec<Location> = [];
     private new_blocks: Vec<BasicBlockData<$tcx>> = [];
-    private new_statements: Vec<[Location, StatementKind<$tcx>]> = [];
+    private new_statements: Vec<{loc:Location,s:StatementKind<$tcx>}> = [];
     private new_locals: Vec<LocalDecl<$tcx>> = [];
     private _resume_block: Option<BasicBlock> = None;
     // Only for unreachable in cleanup path.
@@ -211,7 +211,7 @@ export class MirPatch<$tcx> {
     /// then the final order will be `s1, s2, s0`, with `s1` at `loc`.
     add_statement(loc: Location, stmt: StatementKind<$tcx>) {
         debug("MirPatch: add_statement({:?}, {:?})")?.([loc, stmt]);
-        this.new_statements.push([loc, stmt]);
+        this.new_statements.push({loc:loc,s:stmt});
     }
 
     /// Like `add_statement`, but specialized for assignments.
@@ -247,23 +247,24 @@ export class MirPatch<$tcx> {
         }
 
         let new_statements = self.new_statements;
-        new_statements.sort((a, b) => compare(a[0], b[0]));
+        new_statements.sort((a, b) => compare(a.loc, b.loc));
 
         while (new_statements.length) {
             let i = new_statements.length - 1;
-            let block = new_statements[i][0].block;
-            while (i !== 0 && new_statements[i - 1][0].block === block) {
+            let block = new_statements[i].loc.block;
+            while (i !== 0 && new_statements[i - 1].loc.block === block) {
                 i -= 1;
             }
             if (i + 1 === new_statements.length) {
-                let [loc, s] = new_statements.pop()!;
+                let {loc, s} = new_statements[i];
+                new_statements.pop();
                 let source_info = MirPatch.source_info_for_index(bbs[block >>> 0], loc);
                 let statements = bbs[block >>> 0].statements;
                 statements.splice(bound(loc.statement_index, statements.length + 1), 0, Statement.new(source_info, s));
             } else {
                 let next: Vec<[usize, Statement<$tcx>]> = [];
                 for (let idx = 0; i + idx < new_statements.length; idx++) {
-                    let [loc, s] = new_statements[i + idx];
+                    let {loc, s} = new_statements[i + idx];
                     let source_info = MirPatch.source_info_for_index(bbs[block >>> 0], loc);
                     next.push([loc.statement_index + idx, Statement.new(source_info, s)]);
                 }
@@ -277,7 +278,7 @@ export class MirPatch<$tcx> {
         // #[allow(rustc::potential_query_instability)]
         self.term_patch_map.forEach((patch, src) => {
             debug("MirPatch: patching block {:?}")?.(src);
-            let bb = bbs[src >>> 0];
+            let bb = bbs[Number(src) >>> 0];
             if (patch.value.tag === "Unreachable") {
                 bb.statements.splice(0);
             }

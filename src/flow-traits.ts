@@ -126,14 +126,16 @@ function contract(ctx:RecordIndex,impl:UnitImpl,imports:ProjectionImports){
   const lint=lintContract(trait,titles.short);
   const entries=titles.code;
   entries.set(check.name,`abstract ${check.name}<$sess>(${checkName}: ${context.name}<$sess>): ${info.name};`);
-  entries.set(run.name,`abstract ${run.name}(${typeName(tcx.name)}: ${impl.receiver.name}<${life}>, ${typeName(data.name)}: ${body}<${life}>): void;`);
+  entries.set(run.name,`abstract ${run.name}(${typeName(tcx.name)}: ${impl.receiver.name}<${life}>, ${typeName(data.name)}: B): void;`);
   for(const fn of methods){
     if(entries.has(fn.name))continue;
     if(shared(fn,0).result.join("")!=="bool"||fn.body!.length!==1||!scope.primitive("bool"))
       throw SyntaxError("unsupported visitor default "+fn.name);
     entries.set(fn.name,fn.name+"(): bool { return "+boolean(fn.body![0])+"; }");
   }
-  const head=`export abstract class ${typeName(trait.name)}<${life}> {`;
+  // Rust has one Body type. Each client here exposes only the operations
+  // actually consumed by that pass (immutable visitor, mutable view, patch).
+  const head=`export abstract class ${typeName(trait.name)}<${life}, B=${body}<${life}>> {`;
   const lines=[...methods.map(m=>entries.get(m.name)!)];
   const projection={source:d.row.join(" "),ts:head+"\n"+lines.map(indent).join("\n")+"\n}"};
   const select=selector(trait,info,factory.context,check.name,titles.first,imports);

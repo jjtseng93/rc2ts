@@ -42,12 +42,7 @@ export function mirrorInputs(ctx:RecordIndex,d:Directives){
   signature(region,"pub struct Scope{pub local_id:hir::ItemLocalId,pub data:ScopeData,}");
   signature(region,"pub enum ScopeData{Node,");
   signature(region,"Remainder(FirstStatementIndex),");
-  signature(thir,"pub enum BlockSafety{Safe,BuiltinUnsafe,ExplicitUnsafe(HirId),}");
-  signature(thir,"pub struct Block{pub targeted_by_break:bool,pub region_scope:region::Scope,pub span:Span,pub stmts:Box<[StmtId]>,pub expr:Option<ExprId>,pub safety_mode:BlockSafety,}");
-  signature(thir,`pub enum StmtKind<'tcx>{
-    Expr{scope:region::Scope,expr:ExprId,},
-    Let{remainder_scope:region::Scope,init_scope:region::Scope,pattern:Box<Pat<'tcx>>,initializer:Option<ExprId>,
-      else_block:Option<BlockId>,hir_id:HirId,span:Span,},}`);
+  thirBlockData(thir);
   const max=(path:string)=>{
     const k=find(s,path);
     need(k.indexType&&k.indexMax,"missing index limit "+path);
@@ -111,4 +106,13 @@ export abstract class Base<T extends Inputs>{
 export function exhaustive(source:never):never{throw TypeError("unknown unsafe source "+source);}
 `);
   return ctx.relative(s,"api");
+}
+
+export function thirBlockData(thir:RecordIndex["scope"]){
+  signature(thir,"pub enum BlockSafety{Safe,BuiltinUnsafe,ExplicitUnsafe(HirId),}");
+  signature(thir,"pub struct Block{pub targeted_by_break:bool,pub region_scope:region::Scope,pub span:Span,pub stmts:Box<[StmtId]>,pub expr:Option<ExprId>,pub safety_mode:BlockSafety,}");
+  signature(thir,`pub enum StmtKind<'tcx>{
+    Expr{scope:region::Scope,expr:ExprId,},
+    Let{remainder_scope:region::Scope,init_scope:region::Scope,pattern:Box<Pat<'tcx>>,initializer:Option<ExprId>,
+      else_block:Option<BlockId>,hir_id:HirId,span:Span,},}`);
 }

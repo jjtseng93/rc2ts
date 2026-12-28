@@ -6,27 +6,27 @@ import { Body } from "@/rustc_middle/mir";
 import { TyCtxt, Session } from "./@pass_manager";
 import { OptLevel } from "@/rustc_session/config";
 
-const PASS_TO_PROFILER_NAMES = thread_local<RefCell<FxHashMap<str<'static'>, str<'static'>>>>(() => {
-    return RefCell.new(FxHashMap.default());
-});
+const PASS_TO_PROFILER_NAMES = thread_local<RefCell<FxHashMap<str<'static'>, str<'static'>>>>(() => RefCell.new(FxHashMap.default()));
 
 function to_profiler_name(type_name: str<'static'>): str<'static'> {
     return PASS_TO_PROFILER_NAMES.with(names => {
         let e = names.borrow_mut().entry(type_name);
-        if (e.tag === Entry.Occupied) return e.get();
-        else {
-            let snake_case: String = str(type_name).chars().flat_map(c => {
-                if (char.is_ascii_uppercase(c)) {
-                    return ['_', char.to_ascii_lowercase(c)];
-                } else if (c === '-') {
-                    return ['_'];
-                } else {
-                    return [c];
-                }
-            }).collect();
-            let result = String.leak(format("mir_pass{}", snake_case));
-            e.insert(result);
-            return result;
+        switch (e.tag) {
+            case Entry.Occupied: return e.get();
+            case Entry.Vacant: {
+                let snake_case: String = str(type_name).chars().flat_map(c => {
+                    if (char.is_ascii_uppercase(c)) {
+                        return ['_', char.to_ascii_lowercase(c)];
+                    } else if (c === '-') {
+                        return ['_'];
+                    } else {
+                        return [c];
+                    }
+                }).collect();
+                let result = String.leak(format("mir_pass{}", snake_case));
+                e.insert(result);
+                return result;
+            }
         }
     });
 }
@@ -51,15 +51,15 @@ function simplify_pass_type_name(name: str<'static'>): str<'static'> {
 
 export type PassPolicy = "Required" | { Optional: { enabled_by_default: bool } };
 export const PassPolicy = {
-    Required: "Required" as const,
+    Required: "Required",
     optional(enabled_by_default: bool): PassPolicy { return { Optional: { enabled_by_default } }; }
-};
+} as const;
 
-export abstract class MirPass<$tcx> {
+export abstract class MirPass<$tcx, B=Body<$tcx>> {
     name(): str<'static'> { return simplify_pass_type_name(std.any.type_name<this>(this)); }
     profiler_name(): str<'static'> { return to_profiler_name(this.name()); }
     abstract policy<$sess>(ctx: PassCtx<$sess>): PassPolicy;
-    abstract run_pass(tcx: TyCtxt<$tcx>, body: Body<$tcx>): void;
+    abstract run_pass(tcx: TyCtxt<$tcx>, body: B): void;
     is_mir_dump_enabled(): bool { return true; }
 }
 
@@ -91,7 +91,7 @@ export class PassCtx<$sess> {
 }
 
 export function specialize(P: Function) {
-    return function should_run_pass<$tcx, P extends MirPass<$tcx>>(pass: P, ctx: PassCtx<unknown>): bool {
+    return function should_run_pass<$tcx, B, P extends MirPass<$tcx, B>>(pass: P, ctx: PassCtx<'_'>): bool {
         let name = pass.name();
         let pass_override = () => ctx.deref().opts.unstable_opts.mir_enable_passes.iter().rev()
             .find_map(([name_, polarity]) => name === name_ ? Some(polarity) : None);

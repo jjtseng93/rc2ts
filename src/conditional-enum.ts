@@ -29,9 +29,9 @@ export function conditionalEnum(b:RecordBinding,imports:ProjectionImports){
   if(unit.name===make)throw SyntaxError("ambiguous conditional variant and constructor");
   const ts=`export type ${name} = "${unit.name}" | { ${record.name}: { ${field}: ${bool} } };
 export const ${name} = {
-    ${unit.name}: "${unit.name}" as const,
+    ${unit.name}: "${unit.name}",
     ${make}(${field}: ${bool}): ${name} { return { ${record.name}: { ${field} } }; }
-};`;
+} as const;`;
   return {b,name,make,unit:unit.name,record:record.name,field,ctor,source:d.row.join(" ")+"\n"+impl.source,ts};
 }
 export type Conditional=ReturnType<typeof conditionalEnum>;

@@ -15,11 +15,17 @@ export class LocalPlace<T,E=PlaceElem<T>>{
 // Keep distinct unary continuation sites separate without evaluating
 // any closure eagerly. A Rust FnOnce is consumed even if it throws.
 type Call<T,R>=(arg:T)=>R;
-export function FnOnce<T,R>(invoke:{method:Call<T,R>}|{direct:Call<T,R>}|{temporary:Call<T,R>}|{stmt:Call<T,R>}|{tail:Call<T,R>}):Call<T,R>{
+export function FnOnce<T,R>(invoke:{method:Call<T,R>}|{direct:Call<T,R>}|{temporary:Call<T,R>}|{stmt:Call<T,R>}|{tail:Call<T,R>}|{body:Call<T,R>}):Call<T,R>{
     let pending=true;
     return arg=>{
         if(!pending)throw Error("already called");
         pending=false;
-        return "method" in invoke?invoke.method(arg):"direct" in invoke?invoke.direct(arg):"temporary" in invoke?invoke.temporary(arg):"stmt" in invoke?invoke.stmt(arg):invoke.tail(arg);
+        return "method" in invoke?invoke.method(arg):"direct" in invoke?invoke.direct(arg):"temporary" in invoke?invoke.temporary(arg):"stmt" in invoke?invoke.stmt(arg):"tail" in invoke?invoke.tail(arg):invoke.body(arg);
     };
+}
+
+export function ScopeOnce<T,R>(invoke:{outer:Call<T,R>}|{statement:Call<T,R>}|{fallible:Call<T,R>}|{initialized:Call<T,R>}|{declared:Call<T,R>}):Call<T,R>{
+    return FnOnce({body:arg=>{
+        return "outer" in invoke?invoke.outer(arg):"statement" in invoke?invoke.statement(arg):"fallible" in invoke?invoke.fallible(arg):"initialized" in invoke?invoke.initialized(arg):invoke.declared(arg);
+    }});
 }

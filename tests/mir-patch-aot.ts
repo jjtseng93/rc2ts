@@ -1,3 +1,4 @@
+import {Blocks} from "./patch-blocks";
 import {MirPatch} from "../output/rustc_mir_transform/src/patch";
 import {BasicBlock, BasicBlockData, Local, LocalInfo, SourceInfo, Statement, TerminatorKind, UnwindTerminateReason,
   type Body,type Location,type Place,StatementKind} from "../output/rustc_mir_transform/src/patch.inputs";
@@ -13,29 +14,10 @@ function block(kind:TerminatorKind<unknown>,cleanup=false):Block{
 function at(index:number,statement_index=0):Location{
   return {block:BasicBlock.new(index),statement_index};
 }
-function live(n:number):StatementKind<unknown>{return {kind:"StorageLive",StorageLive:Local.new(n)};}
-class Blocks {
-  changes=0;
-  preserves=0;
-  constructor(readonly values:Block[]){}
-  at(bb:BasicBlock){
-    const a=this.values,i=bb>>>0;
-    if(i>=a.length)throw RangeError("block");
-    return a[i];
-  }
-  len(){return this.values.length;}
-  iter_enumerated(){
-    const pairs:[BasicBlock,Block][]=[];
-    for(let i=0;i<this.values.length;i++)pairs.push([BasicBlock.new(i),this.values[i]]);
-    return pairs;
-  }
-  as_mut(){this.changes++;return this.values;}
-  as_mut_preserves_cfg(){this.preserves++;return this.values;}
-}
-
+function live(n:number):StatementKind<unknown>{const k={kind:"StorageLive" as const,Intrinsic:undefined,Assign:undefined,StorageLive:Local.new(n)};return k;}
 export function exercise(){
   const start=BasicBlock.new(0),next=BasicBlock.new(1);
-  const blocks=new Blocks([]);
+  const blocks=new Blocks<Block>([]);
   blocks.values.push(block(TerminatorKind.Goto(next, [])));
   blocks.values.push(block(TerminatorKind.Unreachable,true));
   blocks.values.push(block(TerminatorKind.UnwindResume,true));
@@ -67,7 +49,8 @@ export function exercise(){
   check(patch.local_ty(Local.new(1))===ty&&body.local_decls.length===0,"delayed local");
   patch.nop_statement(at(0,1));
   const place:Place<unknown>={local:Local.new(0),projection:[]};
-  patch.add_assign(at(0,2),place,{kind:"CopyForDeref",CopyForDeref:place});
+  const deref={kind:"CopyForDeref" as const,Use:undefined,CopyForDeref:place};
+  patch.add_assign(at(0,2),place,deref);
   patch.add_statement(at(0,1),live(2));
   patch.add_statement(at(7),live(4));
   patch.add_statement(at(0,0),live(1));
@@ -93,14 +76,14 @@ export function exercise(){
   const data=blocks.at(start),entries=data.statements;
   check(data.terminator.kind.tag==="Goto"&&data.terminator.kind.target===created,"patched terminator");
   check(entries[4].kind===StatementKind.Nop&&entries[1]===old[0]&&entries[4]===old[1],"nop and identity");
-  const expected=[live(1),live(8),live(2),live(3),StatementKind.Nop,StatementKind.Assign([place,{kind:"CopyForDeref",CopyForDeref:place}])];
+  const expected=[live(1),live(8),live(2),live(3),StatementKind.Nop,StatementKind.Assign([place,deref])];
   check(JSON.stringify(entries.map(e=>e.kind))===JSON.stringify(expected),"stable merge and assignment");
   check(entries[0].source_info===first&&entries[3].source_info===second&&entries[5].source_info===source,"old indices");
   const inline=MirPatch.new(body);
   inline.add_statement(at(0,3),live(10));
   inline.apply(body);
   check(blocks.changes===1&&blocks.preserves===1&&entries.length===7&&entries[3].source_info===second,"preserve cfg");
-  const empty=new Blocks([]);
+  const empty=new Blocks<Block>([]);
   body.basic_blocks=empty;
   const fresh=MirPatch.new(body);
   check(fresh.resume_block()===0&&fresh.unreachable_cleanup_block()===1&&fresh.unreachable_no_cleanup_block()===2,"empty caches");

@@ -1,3 +1,4 @@
+import {DiskTable} from "./odht-layout";
 // Fixed-size little-endian codecs. u8<N> is the byte-array shape [u8; N].
 export class u8<N extends 4|8>{
   readonly bytes:Uint8Array;
@@ -53,25 +54,48 @@ export namespace odht {
     decode_key(k:u8<8>):this["Key"];
     decode_value(v:u8<4>):this["Value"];
   }
-  // Only logical lookup/insertion. The on-disk table layout is not
-  // observable through these operations; no raw_bytes API is exposed.
+  function lookup<C extends Codec>(config:C,table:DiskTable,key:C["Key"]):C["Value"]|undefined{
+    const bytes=config.encode_key(key);
+    const n=table.get(config.H.hash(bytes),Little64.from_le_bytes(bytes));
+    return n===undefined?undefined:config.decode_value(new Little32(n).to_le_bytes());
+  }
   export class HashTableOwned<C extends Codec>{
-    private buckets=new Map<number,Map<bigint,u8<4>>>();
-    constructor(readonly config:C){}
-    get(key:C["Key"]):C["Value"]|undefined{
-      const bytes=this.config.encode_key(key);
-      const bucket=this.buckets.get(this.config.H.hash(bytes));
-      const v=bucket?.get(Little64.from_le_bytes(bytes));
-      return v===undefined?undefined:this.config.decode_value(v);
+    constructor(readonly config:C,private table=DiskTable.empty()){}
+    static from_raw_bytes_unchecked<C extends Codec>(config:C,bytes:Uint8Array){
+      return new HashTableOwned(config,new DiskTable(new Uint8Array(bytes)));
     }
+    raw_bytes(){return this.table.bytes;}
+    get(key:C["Key"]){return lookup(this.config,this.table,key);}
     insert(key:C["Key"],value:C["Value"]):C["Value"]|undefined{
+      this.table=this.table.growIfFull();
       const bytes=this.config.encode_key(key),v=this.config.encode_value(value);
-      const id=this.config.H.hash(bytes),k=Little64.from_le_bytes(bytes);
-      let bucket=this.buckets.get(id);
-      if(!bucket)this.buckets.set(id,bucket=new Map());
-      const previous=bucket.get(k);
-      bucket.set(k,v);
-      return previous===undefined?undefined:this.config.decode_value(previous);
+      const n=this.table.insert(this.config.H.hash(bytes),Little64.from_le_bytes(bytes),Little32.from_le_bytes(v));
+      return n===undefined?undefined:this.config.decode_value(new Little32(n).to_le_bytes());
+    }
+  }
+  // Bind an imported Rust type alias to its original codec. No persistent
+  // table is allocated until the associated constructor is called.
+  export function owned<C extends Codec>(config:C){
+    return {from_raw_bytes_unchecked(bytes:Uint8Array){
+      return HashTableOwned.from_raw_bytes_unchecked(config,bytes);
+    }};
+  }
+  interface Borrowed{borrow():Uint8Array}
+  export class HashTable<C extends Codec,D extends Borrowed>{
+    private readonly table:DiskTable;
+    private constructor(readonly config:C,readonly owner:D){
+      this.table=new DiskTable(owner.borrow());
+    }
+    static from_raw_bytes<C extends Codec,D extends Borrowed>(config:C,bytes:D){
+      try{return new Decoded(new HashTable(config,bytes),"");}
+      catch(e){return new Decoded<HashTable<C,D>>(null,String(e));}
+    }
+    get(key:C["Key"]){return lookup(this.config,this.table,key)??null;}
+  }
+  class Decoded<T>{
+    constructor(private value:T|null,private error:string){}
+    unwrap_or_else(f:(error:string)=>never):T{
+      return this.value===null?f(this.error):this.value;
     }
   }
 }

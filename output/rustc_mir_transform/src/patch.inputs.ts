@@ -18,11 +18,11 @@ export type TerminatorKind<$tcx> =
     Exclude<TerminatorInput<$tcx>, {tag:"UnwindTerminate"}> |
     { tag:"UnwindTerminate"; data:UnwindTerminateReason };
 export const TerminatorKind = {
-    Return: { tag:"Return",data:undefined,target:undefined,loop_hint_attrs:undefined } as const,
-    Goto(target:Block, loop_hint_attrs: Extract<TerminatorInput<unknown>,{tag:"Goto"}>["loop_hint_attrs"]) { return { tag:"Goto" as const, data:undefined, target, loop_hint_attrs }; },
-    UnwindResume: { tag:"UnwindResume",data:undefined,target:undefined,loop_hint_attrs:undefined } as const,
-    Unreachable: { tag:"Unreachable",data:undefined,target:undefined,loop_hint_attrs:undefined } as const,
-    UnwindTerminate(data:UnwindTerminateReason) { return { tag:"UnwindTerminate" as const, data,target:undefined,loop_hint_attrs:undefined }; },
+    Return: { tag:"Return",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined } as const,
+    Goto(target:Block, loop_hint_attrs: Extract<TerminatorInput<unknown>,{tag:"Goto"}>["loop_hint_attrs"]) { return { tag:"Goto" as const, data:undefined, target, loop_hint_attrs,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined }; },
+    UnwindResume: { tag:"UnwindResume",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined } as const,
+    Unreachable: { tag:"Unreachable",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined } as const,
+    UnwindTerminate(data:UnwindTerminateReason) { return { tag:"UnwindTerminate" as const, data,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined }; },
 };
 export type StatementKind<$tcx> = Kind<$tcx>;
 const StmtDebugInfo = {
@@ -34,7 +34,7 @@ const StmtDebugInfos = { default<$tcx>(): StmtDebugInfo<$tcx>[] {return [];} };
 function as_local<$tcx>(place:Place<$tcx>) { return place.projection.length ? None : Some(place.local); }
 export const StatementKind = {
     as_debuginfo<$tcx>(self: StatementKind<$tcx>): Option<StmtDebugInfo<$tcx>> {
-        if ("Assign" in self) {
+        if (self.kind==="Assign") {
             let [place, rv] = self.Assign;
             if (rv.kind === "Ref") {
                 let [, , ref_place] = rv.Ref;
@@ -44,8 +44,8 @@ export const StatementKind = {
         }
         return None;
     },
-    Nop: {kind:"Nop"} as const,
-    Assign<$tcx>(Assign: [Place<$tcx>, Rvalue<$tcx>]): Kind<$tcx> { return {kind:"Assign",Assign}; }
+    Nop: {kind:"Nop",Intrinsic:undefined,Assign:undefined,StorageLive:undefined} as const,
+    Assign<$tcx>(Assign: [Place<$tcx>, Rvalue<$tcx>]): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined};return k; }
 };
 export class Statement<$tcx> implements Stmt<$tcx> {
     constructor(public source_info: SourceInfo, public kind: StatementKind<$tcx>, public debuginfos: StmtDebugInfo<$tcx>[]) {}
@@ -54,7 +54,7 @@ export class Statement<$tcx> implements Stmt<$tcx> {
     }
     make_nop(drop_debuginfo: bool) {
         const self = this;
-        if (!drop_debuginfo && self.kind.kind === StatementKind.Nop.kind) return;
+        if (self.kind.kind === StatementKind.Nop.kind) return;
         let replaced_stmt = std.mem.replace(self, "kind", StatementKind.Nop);
         if (!drop_debuginfo) {
             let debuginfo = StatementKind.as_debuginfo(replaced_stmt);

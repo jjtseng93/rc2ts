@@ -31,7 +31,7 @@ export class Types{
   mk_place_elems(values:readonly {tag:"Deref"}[]){return values.slice();}
 }
 
-class Type{
+export class Type{
   constructor(readonly never=false,private drop=true){}
   is_never(){return this.never;}
   needs_drop(){return this.drop;}

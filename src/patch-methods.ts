@@ -233,7 +233,7 @@ static @create<$@life>(@varBody: Body<$@life>): @owner<$@life> {
   {key:"enqueue",rs:`pub(crate) fn @enqueue(&mut self, @varLoc: Location, @varStmt: StatementKind<'@life>) { debug!(trace0, @varLoc, @varStmt); self.@inserts.push((@varLoc, @varStmt)); }`,
    ts:`@enqueue(@varLoc: Location, @varStmt: StatementKind<$@life>) {
     debug(#0)?.([@varLoc, @varStmt]);
-    this.@inserts.push([@varLoc, @varStmt]);
+    this.@inserts.push({loc:@varLoc,s:@varStmt});
 }`},
   {key:"assign",rs:`pub(crate) fn @assign(&mut self, @varLoc: Location, @varPlace: Place<'@life>, @varRv: Rvalue<'@life>) { self.@enqueue(@varLoc, StatementKind::Assign(Box::new((@varPlace, @varRv)))); }`,
    ts:`@assign(@varLoc: Location, @varPlace: Place<$@life>, @varRv: Rvalue<$@life>) {
@@ -317,23 +317,24 @@ static @create<$@life>(@varBody: Body<$@life>): @owner<$@life> {
     }
 
     let @pending = self.@inserts;
-    @pending.sort((a, b) => compare(a[0], b[0]));
+    @pending.sort((a, b) => compare(a.loc, b.loc));
 
     while (@pending.length) {
         let i = @pending.length - 1;
-        let block = @pending[i][0].block;
-        while (i !== 0 && @pending[i - 1][0].block === block) {
+        let block = @pending[i].loc.block;
+        while (i !== 0 && @pending[i - 1].loc.block === block) {
             i -= 1;
         }
         if (i + 1 === @pending.length) {
-            let [loc, s] = @pending.pop()!;
+            let {loc, s} = @pending[i];
+            @pending.pop();
             let source_info = @owner.@source(@varBbs[block >>> 0], loc);
             let statements = @varBbs[block >>> 0].statements;
             statements.splice(bound(loc.statement_index, statements.length + 1), 0, Statement.new(source_info, s));
         } else {
             let next: Vec<[usize, Statement<$@life>]> = [];
             for (let @varIdx = 0; i + @varIdx < @pending.length; @varIdx++) {
-                let [loc, s] = @pending[i + @varIdx];
+                let {loc, s} = @pending[i + @varIdx];
                 let source_info = @owner.@source(@varBbs[block >>> 0], loc);
                 next.push([loc.statement_index + @varIdx, Statement.new(source_info, s)]);
             }
@@ -347,7 +348,7 @@ static @create<$@life>(@varBody: Body<$@life>): @owner<$@life> {
     // #[allow(rustc::potential_query_instability)]
     self.@map.forEach((@varPatch, @varSrc) => {
         debug(#2)?.(@varSrc);
-        let bb = @varBbs[@varSrc >>> 0];
+        let bb = @varBbs[Number(@varSrc) >>> 0];
         if (@varPatch.value.tag === "Unreachable") {
             bb.statements.splice(0);
         }
