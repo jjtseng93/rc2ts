@@ -1,3 +1,4 @@
+export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
 export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,$freeze} from "./lint-runtime";
 import {Option,None,type $Result} from "./std-checked";
@@ -87,11 +88,11 @@ export class LazyLock<T> {
   }
 }
 
-// Symbol equality is string equality. Rust insert returns a bool, whereas
-// JS Set.add returns the set itself.
-export class FxHashSet<T extends string=string> {
+// Symbols use string equality, numeric enum discriminants use integer equality.
+// Rust insert returns a bool, whereas JS Set.add returns the set itself.
+export class FxHashSet<T extends string|number=string> {
   readonly #keys=new Set<T>();
-  static default<T extends string=string>(){return new FxHashSet<T>();}
+  static default<T extends string|number=string>(){return new FxHashSet<T>();}
   contains(key:T){return this.#keys.has(key);}
   insert(key:T){
     const size=this.#keys.size;

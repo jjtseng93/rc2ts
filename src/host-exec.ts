@@ -70,6 +70,7 @@ export enum VarError{NotPresent,NotUnicode}
 export const env={
   VarError,
   var:runtimeEnv.var,
+  var_os(name:string){return runtimeEnv.var(name);},
   consts:{DLL_PREFIX:"lib",DLL_SUFFIX:process.platform==="darwin"?".dylib":".so"},
   current_exe(){return new PathResult(new HostPath(process.execPath));},
   args_os(){return new ArgsOs();},

@@ -1,8 +1,10 @@
+import {editionExpansion} from "./edition-expansion";
 import {tableLookup} from "./table-lookup";
 import {pairModule} from "./pair-module";
 import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
 import {lookupMethods} from "./lookup-methods";
+import {lookupChecks} from "./lookup-checks";
 import {pathVectors} from "./path-vectors";
 import {expansionMatch} from "./expansion-match";
 import {byteDispatch} from "./byte-dispatch";
@@ -38,6 +40,7 @@ import {diagnosticMethods} from "./diagnostic-methods";
 import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
+import {filteredRecords} from "./filtered-records";
 import {callFold} from "./call-fold";
 import {indexFold} from "./index-fold";
 import {indexedVisitor} from "./visitor-indexed";
@@ -312,6 +315,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     }
     const collecting=collectingVisitor(tokens,resolveUse.recordIndex);
     if(collecting)return collecting;
+    const filtered=filteredRecords(tokens,resolveUse.recordIndex);
+    if(filtered)return filtered;
     const loweredCall=callFold(tokens,resolveUse.recordIndex);
     if(loweredCall)return loweredCall;
     const folded=indexFold(tokens,resolveUse.recordIndex);
@@ -350,8 +355,12 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(formatted)return formatted;
     const queries=lookupMethods(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(queries)return queries;
+    const checks=lookupChecks(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(checks)return checks;
     const aggregate=queryAggregate(tokens,resolveUse.recordIndex);
     if(aggregate)return aggregate;
+    const editions=editionExpansion(tokens,resolveUse.recordIndex);
+    if(editions)return editions;
     const expansion=expansionMatch(tokens,resolveUse.recordIndex);
     if(expansion)return expansion;
     const lint=lintPass(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath,resolveUse);

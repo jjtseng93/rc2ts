@@ -1,5 +1,5 @@
 import { Edition, at_least_rust_2018, at_least_rust_2024 } from "./edition";
-import { Span } from "../../../src/token-compat";
+import { Span, bool } from "../../../src/token-compat";
 
 export const kw = {
     DollarCrate: "$crate",
@@ -88,6 +88,7 @@ export const kw = {
 export const sym = {
     bool: "bool",
     char: "char",
+    edition_panic: "edition_panic",
     f16: "f16",
     f32: "f32",
     f64: "f64",
@@ -98,12 +99,23 @@ export const sym = {
     i64: "i64",
     i128: "i128",
     isize: "isize",
+    panic: "panic",
+    panic_2015: "panic_2015",
+    panic_2021: "panic_2021",
+    rust: "rust",
+    rust_2015: "rust_2015",
+    rust_2018: "rust_2018",
+    rust_2021: "rust_2021",
+    rust_2024: "rust_2024",
     str: "str",
     u8: "u8",
     u16: "u16",
     u32: "u32",
     u64: "u64",
     u128: "u128",
+    unreachable: "unreachable",
+    unreachable_2015: "unreachable_2015",
+    unreachable_2021: "unreachable_2021",
     usize: "usize",
 } as const;
 
@@ -114,37 +126,38 @@ function rank(text: string) { return ranks.get(text) ?? ranks.size; }
 class Symbol {
     readonly index: number;
     constructor(readonly text: string) { this.index = rank(text); }
-    is_special(): boolean {
+    is_special(): bool {
         return this.index <= rank(kw.Underscore);
     }
-    is_used_keyword_always(): boolean {
+    is_used_keyword_always(): bool {
         return this.index >= rank(kw.As) && this.index <= rank(kw.While);
     }
-    is_unused_keyword_always(): boolean {
+    is_unused_keyword_always(): bool {
         return this.index >= rank(kw.Abstract) && this.index <= rank(kw.Yield);
     }
-    is_used_keyword_conditional(edition: Edition): boolean {
+    is_used_keyword_conditional(edition: Edition): bool {
         return (this.index >= rank(kw.Async) && this.index <= rank(kw.Dyn)) && edition >= Edition.Edition2018;
     }
-    is_unused_keyword_conditional(edition: Edition): boolean {
+    is_unused_keyword_conditional(edition: Edition): bool {
         return this.text === kw.Gen && at_least_rust_2024(edition) || this.text === kw.Try && at_least_rust_2018(edition);
     }
-    public is_reserved(edition: Edition): boolean {
+    public is_reserved(edition: Edition): bool {
         return this.is_special() || this.is_used_keyword_always() || this.is_unused_keyword_always() || this.is_used_keyword_conditional(edition) || this.is_unused_keyword_conditional(edition);
     }
-    public is_weak(): boolean {
+    public is_weak(): bool {
         return this.index >= rank(kw.Auto) && this.index <= rank(kw.Yeet);
     }
-    public is_path_segment_keyword(): boolean {
+    public is_path_segment_keyword(): bool {
         return this.text === kw.Super || this.text === kw.SelfLower || this.text === kw.SelfUpper || this.text === kw.Crate || this.text === kw.PathRoot || this.text === kw.DollarCrate;
     }
-    public is_bool_lit(): boolean {
+    public is_bool_lit(): bool {
         return this.text === kw.True || this.text === kw.False;
     }
 }
 
 export class Ident {
     constructor(readonly name: string, readonly span: Span) {}
+    private get sym() { return new Symbol(this.name); }
     public static new(name: string, span: Span): Ident {
         if (name === "") throw Error("called `Ident::new` with empty symbol");
         return new Ident(name, span);
@@ -152,20 +165,20 @@ export class Ident {
     public with_span_pos(span: Span): Ident {
         return Ident.new(this.name, Span.with_ctxt(span, Span.ctxt(this.span)));
     }
-    public is_special(): boolean {
-        return new Symbol(this.name).is_special();
+    public is_special(): bool {
+        return this.sym.is_special();
     }
-    public is_used_keyword(): boolean {
-        return new Symbol(this.name).is_used_keyword_always() || new Symbol(this.name).is_used_keyword_conditional(Span.edition(this.span));
+    public is_used_keyword(): bool {
+        return this.sym.is_used_keyword_always() || this.sym.is_used_keyword_conditional(Span.edition(this.span));
     }
-    public is_unused_keyword(): boolean {
-        return new Symbol(this.name).is_unused_keyword_always() || new Symbol(this.name).is_unused_keyword_conditional(Span.edition(this.span));
+    public is_unused_keyword(): bool {
+        return this.sym.is_unused_keyword_always() || this.sym.is_unused_keyword_conditional(Span.edition(this.span));
     }
-    public is_reserved(): boolean {
-        return new Symbol(this.name).is_reserved(Span.edition(this.span));
+    public is_reserved(): bool {
+        return this.sym.is_reserved(Span.edition(this.span));
     }
-    public is_path_segment_keyword(): boolean {
-        return new Symbol(this.name).is_path_segment_keyword();
+    public is_path_segment_keyword(): bool {
+        return this.sym.is_path_segment_keyword();
     }
     static is_special(id: Ident) { return id.is_special(); }
     static is_used_keyword(id: Ident) { return id.is_used_keyword(); }

@@ -148,12 +148,13 @@ export const String={
 
 export const Stdio={inherit(){return "inherit" as const;}};
 type Output={stdout:Uint8Array;stderr:Uint8Array;status:number|null};
+export {BytePath,split,lines,unwrap_err} from "./host-tool";
 class OutputResult {
   map_err(map:(error:string)=>string):{ok:true;output:Output}|{ok:false;error:string}{
     if(!this.value)return {ok:false,error:map(globalThis.String(this.error))};
     return {ok:true,output:this.value};
   }
-  constructor(private readonly value:Output|undefined,private readonly error?:unknown){}
+  constructor(readonly value:Output|undefined,readonly error?:unknown){}
   unwrap(){
     if(!this.value)throw Error("called Result::unwrap() on an Err value",{cause:this.error});
     return this.value;

@@ -1,3 +1,4 @@
+import {toolCommandTests} from "./tool-command";
 import {enumParseTests} from "./enum-parse-tests";
 import {internTests} from "./intern-tests";
 import {streamTests} from "./stream-tests";
@@ -203,6 +204,8 @@ class TestExpressions {
 
 export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  if(resolver.cfg.has("unix")&&tokens.includes("unwrap_err")&&tokens.includes("exists")&&tokens.includes("var_os"))
+    return toolCommandTests(tokens,resolver.recordIndex());
   if(tokens.includes("FromStr")&&tokens.includes("sort_unstable")&&tokens.includes("assert_matches"))
     return enumParseTests(tokens,resolver.recordIndex());
   const pathCases=pathVectorTests(tokens,resolver);

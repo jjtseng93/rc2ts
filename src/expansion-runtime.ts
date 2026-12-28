@@ -6,8 +6,8 @@ import type {TokenTree as Tree} from "../output/rustc_ast/src/tokenstream.partia
 import type {Span} from "./token-compat";
 export type {Span};
 export {TokenStream} from "../output/rustc_ast/src/tokenstream.partial";
-export {DummyResult,ExpandResult,ExtCtxt,type MacroExpanderResult} from "../output/rustc_expand/src/base.partial";
-export {kw} from "../output/rustc_span/src/symbol.partial";
+export {DummyResult,ExpandResult,ExtCtxt,MacEager,type MacroExpanderResult} from "../output/rustc_expand/src/base.partial";
+export {kw,sym} from "../output/rustc_span/src/symbol.partial";
 export type TokenTree=Tree;
 export const TokenTree={
   asToken(tree:Tree|null){
@@ -15,3 +15,5 @@ export const TokenTree={
   },
 };
 export const diagnostics={primary_span};
+export {Delimiter} from "../output/rustc_ast/src/token.partial";
+export type {Expr,MacCall,Path} from "../output/rustc_ast/src/ast.partial";

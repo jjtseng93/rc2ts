@@ -584,6 +584,9 @@
       "rustc_attr_ir/target": [
         "./rustc_attr_ir/src/target.Target.ts"
       ],
+      "rustc_attr_ir/weak_lang_items/@slice": [
+        "./rustc_attr_ir/src/weak_lang_items.slice.ts"
+      ],
       "rustc_attr_parsing::attributes::@traits": [
         "./rustc_attr_parsing/src/attributes/mod.traits.ts"
       ],
@@ -785,6 +788,9 @@
       "rustc_codegen_ssa::traits::WriteBackendMethods": [
         "./rustc_codegen_ssa/src/traits/write.ts"
       ],
+      "rustc_codegen_ssa/back/apple/@command": [
+        "./rustc_codegen_ssa/src/back/apple.command.ts"
+      ],
       "rustc_codegen_ssa/back/command/@args": [
         "./rustc_codegen_ssa/src/back/command.args.ts"
       ],
@@ -793,6 +799,9 @@
       ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
+      ],
+      "rustc_codegen_ssa/diagnostics/@command": [
+        "./rustc_codegen_ssa/src/diagnostics.command.ts"
       ],
       "rustc_crate_store": [
         "./@deps/compiler/rustc_crate_store.exports.d.ts"
@@ -1772,6 +1781,9 @@
       "rustc_middle::util::Providers": [
         "./rustc_middle/src/util/mod.ts"
       ],
+      "rustc_middle/middle/lang_items": [
+        "./rustc_middle/src/middle/lang_items.ts"
+      ],
       "rustc_middle/mir": [
         "./@deps/compiler/rustc_middle/mir.exports.d.ts"
       ],
@@ -2083,6 +2095,9 @@
       ],
       "rustc_target/spec/@Target": [
         "./rustc_target/src/spec/index.ts"
+      ],
+      "rustc_target/spec/apple/OSVersion": [
+        "./rustc_target/src/spec/base/apple/mod.ts"
       ],
       "rustc_target/spec/base/apple": [
         "./rustc_target/src/spec/base/apple/mod.ts"
@@ -2507,6 +2522,9 @@
       "type:rustc_borrowck::diagnostics::region_name::RegionName": [
         "./rustc_borrowck/src/diagnostics/region_name.crate.types.d.ts"
       ],
+      "type:rustc_builtin_macros::edition_panic::@inputs": [
+        "./rustc_builtin_macros/src/@edition_panic.d.ts"
+      ],
       "type:rustc_codegen_cranelift::linkage::@inputs": [
         "./rustc_codegen_cranelift/src/@linkage.d.ts"
       ],
@@ -2710,6 +2728,9 @@
       ],
       "type:rustc_middle::mir::consts::UnevaluatedConst": [
         "./rustc_middle/src/mir/consts.types.d.ts"
+      ],
+      "type:rustc_middle::mir::coverage::BasicCoverageBlock": [
+        "./rustc_middle/src/mir/coverage.types.d.ts"
       ],
       "type:rustc_middle::mir::coverage::CoverageKind": [
         "./rustc_middle/src/mir/coverage.types.d.ts"
@@ -2942,6 +2963,9 @@
       "type:rustc_mir_transform::coverage::counters::node_flow::tests::@inputs": [
         "./rustc_mir_transform/src/coverage/counters/node_flow/@tests.d.ts"
       ],
+      "type:rustc_mir_transform::coverage::from_mir::@inputs": [
+        "./rustc_mir_transform/src/coverage/@from_mir.d.ts"
+      ],
       "type:rustc_mir_transform::ctfe_limit::@inputs": [
         "./rustc_mir_transform/src/@ctfe_limit.d.ts"
       ],
@@ -2977,6 +3001,9 @@
       ],
       "type:rustc_pattern_analysis::rustc::WitnessPat::@input": [
         "./rustc_pattern_analysis/src/rustc.WitnessPat.input.d.ts"
+      ],
+      "type:rustc_resolve::late::weak_lang_items::@inputs": [
+        "./rustc_resolve/src/late/@weak_lang_items.d.ts"
       ],
       "type:rustc_session::options::Options": [
         "./rustc_session/src/options.types.d.ts"
@@ -4078,6 +4105,9 @@
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
       ],
+      "./rustc_builtin_macros/src/edition_panic.ts": [
+        "type:rustc_builtin_macros::edition_panic::@inputs"
+      ],
       "./rustc_codegen_cranelift/src/linkage.ts": [
         "type:rustc_codegen_cranelift::linkage::@inputs"
       ],
@@ -4492,6 +4522,11 @@
       "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts": [
         "type:rustc_mir_transform::coverage::counters::node_flow::tests::@inputs"
       ],
+      "./rustc_mir_transform/src/coverage/from_mir.ts": [
+        "type:rustc_middle::mir::coverage::BasicCoverageBlock",
+        "type:rustc_mir_transform::coverage::from_mir::@inputs",
+        "type:rustc_span::span_encoding::Span"
+      ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -4766,6 +4801,9 @@
         "rustc_structures::Limit",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_resolve/src/late/weak_lang_items.ts": [
+        "type:rustc_resolve::late::weak_lang_items::@inputs"
       ],
       "./rustc_structures/src/sanitizer_set.ts": [
         "type:rustc_structures::sanitizer_set::@inputs"
@@ -9687,6 +9725,22 @@
           "local": "PlaceElem"
         }
       ],
+      "./rustc_mir_transform/src/coverage/from_mir.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_middle/mir/coverage",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::coverage::BasicCoverageBlock",
+          "name": "BasicCoverageBlock",
+          "local": "BasicCoverageBlock"
+        }
+      ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
         {
           "module": "types/rustc_span/def_id",
@@ -12526,6 +12580,9 @@
         "enum:rustc_errors::Sublevel",
         "enum:rustc_passes::check_attr::ProcMacroKind"
       ],
+      "./rustc_resolve/src/late/weak_lang_items.ts": [
+        "enum:rustc_structures::crate_type::CrateType"
+      ],
       "./rustc_type_ir/src/opaque_ty.ts": [
         "enum:rustc_type_ir::Variance"
       ],
@@ -12846,6 +12903,10 @@
       "./rustc_codegen_gcc/tests/run/tuple.ts": [
         "mini_core"
       ],
+      "./rustc_codegen_ssa/src/back/apple/tests.ts": [
+        "rustc_codegen_ssa/back/apple/@command",
+        "rustc_codegen_ssa/diagnostics/@command"
+      ],
       "./rustc_codegen_ssa/src/back/linker/tests.ts": [
         "rustc_codegen_ssa/back/command/@args",
         "rustc_codegen_ssa/back/linker/@args"
@@ -13080,6 +13141,9 @@
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api",
         "rustc_passes/diagnostics/@imports"
+      ],
+      "./rustc_resolve/src/late/weak_lang_items.ts": [
+        "rustc_attr_ir/weak_lang_items/@slice"
       ],
       "./rustc_serialize/src/leb128.ts": [
         "./opaque.byte"
@@ -15438,6 +15502,7 @@
       "./rustc_mir_dataflow/src/framework/direction.ts",
       "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_dataflow/src/un_derefer.ts",
+      "./rustc_mir_transform/src/coverage/from_mir.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/lower_slice_len.ts",
       "./rustc_mir_transform/src/multiple_return_terminators.ts",
@@ -15450,6 +15515,7 @@
       "./rustc_pattern_analysis/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
+      "./rustc_resolve/src/late/weak_lang_items.ts",
       "./rustc_span/src/edit_distance.ts",
       "./rustc_span/src/edit_distance/tests.ts",
       "./rustc_span/src/edition.ts",
@@ -15914,6 +15980,7 @@
       "./rustc_parse/src/parser/token_type.ts"
     ],
     "expansionUsers": [
+      "./rustc_builtin_macros/src/edition_panic.ts",
       "./rustc_builtin_macros/src/trace_macros.ts"
     ],
     "radixUsers": [
@@ -15949,6 +16016,7 @@
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
+      "./rustc_codegen_ssa/src/back/apple/tests.ts",
       "./rustc_codegen_ssa/src/back/linker/tests.ts",
       "./rustc_codegen_ssa/src/back/rpath.ts",
       "./rustc_codegen_ssa/src/back/rpath/tests.ts",
@@ -16028,6 +16096,7 @@
       "./rustc_mir_dataflow/src/un_derefer.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts",
+      "./rustc_mir_transform/src/coverage/from_mir.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/lower_slice_len.ts",
       "./rustc_mir_transform/src/multiple_return_terminators.ts",

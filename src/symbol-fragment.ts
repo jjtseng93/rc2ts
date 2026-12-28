@@ -14,7 +14,7 @@ const root=resolve(import.meta.dir,"../compiler"),output=resolve(import.meta.dir
 function predicate(owner:string,body:Tokens) {
   check(body.every(v=>/^(?:\w+|\.|::|==|[<>=]|&&|\|\||\(|\))$/.test(v)),body);
   let text=body.join("").replaceAll("::",".");
-  if(owner==="Ident") return text.replaceAll("self.name.","new Symbol(this.name).")
+  if(owner==="Ident") return text.replaceAll("self.name.","this.sym.")
     .replaceAll("||self.span.edition()","Span.edition(this.span)").replaceAll("||"," || ");
   return text.replace(/self([<>]=)(kw\.\w+)/g,"this.index $1 rank($2)")
     .replaceAll("self==","this.text === ").replaceAll("self.","this.")
@@ -31,12 +31,24 @@ export async function symbolFragment(input?:string) {
   const table=item(t,"symbols","!").body,open=top(table,"Keywords")+1;
   const entries=table.slice(open+1,groupEnd(table,open)-1);
   const sym=top(table,"Symbols")+1;
-  const primitives=parts(table.slice(sym+1,groupEnd(table,sym)-1)).filter(p=>/^(?:bool|char|str|[iu](?:size|8|16|32|64|128)|f(?:16|32|64|128))$/.test(p[0]));
-  const source=["use crate::{Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } Symbols { "+primitives.map(p=>p.join(" ")).join(",")+" } }"];
+  const symbols=parts(table.slice(sym+1,groupEnd(table,sym)-1));
+  // Edition dispatch uses the base symbol, each edition's entry point and
+  // the associated allow_internal_unstable feature, all from the same table.
+  const entriesByEdition=new Set<string>(),all=new Set(symbols.map(p=>p[0]));
+  for(const [name] of symbols){
+    const stem=name.match(/^(.+)_20\d{2}$/)?.[1];
+    if(stem&&all.has(stem)&&all.has(stem+"_2015")&&all.has(stem+"_2021")){
+      entriesByEdition.add(name);
+      entriesByEdition.add(stem);
+      entriesByEdition.add("edition_"+stem);
+    }
+  }
+  const selected=symbols.filter(p=>entriesByEdition.has(p[0])||/^(?:bool|char|str|[iu](?:size|8|16|32|64|128)|f(?:16|32|64|128))$/.test(p[0]));
+  const source=["use crate::{Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } Symbols { "+selected.map(p=>p.join(" ")).join(",")+" } }"];
   const out=[
     'import { Edition, at_least_rust_2018, at_least_rust_2024 } from "'+
       modulePath(target,index.target(edition.file))+'";',
-    'import { Span } from "'+modulePath(target,resolve(import.meta.dir,"token-compat"))+'";',"",
+    'import { Span, bool } from "'+modulePath(target,resolve(import.meta.dir,"token-compat"))+'";',"",
     "export const kw = {",
   ];
   for(const entry of parts(entries)) {
@@ -44,7 +56,7 @@ export async function symbolFragment(input?:string) {
     out.push("    "+entry[0]+": "+entry[2]+",");
   }
   out.push("} as const;","","export const sym = {");
-  for(const p of primitives){
+  for(const p of selected){
     check(p.length===1,p);
     out.push("    "+p[0]+": "+JSON.stringify(p[0])+",");
   }
@@ -64,6 +76,7 @@ export async function symbolFragment(input?:string) {
         && ctor.body.slice(-6).join("")==="Ident{name,span}",ctor.body);
       source.push(def.tokens.join(" "),"impl Ident {",ctor.tokens.join(" "));
       out.push("export class Ident {","    constructor(readonly name: string, readonly span: Span) {}",
+        "    private get sym() { return new Symbol(this.name); }",
         "    public static new(name: string, span: Span): Ident {",
         '        if (name === "") throw Error("called `Ident::new` with empty symbol");',
         "        return new Ident(name, span);","    }");
@@ -82,7 +95,7 @@ export async function symbolFragment(input?:string) {
       check(defs.length===1,[owner,method]);
       const {head,body,tokens}=defs[0];
       source.push(tokens.join(" "));
-      out.push("    "+(head[0]==="pub"?"public ":"")+method+"("+(head.includes("edition")?"edition: Edition":"")+"): boolean {",
+      out.push("    "+(head[0]==="pub"?"public ":"")+method+"("+(head.includes("edition")?"edition: Edition":"")+"): bool {",
         "        return "+predicate(owner,body)+";","    }");
     }
     source.push("}");

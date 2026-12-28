@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 687／2,277 檔通過，其中 686 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 691／2,277 檔通過，其中 690 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 687 份（30.17%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 637 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 17 份、`rustc_lint` 15 份、`rustc_middle` 13 份、`rustc_mir_transform` 8 份、`rustc_mir_dataflow` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_codegen_ssa` 4 份、`rustc_attr_ir` 4 份、`rustc_session` 4 份、`rustc_borrowck` 4 份、`rustc_ast` 4 份、`rustc_feature` 4 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_macros` 3 份、`rustc_abi` 2 份、`rustc_passes` 2 份、`rustc_parse` 2 份、`rustc_error_codes` 1 份、`rustc_driver_impl` 1 份、`rustc_index` 1 份、`rustc_ast_passes` 1 份、`rustc_builtin_macros` 1 份、`rustc_ast_lowering` 1 份、`rustc_metadata` 1 份、`rustc_expand` 1 份、`rustc_interface` 1 份、`rustc_codegen_llvm` 1 份、`rustc_driver` 1 份、`rustc_incremental` 1 份、`rustc_thread_pool` 1 份、`rustc_pattern_analysis` 1 份、`rustc_mir_build` 1 份、`rustc_hir` 1 份、`rustc_next_trait_solver` 1 份、`rustc_windows_rc` 1 份、`rustc` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 691 份（30.35%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 641 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 17 份、`rustc_lint` 15 份、`rustc_middle` 13 份、`rustc_mir_transform` 9 份、`rustc_mir_dataflow` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_codegen_ssa` 5 份、`rustc_feature` 4 份、`rustc_session` 4 份、`rustc_ast` 4 份、`rustc_borrowck` 4 份、`rustc_attr_ir` 4 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_macros` 3 份、`rustc_abi` 2 份、`rustc_builtin_macros` 2 份、`rustc_passes` 2 份、`rustc_parse` 2 份、`rustc_windows_rc` 1 份、`rustc_resolve` 1 份、`rustc_driver_impl` 1 份、`rustc_mir_build` 1 份、`rustc_error_codes` 1 份、`rustc_index` 1 份、`rustc_expand` 1 份、`rustc_codegen_llvm` 1 份、`rustc_driver` 1 份、`rustc_thread_pool` 1 份、`rustc_interface` 1 份、`rustc_pattern_analysis` 1 份、`rustc_next_trait_solver` 1 份、`rustc_incremental` 1 份、`rustc_lint_defs` 1 份、`rustc` 1 份、`rustc_hir` 1 份、`rustc_ast_passes` 1 份、`rustc_ast_lowering` 1 份、`rustc_metadata` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4723,6 +4723,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 呼叫慣例名稱、詞元流測試和 parser 的 Native AOT | 2 | 680 |
 | 跨 crate 的測試委派、語言項目查詢和 MIR 終止區塊及切片長度改寫 | 4 | 684 |
 | ABI 名稱剖析、泛型區間集合與字串程序巨集 | 3 | 687 |
+| edition 巨集分派、弱語言項目、MIR 覆蓋率和 Apple 工具探測 | 4 | 691 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6800,3 +6801,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [區間集合](output/rustc_data_structures/src/range_set.ts) 60.45%。保留端點、延遲走訪、二分搜尋和合併順序。直接把不同 JS 類別混入同一個泛型呼叫端，Bun 曾報 28 個原因。交錯使用 Size 和帶位寬整數時，由 MetricFamily.of 提供同一組強型別操作，兩種端點無法互換。直接混入任意新類別尚無通用保證。
 - [單字串程序巨集](output/rustc_macros/src/diagnostics/msg_macro.ts) 62.84%。核對鎖定的 syn 解析分支、引號巨集、原始字串和訊息驗證方法。保留允許大寫的詞彙、診斷順序與欄位資訊。完整翻譯器的詞法器在這個呼叫端原有 30 個原因。限制輸入為 syn 的單一字串、明確使用 Span 且在兩個回傳路徑都保留 TokenStream 轉換後達到 0。這個介面只提供字串詞元、來源欄和診斷，不含完整程序巨集衛生。
 - 雙 cfg 各通過 687／2,277 份，前批 684 份皆保留原分。其餘 1,579 份待支援、7 份未過相似度、4 份未啟用。部分訊息方法、字串查表和其他投影未計入整檔。
+
+### 依呼叫位置展開巨集、弱語言項目和覆蓋率
+
+- [edition 分派](output/rustc_builtin_macros/src/edition_panic.ts) 原始 65.23%。巨集有內部不穩定特性許可時，回溯呼叫位置，依遇到的第一個有效 edition 選擇 panic 和 unreachable 的入口。由呼叫端的 ExtCtxt 提供衛生和路徑建構，沿用翻譯後的 TokenStream、表達式和 MacEager。
+- **已解決**　把符號改成動態字典會讓編譯器多 3 個 AOT causes。從上游符號表選出成對的 edition 名稱，保留靜態常數、bool 和 Ident 的實例方法，符號片段為 60.03%。實測 2015、2018、2021、2024 和未來版本及巢狀呼叫，呼叫端和編譯器均為 0。
+- [弱語言項目](output/rustc_resolve/src/late/weak_lang_items.ts) 61.48%。由實際匹配的規則展開 static，含引入的片段 61.90%。訊息、說明和附註用字串常值型別約束，呼叫端的診斷介面提供實際模板及發送方法。[覆蓋率](output/rustc_mir_transform/src/coverage/from_mir.ts) 60.62%，保留走訪順序、具名資料和 HirId 的兩個索引，輸入圖提供 iter_enumerated。
+- [Apple 工具測試](output/rustc_codegen_ssa/src/back/apple/tests.ts) 63.44%。保留非 macOS 的四個 ignore，另用受控 PATH 驗證五項呼叫、Unix 位元組路徑與失敗分支。未預期錯誤的 Debug 內容用 JSON 顯示，尚未比對真實 macOS 上的工具輸出。
+- 兩組設定各通過 691／2,277。687 份舊檔及分數全部保留，另有 1,575 份待支援、7 份相似度不足、4 份 cfg 未啟用。符號表、工具方法、弱項目 static 和輸入宣告均不另計。

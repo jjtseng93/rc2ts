@@ -1689,3 +1689,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 重測 ABI 名稱、區間集合與字串巨集
 
 執行 `bun test ./tests/{literal-macro,enum-parse,pair-module,nested-display,numeric-component,call-fold,query-lookups,test-forward}.test.ts --timeout 300000`。在原生 Termux 和 Linux PRoot 各通過 18 項、319 次斷言。以組合 emoji、Unicode 大寫、巢狀註解、錯誤後綴和多行縮排確認程序巨集只消費單一常值，另測兩次呼叫不會共用診斷。Termux 的編譯器和 140 個測試入口均為 0 causes。PRoot 的 11 個範例都經 JIT 和 AOT 比對兩種輸出。
+
+### 重測巨集 edition、語言項目、覆蓋率和外部工具
+
+執行 `bun test ./tests/{tool-command,filtered-records,lookup-checks,edition-expansion,symbol-fragment,expansion-match,query-lookups,project-build}.test.ts --timeout 300000`。在 Termux 與 PRoot 各通過 18 項、409 次斷言。修改 edition 名稱後先執行 `bun src/symbol-fragment.ts`，再跑整樹翻譯。原生環境以 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,mbe,edition-expansion,tool-command,lookup-checks,filtered-records}-aot.ts` 確認八個入口均為 0 causes。另核對 11 個範例的兩種輸出，以及 Hello 的 TS 與 LLVM 執行結果。

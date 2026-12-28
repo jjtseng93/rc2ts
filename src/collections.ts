@@ -1,3 +1,4 @@
+export {ScanRows,ScopedSet,type ScopedKey} from "./filtered-sequence";
 export {IndexSet,IndexMap,IndexListMap} from "./index-collections";
 export {DenseBitSet,equalBits} from "./bit_set";
 export {Indexed,Ordering,Ord,mem,assert_eq,assert_ne,debug_assert,debug_assert_eq,type Idx} from "./indexed-storage";
