@@ -107,6 +107,9 @@
       "@rc2ts/collections": [
         "./../src/collections.ts"
       ],
+      "@rc2ts/collections/columns": [
+        "./../src/collection-columns.ts"
+      ],
       "@rc2ts/collections/match": [
         "./../src/collection-match.ts"
       ],
@@ -2869,6 +2872,15 @@
       ],
       "rustc_pattern_analysis::diagnostics::Uncovered": [
         "./rustc_pattern_analysis/src/diagnostics.ts"
+      ],
+      "rustc_pattern_analysis::pat_column": [
+        "./rustc_pattern_analysis/src/pat_column.ts"
+      ],
+      "rustc_pattern_analysis::pat_column::PatternColumn": [
+        "./rustc_pattern_analysis/src/pat_column.ts"
+      ],
+      "rustc_pattern_analysis/pat/@wild": [
+        "./rustc_pattern_analysis/src/pat.wild.ts"
       ],
       "rustc_public_bridge::bridge": [
         "./rustc_public_bridge/src/bridge.ts"
@@ -20881,6 +20893,8 @@
       ],
       "./rustc_infer/src/infer/projection.ts": [
         "rustc_infer/traits/@Obligation",
+        "rustc_middle/traits/@cause",
+        "rustc_middle/traits/@cause.inputs",
         "rustc_middle/ty/predicate/@Upcast",
         "rustc_type_ir/binder/@Binder"
       ],
@@ -21310,6 +21324,9 @@
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api",
         "rustc_passes/diagnostics/@imports"
+      ],
+      "./rustc_pattern_analysis/src/pat_column.ts": [
+        "rustc_pattern_analysis/pat/@wild"
       ],
       "./rustc_public/src/tests.ts": [
         "rustc_public/@indices",
@@ -23634,6 +23651,8 @@
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts": [
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_infer/traits/@Obligation",
+        "rustc_middle/traits/@cause",
+        "rustc_middle/traits/@cause.inputs",
         "rustc_trait_selection/traits/query/type_op/prove_predicate/@imports",
         "rustc_trait_selection/traits/util/@implicit_fast_path",
         "rustc_trait_selection/traits/util/@ty"
@@ -23900,6 +23919,7 @@
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_passes/src/fake_doc_items.ts",
       "./rustc_pattern_analysis/src/diagnostics.ts",
+      "./rustc_pattern_analysis/src/pat_column.ts",
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_public_bridge/src/bridge.ts",
       "./rustc_query_impl/src/diagnostics.ts",
@@ -24405,6 +24425,9 @@
     "radixUsers": [
       "./rustc_data_structures/src/base_n.ts",
       "./rustc_data_structures/src/base_n/tests.ts"
+    ],
+    "columnUsers": [
+      "./rustc_pattern_analysis/src/pat_column.ts"
     ],
     "matchUsers": [
       "./rustc_type_ir/src/transmute.ts"

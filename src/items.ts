@@ -3,6 +3,7 @@ import {ffiDisplay} from "./ffi-format";
 import {ffiBuffers} from "./ffi-buffers";
 import {ownedForeign} from "./owned-foreign";
 import {foreignBuilder} from "./foreign-builder";
+import {patternColumns} from "./pattern-columns";
 import {debugScope} from "./debug-scope";
 import {inlineLint} from "./inline-lint";
 import {borrowLint} from "./borrow-lint";
@@ -511,6 +512,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(owned)return owned;
     const ffiOwner=foreignBuilder(tokens,resolveUse.recordIndex);
     if(ffiOwner)return ffiOwner;
+    const patterns=patternColumns(tokens,resolveUse.recordIndex);
+    if(patterns)return patterns;
     const metadata=debugScope(tokens,resolveUse.recordIndex);
     if(metadata)return metadata;
     const inline=inlineLint(tokens,resolveUse.recordIndex);

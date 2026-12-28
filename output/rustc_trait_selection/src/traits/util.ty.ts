@@ -97,12 +97,10 @@ export const PredicateKind = {
     },
 };
 export interface CallerBoundsIterator<tcx> { iter(): Iterable<Binder<TraitClause<tcx>>> }
-export type ParamEnv<tcx> = import("../../../rustc_infer/src/traits/@mod").ty.ParamEnv<tcx> & {
-    caller_bounds(): {
-        trait_clauses(tcx: TyCtxt<tcx>): {
-            with_polarity(polarity: ClausePolarity): {
-                with_self_ty(self: Ty<tcx>): CallerBoundsIterator<tcx>;
-            };
+export type ParamEnv<tcx> = import("../../../rustc_infer/src/traits/@mod").ty.ParamEnv<tcx, {
+    trait_clauses(tcx: TyCtxt<tcx>): {
+        with_polarity(polarity: ClausePolarity): {
+            with_self_ty(self: Ty<tcx>): CallerBoundsIterator<tcx>;
         };
     };
-};
+}>;

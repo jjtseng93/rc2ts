@@ -1,6 +1,7 @@
+import {ObligationCause} from "../output/rustc_middle/src/traits/mod.cause";
 import {QueryTypeOp,type_op_prove_predicate_with_cause} from "../output/rustc_trait_selection/src/traits/query/type_op/prove_predicate";
 import type * as api from "../output/rustc_trait_selection/src/traits/query/type_op/prove_predicate.imports";
-import {LangItem,PredicateTag,ClauseKind,ClausePolarity,TyKind,SizedTraitKind,type PredicateKind,type TraitClause,type ParamEnv,type Ty} from "../output/rustc_trait_selection/src/traits/util.ty";
+import {LangItem,PredicateTag,ClauseKind,ClausePolarity,TyKind,SizedTraitKind,type PredicateKind,type TraitClause,type Ty} from "../output/rustc_trait_selection/src/traits/util.ty";
 import {onTrace} from "../src/flow";
 
 type C="arena";
@@ -53,7 +54,7 @@ class Bounds{
 }
 let count=0;
 function prove(inner:PredicateKind<C>,bounds:Bounds,expected:boolean,reads:number){
-  const key:Key={value:{predicate:new Predicate(inner)},param_env:bounds as unknown as ParamEnv<C>};
+  const key:Key={value:{predicate:new Predicate(inner)},param_env:bounds};
   kindCalls=0;
   const result=op.try_fast_path(infcx,key);
   if((result!==null)!==expected||kindCalls!==reads)throw Error("wrong result or eager binder read");
@@ -84,7 +85,7 @@ prove({tag:PredicateTag.Ambiguous},env,false,2);
 prove({tag:PredicateTag.Clause,clause:{tag:ClauseKind.Projection}},env,false,2);
 const result=op.perform_query(tcx,input);
 if(!result.ok||result.value!==response)throw Error("query forwarding");
-const cause={span:"測試"} as unknown as api.ObligationCause<C>;
+const cause=ObligationCause.dummy<C>();
 let registered=0;
 type_op_prove_predicate_with_cause({infcx,register_obligation(o){
   if(o.recursion_depth!==0||o.cause!==cause||o.param_env!==key.param_env||o.predicate!==key.value.predicate)

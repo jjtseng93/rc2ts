@@ -1887,3 +1887,7 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 `parameter-walk` 檢查排序、環及自身 trait 的排除，`type-folder-required` 檢查重複鍵與來源位置，`projection-dispatch` 覆蓋九個標籤、三個已翻譯的子實作及外部接收者的失敗傳播。更動既有欄位或分派種類的負例也要拒絕。
 
 兩個 Linux 設定各通過 863 份。294 個 Native AOT 入口均為 0 causes，嚴格型別檢查通過 3,211 檔，16 個測試檔共 49 項、2,246 個斷言。11 個範例的 JIT 與 Native TS、LLVM IR 逐位元組相同，兩條路徑的 UTF-8 測試成功。
+
+### 模式欄位與查詢輸入回歸驗證
+
+`pattern-check`、`inherent` 和 `query-proof` 納入混合呼叫端檢查。兩個 Linux 設定各通過 865 份，295 個 Native AOT 入口均為 0 causes。PRoot 嚴格檢查通過 3,221 檔，16 個測試檔共通過 47 項、2,243 個斷言。11 個範例的 JIT、Native AOT 入口輸出 TS 和 LLVM IR 逐位元組相同，兩種入口的 UTF-8 測試通過。

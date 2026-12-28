@@ -19,7 +19,7 @@ test("predicate queries verify bound selection and the registered obligation",as
     const rs=readFileSync(file,"utf8");
     const sys=join(dir,"library");
     for(const crate of ["std","core"])await Bun.write(join(sys,crate,"Cargo.toml"),'[package]\nname="'+crate+'"\nedition="2024"\n');
-    await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::{str,fmt};");
+    await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::{str,fmt}; pub mod sync {pub struct Arc<T>(T);}");
     await Bun.write(join(sys,"core/src/lib.rs"),"pub mod fmt {pub trait Debug{}} pub mod str {pub mod traits {pub trait FromStr{}} pub use traits::FromStr;}");
     const dep=join(dir,"tracing-0.1.0");
     await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="tracing"\nversion="0.1.0"\nedition="2021"\n');

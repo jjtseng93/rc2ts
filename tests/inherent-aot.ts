@@ -1,10 +1,11 @@
+import {ObligationCause} from "../output/rustc_middle/src/traits/mod.cause";
 import {projection_term_to_infer} from "../output/rustc_infer/src/infer/projection";
-import type {AliasTerm,DefId,InferCtxt,ObligationCause,Obligation,ParamEnv,Predicate,Span,Term} from "../output/rustc_infer/src/infer/@projection";
+import type {AliasTerm,DefId,InferCtxt,Obligation,Predicate,Span,Term} from "../output/rustc_infer/src/infer/@projection";
 
 function check(value:boolean){if(!value)throw Error("unexpected projection");}
 
 export function project(events:string[],isType:boolean,escaping:number,newSolver:boolean){
-  const span={} as Span,def={} as DefId,param={} as ParamEnv<1>,cause={} as ObligationCause<1>,predicate={} as Predicate<1>;
+  const span={} as Span,def={} as DefId,param={caller_bounds(){return []}},cause=ObligationCause.dummy<1>(),predicate={} as Predicate<1>;
   const term:Term<1>={has_escaping_bound_vars(){events.push("term");return escaping===2;}};
   const alias:AliasTerm<1>={
     expect_projection_def_id(){events.push("id");return def;},

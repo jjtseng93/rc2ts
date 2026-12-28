@@ -2,6 +2,7 @@
 // blanket Upcast impl to its concrete UpcastFrom and interner operation.
 // Each projected body is checked independently of the calling module.
 import {basename,dirname,relative,sep} from "node:path";
+import {obligationCause} from "./obligation-cause";
 import {BodyInputs,ensure} from "./body-inputs";
 import {includes} from "./clock-inputs";
 import {sameBinding} from "./input-shapes";
@@ -167,11 +168,16 @@ export function obligationConstructor(ctx:RecordIndex,b:RecordBinding,key:string
   const ctorRs="pub use rustc_middle::traits::*;use rustc_middle::ty::{self,TyCtxt,Upcast};"+
     d.row.join(" ")+outer.row.slice(0,outer.open+1).join(" ")+make.row.join(" ")+fn.row.join(" ")+"}";
   const cause=definition(s,"ObligationCause"),env=definition(s,"ty::ParamEnv");
+  ensure(cause.kind==="struct"&&env.kind==="struct","obligation input types");
+  signature(env.owner,`pub fn caller_bounds(self,)->CallerBoundsAccessor<TyCtxt<'tcx>,
+    impl Iterator<Item=ty::Clause<'tcx>>,NoClauses>`);
+  obligationCause(ctx,cause.owner);
+  const base=relative(dirname(s.file),dirname(cause.owner.file)).split(sep).join("/");
+  const spec=(base.startsWith(".")?base:"./"+base)+"/"+basename(cause.owner.file,".rs")+".cause";
   const local=ctx.inputs(s,`export type { usize } from "@rc2ts/compat";
-declare const identity: unique symbol;
-export type ObligationCause<tcx> = { readonly [identity]: readonly ["${cause.owner.id}::${cause.name}", tcx] };
+export type { ObligationCause } from "${spec}";
 export namespace ty {
-    export type ParamEnv<tcx> = { readonly [identity]: readonly ["${env.owner.id}::${env.name}", tcx] };
+    export interface ParamEnv<tcx, Bounds extends object = object> { caller_bounds(): Bounds }
 }
 `);
   const dir=relative(dirname(ctx.scope.file),dirname(s.file)).split(sep).join("/");
