@@ -1,3 +1,4 @@
+import {libpathRecords} from "./libpath-records";
 import {clockRecords} from "./clock-records";
 import {jitBuiltins} from "./jit-builtins";
 import {nestedEnumDisplay} from "./nested-enum-display";
@@ -58,6 +59,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.recordIndex&&resolveUse.cfg?.has("unix")&&tokens.includes("strip_prefix")&&tokens.includes("Arc")&&
+      tokens.includes("PathBuf")&&tokens.includes("enum")&&tokens.includes("as_os_str")){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);
+    if(!ready.inactive)return libpathRecords(ready.tokens,resolveUse.recordIndex());
+  }
   if(resolveUse?.recordIndex&&tokens.includes("Instant")&&tokens.includes("Lock")&&tokens.includes("FxHashSet")&&tokens.includes("Drop")){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)return clockRecords(ready.tokens,resolveUse.recordIndex());

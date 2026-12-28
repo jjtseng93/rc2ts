@@ -1994,11 +1994,23 @@
       "rustc_session::PointerAuthSchema": [
         "./rustc_session/src/session.types.d.ts"
       ],
+      "rustc_session::search_paths": [
+        "./rustc_session/src/search_paths.ts"
+      ],
+      "rustc_session::search_paths::PathKind": [
+        "./rustc_session/src/search_paths.ts"
+      ],
+      "rustc_session::search_paths::SearchPath": [
+        "./rustc_session/src/search_paths.ts"
+      ],
       "rustc_session::Session": [
         "./rustc_session/src/session.types.d.ts"
       ],
       "rustc_session/config/native_libs/@split": [
         "./rustc_session/src/config/native_libs.split.ts"
+      ],
+      "rustc_session/filesearch/@paths": [
+        "./rustc_session/src/filesearch.paths.ts"
       ],
       "rustc_span": [
         "./@deps/compiler/rustc_span.exports.d.ts"
@@ -2095,6 +2107,9 @@
       ],
       "rustc_structures/sanitizer_set": [
         "./rustc_structures/src/sanitizer_set.ts"
+      ],
+      "rustc_target": [
+        "./rustc_target/src/lib.paths.ts"
       ],
       "rustc_target::asm::InlineAsmRegOrRegClass": [
         "./rustc_target/src/asm/mod.types.d.ts"
@@ -2567,6 +2582,12 @@
       "type:rustc_builtin_macros::edition_panic::@inputs": [
         "./rustc_builtin_macros/src/@edition_panic.d.ts"
       ],
+      "type:rustc_builtin_macros::iter::@inputs": [
+        "./rustc_builtin_macros/src/@iter.d.ts"
+      ],
+      "type:rustc_builtin_macros::test_binder_constraints::@inputs": [
+        "./rustc_builtin_macros/src/@test_binder_constraints.d.ts"
+      ],
       "type:rustc_codegen_cranelift::linkage::@inputs": [
         "./rustc_codegen_cranelift/src/@linkage.d.ts"
       ],
@@ -2716,6 +2737,9 @@
       ],
       "type:rustc_lint::enum_intrinsics_non_enums::@inputs": [
         "./rustc_lint/src/@enum_intrinsics_non_enums.d.ts"
+      ],
+      "type:rustc_lint::expect::@inputs": [
+        "./rustc_lint/src/@expect.d.ts"
       ],
       "type:rustc_lint::function_cast_as_integer::@inputs": [
         "./rustc_lint/src/@function_cast_as_integer.d.ts"
@@ -3059,6 +3083,9 @@
       "type:rustc_session::options::Options": [
         "./rustc_session/src/options.types.d.ts"
       ],
+      "type:rustc_session::session::EarlyDiagCtxt::@input": [
+        "./rustc_session/src/session.EarlyDiagCtxt.input.d.ts"
+      ],
       "type:rustc_session::session::PointerAuthSchema": [
         "./rustc_session/src/session.types.d.ts"
       ],
@@ -3130,6 +3157,9 @@
       ],
       "type:rustc_target::spec::tuple::TargetTuple": [
         "./rustc_target/src/spec/tuple.types.d.ts"
+      ],
+      "type:rustc_target::spec::tuple::TargetTuple::@input": [
+        "./rustc_target/src/spec/tuple.TargetTuple.input.d.ts"
       ],
       "type:rustc_type_ir::canonical::Canonical": [
         "./rustc_type_ir/src/canonical.types.d.ts"
@@ -4228,6 +4258,12 @@
       "./rustc_builtin_macros/src/edition_panic.ts": [
         "type:rustc_builtin_macros::edition_panic::@inputs"
       ],
+      "./rustc_builtin_macros/src/iter.ts": [
+        "type:rustc_builtin_macros::iter::@inputs"
+      ],
+      "./rustc_builtin_macros/src/test_binder_constraints.ts": [
+        "type:rustc_builtin_macros::test_binder_constraints::@inputs"
+      ],
       "./rustc_codegen_cranelift/src/linkage.ts": [
         "type:rustc_codegen_cranelift::linkage::@inputs"
       ],
@@ -4435,6 +4471,9 @@
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::enum_intrinsics_non_enums::@inputs"
+      ],
+      "./rustc_lint/src/expect.ts": [
+        "type:rustc_lint::expect::@inputs"
       ],
       "./rustc_lint/src/function_cast_as_integer.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
@@ -4933,6 +4972,10 @@
       ],
       "./rustc_resolve/src/late/weak_lang_items.ts": [
         "type:rustc_resolve::late::weak_lang_items::@inputs"
+      ],
+      "./rustc_session/src/search_paths.ts": [
+        "type:rustc_session::session::EarlyDiagCtxt::@input",
+        "type:rustc_target::spec::tuple::TargetTuple::@input"
       ],
       "./rustc_structures/src/sanitizer_set.ts": [
         "type:rustc_structures::sanitizer_set::@inputs"
@@ -13981,6 +14024,10 @@
       "./rustc_session/src/config/native_libs/tests.ts": [
         "rustc_session/config/native_libs/@split"
       ],
+      "./rustc_session/src/search_paths.ts": [
+        "rustc_session/filesearch/@paths",
+        "rustc_target"
+      ],
       "./rustc_span/src/analyze_source_file.ts": [
         "rustc_span/analyze_source_file/@features"
       ],
@@ -16304,6 +16351,7 @@
       "./rustc_lint/src/async_closures.ts",
       "./rustc_lint/src/c_void_returns.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",
+      "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
       "./rustc_lint/src/invalid_from_utf8.ts",
       "./rustc_lint/src/map_unit_fn.ts",
@@ -16812,6 +16860,8 @@
     ],
     "expansionUsers": [
       "./rustc_builtin_macros/src/edition_panic.ts",
+      "./rustc_builtin_macros/src/iter.ts",
+      "./rustc_builtin_macros/src/test_binder_constraints.ts",
       "./rustc_builtin_macros/src/trace_macros.ts"
     ],
     "radixUsers": [
@@ -16866,6 +16916,7 @@
       "./rustc_session/src/config/externs/tests.ts",
       "./rustc_session/src/config/native_libs/tests.ts",
       "./rustc_session/src/macros.ts",
+      "./rustc_session/src/search_paths.ts",
       "./rustc_windows_rc/src/lib.ts"
     ],
     "linkedUsers": [
@@ -16919,6 +16970,7 @@
       "./rustc_data_structures/src/union_find/tests.ts",
       "./rustc_hir/src/stable_hash_impls.ts",
       "./rustc_index/src/vec/tests.ts",
+      "./rustc_lint/src/expect.ts",
       "./rustc_middle/src/middle/dead_code.ts",
       "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",

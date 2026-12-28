@@ -61,3 +61,21 @@ export function find_data_attr<C,A extends {readonly tag:number}>(tcx:C,
   }
   return false;
 }
+
+class Found<T>{
+  constructor(private readonly value:T|null){}
+  unwrap(){if(this.value===null)throw Error("called Option::unwrap() on a None value");return this.value;}
+}
+// Only single-field tuple captures with non-null payloads reach this path.
+export function find_value_attr<C,A extends {readonly tag:number},V extends {}>(tcx:C,
+  id:{get_attrs(cx:C):readonly ({readonly tag:0;readonly v0:number|A}|{readonly tag:1|2})[]},
+  project:(attribute:A)=>V|null){
+  for(const attr of id.get_attrs(tcx)){
+    if(attr.tag!==0)continue;
+    const value=attr.v0;
+    if(typeof value==="number")continue;
+    const field=project(value);
+    if(field!==null)return new Found<V>(field);
+  }
+  return new Found<V>(null);
+}

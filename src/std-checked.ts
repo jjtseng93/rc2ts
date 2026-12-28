@@ -53,11 +53,12 @@ export type Option<T> = T | null;
 // survives only for the duration of a chain, including the None case.
 class OptionMethods<T> {
   is_none():boolean {return this.value===null;}
+  is_none_or(test:(value:T)=>boolean){return this.value===null||test(this.value);}
   is_some_and(fn:(value:T)=>boolean):boolean{return this.value!==null&&fn(this.value);}
   ok_or_else<E>(f:()=>E):$Result<T,E>{
     return this.value===null?{ok:false,error:f()}:{ok:true,value:this.value};
   }
-  constructor(private readonly value:Option<T>){}
+  constructor(readonly value:Option<T>){}
   unwrap():T {return unwrapOption(this.value);}
   map<U extends {}>(fn:(value:T)=>U):OptionMethods<U> {
     return new OptionMethods(this.value===null?null:fn(this.value));

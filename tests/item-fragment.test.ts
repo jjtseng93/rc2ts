@@ -1,3 +1,4 @@
+import {functionItem} from "../src/ast";
 import {expect,test} from "bun:test";
 import {itemFragment} from "../src/item-fragment";
 import {Parser} from "../output/rustc_parse/src/parser/item.partial";
@@ -40,7 +41,7 @@ test("parse_crate_mod consumes the file and retains the macro AST",async()=>{
   expect(item.tokens).toBeNull();
   expect(item.vis.kind).toBe(VisibilityKind.Inherited);
   expect(item.kind.tag).toBe("Fn");
-  const fn=item.kind.item;
+  const fn=functionItem(item.kind);
   expect(fn.defaultness).toBe(Defaultness.Implicit);
   expect(fn.ident.name).toBe("main");
   expect(fn.sig.span).toEqual({lo:0,hi:9});
@@ -54,11 +55,11 @@ test("an empty crate, multiple free functions and prototypes preserve item bound
   expect(parser("").parse_crate_mod().items).toEqual([]);
   const krate=parser("  pub fn 名字() {} fn main() {}").parse_crate_mod();
   expect(krate.spans).toEqual({inner_span:{lo:2,hi:33},inject_use_span:{lo:2,hi:2}});
-  expect(krate.items.map(i=>i.kind.item.ident.name)).toEqual(["名字","main"]);
+  expect(krate.items.map(i=>functionItem(i.kind).ident.name)).toEqual(["名字","main"]);
   expect(krate.items.map(i=>i.span)).toEqual([{lo:2,hi:20},{lo:21,hi:33}]);
   expect(krate.items[0].vis).toEqual({kind:VisibilityKind.Public,span:{lo:2,hi:5}});
-  expect(krate.items[0].kind.item.sig.span).toEqual({lo:2,hi:17});
-  expect(parser("fn f();").parse_crate_mod().items[0].kind.item.body).toBeNull();
+  expect(functionItem(krate.items[0].kind).sig.span).toEqual({lo:2,hi:17});
+  expect(functionItem(parser("fn f();").parse_crate_mod().items[0].kind).body).toBeNull();
 });
 
 test("unexpected items and unsupported collection never yield a truncated crate",()=>{

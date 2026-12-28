@@ -1,3 +1,4 @@
+import {functionItem} from "../src/ast";
 import {expect,test} from "bun:test";
 import {expandFragment} from "../src/expand-fragment";
 import {Session,CompilerInput,StripTokens,new_parser_from_source_str} from "../src/interface";
@@ -62,5 +63,5 @@ test("other supported fragment kinds dispatch to the existing type, item and cra
   expect(items.ast).toHaveLength(2);
   const krate=expansion("fn main() {}").make(Kind.Crate);
   if(krate.tag!=="Crate")throw Error("crate");
-  expect(krate.ast.items[0].kind.item.ident.name).toBe("main");
+  expect(functionItem(krate.ast.items[0].kind).ident.name).toBe("main");
 });

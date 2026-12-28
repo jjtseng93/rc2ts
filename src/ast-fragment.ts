@@ -15,7 +15,7 @@ function check(ok:unknown,t:Tokens):asserts ok {
 
 function field(t:Tokens) {
   // This attribute describes traversal by the visitor derive, not the field type.
-  if(t[0]==="#" && t.slice(0,groupEnd(t,1)).join("")==="#[visitable(extra=BoundKind::Bound)]") t=t.slice(groupEnd(t,1));
+  if(t[0]==="#" && ["#[visitable(extra=BoundKind::Bound)]","#[visitable(extra=LifetimeCtxt::Bound)]"].includes(t.slice(0,groupEnd(t,1)).join(""))) t=t.slice(groupEnd(t,1));
   const [vis,name,colon,...ty]=t;
   check(vis==="pub" && colon===":" && ty.every(v=>/^(?:\w+|[(),<>])$/.test(v)),t);
   return name+": "+ty.join("").replace(/\((\w+),(\w+)\)/g,"[$1, $2]");
@@ -109,7 +109,7 @@ function dataEnum(name:string,body:Tokens) {
     if(args.length===3) return "    "+p[0]+": "+(name==="PatKind"?"binding":p[0]==="Assign"?"assign":"triple")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     if(args.length===2) return "    "+p[0]+": "+(p[0]==="Call"?"call":p[0]==="Unary"?"unary":name==="TyKind"?"tyPath":"dual")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     check(args.length===1,p);
-    const make=name==="LocalKind"?"init":name==="StmtKind" && p[0]==="Let"?"local":name==="ExprKind" && p[0]==="Paren"?"inner":name==="ExprKind" && p[0]==="Tup"?"tuple":name==="ExprKind" && p[0]==="FormatArgs"?"fmt":name==="ExprKind" && p[0]==="Lit"?"lit":name==="StmtKind" && ["Expr","Semi"].includes(p[0])?"expr":name==="ExprKind" && p[0]==="MacCall"?"mac":name==="ItemKind"?"entry":p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?p[0]==="Paren"?"parent":"arg":"variant";
+    const make=name==="ExprKind" && p[0]==="Closure"?"closure":name==="ExprKind" && p[0]==="Err"?"operand":name==="LocalKind"?"init":name==="StmtKind" && p[0]==="Let"?"local":name==="ExprKind" && p[0]==="Paren"?"inner":name==="ExprKind" && p[0]==="Tup"?"tuple":name==="ExprKind" && p[0]==="FormatArgs"?"fmt":name==="ExprKind" && p[0]==="Lit"?"lit":name==="StmtKind" && ["Expr","Semi"].includes(p[0])?"expr":name==="ExprKind" && p[0]==="MacCall"?"mac":name==="ItemKind"?"entry":p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?p[0]==="Paren"?"parent":"arg":"variant";
     return "    "+p[0]+": "+make+"<"+p.slice(2,-1).join("").replace(/^token::Lit$/,"Lit")+">()("+tag+"),";
   });
   return ["export const "+name+" = {",...fields,"};","export type "+name+" = Variant<typeof "+name+">;",""];
@@ -157,7 +157,7 @@ export async function astFragment(input?:string) {
   check(rootName,["PathRoot"]);
   const t=rustTokens(input??await Bun.file(file).text());
   const source=[select(t,
-    "pub use rustc_ast_ir::{FloatTy,IntTy,", "Mutability,", "UintTy};",
+    "pub use rustc_ast_ir::{FloatTy,IntTy,Movability,Mutability,", "UintTy};",
     "use rustc_data_structures::packed::Pu128;","pub use rustc_span::AttrId;",
     "use rustc_span::{ByteSymbol,","ErrorGuaranteed,Ident,","Span,Spanned,Symbol,kw,","};use thin_vec::{ThinVec,thin_vec};",
     "pub use crate::format::*;", "use crate::token::{","CommentKind,Delimiter};",
@@ -165,8 +165,8 @@ export async function astFragment(input?:string) {
     "use crate::util::parser::{ExprPrecedence,Fixity};",
     "pub use crate::node_id::{", "DUMMY_NODE_ID,NodeId};").join(" ")];
   const out=[
-    'import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, ByteSymbol, ErrorGuaranteed, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,',
-    '    unit, variant, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,',
+    'import { FloatTyImpl, IntTyImpl, Movability, Mutability, UintTyImpl, Pu128, AttrId, ByteSymbol, ErrorGuaranteed, Ident, Span, Spanned, Symbol, ThinVec, Vec, thin_vec, FormatArgs,',
+    '    unit, variant, operand, closure, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,',
     '    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, scalar,',
     '    Box, Option, bool, usize, u8, GenericArgs, RestrictionKind, LazyTokenStream, DUMMY_NODE_ID, NodeId } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { CommentKind, Delimiter, Lit } from "'+path("Delimiter")+'";',
@@ -182,7 +182,7 @@ export async function astFragment(input?:string) {
   function record(name:string,methods:string[]=[],runtime=false) {
     const def=item(t,"struct",name),fields=parts(def.body).map(field);
     source.push(def.tokens.join(" "));
-    if(name==="Expr" || name==="Pat" || name==="Ty") {
+    if(name==="Closure" || name==="Expr" || name==="Pat" || name==="Ty") {
       out.push("export class "+name+" {","    constructor("+fields.map(f=>"public "+f).join(", ")+") {}","}","");
       return;
     }
@@ -252,7 +252,7 @@ export async function astFragment(input?:string) {
     }
     out.push("};","");
   }
-  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str","ByteStr","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs","Err"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn"]]] as const) {
+  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str","ByteStr","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Closure","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs","Err"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn","TestBinderConstraints"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);
@@ -268,6 +268,28 @@ export async function astFragment(input?:string) {
     source.push(def.head.join(" ")+" { "+variants.map(p=>p[0]+",").join(" ")+" }");
     out.push(unitEnum(name,variants.map(p=>({name:p[0],docs:[]}))),"");
   }
+  // The parser owns these values. Expanders preserve each complete record,
+  // and only mutate the coroutine marker on the enclosing closure.
+  for(const name of ["CaptureBy","ClosureBinder","TestBinderConstraint"]){
+    const def=item(t,"enum",name);
+    source.push(def.tokens.join(" "));
+    const forms=parts(def.body).map(v=>{
+      const tag="tag: "+JSON.stringify(v[0]);
+      if(v.length===1)return "{ "+tag+" }";
+      check(v[1]==="{"&&groupEnd(v,1)===v.length,v);
+      const fields=parts(v.slice(2,-1)).map(f=>{
+        if(f[0]==="#"&&f.slice(0,groupEnd(f,1)).join("")==="#[visitable(extra=LifetimeCtxt::Bound)]")f=f.slice(groupEnd(f,1));
+        return field(["pub",...f]);
+      });
+      return "{ "+[tag,...fields].join("; ")+" }";
+    });
+    out.push("export type "+name+" =","    "+forms.join("\n    | ")+";","");
+  }
+  for(const name of ["Closure","Lifetime","TestBinderConstraints","TestBinderBody","TestBinderRegionEquality",
+                     "TestBinderForall","TestBinderExists","TestBinderBoundTypeConstraint"])record(name);
+  const term=item(t,"enum","TestBinderItem");
+  source.push(term.tokens.join(" "));
+  out.push(...dataEnum("TestBinderItem",term.body));
   record("CoroutineMarker",["new"]);
   record("Stmt",["has_trailing_semicolon","add_trailing_semicolon"]);
   for(const name of ["MetaItemLit","StrLit","Label","ExprField","QSelf","MethodCall","ParenthesizedArgs","Attribute","FieldDef","FieldDefExtras","MutRestriction","AnonConst","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","ConstItem","TraitAlias","FnHeader","FnSig","Fn","Item","ModSpans"]) record(name);

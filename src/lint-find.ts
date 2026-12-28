@@ -17,7 +17,7 @@ export function unitAttribute(scope:RecordScope,macro:string,args:Row,cx:string,
   return [...all.keys()].indexOf(name);
 }
 
-export function attributePatterns(scope:RecordScope,macro:string,args:Row,cx:string,id:string,pattern:string){
+export function attributePatterns(scope:RecordScope,macro:string,args:Row,cx:string,id:string,pattern:string,result="()"){
   const def=scope.macro([macro]);
   if(!def||def.owner.id!=="rustc_attr_ir"||def.name!=="find_attr")
     throw SyntaxError("expected attribute lookup");
@@ -26,18 +26,26 @@ export function attributePatterns(scope:RecordScope,macro:string,args:Row,cx:str
   const check=(input:Row|undefined,pattern:string)=>{
     if(!input||!shape(input,pattern))throw SyntaxError("unexpected attribute expansion");
   };
-  if(!row||!row[0].startsWith("$crate:")||scope.macro([row[0],def.name])?.owner!==owner)
+  if(!row)throw SyntaxError("unresolved attribute helper");
+  const returned=result!=="()",root=row[returned?1:0];
+  if(!root?.startsWith("$crate:")||scope.macro([root,def.name])?.owner!==owner)
     throw SyntaxError("unresolved attribute helper");
-  check(row.slice(1),`::find_attr!(${cx},${id},${pattern}=>()).is_some()`);
-  const next=owner.expand([def.name],row.slice(5,-5));
-  check(next,`{crate::find_attr!(crate::HasAttrs::get_attrs(${id},&${cx}),${pattern}=>())}`);
+  let next:Row|undefined;
+  if(returned){
+    if(row[6]!==root)throw SyntaxError("unresolved attribute adapter");
+    next=row.map(t=>t===root?"crate":t);
+  }else{
+    check(row.slice(1),`::find_attr!(${cx},${id},${pattern}=>()).is_some()`);
+    next=owner.expand([def.name],row.slice(5,-5));
+  }
+  check(next,`{crate::find_attr!(crate::HasAttrs::get_attrs(${id},&${cx}),${pattern}=>${result})}`);
   const last=owner.expand([def.name],next!.slice(6,-2));
   check(last,`{ 'done: {
     for i in crate::HasAttrs::get_attrs(${id},&${cx}) {
       #[allow(unused_imports)] use crate::AttributeKind::*;
       let i:&crate::Attribute=i;
       match i {
-        crate::Attribute::Parsed(${pattern})=>{break 'done Some(());}
+        crate::Attribute::Parsed(${pattern})=>{break 'done Some(${result});}
         crate::Attribute::Tool{..} | crate::Attribute::DeriveHelper(..)=>{}
         #[deny(unreachable_patterns)] _=>{}
       }

@@ -1,6 +1,6 @@
 export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
-export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_data_attr,$freeze} from "./lint-runtime";
+export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_data_attr,find_value_attr,$freeze} from "./lint-runtime";
 import {Option,None,type $Result} from "./std-checked";
 import {Components,writeNumbers} from "./host-components";
 import {formatText} from "./host-token-stream";

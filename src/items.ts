@@ -1,3 +1,4 @@
+import {parserExpansion} from "./parser-expansion";
 import {editionExpansion} from "./edition-expansion";
 import {tableLookup} from "./table-lookup";
 import {pairModule} from "./pair-module";
@@ -5,6 +6,7 @@ import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
 import {queryNotes} from "./query-notes";
 import {queryChain} from "./query-chain";
+import {queryExpectations} from "./query-expectations";
 import {lookupMethods} from "./lookup-methods";
 import {lookupChecks} from "./lookup-checks";
 import {pathVectors} from "./path-vectors";
@@ -364,6 +366,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(checks)return checks;
     const aggregate=queryAggregate(tokens,resolveUse.recordIndex);
     if(aggregate)return aggregate;
+    const parser=parserExpansion(tokens,resolveUse.recordIndex);
+    if(parser)return parser;
     const editions=editionExpansion(tokens,resolveUse.recordIndex);
     if(editions)return editions;
     const expansion=expansionMatch(tokens,resolveUse.recordIndex);
@@ -372,6 +376,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(notes)return notes;
     const chain=queryChain(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(chain)return chain;
+    const expected=queryExpectations(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(expected)return expected;
     const lint=lintPass(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath,resolveUse);
     if(lint)return lint;
     const statics=staticRecords(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

@@ -14,6 +14,7 @@ export {Pairs,type Metric} from "./collection-pairs";
 export {MetricFamily} from "./collection-metric";
 
 export {iter,CopySlice} from "./collection-chain";
+export {PairSet,ClonePairs,slice_index} from "./collection-pair-set";
 
 // Vec, ThinVec and the optional buffer use separate retain loops.
 // A single generic loop mixes all three element types in Bun AOT,

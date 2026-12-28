@@ -1,3 +1,4 @@
+import {functionItem} from "../src/ast";
 import {expect,test} from "bun:test";
 import {attrFragment,parserAttrFragment} from "../src/attr-fragment";
 import {ParseSess} from "../src/parse-compat";
@@ -54,7 +55,7 @@ test("attach inner and outer docs to their own crate, item and macro in order",(
   const source=[d[0],"//普通",d[1],"/**/",d[2],"/*** 分隔 */",d[3],"fn main(){",
     d[4],d[5],"////",d[6],d[7],'println!("/// /* */");',"}","fn next() {}"].join("\n");
   const krate=parser(source.replaceAll("\n","\r\n")).parse_crate_mod();
-  const main=krate.items[0],stmt=main.kind.item.body?.stmts[0].kind;
+  const main=krate.items[0],stmt=functionItem(main.kind).body?.stmts[0].kind;
   if(stmt?.tag!=="MacCall")throw Error("missing println");
   const expected=docs.map(([text,kind,style],id)=>{
     const lo=Buffer.byteLength(source.slice(0,source.indexOf(text)));

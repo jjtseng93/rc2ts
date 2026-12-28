@@ -1,3 +1,4 @@
+import {MacEager} from "../output/rustc_expand/src/base.partial";
 // Match the original pair/quad representation. Group contents never count
 // as a single keyword, even if their inner stream has exactly one token.
 import {primary_span} from "./host-diagnostics";
@@ -17,3 +18,36 @@ export const TokenTree={
 export const diagnostics={primary_span};
 export {Delimiter} from "../output/rustc_ast/src/token.partial";
 export type {Expr,MacCall,Path} from "../output/rustc_ast/src/ast.partial";
+export {Token,TokenKind as token} from "../output/rustc_ast/src/token.partial";
+export {CoroutineKind,CoroutineMarker} from "../output/rustc_ast/src/ast.partial";
+export type PResult<T>=import("./compat").Result<T,{emit_err():SyntaxError}>;
+export {ItemKind,type Item,type TestBinderConstraints} from "../output/rustc_ast/src/ast.partial";
+export {Some,None,Box} from "./compat";
+export type AttrVec=import("../output/rustc_ast/src/ast.partial").AttrVec;
+export const AttrVec={default():AttrVec{return [];}};
+export const SmallVec={from_buf<T>(buf:T[]){return buf;}};
+
+export function named(template:string){
+  const [prefix,suffix,...rest]=template.split("{$name}");
+  if(suffix===undefined||rest.length)throw SyntaxError("expected one named argument");
+  return ({span,name}:{span:Span;name:string})=>({span,name,message:prefix+name+suffix});
+}
+
+// Reuse the upstream factory for an item-only MacEager record. Its other
+// two fields take the same Option defaults as the explicit Rust literal.
+export function makeEager(fields:Pick<MacEager,"expr"|"items"|"ty">){
+  if(fields.expr!==null||fields.ty!==null||fields.items===null)throw TypeError("expected item result");
+  return MacEager.items(fields.items);
+}
+
+// Distinct successful parser results keep Expr and TestBinderConstraints
+// payloads separate in native analysis when both expanders share a context.
+// Each remains structurally compatible with Result<T, Diag>.
+export class ParsedExpr{
+  readonly ok=true;
+  constructor(readonly value:import("../output/rustc_ast/src/ast.partial").Expr){}
+}
+export class ParsedConstraints{
+  readonly ok=true;
+  constructor(readonly value:import("../output/rustc_ast/src/ast.partial").TestBinderConstraints){}
+}

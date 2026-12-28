@@ -150,7 +150,7 @@ export const String={
 
 export const Stdio={inherit(){return "inherit" as const;}};
 type Output={stdout:Uint8Array;stderr:Uint8Array;status:number|null};
-export {BytePath,split,lines,unwrap_err} from "./host-tool";
+export {BytePath,CliArg,asPath,split,lines,unwrap_err} from "./host-tool";
 class OutputResult {
   map_err(map:(error:string)=>string):{ok:true;output:Output}|{ok:false;error:string}{
     if(!this.value)return {ok:false,error:map(globalThis.String(this.error))};

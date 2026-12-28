@@ -1,5 +1,5 @@
 export {Ident,Span,diagnostics} from "./token-compat";
-export {type bool,type usize,Box,type Option} from "./compat";
+export {type bool,type usize,Box,type Option,type Vec} from "./compat";
 export type {GenericArgs,RestrictionKind,
   GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
@@ -39,52 +39,52 @@ export function entry<T>() {
   return <K extends string>(tag:K)=>(item:T)=>({tag,item});
 }
 export function dual<A,B>() {
-  return <K extends string>(tag:K)=>(first:A,second:B)=>payload(tag,null,null,null,null,first,second,null,null,null,null,null,null,null,null);
+  return <K extends string>(tag:K)=>(first:A,second:B)=>payload(tag,null,null,null,null,first,second,null,null,null,null,null,null,null,null,null,null);
 }
 export type PResult<T>=T;
 // Keep distinct payload types at a fixed offset for native inference.
 export function call<A,B>() {
-  return <K extends string>(tag:K)=>(fun:A,args:B)=>payload(tag,fun,args,null,null,null,null,null,null,null,null,null,null,null,null);
+  return <K extends string>(tag:K)=>(fun:A,args:B)=>payload(tag,fun,args,null,null,null,null,null,null,null,null,null,null,null,null,null,null);
 }
 export function mac<A>() {
-  return <K extends string>(tag:K)=>(mac:A)=>payload(tag,null,null,mac,null,null,null,null,null,null,null,null,null,null,null);
+  return <K extends string>(tag:K)=>(mac:A)=>payload(tag,null,null,mac,null,null,null,null,null,null,null,null,null,null,null,null,null);
 }
 export function expr<A>() {
   return <K extends string>(tag:K)=>(expr:A)=>({tag,data:null,expr,local:null});
 }
 export function lit<T>() {
-  return <K extends string>(tag:K)=>(lit:T)=>payload(tag,null,null,null,lit,null,null,null,null,null,null,null,null,null,null);
+  return <K extends string>(tag:K)=>(lit:T)=>payload(tag,null,null,null,lit,null,null,null,null,null,null,null,null,null,null,null,null);
 }
 export function unary<A,B>() {
-  return <K extends string>(tag:K)=>(op:A,operand:B)=>payload(tag,null,null,null,null,null,null,op,operand,null,null,null,null,null,null);
+  return <K extends string>(tag:K)=>(op:A,operand:B)=>payload(tag,null,null,null,null,null,null,op,operand,null,null,null,null,null,null,null,null);
 }
 export type {Symbol,u8} from "./compat";
 export {Pair,pair} from "./stream";
 export type {FormatArgs} from "../output/rustc_ast/src/format.partial";
 export function fmt<T>() {
-  return <K extends string>(tag:K)=>(fmt:T)=>payload(tag,null,null,null,null,null,null,null,null,fmt,null,null,null,null,null);
+  return <K extends string>(tag:K)=>(fmt:T)=>payload(tag,null,null,null,null,null,null,null,null,fmt,null,null,null,null,null,null,null);
 }
 
 export {cases,arms} from "./compat";
 export type Spanned<T>={node:T,span:import("./token-compat").Span};
 export function triple<A,B,C>(){
-  return <K extends string>(tag:K)=>(first:A,second:B,third:C)=>payload(tag,null,null,null,null,null,null,null,null,null,first,second,third,null,null);
+  return <K extends string>(tag:K)=>(first:A,second:B,third:C)=>payload(tag,null,null,null,null,null,null,null,null,null,first,second,third,null,null,null,null);
 }
 // Only by-value identifier patterns are projected. BindingMode's remaining
 // discriminant is the mutability of the binding.
 export {Mutability,IntTyImpl,UintTyImpl,FloatTyImpl} from "../output/rustc_ast_ir/src/lib.partial";
 
 export function inner<T>(){
-  return <K extends string>(tag:K)=>(inner:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,inner,null);
+  return <K extends string>(tag:K)=>(inner:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,inner,null,null,null);
 }
 
 // Keep a single allocation site for the active AST variants. Distinct
 // columns prevent paths, statements and operator operands from merging in
 // native inference. The tag still narrows each constructor's generic types.
-function payload<K,F,A,M,L,X,Y,U,E,T,P,Q,R,I,W>(
-  tag:K,fun:F,args:A,mac:M,lit:L,first:X,second:Y,op:U,operand:E,fmt:T,one:P,two:Q,three:R,inner:I,eq:W,
+function payload<K,F,A,M,L,X,Y,U,E,T,P,Q,R,I,W,D,C>(
+  tag:K,fun:F,args:A,mac:M,lit:L,first:X,second:Y,op:U,operand:E,fmt:T,one:P,two:Q,three:R,inner:I,eq:W,data:D,closure:C,
 ){
-  return {tag,fun,args,mac,lit,first,second,op,operand,fmt,one,two,three,inner,eq};
+  return {tag,fun,args,mac,lit,first,second,op,operand,fmt,one,two,three,inner,eq,data,closure};
 }
 
 // Do not mix local declarations, their initializers or identifier patterns
@@ -110,11 +110,11 @@ export function scalar<A,B=null>(){
 }
 
 export function assign<A,B,C>(){
-  return <K extends string>(tag:K)=>(lhs:A,rhs:B,eq:C)=>payload(tag,null,null,null,null,null,null,null,null,null,null,lhs,rhs,null,eq);
+  return <K extends string>(tag:K)=>(lhs:A,rhs:B,eq:C)=>payload(tag,null,null,null,null,null,null,null,null,null,null,lhs,rhs,null,eq,null,null);
 }
 
 export function tuple<A>(){
-  return <K extends string>(tag:K)=>(args:A)=>payload(tag,null,args,null,null,null,null,null,null,null,null,null,null,null,null);
+  return <K extends string>(tag:K)=>(args:A)=>payload(tag,null,args,null,null,null,null,null,null,null,null,null,null,null,null,null,null);
 }
 
 // Tuple types can carry arrays. Keep those payloads separate from statement
@@ -134,3 +134,18 @@ export function requiresSemi(expr:import("../output/rustc_ast/src/ast.partial").
   return id!=="$if" && id!=="$loop" && id!=="$while";
 }
 export type {ErrorGuaranteed} from "./builtin";
+export type {Movability} from "../output/rustc_ast_ir/src/lib.Movability.enum";
+
+// Paths which only lower functions must reject other item payloads before
+// reading a signature or a body.
+export function functionItem(kind:import("../output/rustc_ast/src/ast.partial").ItemKind){
+  if(kind.tag!=="Fn")throw SyntaxError("expected function item, got "+kind.tag);
+  return kind.item;
+}
+
+export function operand<T>(){
+  return <K extends string>(tag:K)=>(data:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,null,null,data,null);
+}
+export function closure<T>(){
+  return <K extends string>(tag:K)=>(closure:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,closure);
+}

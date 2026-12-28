@@ -1,17 +1,35 @@
 import {existsSync} from "node:fs";
 import type {Result} from "./compat";
 
+function checked(text:string){
+  if(!text.isWellFormed())throw TypeError("expected valid UTF-8 text");
+  return text;
+}
+
+// Return an object even for an empty suffix: Some("") must differ from None.
+export class CliArg{
+  readonly text:string;
+  constructor(text:string){this.text=checked(text);}
+  strip_prefix(prefix:string){
+    return this.text.startsWith(prefix)?new CliArg(this.text.slice(prefix.length)):null;
+  }
+}
+
 // A Unix command can print arbitrary bytes as a path. Keep the original
 // byte sequence even when it isn't valid UTF-8. Rust Path::starts_with
 // compares components, retains a leading CurDir and never resolves "..".
 export class BytePath {
   readonly #bytes:Uint8Array;
   private constructor(bytes:Uint8Array){this.#bytes=bytes;}
-  raw(){return this.#bytes.slice();}
-  static from(bytes:Uint8Array){return new BytePath(new Uint8Array(bytes));}
-  join(part:string){
-    const x=new Uint8Array(Buffer.from(part));
-    if(part.startsWith("/")||!this.#bytes.length)return new BytePath(x);
+  raw(){return new Uint8Array(this.#bytes);}
+  static from(bytes:Uint8Array|string){
+    return new BytePath(new Uint8Array(typeof bytes==="string"?Buffer.from(checked(bytes)):bytes));
+  }
+  as_os_str(){return this;}
+  is_empty(){return this.#bytes.length===0;}
+  join(part:string|BytePath){
+    const x=typeof part==="string"?new Uint8Array(Buffer.from(checked(part))):part.#bytes;
+    if(x[0]===47||!this.#bytes.length)return new BytePath(x);
     const slash=this.#bytes[this.#bytes.length-1]===47?"":"/";
     return BytePath.from(Buffer.concat([this.#bytes,Buffer.from(slash),x]));
   }
@@ -60,4 +78,10 @@ export function lines(text:string){
 export function unwrap_err<T,E>(result:Result<T,E>):E{
   if(!result.ok)return result.error;
   throw Error("called Result::unwrap_err() on an Ok value");
+}
+
+// Re-establish the path class at the async filesystem boundary.
+export function asPath(path:BytePath){
+  if(!(path instanceof BytePath))throw TypeError("expected a Unix path");
+  return path;
 }

@@ -1697,3 +1697,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 驗證符號與查詢註冊
 
 執行 `bun test ./tests/{jit-builtins,jit-builtins-source,query-notes,query-chain,enum-collector,clock-records,lint-alias,lookup-checks}.test.ts --timeout 300000`。Termux 和 Linux PRoot 各通過 16 項測試、511 次斷言。JIT 透過 bun:ffi 取得程序內 libm 的 sin 位址，Native AOT 用固定測試位址驗證全部 98 個註冊，未測動態載入。執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,jit-builtins,enum-collector,enum-collector-generated,clock-records,lookup-checks}-aot.ts` 確認八個入口均為 0 causes。另比對 11 個範例在 JIT 和 AOT 下的兩種輸出以及 Hello 的執行結果。
+
+### 重測詞元流巨集與函式庫路徑
+
+改動 AST 形狀時先執行 `bun src/ast-fragment.ts` 並重建 output。執行 `bun test ./tests/{parser-expansion,edition-expansion,query-expectations,libpath-records,ast-fragment,attr-fragment,expand-fragment,format-fragment,item-fragment,parser-fragment,passes-fragment,result-fragment,transcribe-fragment}.test.ts --timeout 300000`。Termux 與 PRoot 各通過 67 項、655 次斷言。原生編譯器與所有探針共 152 個入口為 0 causes。PRoot 再驗 11 個範例的 JIT 與 AOT 輸出。

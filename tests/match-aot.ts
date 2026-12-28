@@ -1,3 +1,4 @@
+import {functionItem} from "../src/ast";
 import {DUMMY_NODE_ID} from "../src/ast";
 import {compile_declarative_macro,try_match_macro,NoopTracker} from "../output/rustc_expand/src/mbe/macro_rules.partial";
 import {span} from "../src/rules";
@@ -23,7 +24,7 @@ const code=new Session({input:CompilerInput.File(String(inputPath??"tests/forwar
 const krate=await parse(code);
 if(!(krate instanceof Crate))throw Error("crate");
 for(const item of krate.items){
-  const block=item.kind.item.body;
+  const block=functionItem(item.kind).body;
   if(!block)throw Error("body");
   for(const stmt of block.stmts){
     if(!(stmt instanceof Stmt) || stmt.kind.tag!=="MacCall" || !stmt.kind.data)throw Error("stmt");

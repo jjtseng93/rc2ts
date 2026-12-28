@@ -134,7 +134,7 @@ function chain(entry:Entry,queries:RecordScope,source:string){
 }
 
 export function chainPlan(tokens:Row,get:(()=>RecordIndex)|undefined){
-  if(!get||!tokens.includes("Providers")||!tokens.includes("find_attr")||!tokens.includes("extend_from_slice"))return;
+  if(!get||!tokens.includes("Providers")||!tokens.includes("find_attr")||!tokens.includes("extend_from_slice")||!tokens.includes("LocalCrate"))return;
   const plan=implementationItems(tokens,["fn"],false);
   if(!plan||plan.items.length!==3)return;
   const ctx=get(),{scope}=ctx,{items:[first,next,provide],notes}=plan;

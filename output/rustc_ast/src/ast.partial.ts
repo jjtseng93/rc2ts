@@ -1,5 +1,5 @@
-import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, ByteSymbol, ErrorGuaranteed, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,
-    unit, variant, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,
+import { FloatTyImpl, IntTyImpl, Movability, Mutability, UintTyImpl, Pu128, AttrId, ByteSymbol, ErrorGuaranteed, Ident, Span, Spanned, Symbol, ThinVec, Vec, thin_vec, FormatArgs,
+    unit, variant, operand, closure, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,
     GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, scalar,
     Box, Option, bool, usize, u8, GenericArgs, RestrictionKind, LazyTokenStream, DUMMY_NODE_ID, NodeId } from "../../../src/ast";
 import { CommentKind, Delimiter, Lit } from "./token.partial";
@@ -316,6 +316,7 @@ export const ExprKind = {
     Binary: triple<BinOp, Box<Expr>, Box<Expr>>()("Binary"),
     Unary: unary<UnOp, Box<Expr>>()("Unary"),
     Lit: lit<Lit>()("Lit"),
+    Closure: closure<Box<Closure>>()("Closure"),
     Block: dual<Box<Block>, Option<Label>>()("Block"),
     Assign: assign<Box<Expr>, Box<Expr>, Span>()("Assign"),
     AssignOp: triple<AssignOp, Box<Expr>, Box<Expr>>()("AssignOp"),
@@ -323,7 +324,7 @@ export const ExprKind = {
     MacCall: mac<Box<MacCall>>()("MacCall"),
     Paren: inner<Box<Expr>>()("Paren"),
     FormatArgs: fmt<Box<FormatArgs>>()("FormatArgs"),
-    Err: variant<ErrorGuaranteed>()("Err"),
+    Err: operand<ErrorGuaranteed>()("Err"),
 };
 export type ExprKind = Variant<typeof ExprKind>;
 
@@ -340,6 +341,7 @@ export type TyKind = Variant<typeof TyKind>;
 
 export const ItemKind = {
     Fn: entry<Box<Fn>>()("Fn"),
+    TestBinderConstraints: entry<Box<TestBinderConstraints>>()("TestBinderConstraints"),
 };
 export type ItemKind = Variant<typeof ItemKind>;
 
@@ -360,6 +362,77 @@ export enum VisibilityKind {
 export enum Defaultness {
     Implicit,
 }
+
+export type CaptureBy =
+    { tag: "Value"; move_kw: Span }
+    | { tag: "Ref" }
+    | { tag: "Use"; use_kw: Span };
+
+export type ClosureBinder =
+    { tag: "NotPresent" }
+    | { tag: "For"; span: Span; generic_params: ThinVec<GenericParam> };
+
+export type TestBinderConstraint =
+    { tag: "And"; items: ThinVec<TestBinderConstraint> }
+    | { tag: "Or"; items: ThinVec<TestBinderConstraint> }
+    | { tag: "Ambiguity"; span: Span }
+    | { tag: "Lifetime"; lhs: Lifetime; rhs: Lifetime }
+    | { tag: "PlaceholderOutlives"; lhs: Box<Ty>; rhs: Lifetime }
+    | { tag: "AliasOutlives"; bound_type_constraint: TestBinderBoundTypeConstraint };
+
+export class Closure {
+    constructor(public binder: ClosureBinder, public capture_clause: CaptureBy, public constness: Const, public coroutine_marker: Option<CoroutineMarker>, public movability: Movability, public fn_decl: Box<FnDecl>, public body: Box<Expr>, public fn_decl_span: Span, public fn_arg_span: Span) {}
+}
+
+export interface Lifetime {
+    id: NodeId,
+    ident: Ident,
+}
+
+export interface TestBinderConstraints {
+    generics: Generics,
+    body: Box<TestBinderBody>,
+}
+
+export interface TestBinderBody {
+    span: Span,
+    items: Vec<TestBinderItem>,
+}
+
+export interface TestBinderRegionEquality {
+    lhs: Lifetime,
+    rhs: Lifetime,
+}
+
+export interface TestBinderForall {
+    span: Span,
+    generics: Generics,
+    body: TestBinderBody,
+    assert_on_exit: Option<ThinVec<TestBinderConstraint>>,
+}
+
+export interface TestBinderExists {
+    span: Span,
+    params: ThinVec<GenericParam>,
+    body: TestBinderBody,
+}
+
+export interface TestBinderBoundTypeConstraint {
+    span: Span,
+    node_id: NodeId,
+    params: ThinVec<GenericParam>,
+    lhs: Box<Ty>,
+    rhs: Lifetime,
+}
+
+export const TestBinderItem = {
+    Forall: variant<TestBinderForall>()("Forall"),
+    Exists: variant<TestBinderExists>()("Exists"),
+    RegionEquality: variant<TestBinderRegionEquality>()("RegionEquality"),
+    Constraint: variant<TestBinderConstraint>()("Constraint"),
+    Predicate: variant<WherePredicate>()("Predicate"),
+};
+export type TestBinderItem = Variant<typeof TestBinderItem>;
 
 export class CoroutineMarker {
     constructor(public kind: CoroutineKind, public span: Span, public closure_id: NodeId, public return_impl_trait_id: NodeId) {}

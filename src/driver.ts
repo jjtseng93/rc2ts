@@ -1,3 +1,4 @@
+import {functionItem} from "./ast";
 import {Decl,Parameter} from "./parse-element";
 import {Signature,scalarType} from "./scalar";
 import {Definition} from "./lowering";
@@ -64,7 +65,7 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
     throw SyntaxError("expected scalar type at byte "+ty.span.lo);
   }
   for(const item of krate.items){
-    const {ident,sig}=item.kind.item;
+    const {ident,sig}=functionItem(item.kind);
     if(!(sig.decl instanceof Decl))throw TypeError();
     const ret=sig.decl.output;
     const output=ret.tag==="Default"?"()":scalar(ret.ret,true);
@@ -82,7 +83,8 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
   for(const item of krate.items){
     const fn_id=HirId.make_owner({local_def_index:++ownerIndex});
     const lowering=new LoweringContext(new TyCtxt(),fn_id.owner);
-    const block=item.kind.item.body;
+    const fn=functionItem(item.kind);
+    const block=fn.body;
     if(!block)throw Error("body");
     function expandNested(expr:Expr){
       if(!(expr instanceof Expr))throw TypeError("expected AST expression");
@@ -195,11 +197,11 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
       for(const id of ["$if","$while","$loop","$return","$break","$continue","$unreachable"])scope.map.set(id,new Definition("Fn",id));
       for(const name of code.files.dispatch.readers.keys())scope.map.set(name,new Definition("Fn","crate::"+name));
       for(const sibling of krate.items){
-        const name=sibling.kind.item.ident.name;
+        const name=functionItem(sibling.kind).ident.name;
         scope.map.set(name,new Definition("Fn","crate::"+name));
       }
       const names=new Set<string>();
-      const decl=item.kind.item.sig.decl;
+      const decl=fn.sig.decl;
       if(!(decl instanceof Decl))throw TypeError();
       const inputs=decl.inputs;
       if(!Array.isArray(inputs))throw TypeError();
@@ -217,7 +219,6 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
       visitor.visit_block(block);
       nodeIndex=resolver.nodeIndex;
     }
-    const fn=item.kind.item;
     const id=lowering.lower_maybe_coroutine_body(fn.sig.span,item.span,fn_id,fn.sig.decl,
       fn.sig.header.coroutine_marker,block,[],fn.contract);
     let entry;

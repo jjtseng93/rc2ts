@@ -1,3 +1,4 @@
+import {functionItem} from "../src/ast";
 import {expect,test} from "bun:test";
 import {passesFragment} from "../src/passes-fragment";
 import {Session,CompilerInput} from "../src/interface";
@@ -24,7 +25,7 @@ test("interface parse dispatch preserves AST and session source map",async()=>{
   expect(sess.psess.source_map().lookup_source_file(0).name).toEndWith(path);
   const input=CompilerInput.Str("<stdin>",await Bun.file(path).text());
   expect(await parse(new Session({input}))).toEqual(krate);
-  expect(krate.items[0].kind.item.ident.name).toBe("main");
+  expect(functionItem(krate.items[0].kind).ident.name).toBe("main");
 });
 
 test("unsupported command-line attributes and malformed input fail explicitly",async()=>{
