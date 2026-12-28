@@ -148,7 +148,7 @@ function translate(m:Module,ctx:RecordIndex,constructor?:(spec:string)=>void){
     if(bound.has(key))throw SyntaxError("conflicting match names "+key);
     bound.add(key);
   }
-  const p=payloadProjection(ctx,root,cases,arms.observed,arms.receivers);
+  const p=payloadProjection(ctx,root,cases,arms.observed,arms.receivers,m.local.keys().next().value);
   arms.contracts.publish();
   const spec=ctx.provide(root.owner,root.name+".variants",p.ts);
   constructor?.(spec);
@@ -173,7 +173,7 @@ export function payloadMatches(tokens:Row,index:()=>RecordIndex){
 // Reuse the constructor table selected by an exhaustive method, including
 // its payload receiver slots. Resolve the method's own use and all variant
 // imports in its original scope even when the constructor user comes first.
-export function constructorTable(ctx:RecordIndex,type:RecordBinding){
+function constructorOwner(type:RecordBinding){
   const candidates=[];
   for(const scope of type.owner.implementations(type.name)){
     if(!scope.local||scope===type.owner)continue;
@@ -181,7 +181,23 @@ export function constructorTable(ctx:RecordIndex,type:RecordBinding){
     if(plan&&sameBinding(scope.find(plan.u.path),type))candidates.push({scope,plan});
   }
   if(candidates.length!==1)throw SyntaxError("missing or ambiguous enum constructor owner "+type.name);
-  const {scope,plan}=candidates[0];
+  return candidates[0];
+}
+
+export function payloadMethod(ctx:RecordIndex,type:RecordBinding,name:string){
+  const {scope,plan}=constructorOwner(type);
+  const provider=ctx.load(scope),methods=[...members(plan.row,plan.open)].map(d=>method(d)).filter(x=>x?.name===name);
+  const fn=methods[0];
+  if(methods.length!==1||!fn||fn.receiver!=="shared"||fn.params.length||fn.result.join("")!=="bool"||
+    !scope.primitive("bool")||!ctx.scope.accessible(scope,fn.decl.vis)||!provider||
+    !provider.includes("\nexport function impl(self: "+plan.owner+") {")||
+    !provider.includes("\n        "+memberName(name)+"(): boolean {"))
+    throw SyntaxError("unresolved boolean method "+name);
+  return ctx.link(scope);
+}
+
+export function constructorTable(ctx:RecordIndex,type:RecordBinding){
+  const {scope,plan}=constructorOwner(type);
   let spec:string|undefined;
   translate(plan,{...ctx,scope},module=>{spec=module;});
   if(!spec)throw SyntaxError("unsupported constructor table "+type.name);

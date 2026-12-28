@@ -32,15 +32,18 @@ function template(src:string,types:Map<string,string>,enums:ReadonlyMap<string,s
 // A single materialized layout prevents a mixed diagnostic sink from
 // crossing the native compiler's union-of-object-shapes limit. Keep the
 // discriminant and payload type for each individual constructor.
-const layout=`class Notice<K extends string,T> {
+const layout=(extended:boolean)=>`class Notice<K extends string,T> {
     constructor(
         readonly kind: K, readonly diag: string, readonly payload: T,
         readonly help?: string | null, readonly note?: string | null,
-        readonly primary_span?: Span, readonly labels?: readonly { span: Span; label: string }[]
+        readonly primary_span?: Span, readonly labels?: readonly { span: Span; label: string }[]${extended?`,
+        readonly suggestion?: { span: Span; message: string; code: string; applicability: string },
+        readonly span_note?: { span: Span; message: string },
+        readonly warning?: string | null`:""}
     ) {}
 }`;
 
-function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean,enums:ReadonlyMap<string,string>){
+function build(id:string,attrs:Row[],body:Row|undefined,shared:{extended:boolean}|undefined,enums:ReadonlyMap<string,string>){
   const types=new Map<string,string>(),metadata=attrs.map(a=>({a,field:""}));
   if(body)for(const row of parts(body)){
     const {attrs,end}=attributes(row),pos=visibility(row,end).end,name=typeName(row[pos]);
@@ -57,20 +60,34 @@ function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean,enums:Rea
       fields.set(key,"payload."+field);continue;
     }
     const s=stringToken(a[2]??"");
+    if(key==="suggestion"){
+      const code=stringToken(a[6]??""),applicability=stringToken(a[10]??"");
+      need(ty==="Span"&&s!==undefined&&shape(a,'suggestion('+a[2]+',code='+a[6]+',applicability='+a[10]+')')&&
+        code!==undefined&&applicability!==undefined&&!fields.has(key),"invalid suggestion");
+      fields.set(key,"{ span: payload."+field+", message: "+template(s,types,enums)+", code: "+template(code,types,enums)+
+        ", applicability: "+JSON.stringify(applicability)+" }");
+      continue;
+    }
     need(a.length===4&&a[1]==="("&&a[3]===")"&&s!==undefined,"unsupported diagnostic annotation");
     const expr=template(s,types,enums);
     if(key==="label"){
       need(ty==="Span","label requires a span");
       labels.push("{ span: payload."+field+", label: "+expr+" }");continue;
     }
-    need(["diag","help","note"].includes(key)&&!fields.has(key)&&(!field||ty==="bool"&&key!=="diag"),"unsupported diagnostic field modifier");
+    if(key==="note"&&ty==="Span"){
+      need(!fields.has("span_note"),"duplicate note");
+      fields.set("span_note","{ span: payload."+field+", message: "+expr+" }");
+      continue;
+    }
+    need(["diag","help","note","warning"].includes(key)&&!fields.has(key)&&(!field||ty==="bool"&&key!=="diag"),"unsupported diagnostic field modifier");
     fields.set(key,field?"payload."+field+" ? "+expr+" : null":expr);
   }
   need(fields.has("diag"),"missing diagnostic annotation");
   if(labels.length)fields.set("labels","["+labels.join(", ")+"]");
   if(body)fields.set("payload","payload");
-  const params=["kind","diag","payload","help","note","primary_span","labels"];
+  const params=["kind","diag","payload","help","note","primary_span","labels","suggestion","span_note","warning"];
   while(!fields.has(params.at(-1)!)&&params.length>3)params.pop();
+  if(shared&&params.length>7)shared.extended=true;
   const expression=shared?"new Notice("+params.map(id=>fields.get(id)??"undefined").join(", ")+")":
     "{\n"+indent([...fields].map(([k,v])=>k===v?k:k+": "+v).join(",\n"))+"\n} as const";
   if(!body)return expression;
@@ -79,7 +96,7 @@ function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean,enums:Rea
 }
 
 export function choiceDiagnostics(items:Map<string,Declaration>,names:Row,enums:ReadonlyMap<string,string>=new Map()){
-  const shared=names.length>1,lines:Row=shared?[layout]:[],events:Row=[];
+  const shared=names.length>1?{extended:false}:undefined,lines:Row=[],events:Row=[];
   for(const name of names){
     const d=items.get(typeName(name));
     need(d?.attrs[0]&&(shape(d.attrs[0],"derive(Diagnostic)")||shape(d.attrs[0],"derive(Diagnostic,Clone,Copy)")),"invalid diagnostic derive "+name);
@@ -100,5 +117,6 @@ export function choiceDiagnostics(items:Map<string,Declaration>,names:Row,enums:
       events.push(name);
     }
   }
+  if(shared)lines.unshift(layout(shared.extended));
   return lines.join("\n\n")+"\n\nexport type Event =\n    | "+events.join("\n    | ")+";\n";
 }

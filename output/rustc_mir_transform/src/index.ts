@@ -56,12 +56,16 @@ export const PassPolicy = {
 };
 
 export abstract class MirPass<$tcx> {
-    abstract readonly type_name: str<'static'>;
     name(): str<'static'> { return simplify_pass_type_name(std.any.type_name<this>(this)); }
     profiler_name(): str<'static'> { return to_profiler_name(this.name()); }
-    abstract policy(ctx: PassCtx<unknown>): PassPolicy;
+    abstract policy<$sess>(ctx: PassCtx<$sess>): PassPolicy;
     abstract run_pass(tcx: TyCtxt<$tcx>, body: Body<$tcx>): void;
     is_mir_dump_enabled(): bool { return true; }
+}
+
+export abstract class MirLint<TyCtxt, Body> {
+    name(): str<'static'> { return simplify_pass_type_name(std.any.type_name<this>(this)); }
+    abstract run_lint(tcx: TyCtxt, body: Body): void;
 }
 
 export class PassCtx<$sess> {

@@ -420,17 +420,51 @@ export {BTreeMap} from "./ordered-map";
 declare const mutRegion: unique symbol;
 export type mut<T,L = unknown> = { value:T; readonly [mutRegion]?: L };
 export type Vec<T> = T[];
+// Shared Rust slice inputs have a fixed length and pure indexing. Zipping
+// these slices ends at the shorter side and preserves both borrowed values.
+export const sliceIter={
+  zip<A,B>(a:readonly A[],b:readonly B[]){
+    const n=Math.min(a.length,b.length),pairs:[A,B][]=[];
+    for(let i=0;i<n;i++)pairs.push([a[i],b[i]]);
+    return pairs;
+  }
+};
 // Read the backing vector without copying. Option's nullable
 // representation is used only when the element type is non-nullable.
 class SliceIter<T extends {}> {
   private index=0;
   constructor(private readonly items:readonly T[]){}
-  any(test:(value:T)=>boolean){
-    while(this.index<this.items.length){
-      const value=this.items[this.index++];
-      if(value==null)throw TypeError("invalid slice element");
-      if(test(value))return true;
+  // Emitted for Copy payloads represented by primitives or shared handles.
+  copied(){return this;}
+  take_while(keep:(value:T)=>boolean){
+    const source=this;
+    let done=false;
+    return {
+      position(test:(value:T)=>boolean):number|null {
+        if(done)return null;
+        const index=source.positionWhile(keep,test);
+        done=index===null;
+        return index;
+      }
+    };
+  }
+  // Pass both predicates directly into the consuming loop, so native AOT
+  // can specialize it per call site even for two different take_while arms.
+  private positionWhile(keep:(value:T)=>boolean,test:(value:T)=>boolean){
+    for(let i=0;;i++){
+      const value=this.next();
+      if(value===null||!keep(value))return null;
+      if(test(value))return i;
     }
+  }
+  next():T|null {
+    if(this.index>=this.items.length)return null;
+    const value=this.items[this.index++];
+    if(value==null)throw TypeError("invalid slice element");
+    return value;
+  }
+  any(test:(value:T)=>boolean){
+    for(let value=this.next();value!==null;value=this.next())if(test(value))return true;
     return false;
   }
 }
@@ -438,7 +472,8 @@ class SliceIter<T extends {}> {
 class VecSlice<T extends {}> {
   constructor(private readonly items:readonly T[]){}
   len():usize {return this.items.length;}
-  into_iter(){return new SliceIter(this.items);}
+  iter(){return new SliceIter(this.items);}
+  into_iter(){return this.iter();}
   last(){return this.items.length?this.get(this.items.length-1):Option<T>(null);}
   get(index:usize){
     if(!Number.isSafeInteger(index)||index<0)throw RangeError("invalid vector index");

@@ -7,7 +7,6 @@ export type { Deprecation } from "type:rustc_attr_ir::data_structures::Deprecati
 export type { DocAttribute } from "type:rustc_attr_ir::data_structures::DocAttribute";
 export type { EiiDecl } from "type:rustc_attr_ir::data_structures::EiiDecl";
 export type { EiiImpl } from "type:rustc_attr_ir::data_structures::EiiImpl";
-export type { InlineAttr } from "type:rustc_attr_ir::data_structures::InlineAttr";
 export type { InstructionSetAttr } from "enum:rustc_attr_ir::data_structures::InstructionSetAttr";
 export type { InstrumentFnAttr } from "enum:rustc_attr_ir::data_structures::InstrumentFnAttr";
 export type { LinkEntry } from "type:rustc_attr_ir::data_structures::LinkEntry";

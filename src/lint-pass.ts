@@ -1,3 +1,5 @@
+import {iteratorLint} from "./lint-iterator";
+import {folderLint} from "./lint-folder";
 import {callLint} from "./lint-call";
 import {typeLint} from "./lint-tool";
 import {traitItemLint} from "./lint-trait-item";
@@ -108,15 +110,25 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   while(c.rest()[2]==="{")statics.push(initialize(lintDeclaration()));
   const [{key,def,docs}]=statics,declared=new Set(statics.map(s=>s.key));
   requireMatch(declared.size===statics.length&&table.used.has("Level")&&[...native].every(id=>id==="Some"),"simple static");
-  const pass=invoke("(");
-  c.need(";");
-  const p=new MethodSyntax(pass.row);
-  p.need("#","[","derive","(","Copy",",","Clone",")","]","pub","struct");
+  // Either declare_lint_pass! expands to a unit struct and a nested
+  // impl_lint_pass!, or the caller supplies that unit struct directly.
+  const direct=c.peek()==="#";
+  const pass=direct?undefined:invoke("(");
+  const p=pass?new MethodSyntax(pass.row):c;
+  p.need("#","[","derive","(","Copy",",","Clone",")","]","pub");
+  if(direct)p.need("(","crate",")");
+  p.need("struct");
   const name=typeName(p.take());
-  p.need(";",origin,"::");
+  p.need(";");
+  if(pass)p.need(origin,"::");
   const inner=p.take();
+  if(direct){
+    const b=scope.macro([inner]);
+    requireMatch(locals.has(inner)&&b?.owner===owner&&b.name===inner,"direct pass binding");
+  }
   p.need("!");
   const args=p.group("(");
+  c.need(";");
   // The vector is ordered by the pass invocation, independently of the
   // declaration order. Reject unknown globals and compound expressions.
   const keys=parts(args.slice(3,-1)).map(r=>{
@@ -124,8 +136,8 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     return r[0];
   });
   requireMatch(!declared.size,"unused lint declaration");
-  p.need(";");p.done();
-  requireMatch(pass.owner===owner&&scope.macro([origin,inner])?.owner===owner&&
+  if(pass){p.need(";");p.done();}
+  requireMatch((direct||pass?.owner===owner&&scope.macro([origin,inner])?.owner===owner)&&
     ["Clone","Copy","stringify"].every(id=>scope.prelude(id)&&!scope.macro([id]))&&
     shape(args,"@name => ["+keys.join(",")+"]",{name})&&scope.prelude("vec")&&!scope.macro(["vec"]),"nested rule");
   const impl=owner.expand([inner],args);
@@ -135,6 +147,19 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   } impl @name { #[allow(unused)] pub fn lint_vec() -> crate::LintVec { vec![${keys.join(",")}] } }`,{name,key})&&
     has(owner.source().tokens,"pub type LintVec = Vec<&'static Lint>;")&&
     has(owner.source().tokens,"pub trait LintPass { fn name(&self)-> &'static str; fn get_lints(&self)->LintVec; }"),inner);
+  if(direct){
+    const late=scope.find(["LateLintPass"]);
+    requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===4&&table.freezes&&native.has("Some")&&
+      table.used.has("Edition")&&table.used.has("edition_semantics_change"),"edition lint");
+    return iteratorLint(index,compat,()=>table.publish("future",true).spec,{name,keys,statics,notes},d.uses,c.rest(),
+      fn=>traitMethod(late.owner,fn,owner,"Expr",false));
+  }
+  if(c.rest().find(t=>!t.startsWith("//"))==="struct"){
+    const late=scope.find(["LateLintPass"]);
+    requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===2&&!native.size&&!table.freezes,"late pass helper");
+    const methods=callbacks(late.owner,owner,false);
+    return folderLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,keys,statics,notes},d.uses,c.rest(),sig=>has(methods,sig));
+  }
   const symbols=c.peek()==="const"?symbolTable(c):undefined;
   const functions=helpers(c);
   c.need("impl");

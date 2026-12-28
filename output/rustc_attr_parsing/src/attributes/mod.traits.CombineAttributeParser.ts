@@ -10,14 +10,14 @@ import { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
 
 export type AcceptFn<T, C, A> = (self: T, cx: C, args: A) => void;
 
-export type AcceptMapping<T, C, A = ArgParser> = readonly (readonly [readonly Symbol[], AttributeTemplate, AttributeStability, AcceptFn<T, C, A>])[];
+export type AcceptMapping<T, C, A> = readonly (readonly [readonly Symbol[], AttributeTemplate, AttributeStability, AcceptFn<T, C, A>])[];
 
-export abstract class AttributeParser<C extends AcceptContext, A = ArgParser> {
+export abstract class AttributeParser<C extends AcceptContext, A, F = unknown> {
     abstract readonly ATTRIBUTES: AcceptMapping<this, C, A>;
     abstract readonly ALLOWED_TARGETS: AllowedTargets;
     readonly SAFETY: AttributeSafety = "Normal";
     abstract finalize(cx: FinalizeContext): Option<AttributeKind>;
-    deferred_finalize_check(): Option<[FinalizeCheckFn, Span]> { return null; }
+    deferred_finalize_check(): Option<{ v0: FinalizeCheckFn<F>, v1: Span }> { return null; }
 }
 
 export abstract class SingleAttributeParser {

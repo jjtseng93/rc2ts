@@ -15,7 +15,8 @@ import { LangItem } from "type:rustc_attr_ir::lang_items::LangItem::@input";
 import { LintCheck } from "rustc_attr_ir/lint";
 import { DefaultBodyStability, PartialConstStability, Stability } from "types/rustc_attr_ir/stability";
 import { variant as tag, taggedPair as pair, Option, bool, Box, u16, u8, usize, Variant } from "@rc2ts/compat";
-import { CoverageAttrKind, MirDialect, MirPhase, DebugVisualizer, Deprecation, DocAttribute, EiiDecl, EiiImpl, InlineAttr, InstructionSetAttr, InstrumentFnAttr, LinkEntry, Linkage, MacroUseArgs, OptimizeAttr, ReprAttr, RustcAbiAttrKind, RustcAssertVarianceKind, RustcAutodiff, CguFields, RustcCleanAttribute, RustcDumpLayoutKind, RustcMirKind, RustcShowSpansKind, RtsanSetting, UnrollAttr, UnstableRemovedFeature, UsedBy, WindowsSubsystemKind } from "types/rustc_attr_ir/data_structures";
+import { CoverageAttrKind, MirDialect, MirPhase, DebugVisualizer, Deprecation, DocAttribute, EiiDecl, EiiImpl, InstructionSetAttr, InstrumentFnAttr, LinkEntry, Linkage, MacroUseArgs, OptimizeAttr, ReprAttr, RustcAbiAttrKind, RustcAssertVarianceKind, RustcAutodiff, CguFields, RustcCleanAttribute, RustcDumpLayoutKind, RustcMirKind, RustcShowSpansKind, RtsanSetting, UnrollAttr, UnstableRemovedFeature, UsedBy, WindowsSubsystemKind } from "types/rustc_attr_ir/data_structures";
+import { InlineAttr } from "rustc_attr_ir::AttributeKind";
 
 class AttributeKindVariants {
     AllowInternalUnsafe = tag(0)<Span>;

@@ -3,7 +3,7 @@ import { AttributeStability } from "rustc_feature::AttributeStability";
 import * as p from "./confusables.imports";
 import { EmptyConfusables } from "./confusables.diagnostics";
 
-export class ConfusablesParser extends p.AttributeParser<p.AcceptContext> {
+export class ConfusablesParser extends p.AttributeParser<p.AcceptContext, p.ArgParser> {
     confusables = new p.ThinVec<p.Symbol>();
     first_span: p.Option<p.Span> = null;
 

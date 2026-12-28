@@ -1778,3 +1778,8 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 
 - `tests/query-visitor.test.ts` 在兩種架構檢查完整約束，另用 `query-visitor-aot` 與 `query-visitor-trace-aot` 執行非空的求解流程。搭配 `trait-group`、`records-attributes` 和 `inherent` 測試屬性與匯入。
 - 本批 PRoot 與原生環境各跑 42 項測試、1,331 個斷言，原生 211 個入口皆 0 causes。另跑 `modules.test.ts` 592 項、20,590 個斷言，確認具名匯入回歸。11 個範例的 JIT、原生 AOT 兩種輸出逐位元組一致。
+
+### 借用檢查和屬性驗證
+
+- `tests/mir-borrow.test.ts` 覆蓋共享與可變借用、假借用、寫入、內建 derive、缺少 trait impl、跨 crate 未對齊查詢和診斷位置。搭配 `lint-folder`、`lint-iterator`、`trait-deferred` 與 `records-attributes` 檢查條件、遍歷和屬性變體次序。
+- 兩環境各通過 54 項測試、1,324 個斷言，另跑 5 項屬性次序測試、539 個斷言。原生 215 個 AOT 入口都是 0 causes。PRoot 重建單一執行檔後核對 11 個範例的兩種輸出和 UTF-8 執行結果。

@@ -77,6 +77,13 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
           if(t.owner!==owner&&list.every((s,i)=>s.length===3&&s[1]==="="&&s[2]===String(i)))return true;
           if(t.owner===owner&&list.some(s=>s.length===1)&&list.every(s=>{
             if(s.length===1)return true;
+            if(s[1]!=="{"||s.at(-1)!=="}")return false;
+            const data=parts(s.slice(2,-1));
+            return data.length>0&&data.length<=2&&data.every(f=>f[1]===":"&&
+              (f[2]===payload.name||f[2]==="Option"&&owner.find([f[4]])?.symbolType)&&accepts(f.slice(2)));
+          }))return true;
+          if(t.owner===owner&&list.some(s=>s.length===1)&&list.every(s=>{
+            if(s.length===1)return true;
             if(s.length!==7||s[1]!=="("||s[3]!=="<"||s[5]!==">"||s[6]!==")"||!thinVector(owner.find([s[2]])))return false;
             const field=owner.find([s[4]]);
             return field?.kind==="struct"&&field.owner!==owner&&field.owner.local&&accepts([s[4]]);
@@ -116,7 +123,7 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
   }
   if(!members.size)throw SyntaxError("no projected variants "+name);
   const source=payload?[...row.slice(0,cursor+1),...selected.flatMap(x=>[...x,","]),"}"].join(" "):row.join(" ");
-  const layout=units===members.size?"unit":payload||units&&tuples&&!slices?"tagged":"object";
+  const layout=units===members.size?"unit":payload||units&&tuples&&!slices||!tuples&&units&&[...members.values()].some(v=>v.fields&&v.args.some(t=>t.name==="Option")&&v.args.some(t=>t.name==="Span"))?"tagged":"object";
   return {binding,members,source,layout};
 }
 

@@ -74,7 +74,7 @@ function closure(v:Values,state:State,row:Row,impl=false){
 ${indent(finish)}
 }`);
 }
-export function table(v:Values,m:Mapping,state:Pick<State,"named"|"unstable">&{word?:string},row:Row,render:(row:Row)=>string){
+export function table(v:Values,m:Mapping,state:Pick<State,"named"|"unstable">&{word?:string;flat?:boolean},row:Row,render:(row:Row)=>string){
   need(row[0]==="&","static mapping slice");
   const entries=parts(inside(row.slice(1),"[")).map(raw=>{
     const t=inside(raw,"("),args:Row=[];
@@ -100,9 +100,14 @@ export function table(v:Values,m:Mapping,state:Pick<State,"named"|"unstable">&{w
       pos=end+1;
     }
     args.push(render(t.slice(pos,t.at(-1)===","?-1:undefined)));
+    if(state.flat)return indent(args.join(",\n")+",");
     return "[\n"+indent(args.join(",\n")+",")+"\n]";
   });
   need(entries.length,"missing mapping");
+  if(state.flat){
+    need(entries.length===2,"expected a pair of mappings");
+    return "mapping<this>(\n"+entries.join("\n")+"\n)";
+  }
   return "["+entries.join(", ")+"]";
 }
 function finish(v:Values,m:Mapping,state:State,row:Row){

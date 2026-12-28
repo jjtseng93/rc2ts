@@ -267,8 +267,10 @@ export type Into<T> = T;
 export {type fmt,write,AppendVec} from "./compat";
 export {span as instrument} from "./host-spans";
 export {slice_index as index} from "./collection-pair-set";
-export function span_bug(span:{lo:number},message:string):never{
-  throw TypeError(message+" at byte "+span.lo);
+// A Rust Span is passed by value. Snapshot its UTF-8 byte range before the diagnostic escapes.
+export function span_bug(span:{lo:number; hi?:number},message:string):never{
+  const {lo,hi}=span;
+  throw TypeError(`${message} at byte ${lo}`,{cause:{lo,hi}});
 }
 export {match_pairs,_,Values,vec} from "./host-solutions";
 export {write2,interval} from "./host-term-inputs";

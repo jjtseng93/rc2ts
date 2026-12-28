@@ -400,12 +400,13 @@ export class Values{
       lines.push("import "+(value?"":"type ")+"{ "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     return lines;
   }
-  helpers(adapters=true){
+  helpers(adapters=true,getters=false){
     const lines:string[]=[];
     for(const [id,value] of this.diagnostics)lines.push("const "+id+" = "+value+";");
     if(adapters)for(const [id,value] of this.functions)lines.push("const "+id+" = "+value+";");
     if(adapters)for(const [id,methods] of this.constructors)
-      lines.push("const "+id+" = { "+[...methods].map(([key,fn])=>key+": "+fn).join(", ")+" };");
+      lines.push("const "+id+" = { "+[...methods].map(([key,fn])=>
+        getters&&fn.endsWith(" as const")?"get "+key+"() { return "+fn+"; }":key+": "+fn).join(", ")+" };");
     return lines;
   }
 }

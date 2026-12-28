@@ -524,6 +524,11 @@ enum MutatingUseContext { Store, SetDiscriminant, AsmOutput, Call, Yield, Drop, 
 
 enum NonMutatingUseContext { Inspect, Copy, Move, SharedBorrow, FakeBorrow, RawBorrow, PlaceMention, Projection }
 
+export function is_borrow({tag, data}: PlaceContext): bool {
+    return tag === "NonMutatingUse" && data === NonMutatingUseContext.SharedBorrow ||
+        tag === "MutatingUse" && data === MutatingUseContext.Borrow;
+}
+
 function is_mutating_use(self: PlaceContext): bool { return self.tag === "MutatingUse"; }
 function is_use(self: PlaceContext): bool { return self.tag !== "NonUse"; }
 

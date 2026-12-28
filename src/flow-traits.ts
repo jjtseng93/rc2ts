@@ -78,7 +78,25 @@ function names(scope:RecordScope,methods:Method[],imports:ProjectionImports){
   const text="str<'static'>";
   const code=new Map([[first.name,`${first.name}(): ${text} { return ${a.f}(std.any.type_name<this>(this)); }`],
     [next.name,`${next.name}(): ${text} { return ${b.f}(this.${first.name}()); }`]]);
-  return {code,first:first.name,parts:[table.storage,table,scan]};
+  return {code,first:first.name,short:a.f,parts:[table.storage,table,scan]};
+}
+
+// Read-only lints share the upstream name helper with mutable passes.
+// A distinct context and body parameter permit more precise borrowed views.
+function lintContract(pass:RecordBinding,short:string){
+  const s=pass.owner,b=s.find(["MirLint"]);
+  if(!b||b.owner!==s||pass.name!=="MirPass"||b.kind!=="trait")return;
+  const d=decl(b),m=shape(d.row.slice(d.start),`
+    trait @trait<'@l>{
+      fn @name(&self)->&'static str{const{@short(std::any::type_name::<Self>())}}
+      fn @run(&self,@cx:TyCtxt<'@l>,@body:&Body<'@l>);
+    }
+  `,{trait:b.name,short});
+  if(!m)return;
+  return {source:d.row.join(" "),ts:`export abstract class ${b.name}<TyCtxt, Body> {
+    ${m.name}(): str<'static'> { return ${m.short}(std.any.type_name<this>(this)); }
+    abstract ${m.run}(${m.cx}: TyCtxt, ${m.body}: Body): void;
+}`};
 }
 
 function contract(ctx:RecordIndex,impl:UnitImpl,imports:ProjectionImports){
@@ -105,8 +123,9 @@ function contract(ctx:RecordIndex,impl:UnitImpl,imports:ProjectionImports){
       impl.receiver.name!==factory.receiver.name)throw SyntaxError("visitor parameters disagree with the provider");
   const life=region(params[0]),body=imports.path([impl.data.name],impl.data.binding!,{spec:moduleSpec(impl.data.binding!.owner)});
   const checkName=typeName(check.params[0].name);
+  const lint=lintContract(trait,titles.short);
   const entries=titles.code;
-  entries.set(check.name,`abstract ${check.name}(${checkName}: ${context.name}<unknown>): ${info.name};`);
+  entries.set(check.name,`abstract ${check.name}<$sess>(${checkName}: ${context.name}<$sess>): ${info.name};`);
   entries.set(run.name,`abstract ${run.name}(${typeName(tcx.name)}: ${impl.receiver.name}<${life}>, ${typeName(data.name)}: ${body}<${life}>): void;`);
   for(const fn of methods){
     if(entries.has(fn.name))continue;
@@ -115,10 +134,10 @@ function contract(ctx:RecordIndex,impl:UnitImpl,imports:ProjectionImports){
     entries.set(fn.name,fn.name+"(): bool { return "+boolean(fn.body![0])+"; }");
   }
   const head=`export abstract class ${typeName(trait.name)}<${life}> {`;
-  const lines=["abstract readonly type_name: str<'static'>;",...methods.map(m=>entries.get(m.name)!)];
+  const lines=[...methods.map(m=>entries.get(m.name)!)];
   const projection={source:d.row.join(" "),ts:head+"\n"+lines.map(indent).join("\n")+"\n}"};
   const select=selector(trait,info,factory.context,check.name,titles.first,imports);
-  return {info,factory,select,parts:[...titles.parts,info,projection,factory,select]};
+  return {info,factory,select,parts:[...titles.parts,info,projection,...lint?[lint]:[],factory,select]};
 }
 
 // A policy comparison and a match on a session field must resolve to the

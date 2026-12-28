@@ -6,6 +6,9 @@ import {decl,formals,region} from "./receiver-types";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
 import {need} from "./traversal-model";
+import {implementations} from "./receiver-inputs";
+import {members} from "./receiver-types";
+import {shape} from "./record-repetitions";
 import {visitorPredicates} from "./visitor-contexts";
 import {visitorRecords} from "./visitor-records";
 import type {WalkBody} from "./walk-body";
@@ -131,8 +134,49 @@ function contexts(c:WalkBody){
       code.push((name===w.a.tyContext?"export ":"")+"const "+name+" = { "+factory.join(", ")+" };");
     }
   }
+  // Borrow, storage and address predicates match both the category and
+  // its payload. Use the ordinals of the checked walk, never JS truthiness.
+  const predicate=unitPredicates(c);
+  source.push(...predicate.source);
+  code.push(...predicate.code);
   const ops=visitorPredicates(c.scope,w.a,w.base.used);
   return {source:[...source,ops.source].join("\n"),ts:[...code,ops.ts].join("\n\n")};
+}
+export function unitPredicates(c:WalkBody){
+  const context=c.w.a.context,b=c.names.get(context)!.b;
+  const outer=enumChoices(b),source:Row=[],code:Row=[],methods=new Set<string>();
+  for(const impl of implementations(b)){
+    if(impl.trait.length)continue;
+    const selected:Row=[];
+    for(const item of members(impl.row,impl.open)){
+      const row=item.row.slice(item.start);
+      if(item.vis!=="pub"||row[0]!=="fn"||row[1]!=="is_borrow"||c.w.base.used.predicates.has(row[1]))continue;
+      const i=row.indexOf("!");
+      if(!shape(row.slice(0,i+4),"fn @name(self)->bool{matches!(self,")||row.slice(-2).join("")!==")}")continue;
+      const checks:Row=[];
+      const cases=row.slice(i+4,-2);
+      for(let j=0;j<cases.length;j+=9){
+        const v=shape(cases.slice(j,j+8),"@context::@tag(@unit::@value)",{context});
+        if(!v)break;
+        const entry=outer.get(v.tag);
+        if(entry?.tuple?.length!==1||entry.tuple[0].join("")!==v.unit)break;
+        const inner=c.names.get(v.unit);
+        if(!inner||c.roles.get(v.unit)!=="context")break;
+        const tag=enumChoices(inner.b).get(v.value);
+        if(!tag||tag.fields||tag.tuple)break;
+        checks.push("tag === "+JSON.stringify(v.tag)+" && data === "+v.unit+"."+v.value);
+        if(j+8===cases.length){
+          need(!methods.has(row[1])&&!!b.owner.prelude("matches"),"ambiguous walk predicate");
+          methods.add(row[1]);
+          code.push("export function "+row[1]+"({tag, data}: "+context+"): bool {\n    return "+checks.join(" ||\n        ")+";\n}");
+          selected.push(item.row.join(" "));
+        }
+        if(cases[j+8]!=="|")break;
+      }
+    }
+    if(selected.length)source.push(impl.row.slice(0,impl.open+1).join(" ")+"\n"+selected.join("\n")+"\n}");
+  }
+  return {source,code,methods};
 }
 export function render(c:WalkBody){
   const {w}=c,all=new Map([...w.base.code,...c.methods]);

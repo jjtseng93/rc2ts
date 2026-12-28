@@ -1,3 +1,4 @@
+import {borrowLint} from "./borrow-lint";
 import {syntaxDerives} from "./syn-derive";
 import {mutableVisitorPass} from "./mut-walk";
 import {cleanupPass} from "./cleanup-pass";
@@ -366,6 +367,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(filtered)return filtered;
     const loweredCall=callFold(tokens,resolveUse.recordIndex);
     if(loweredCall)return loweredCall;
+    const packed=borrowLint(tokens,resolveUse.recordIndex);
+    if(packed)return packed;
     const mutWalk=mutableVisitorPass(tokens,resolveUse.recordIndex);
     if(mutWalk)return mutWalk;
     const cleaned=cleanupPass(tokens,resolveUse.recordIndex);

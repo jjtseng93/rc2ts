@@ -65,7 +65,10 @@ export const std={
       try{return TextDecoder.prototype.decode.call(text,source);}catch{return null;}
     }
   },
-  any:{type_name<Self extends {readonly type_name:string}>(value:Self){return value.type_name;}}
+  any:{type_name<Self extends object>(value:Self){
+    if("type_name" in value&&typeof value.type_name==="string")return value.type_name;
+    throw TypeError("missing Rust type name");
+  }}
 };
 export function matchOk<R>(s:string|null,arms:{Ok:(s:string)=>R;Err:(n:null)=>R}){
   return s===null?arms.Err(s):arms.Ok(s);

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 775／2,277 檔通過，其中 774 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 779／2,277 檔通過，其中 778 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 775 份（34.04%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 725 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 40 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 24 份、`rustc_codegen_cranelift` 20 份、`rustc_data_structures` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_span` 6 份、`rustc_hir_analysis` 6 份、`rustc_type_ir` 6 份、`rustc_ast` 5 份、`rustc_passes` 5 份、`rustc_codegen_ssa` 5 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_attr_ir` 4 份、`rustc_driver_impl` 3 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_abi` 3 份、`rustc_errors` 3 份、`rustc_mir_build` 2 份、`rustc_parse` 2 份、`rustc_hir` 2 份、`rustc_parse_format` 2 份、`rustc_lexer` 2 份、`rustc_lint_defs` 1 份、`rustc_resolve` 1 份、`rustc_const_eval` 1 份、`rustc_interface` 1 份、`rustc` 1 份、`rustc_driver` 1 份、`rustc_expand` 1 份、`rustc_incremental` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_lowering` 1 份、`rustc_thread_pool` 1 份、`rustc_index` 1 份、`rustc_windows_rc` 1 份、`rustc_codegen_llvm` 1 份、`rustc_ast_passes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_metadata` 1 份、`rustc_error_codes` 1 份、`rustc_infer` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 779 份（34.21%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 729 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 41 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 26 份、`rustc_codegen_cranelift` 20 份、`rustc_data_structures` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 12 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_hir_analysis` 6 份、`rustc_span` 6 份、`rustc_passes` 5 份、`rustc_ast` 5 份、`rustc_codegen_ssa` 5 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_attr_ir` 4 份、`rustc_driver_impl` 3 份、`rustc_errors` 3 份、`rustc_serialize` 3 份、`rustc_abi` 3 份、`rustc_structures` 3 份、`rustc_mir_build` 2 份、`rustc_parse` 2 份、`rustc_parse_format` 2 份、`rustc_lexer` 2 份、`rustc_hir` 2 份、`rustc_ast_passes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_resolve` 1 份、`rustc_next_trait_solver` 1 份、`rustc_thread_pool` 1 份、`rustc_lint_defs` 1 份、`rustc_windows_rc` 1 份、`rustc_expand` 1 份、`rustc_codegen_llvm` 1 份、`rustc_index` 1 份、`rustc_driver` 1 份、`rustc` 1 份、`rustc_metadata` 1 份、`rustc_const_eval` 1 份、`rustc_infer` 1 份、`rustc_ast_lowering` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_error_codes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4745,6 +4745,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 非同步 trait lint、屬性鍵值與變異性求解 | 3 | 770 |
 | 不穩定功能屬性、借用路徑和內部可變性 | 3 | 773 |
 | 變異性限制、巨集屬性與具名匯入優先順序 | 2 | 775 |
+| MIR 借用檢查、強制內聯屬性、GPU ABI 和迭代器 lint | 4 | 779 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6978,3 +6979,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 選用 tracing 監聽器改在首次註冊時建立集合，避免空集合的未知回呼。帶監聽器和不帶監聽器的完整呼叫各自驗證 AOT。
 - `attributes/macro_attrs.rs` 69.51%。依原始分組、守衛和解析器狀態累積屬性，保留重複輸入診斷與混合 enum 的實際索引。補齊對 `MacroUseArgs`、`CollapseMacroDebuginfo` 的投影測試。
 - 修正單純讀欄位、轉送參數時引入多餘本地型別的問題。原 Rust 有具名匯入時沿用解析得到的來源，找不到真正的子模組仍拒絕。
+
+### 借用位置、屬性和迭代器
+
+- `check_packed_ref.rs` 60.015%。共用 `MirLint`、`MirPass` 原始預設方法，讓訪客透過既有 `is_borrow`、`place_unalignment` 判斷實際位置。配對索引與基本區塊改以具名欄位解構，避免異質陣列造成 46 個 AOT 原因。錯誤路徑按值保留 UTF-8 位元組範圍與訊息。單獨的 `MirLint` 預設方法 57.84%，和相同來源、共用名稱計算的 `MirPass` 一起產生已核對的介面。尚未納入額外的 `Lint<T>` 包裝器，這些片段不計整檔。
+- `gpukernel_abi.rs` 60.635%。區域型別摺疊器保留方法，驗證 `Ty.fold_with`、`super_fold_with`、借用切片的 `zip`、屬性模式和函式種類。
+- `shadowed_into_iter.rs` 61.298%。保留 `.iter().copied().take_while(...).position(...)`，在第一個未通過的元素停止，位置 0 和 None 仍可區分。Bun 原生執行時由同一迭代來源依序呼叫兩個條件，避免疊加閉包產生未知呼叫。
+- `attributes/inline.rs` 61.425%。依上游累積器保留重複屬性的跨度、目標限制與延後驗證，復用實際的跨 crate 編碼方法與 `InlineAttr` 的混合變體。新增 `AttributeKind::Inline` 也納入來源次序比對。

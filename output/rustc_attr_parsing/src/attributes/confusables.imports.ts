@@ -21,4 +21,4 @@ export const Allow = (v: Target) => ({ Allow: v });
 export const AllowedTargets = { AllowList: <T>(AllowList: T[]) => ({ AllowList }) };
 export const MethodKind = { Inherent: "Inherent" as const };
 export const template = (args: { list: AttributeTemplate["list"] }): AttributeTemplate => ({ word: false, list: args.list, one_of: [], name_value_str: null, docs: null });
-export type AcceptMapping<T> = import("./mod.traits.CombineAttributeParser").AcceptMapping<T, AcceptContext>;
+export type AcceptMapping<T> = import("./mod.traits.CombineAttributeParser").AcceptMapping<T, AcceptContext, ArgParser>;

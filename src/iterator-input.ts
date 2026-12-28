@@ -30,6 +30,7 @@ export function iteratorInput(ctx:RecordIndex){
   operation(ty,kind.owner,life,"fn kind(self)->TyKind<'tcx>");
   operation(ty,kind.owner,life,"fn ty_adt_def(self)->Option<AdtDef<'tcx>>");
   operation(adt,adt.owner,life,"fn repr(self)->ReprOptions");
+  operation(adt,adt.owner,life,"fn descr(self)->&'static str");
   const repr=find(adt.owner,"ReprOptions");
   same(repr.owner,"Align",align);
   field(repr,"pub pack:Option<Align>");
@@ -59,7 +60,7 @@ import type {DoubleEnded} from "@rc2ts/host";
 declare const $rust: unique symbol;
 type Opaque<N extends string,L> = {readonly [$rust]:readonly [N,L]};
 export interface Align {bytes():bigint}
-export interface AdtDef<L> {repr():{pack:Align|null}}
+export interface AdtDef<L> {repr():{pack:Align|null};descr():string}
 export interface Ty<L> {ty_adt_def():AdtDef<L>|null; kind():{tag:${tags(kinds)}}}
 export interface HasLocalDecls<L> {local_decls():Opaque<"LocalDecls",L>}
 export interface PlaceRef<L> {ty(decls:HasLocalDecls<L>,tcx:TyCtxt<L>):{ty:Ty<L>}}

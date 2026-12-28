@@ -84,7 +84,7 @@ function projection(g:Plan):TypedProjection{
         const {name,context,span}=g.callback;
         if(items.length!==1||!g.imports.has(context)||!g.imports.has(span))throw SyntaxError("invalid callback imports");
         const ref=(key:string)=>"import("+JSON.stringify(g.imports.get(key))+")."+key;
-        exports.push("export type "+name+" = (cx: "+ref(context)+", span: "+ref(span)+") => void;");
+        exports.push("export type "+name+"<F = unknown> = (cx: "+ref(context)+" & F, span: "+ref(span)+") => void;");
       }else exports.push("export type { "+items.join(", ")+" } from "+JSON.stringify(spec)+";");
     }
     if(at<0||order.includes("Option"))throw SyntaxError("invalid optional input group");

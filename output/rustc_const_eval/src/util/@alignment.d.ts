@@ -3,7 +3,7 @@ import type {DoubleEnded} from "@rc2ts/host";
 declare const $rust: unique symbol;
 type Opaque<N extends string,L> = {readonly [$rust]:readonly [N,L]};
 export interface Align {bytes():bigint}
-export interface AdtDef<L> {repr():{pack:Align|null}}
+export interface AdtDef<L> {repr():{pack:Align|null};descr():string}
 export interface Ty<L> {ty_adt_def():AdtDef<L>|null; kind():{tag:"Bool"|"Char"|"Int"|"Uint"|"Float"|"Adt"|"Foreign"|"Str"|"Array"|"Pat"|"Slice"|"RawPtr"|"Ref"|"FnDef"|"FnPtr"|"UnsafeBinder"|"Dynamic"|"Closure"|"CoroutineClosure"|"Coroutine"|"CoroutineWitness"|"Never"|"Tuple"|"View"|"Alias"|"Param"|"Bound"|"Placeholder"|"Infer"|"Error"}}
 export interface HasLocalDecls<L> {local_decls():Opaque<"LocalDecls",L>}
 export interface PlaceRef<L> {ty(decls:HasLocalDecls<L>,tcx:TyCtxt<L>):{ty:Ty<L>}}

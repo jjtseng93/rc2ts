@@ -10,6 +10,15 @@ import { ThinVec } from "@rc2ts/collections";
 import { DefaultBodyStability, PartialConstStability, Stability } from "types/rustc_attr_ir/stability";
 import { variant as tag, fields, taggedPair, type Variant } from "@rc2ts/compat";
 
+export const InlineAttr = {
+    None: 0,
+    Hint: 1,
+    Always: 2,
+    Never: 3,
+    Force: fields(4)<{ attr_span: Span, reason: Symbol | null }>,
+} as const;
+export type InlineAttr = Variant<typeof InlineAttr>;
+
 export const UnrollAttr = {
     Hint: 0,
     Full: 1,
@@ -144,6 +153,7 @@ export const AttributeKind = {
     FfiPure: tag(28)<Span>,
     Fundamental: 29,
     Ignore: fields(30)<{ span: Span, reason: Symbol | null }>,
+    Inline: taggedPair(31)<InlineAttr, Span>,
     InstructionSet: tag(32)<InstructionSetAttr>,
     InstrumentFn: tag(33)<InstrumentFnAttr>,
     LinkName: fields(36)<{ name: Symbol, span: Span }>,

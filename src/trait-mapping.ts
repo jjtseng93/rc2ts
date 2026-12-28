@@ -3,6 +3,7 @@
 // only to operations actually observed at the callback's call sites.
 import {directiveFlag} from "./directive-flag";
 import {directiveMapping} from "./directive-mapping";
+import {deferredMapping} from "./trait-deferred";
 import {ensure} from "./body-inputs";
 import {sameBinding,inputType,parameters} from "./input-shapes";
 import {parts,type Row} from "./item-syntax";
@@ -100,7 +101,7 @@ function render(v:Values,m:Mapping,plan:Implementation,star:Row){
   }
   lines.push("",traitMethod(v,plan,m.finish.name,{fields,mutable:false}));
   ensure(!v.host.size&&!v.collection&&!v.diagnostics.size,"additional mapping inputs");
-  return (d.vis?"export ":"")+"class "+plan.name+" extends "+base+"<"+ctx+"> {\n"+lines.map(line=>line?indent(line):"").join("\n")+"\n}";
+  return (d.vis?"export ":"")+"class "+plan.name+" extends "+base+"<"+ctx+", "+args+"> {\n"+lines.map(line=>line?indent(line):"").join("\n")+"\n}";
 }
 
 export function mappingModule(input:Row,get:()=>RecordIndex){
@@ -117,7 +118,8 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
     i=end;
   }
   const start=visibility(tokens,attributes(tokens,i).end).end;
-  if(tokens[start]!=="struct"||tokens[start+2]!=="{")return;
+  const deferred=tokens[start+2]==="("&&tokens.includes("deferred_finalize_check");
+  if(tokens[start]!=="struct"||tokens[start+2]!=="{"&&!deferred)return;
   const end=itemEnd(tokens,start),globs=dirs.uses.filter(u=>u.glob);
   const flag=!globs.length&&tokens.includes("gate_diagnostic_attr");
   const directives=globs.length===2&&tokens.includes("parse_directive_items");
@@ -131,9 +133,10 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   if(scope.source().items.get(tokens[start+1])?.row.join(" ")!==raw.join(" "))return;
   const trait=scope.find([tokens[base+1]]);
   if(trait?.kind!=="trait"||!trait.owner.local||!trait.owner.source().items.get(trait.name)?.row.includes("Default"))return;
-  const plan=constantImplementation(scope,declaration(tokens.slice(base,stop)),true);
+  const plan=constantImplementation(scope,declaration(tokens.slice(base,stop)),true,deferred);
   if(!plan||plan.trait.binding.owner===scope||plan.values.size!==2)return;
   const graph=new TraitProjections(ctx),m=mappingFamily(graph,plan.trait);
+  if(deferred&&stop===tokens.length)return deferredMapping(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")),raw);
   if(flag)return directiveFlag(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")),tokens.slice(stop));
   if(directives)return directiveMapping(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")),tokens.slice(end,base),tokens.slice(stop));
   const path=globs[0].path,alias=path.at(-1)?.[0];
@@ -152,7 +155,7 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   const body=render(qualified,m,plan,path);
   const mapping=ctx.relative(plan.trait.binding.owner,graph.groups.get(plan.trait.binding.owner)!.key);
   qualified.glob.factories.set(m.mapping.name,"export type "+m.mapping.name+"<T> = import("+JSON.stringify(mapping)+")."+
-    m.mapping.name+"<T, "+m.context.name+">;");
+    m.mapping.name+"<T, "+m.context.name+", "+m.args.name+">;");
   graph.publish();
   if(qualified.diagnosticFunctions.length)ctx.provide(ctx.scope,"diagnostics",qualified.diagnosticFunctions.join("\n"));
   g.publish();

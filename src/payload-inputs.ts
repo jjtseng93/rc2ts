@@ -10,6 +10,7 @@ import {collections,storageKind} from "./collection-types";
 import {id} from "./receiver-inputs";
 import {groupEnd} from "./rust";
 import {checkSimilarity} from "./similarity";
+import {TraitProjections} from "./trait-projections";
 import {setHeader} from "./payload-set-calls";
 
 export type PayloadCase=Variant&{tag:number};
@@ -42,9 +43,26 @@ function completeField(b:RecordBinding,source:string){
 }
 
 export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<string,PayloadCase>,
-                                  observed:Set<string>,receivers:Map<number,number>){
+                                  observed:Set<string>,receivers:Map<number,number>,local?:string){
   const scope=root.owner,imports=new ProjectionImports(ctx,scope),name=typeName(root.name);
   const cls=name+"Variants";
+  // Some tuple variants carry a locally declared option-like enum and
+  // its source span. Reuse the same verified constructors as the parser
+  // rather than making parsed values opaque at the method boundary.
+  const linked=new Map<string,string>();
+  for(const c of cases.values()){
+    if(!local||c.tuple?.length!==2||c.tuple.some(r=>r.length!==1)||c.tuple[1][0]!=="Span")continue;
+    const b=scope.find(c.tuple[0]),input=scope.find(c.tuple[1]),owner=ctx.scope.find([local]);
+    if(!b||b.owner!==scope||b.kind!=="enum"||!owner||!input||input.kind!=="struct")continue;
+    const d=decl(b);
+    if(!d.row.includes("Option")||!d.row.includes(input.name)||!d.row.includes("Symbol"))continue;
+    const graph=new TraitProjections(ctx);
+    graph.importedEnum(owner,root,input);
+    const dep=graph.lookup(b);
+    if(dep.model?.layout!=="tagged")throw SyntaxError("non-tagged parser input "+b.name);
+    graph.publish();
+    linked.set(b.name,dep.spec);
+  }
   function render(row:Row):string{
     const first=row[0];
     if(first==="("&&groupEnd(row,0)===row.length){
@@ -73,7 +91,7 @@ export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<s
       const header=setHeader(b);
       if(!header||!ctx.recordExport?.(b.owner,b.name,header))throw SyntaxError("unverified field export "+first);
     }
-    const spec=projected??(source?ctx.link(b.owner):undefined);
+    const spec=projected??linked.get(first)??(source?ctx.link(b.owner):undefined);
     return imports.field(path,b,spec?{spec,name:b.name}:undefined);
   }
   // A class instance gives native Bun a stable layout even for large sets

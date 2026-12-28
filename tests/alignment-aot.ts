@@ -26,7 +26,7 @@ export function runLayout(log:string[],items:(Align|null|"Deref"|"NoAdt")[],alig
         if(!i)return null;
         const n=--i,v=items[n];
         log.push("pull"+n);
-        const adt:AdtDef<1>={repr(){return {pack:typeof v==="string"?null:v};}};
+        const adt:AdtDef<1>={descr(){return "struct";},repr(){return {pack:typeof v==="string"?null:v};}};
         ids.set(adt,{n,pack:typeof v==="string"?null:v});
         return [{ty(d,c){verify(d===decls&&c===tcx);log.push("base"+n);return {ty:makeType(v==="NoAdt"?null:adt)};}},{tag:v==="Deref"?"Deref":"Field"}];
       }});
