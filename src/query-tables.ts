@@ -7,6 +7,7 @@ import {listedPatterns} from "./lint-find";
 import {signature} from "./lint-handler";
 import {MethodSyntax} from "./method-syntax";
 import {collect,queryInputs,visibleChain} from "./query-chain";
+import {chainRecords,observeInstance,setRecord} from "./query-instances";
 import {reportDuplicate} from "./query-duplicates";
 import {decl} from "./receiver-types";
 import {recordFields,typeName} from "./record-fields";
@@ -17,8 +18,22 @@ import type {Use} from "./use";
 
 function dependencies(ctx:RecordIndex,uses:Use[]){
   const {scope:s}=ctx,{names,take,queries,ty,def,id}=queryInputs(s,uses);
-  const owner=take("OwnerId",id.owner.id,"struct");
-  take("CRATE_OWNER_ID",id.owner.id,"const");
+  const owner=id.owner;
+  const generic=names.get("GenericArgs"),inst=names.get("Instance");
+  const refs=generic&&inst?{generic,inst}:undefined;
+  if(refs){
+    const foreign=take("ForeignItemId","rustc_hir::hir","struct");
+    names.delete("GenericArgs");names.delete("Instance");
+    signature(foreign,"pub struct ForeignItemId{pub owner_id:OwnerId,}");
+    signature(queries,"query symbol_name(key:ty::Instance<'tcx>)->ty::SymbolName<'tcx>{");
+    signature(queries.find(["ty","SymbolName"])?.owner,"pub struct SymbolName<'tcx>{pub name:&'tcx str,}");
+    signature(names.get("Symbol")?.owner,"pub fn intern(str:&str)->Self{");
+    signature(s.find(["rustc_middle","hir"])?.owner.child("hir"),"pub fn foreign_items(&self)->impl Iterator<Item=ForeignItemId>{");
+  }else{
+    take("OwnerId",owner.id,"struct");take("CRATE_OWNER_ID",owner.id,"const");
+    signature(s.find(["rustc_middle","hir"])?.owner.child("hir"),"pub fn owners(&self)->impl Iterator<Item=OwnerId>{");
+    signature(owner,"pub const CRATE_OWNER_ID:OwnerId=OwnerId{def_id:CRATE_DEF_ID};");
+  }
   const diag=[...names.values()].find(b=>b.kind==="struct"&&decl(b).attrs.some(a=>shape(a,"derive(Diagnostic)")));
   const record=[...names.values()].find(b=>b.kind==="struct"&&b!==diag);
   const symbol=names.get("Symbol");
@@ -27,8 +42,13 @@ function dependencies(ctx:RecordIndex,uses:Use[]){
     sameBinding(diag.owner.find(["Symbol"]),symbol)&&record.owner.find(["DefId"])?.owner===def&&
     ctx.recordExport?.(record.owner,record.name,"export class "+record.name+" {"),"query table dependencies");
   const d=decl(record),fields=recordFields(d.row.slice(d.start+3,-1),a=>!!shape(a,"stable_hash(ignore)"));
-  need(d.attrs.some(a=>a[0]==="derive"&&a.includes("Default"))&&fields.size===2,"default table");
-  signature(owner,"pub const CRATE_OWNER_ID:OwnerId=OwnerId{def_id:CRATE_DEF_ID};");
+  if(refs){
+    const ts=ctx.load(record.owner);
+    need(fields.size===1&&ts&&ts.includes("    static new(): Self {")&&ts.includes("    set(this: Self,")&&
+      ts.includes("    iter(this: Self): Iterator<"),"ordered record operations");
+    const v=record.owner.find([[...fields.values()][0].type[4]]);
+    need(v?.owner===record.owner&&shape(decl(v).row.slice(decl(v).start),"struct "+v.name+"{pub def_id:DefId,pub symbol:Symbol,}"),"ordered entry");
+  }else need(d.attrs.some(a=>a[0]==="derive"&&a.includes("Default"))&&fields.size===2,"default table");
   signature(owner,"impl From<OwnerId> for HirId {fn from(owner:OwnerId)->HirId {HirId{owner,local_id:ItemLocalId::ZERO}}}");
   signature(owner,"pub fn to_def_id(self)->DefId{self.def_id.to_def_id()}");
   signature(def,"pub const CRATE_DEF_ID:LocalDefId=LocalDefId{local_def_index:CRATE_DEF_INDEX};");
@@ -36,13 +56,12 @@ function dependencies(ctx:RecordIndex,uses:Use[]){
   signature(def,"pub fn to_def_id(self)->DefId{DefId{krate:LOCAL_CRATE,index:self.local_def_index}}");
   signature(queries,"query hir_crate_items(_:())->&'tcx rustc_middle::hir::ModuleItems{");
   signature(queries,"query crate_name(_:CrateNum)->Symbol{");
-  signature(s.find(["rustc_middle","hir"])?.owner.child("hir"),"pub fn owners(&self)->impl Iterator<Item=OwnerId>{");
   const map=s.find(["rustc_middle","hir","map"])?.owner.child("map");
   signature(map,"pub fn hir_attrs(self,id:HirId)->&'tcx [Attribute]{");
   signature(map,"pub fn hir_span_if_local(self,id:DefId)->Option<Span>{");
   signature(ty,"pub fn dcx(self)->DiagCtxtHandle<'tcx>{");
   signature(ty.find(["DiagCtxtHandle"])?.owner,"pub fn emit_err(self,err:impl Diagnostic<'a>)->ErrorGuaranteed{");
-  return {queries,diag,record,fields,table:typeName(record.name)};
+  return {queries,diag,record,fields,refs,table:typeName(record.name)};
 }
 
 function register(row:Row,m:ReturnType<typeof dependencies>,report:string){
@@ -92,7 +111,7 @@ function observe(row:Row,s:RecordScope,table:string,register:string){
   need(tuple?.length===1&&shape(tuple[0],"Symbol")&&new Set([...Object.values(p).map(typeName),key,attrs,variant,register,"find_attr","attr"]).size===9,"attribute payload");
   c.need("{",register,"(",cx,",",items,",","*",key,",",owner,".","to_def_id","(",")",")",";","}","}");c.done();
   const others=[...kinds.values()].flatMap((v,i)=>i!==tag&&(v.fields||v.tuple)?[i]:[]);
-  return {fn,tag,variant,others:others.join(" | "),lines:[
+  return {fn,tag,variant,api:undefined,others:others.join(" | "),lines:[
     `function ${fn}(${cx}: TyCtxt, ${items}: ${table}, ${owner}: OwnerId) {`,
     `    let ${attrs} = ${cx}.hir_attrs(${owner}.into());`,
     `    let ${key} = find_attr(${attrs}, attr => attr.tag === ${variant} ? attr.${variant} : null);`,
@@ -101,7 +120,7 @@ function observe(row:Row,s:RecordScope,table:string,register:string){
     "    }","}"]};
 }
 
-function local(s:RecordScope,a:ReturnType<typeof collect>,observe:string){
+function local(s:RecordScope,a:ReturnType<typeof collect>,observe:string,foreign:boolean){
   const {cx,vec,c,lines}=a;
   c.need("if",cx,".","features","(",")",".","enabled_features","(",")",".","contains","(","&","sym","::");
   const feature=s.find(["sym",c.take()]);
@@ -110,11 +129,13 @@ function local(s:RecordScope,a:ReturnType<typeof collect>,observe:string){
   const root=typeName(c.take());
   c.need("=",cx,".","hir_crate_items","(","(",")",")",";","for");
   const owner=typeName(c.take());
-  c.need("in",root,".","owners","(",")",".","chain","(","std","::","iter","::","once","(","CRATE_OWNER_ID",")",")",
-    "{",observe,"(",cx,",","&","mut",vec,",",owner,")",";","}","}",vec,"}");c.done();
+  c.need("in",root,".",foreign?"foreign_items":"owners","(",")");
+  if(!foreign)c.need(".","chain","(","std","::","iter","::","once","(","CRATE_OWNER_ID",")",")");
+  c.need("{",observe,"(",cx,",","&","mut",vec,",",owner,")",";","}","}",vec,"}");c.done();
   need(new Set([cx,vec,root,owner,observe,"iter","CRATE_OWNER_ID"]).size===7,"local owner shadowing");
   lines.push("",`    if (${cx}.features().enabled_features().contains(${JSON.stringify(feature.symbolValue)})) {`,
     `        let ${root} = ${cx}.hir_crate_items();`,
+    foreign?`        for (let ${owner} of ${root}.foreign_items()) {`:
     `        for (let ${owner} of ${root}.owners().chain(iter.once(${cx}.owner(CRATE_OWNER_ID)))) {`,
     `            ${observe}(${cx}, ${vec}, ${owner});`,"        }","    }","",`    return ${vec};`,"}");
 }
@@ -137,16 +158,19 @@ function aggregate(a:ReturnType<typeof collect>,source:string,add:ReturnType<typ
 }
 
 export function tableQueries(tokens:Row,get:(()=>RecordIndex)|undefined,compat:string){
-  if(!get||!tokens.includes("find_attr")||!tokens.includes("Providers")||!tokens.includes("insert")||
-    !tokens.includes("hir_span_if_local")||!tokens.includes("owners"))return;
+  if(!get||!tokens.includes("find_attr")||!tokens.includes("Providers")||!tokens.includes("hir_span_if_local")||
+    !(tokens.includes("insert")&&tokens.includes("owners")||tokens.includes("set")&&tokens.includes("foreign_items")))return;
   const plan=implementationItems(tokens,["fn"],false);
   if(!plan||plan.items.length!==6)return;
   const {items:[reader,writer,error,first,next,provide],notes}=plan,ctx=get(),scope=ctx.scope;
-  const m=dependencies(ctx,plan.groups.flat()),{table}=m,report=reportDuplicate(error.d.row,m.diag);
-  const add=register(writer.d.row,m,report.fn),read=observe(reader.d.row,scope,table,add.fn);
-  const a=collect(first,m.queries,true,table),b=collect(next,m.queries,false,table);
-  local(scope,a,read.fn);
-  aggregate(b,a.fn,add);
+  const m=dependencies(ctx,plan.groups.flat()),{table}=m,g=m.refs?"<tcx>":"",report=reportDuplicate(error.d.row,m.diag,g);
+  const add=m.refs?setRecord(writer.d.row,table,report.fn):register(writer.d.row,m,report.fn);
+  const read=m.refs?observeInstance(reader.d.row,ctx,m.queries,table,add.fn,m.refs):observe(reader.d.row,scope,table,add.fn);
+  const api=read.api,init=api?"new":"default";
+  const a=collect(first,m.queries,true,table,init,g),b=collect(next,m.queries,false,table,init,g);
+  local(scope,a,read.fn,!!api);
+  if(api)chainRecords(b,a.fn,add.fn);
+  else aggregate(b,a.fn,add);
   const h=shape(provide.d.row,`pub(crate) fn @fn(@table:&mut Providers){
     @table.${a.fn}=${a.fn}; @table.${b.fn}=${b.fn};
   }`);
@@ -154,8 +178,21 @@ export function tableQueries(tokens:Row,get:(()=>RecordIndex)|undefined,compat:s
     "iter","find_attr","LOCAL_CRATE","CRATE_OWNER_ID",table]).size===13&&
     ![a.cx,b.cx,a.vec,b.vec].includes(table),"provider table");
   const spec=ctx.link(m.record.owner);
-  const contract=ctx.inputs(scope,`import type { ${table} } from "${spec}";
-import type { RawOwnerId, HirId, DefId, Chainable, CopySlice } from "@rc2ts/collections";
+  const inputs=api?`import type { Instance } from "${api.instance}";
+import type { DefId, TyCtxt as Context } from "${api.types}";
+import type { RawOwnerId, HirId, CopySlice, DebugValue } from "@rc2ts/collections";
+export type { DefId, HirId };
+export type LocalCrate = { readonly tag: "LocalCrate" };
+export type Symbol = string;
+export interface ForeignItemId {
+    readonly owner_id: RawOwnerId & {
+        readonly def_id: { into(): DefId; to_def_id(): DefId & DebugValue };
+        into(): HirId;
+        to_def_id(): DefId;
+    };
+}
+export type Attribute = { readonly tag: 0; readonly v0: number | { readonly tag: number } } | { readonly tag: 1 | 2 };`:
+`import type { RawOwnerId, HirId, DefId, Chainable, CopySlice } from "@rc2ts/collections";
 export type { DefId, HirId, RawOwnerId };
 export type LocalCrate = { readonly tag: "LocalCrate" };
 export type Symbol = string;
@@ -166,6 +203,9 @@ export interface OwnerId extends RawOwnerId {
 type Parsed = { readonly tag: ${read.tag}; readonly ${read.variant}: Symbol }
     | { readonly tag: ${read.others} };
 export type Attribute = { readonly tag: 0; readonly v0: number | Parsed } | { readonly tag: 1 | 2 };
+`;
+  const contract=ctx.inputs(scope,`import type { ${table} } from "${spec}";
+${inputs.trimEnd()}
 type Span = { readonly lo: number; readonly hi: number };
 type Template = ${report.template};
 export interface ${m.diag.name} {
@@ -177,31 +217,38 @@ export interface ${m.diag.name} {
     orig_crate_name: Symbol;
     name: Symbol;
 }
-export interface TyCtxt {
+export interface TyCtxt${g}${api?" extends Context<tcx>":""} {
     features(): { enabled_features(): { contains(feature: Symbol): boolean } };
-    owner(id: RawOwnerId): OwnerId;
-    hir_crate_items(): { owners(): Chainable<OwnerId> };
+${api?`    symbol_name(item: Instance<tcx>): { readonly name: string };
+    hir_crate_items(): { foreign_items(): Iterable<ForeignItemId> };`:
+`    owner(id: RawOwnerId): OwnerId;
+    hir_crate_items(): { owners(): Chainable<OwnerId> };`}
     hir_attrs(id: HirId): readonly Attribute[];
     hir_span_if_local(id: DefId): Span | null;
     crate_name(krate: number): Symbol;
     crates(): CopySlice<number>;
-    is_user_visible_dep(krate: number): boolean;
-    ${a.fn}(krate: number): ${table};
+${api?"":"    is_user_visible_dep(krate: number): boolean;\n"}    ${a.fn}(krate: number): ${table};
     readonly diagnostics: { readonly ${m.diag.name}: Template };
     dcx(): { emit_err(err: ${m.diag.name}): void };
 }
-export interface Providers {
-    ${a.fn}(tcx: TyCtxt, key: LocalCrate): ${table};
-    ${b.fn}(tcx: TyCtxt): ${table};
+export interface Providers${g} {
+    ${a.fn}(tcx: TyCtxt${g}, key: LocalCrate): ${table};
+    ${b.fn}(tcx: TyCtxt${g}): ${table};
 }
 `);
   return [...notes(reader.at),`import { ${table} } from "${spec}";`,
+    ...(api?[
+    `import { has_list_attr as find_attr, Symbol } from "${compat}";`,
+    `import { GenericArgs } from "${api.generic}";`,
+    `import { Instance } from "${api.instance}";`,
+    'import { iter } from "@rc2ts/collections";',
+    `import type { LocalCrate, Providers, TyCtxt, DefId, ForeignItemId } from "${contract}";`]:[
     `import { find_list_attr as find_attr } from "${compat}";`,
     'import { CRATE_OWNER_ID, iter } from "@rc2ts/collections";',
-    `import type { LocalCrate, Providers, TyCtxt, DefId, Symbol, OwnerId } from "${contract}";`,"",
+    `import type { LocalCrate, Providers, TyCtxt, DefId, Symbol, OwnerId } from "${contract}";`]),"",
     "const LOCAL_CRATE = 0;",`const ${read.variant} = ${read.tag};`,"",
     ...notes(writer.at),...read.lines,"",...notes(error.at),...add.lines,"",...notes(first.at),...report.lines,"",
     ...notes(next.at),...a.lines,"",...notes(provide.at),...b.lines,"",...notes(Infinity),
-    `export function ${h.fn}(${h.table}: Providers) {`,
+    `export function ${h.fn}${g}(${h.table}: Providers${g}) {`,
     `    ${h.table}.${a.fn} = ${a.fn};`,`    ${h.table}.${b.fn} = ${b.fn};`,"}",""].join("\n");
 }

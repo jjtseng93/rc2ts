@@ -90,3 +90,8 @@ export function find_list_attr<A extends {readonly tag:number},V extends {}>(
   }
   return null;
 }
+
+export function has_list_attr(attrs:readonly Attribute[],kind:number){
+  for(const attr of attrs)if(attr.tag===0&&attr.v0===kind)return true;
+  return false;
+}

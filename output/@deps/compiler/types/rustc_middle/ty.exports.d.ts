@@ -21,6 +21,7 @@ export type { Ty } from "type:rustc_middle::ty::Ty";
 export type { TyCtxt } from "type:rustc_middle::ty::context::TyCtxt";
 export type { TypingEnv } from "type:rustc_middle::ty::TypingEnv";
 export type { UpvarArgs } from "type:rustc_middle::ty::sty::UpvarArgs";
+export type { UpvarId } from "type:rustc_middle::ty::closure::UpvarId";
 export type { UserTypeAnnotationIndex } from "type:rustc_middle::ty::typeck_results::UserTypeAnnotationIndex";
 export type { ValTree } from "type:rustc_middle::ty::consts::valtree::ValTree";
 export type { Value } from "type:rustc_middle::ty::consts::valtree::Value";

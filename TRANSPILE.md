@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 707／2,277 檔通過，其中 706 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 710／2,277 檔通過，其中 709 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 707 份（31.05%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 657 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 26 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 18 份、`rustc_lint` 16 份、`rustc_middle` 13 份、`rustc_mir_transform` 9 份、`rustc_mir_dataflow` 8 份、`rustc_type_ir` 6 份、`rustc_session` 6 份、`rustc_span` 6 份、`rustc_builtin_macros` 5 份、`rustc_codegen_ssa` 5 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_ast` 4 份、`rustc_passes` 4 份、`rustc_attr_ir` 4 份、`rustc_structures` 3 份、`rustc_macros` 3 份、`rustc_serialize` 3 份、`rustc_parse` 2 份、`rustc_hir` 2 份、`rustc_abi` 2 份、`rustc_errors` 2 份、`rustc_thread_pool` 1 份、`rustc_next_trait_solver` 1 份、`rustc_incremental` 1 份、`rustc_mir_build` 1 份、`rustc_expand` 1 份、`rustc_interface` 1 份、`rustc_ast_lowering` 1 份、`rustc` 1 份、`rustc_driver_impl` 1 份、`rustc_driver` 1 份、`rustc_hir_analysis` 1 份、`rustc_resolve` 1 份、`rustc_error_codes` 1 份、`rustc_ast_passes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_codegen_llvm` 1 份、`rustc_lint_defs` 1 份、`rustc_index` 1 份、`rustc_windows_rc` 1 份、`rustc_metadata` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 710 份（31.18%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 660 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 26 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 18 份、`rustc_lint` 16 份、`rustc_middle` 14 份、`rustc_mir_transform` 9 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_passes` 5 份、`rustc_codegen_ssa` 5 份、`rustc_builtin_macros` 5 份、`rustc_attr_ir` 4 份、`rustc_ast` 4 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_structures` 3 份、`rustc_macros` 3 份、`rustc_serialize` 3 份、`rustc_parse` 2 份、`rustc_abi` 2 份、`rustc_hir` 2 份、`rustc_errors` 2 份、`rustc_windows_rc` 1 份、`rustc_thread_pool` 1 份、`rustc_mir_build` 1 份、`rustc_ast_passes` 1 份、`rustc_driver` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_lowering` 1 份、`rustc_index` 1 份、`rustc_pattern_analysis` 1 份、`rustc` 1 份、`rustc_driver_impl` 1 份、`rustc_resolve` 1 份、`rustc_hir_analysis` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_codegen_llvm` 1 份、`rustc_expand` 1 份、`rustc_error_codes` 1 份、`rustc_metadata` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4728,6 +4728,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 可恢復的巨集解析、lint 預期與搜尋路徑 | 4 | 701 |
 | 延後診斷、原生函式庫修飾詞和診斷名稱索引 | 4 | 705 |
 | 屬性列舉的可變借用、資料流借用與符號表 | 2 | 707 |
+| HIR 的位置投影、符號實例與型別大小統計 | 3 | 710 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6844,3 +6845,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [借用分析](output/rustc_mir_dataflow/src/impls/borrowed_locals.ts) 60.16%。按變體名稱分開保存資料，驗證投影欄位與型別，保留間接借用、重新借用、drop 與 StorageDead 清除效果。預設方法與指令列舉分開驗證，投影不另計完整檔。
 - [符號表](output/rustc_attr_ir/src/canonical_symbols.ts) 60.06%，升級成可建構的類別，保留索引鍵型別、查詢與迭代。這是原有完整檔的更新。
 - 兩組配置各有 707／2,277 通過，沒有舊檔退出。剩餘 1,559 份待支援、7 份相似度不足、4 份未啟用。
+
+### HIR 的位置投影、符號實例與型別大小統計
+
+- [HIR place](output/rustc_middle/src/hir/place.ts) 60.34%。保留建構子、索引與惰性的 `iter().enumerate().rev().filter_map()`，反向走訪時回傳原索引。檢查自訂 derive 的真實來源，沒有呼叫到的編解碼、折疊與訪問方法尚未實作。
+- [符號實例查詢](output/rustc_passes/src/canonical_symbols.ts) 76.74%。沿父項目組合泛型參數、查詢跨 crate 的符號，保留兩個斷言與重複診斷。泛型參數與實例的投影各為 60.56%、60.49%。目前上游呼叫者 Native 0 causes。額外從另一個函式位置傳入不同的 FnMut 給同一個 `for_item`，仍會出現 1 個 many-functions。
+- [型別大小統計](output/rustc_session/src/code_stats.ts) 60.50%。沿用實際的 Size 與 Align，將 u64 保留為 bigint，集合中的記錄按值比對，文字依 UTF‑8 位元組排序。相同排序鍵保留本機迭代順序，沒有承諾重現 FxHashSet 的內部排列。單一執行緒的鎖拒絕重入。
+- 兩種配置各通過 710／2,277。舊檔全部保留，剩餘 1,556 份待支援、7 份相似度不足、4 份未啟用。

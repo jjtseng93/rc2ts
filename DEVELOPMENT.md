@@ -1709,3 +1709,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 驗證可變屬性、借用分析與符號表
 
 執行 `bun test ./tests/{attr-expansion,filtered-records,parser-expansion,local-effects,analysis-direction,analysis-visitor,derived-maps,query-tables}.test.ts`，確認借用寫回同一個 AST 位置、錯誤分支的順序、資料流集合的增刪與符號映射。再執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,attr-expansion,parser-expansion,filtered-records,local-effects,derived-maps,query-tables,visitor-indexed}-aot.ts`。
+
+### 驗證位置投影、泛型實例與型別大小統計
+
+執行 `bun test ./tests/{query-instances,query-tables,query-chain,derived-maps,record-sequences,stats,clock-records,local-effects}.test.ts`。檢查反向索引、父項目參數順序、重複符號的診斷、集合等值比較、排序與鎖的釋放。再執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,query-instances,query-tables,record-sequences,stats,clock-records,local-effects,derived-maps}-aot.ts`。

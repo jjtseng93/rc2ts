@@ -2,6 +2,7 @@ import {modifierRecords} from "./modifier-records";
 import {libpathRecords} from "./libpath-records";
 import {clockRecords} from "./clock-records";
 import {jitBuiltins} from "./jit-builtins";
+import {recordSet} from "./record-set";
 import {nestedEnumDisplay} from "./nested-enum-display";
 import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
@@ -68,6 +69,10 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
       tokens.includes("PathBuf")&&tokens.includes("enum")&&tokens.includes("as_os_str")){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);
     if(!ready.inactive)return libpathRecords(ready.tokens,resolveUse.recordIndex());
+  }
+  if(resolveUse?.recordIndex&&["FxHashSet","borrow_mut","sort_by_key","println","checked_sub"].every(k=>tokens.includes(k))){
+    const cfg=resolveUse.cfg??hostCfg(),ready=configuredItems(rustTokens(source,true),cfg);
+    if(!ready.inactive)return recordSet(ready.tokens,resolveUse.recordIndex(),cfg.has("debug_assertions"));
   }
   if(resolveUse?.recordIndex&&tokens.includes("Instant")&&tokens.includes("Lock")&&tokens.includes("FxHashSet")&&tokens.includes("Drop")){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());

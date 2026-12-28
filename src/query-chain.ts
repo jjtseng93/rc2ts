@@ -64,7 +64,7 @@ function inputs(s:RecordScope,uses:Use[]){
   return {record,queries};
 }
 
-export function collect(entry:Entry,queries:RecordScope,local:boolean,table="Vec"){
+export function collect(entry:Entry,queries:RecordScope,local:boolean,table="Vec",init="default",g=""){
   const c=new MethodSyntax(entry.d.row);
   c.need("fn");
   const fn=typeName(c.take());c.need("(");
@@ -76,7 +76,7 @@ export function collect(entry:Entry,queries:RecordScope,local:boolean,table="Vec
   if(table==="Vec")c.need("<","DefId",">");
   c.need("{","let","mut");
   const vec=typeName(c.take());
-  c.need("=",table,"::",table==="Vec"?"new":"default","(",")",";");
+  c.need("=",table,"::",table==="Vec"?"new":init,"(",")",";");
   signature(queries,"query "+fn+"(_:"+(local?"CrateNum":"()")+")->&'tcx "+output+"{"+
     (local?"arena_cache":""));
   if(local){
@@ -85,8 +85,8 @@ export function collect(entry:Entry,queries:RecordScope,local:boolean,table="Vec
     need(input.group("{").includes("separate_provide_extern"),"local query key");
   }
   return {fn,cx,vec,c,lines:[
-    `function ${fn}(${cx}: TyCtxt${local?", _: LocalCrate":""}): ${output} {`,
-    `    let ${vec} = ${table==="Vec"?"Vec.new<DefId>()":"new "+table+"()"};`]};
+    `function ${fn}${g}(${cx}: TyCtxt${g}${local?", _: LocalCrate":""}): ${output} {`,
+    `    let ${vec} = ${table==="Vec"?"Vec.new<DefId>()":init==="default"?"new "+table+"()":table+"."+init+"()"};`]};
 }
 
 function localItems(s:RecordScope,entry:Entry,m:ReturnType<typeof inputs>){

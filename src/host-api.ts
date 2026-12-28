@@ -1,3 +1,4 @@
+export {cmp,println,matchGroups,RecordSet,RecordLock,type ToString,to_string} from "./host-stats";
 export {primary_span} from "./host-diagnostics";
 import {text} from "./host-text";
 export {Instant,Lock} from "./host-clock";

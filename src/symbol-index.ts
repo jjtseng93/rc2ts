@@ -1,7 +1,16 @@
 // A Rust Symbol already has canonical string identity. Map holds only
 // the position so that overwriting a key never changes iteration order.
 // The compiler checks Copy and generates a field-based copy operation.
-export interface Iterator<T>{ next(): T|null }
+export interface Iterator<T> extends Iterable<T>{ next(): T|null }
+// Keep the Rust next() contract for explicit calls. ES iteration borrows
+// the same cursor and only requests a new Copy value when advanced.
+class Cursor<T>{
+  constructor(private readonly input:Iterator<T>){}
+  next():IteratorResult<T,undefined>{
+    const value=this.input.next();
+    return value===null?{done:true,value:undefined}:{done:false,value};
+  }
+}
 class Borrowed<T extends {}>{
   constructor(private value:T|null,private copy:(v:T)=>T){}
   copied(){return this.value===null?null:this.copy(this.value);}
@@ -10,6 +19,7 @@ class Values<T extends {}> implements Iterator<T>{
   private index=0;
   constructor(private items:readonly {value:T}[],private copy:(v:T)=>T){}
   copied(){return this;}
+  [Symbol.iterator]():Cursor<T>{return new Cursor(this);}
   next(){return this.index<this.items.length?this.copy(this.items[this.index++].value):null;}
 }
 export class SymbolIndexMap<K extends string,V extends {}>{

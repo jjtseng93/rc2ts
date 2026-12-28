@@ -29,14 +29,21 @@ class SetGuard<T extends FxHashSet<string>>{
   }
 }
 
-export class Lock<T extends FxHashSet<string>> {
+export class BorrowState {
   private held=false;
+  acquire(){
+    if(this.held)throw Error("lock was already held");
+    this.held=true;
+    return ()=>{this.held=false;};
+  }
+}
+
+export class Lock<T extends FxHashSet<string>> {
+  private readonly state=new BorrowState();
   private constructor(private readonly keys:T){}
   static new<T extends FxHashSet<string>>(keys:T){return new Lock(keys);}
   private acquire(){
-    if(this.held)throw Error("lock was already held");
-    this.held=true;
-    return new SetGuard(this.keys,()=>{this.held=false;});
+    return new SetGuard(this.keys,this.state.acquire());
   }
   borrow(){return this.acquire();}
   borrow_mut(){return this.acquire();}

@@ -51,6 +51,10 @@ export class IndexVec<K extends Idx,T>{
   iter(){return new IndexItems(this.rows);}
 }
 
+class Last<T>{
+  constructor(private readonly present:boolean,private readonly value:T|undefined){}
+  map_or<U>(fallback:U,fn:(item:T)=>U):U{return this.present?fn(this.value as T):fallback;}
+}
 // A Vec used as a traversal stack and a Vec used as indexed record
 // storage need distinct AOT allocation sites for their element arrays.
 export class Vec<T>{
@@ -62,6 +66,7 @@ export class Vec<T>{
   at(i:usize|bigint){const n=checked(Number(i));if(n>=this.len())throw RangeError("index");return this.data[n];}
   push(x:T){this.data.push(x);}
   pop(){return this.data.pop()??null;}
+  last(){return new Last<T>(this.data.length>0,this.data[this.data.length-1]);}
   iter(){return new Items(this.data);}
 }
 export class Stack<T>{
@@ -136,7 +141,31 @@ class Items<T>{
 }
 class Enumerate<T>{
   constructor(private data:T[]){}
+  rev(){return new ReverseEntries(this.data);}
   map<U extends {}>(fn:(i:number,v:T)=>U){return new EnumeratedMap(this.data,fn);}
+}
+// enumerate().rev() preserves the original forward index. Avoid
+// reversing the input, materializing tuples or visiting skipped values
+// before the consumer asks for the next element.
+class ReverseEntries<T>{
+  constructor(private readonly data:readonly T[]){}
+  filter_map<U extends {}>(fn:(index:number,value:T)=>U|null){
+    return new ReverseFilter(this.data,fn);
+  }
+}
+class ReverseFilter<T,U extends {}> extends Iter<U>{
+  private end:number;
+  constructor(private readonly data:readonly T[],private readonly fn:(index:number,value:T)=>U|null){
+    super();this.end=data.length;
+  }
+  next():U|null{
+    while(this.end){
+      const index=--this.end;
+      const value=this.fn(index,this.data[index]);
+      if(value!==null)return value;
+    }
+    return null;
+  }
 }
 class EnumeratedMap<T,U extends {}> extends Iter<U>{
   private i=0;

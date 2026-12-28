@@ -15,14 +15,14 @@ export const iter={once<T>(item:T){return new Once(item);}};
 class Chain<T extends Copy>{
   private index=0;
   private readonly end:number;
-  constructor(private readonly values:readonly T[],private readonly test:(value:T)=>boolean,private readonly last:Once<T>){
+  constructor(private readonly values:readonly T[],private readonly test:((value:T)=>boolean)|null,private readonly last:Once<T>){
     this.end=values.length;
   }
   [Symbol.iterator](){return this;}
   next():IteratorResult<T,undefined>{
     while(this.index<this.end){
       const value=this.values.at(this.index++)!;
-      if(this.test(value))return {done:false,value};
+      if(!this.test||this.test(value))return {done:false,value};
     }
     return this.last.next();
   }
@@ -33,6 +33,7 @@ class Filter<T extends Copy>{
 }
 class Copied<T extends Copy>{
   constructor(private readonly values:readonly T[]){}
+  chain(last:Once<T>){return new Chain(this.values,null,last);}
   filter(test:(value:T)=>boolean){return new Filter(this.values,test);}
 }
 class Items<T extends Copy>{

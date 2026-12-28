@@ -12,12 +12,12 @@ import {groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,type Directives} from "./use";
 
 type RecordType={name:string;fields:Map<string,string>;private:boolean;methods:Map<string,Method>;drop?:Method};
-function includes(row:Row,source:string){
+export function includes(row:Row,source:string){
   const t=rustTokens(source);
   return row.some((s,i)=>s===t[0]&&t.every((v,j)=>row[i+j]===v));
 }
 
-function checkLock(b:RecordBinding){
+export function checkLock(b:RecordBinding){
   ensure(b.owner.local&&b.kind==="struct","expected lock");
   const {implementations,tokens}=b.owner.source();
   const body=implementations.filter(d=>shape(d.row.slice(d.start,d.start+9),"impl<T>Lock<T>{")).flatMap(d=>d.row);

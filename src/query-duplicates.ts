@@ -26,13 +26,13 @@ function message(b:RecordBinding){
   return `{ readonly diag: ${JSON.stringify(diag)}; readonly orig_span: ${JSON.stringify(note)}; readonly different_crates: ${JSON.stringify(other)} }`;
 }
 
-export function reportDuplicate(row:Row,diag:RecordBinding){
+export function reportDuplicate(row:Row,diag:RecordBinding,g=""){
   const c=new MethodSyntax(row);
   c.need("fn");
   const fn=typeName(c.take()),p=shape(c.group("("),"@cx:TyCtxt<'_>,@key:Symbol,@old:DefId,@next:DefId,");
   need(p,"duplicate arguments");
   const {cx,key,old,next}=p;
-  const lines=[`function ${fn}(`,`    ${cx}: TyCtxt,`,`    ${key}: Symbol,`,`    ${old}: DefId,`,`    ${next}: DefId,`,") {"];
+  const lines=[`function ${fn}${g}(`,`    ${cx}: TyCtxt${g},`,`    ${key}: Symbol,`,`    ${old}: DefId,`,`    ${next}: DefId,`,") {"];
   c.need("{");
   const spans=new Map<string,string>(),vars=new Set(Object.values(p).map(typeName));
   need(vars.size===4,"shadowed parameters");

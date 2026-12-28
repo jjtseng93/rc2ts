@@ -38,6 +38,7 @@ import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
 import {sliceIterator} from "./slice-iterator";
+import {recordSequences} from "./record-sequences";
 import {localEffects} from "./local-effects";
 import {analysisDirection} from "./analysis-direction";
 import {analysisRecord} from "./analysis-record";
@@ -341,6 +342,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(selected)return selected;
     const slice=sliceIterator(tokens,resolveUse.recordIndex);
     if(slice)return slice;
+    const sequence=recordSequences(tokens,resolveUse.recordIndex);
+    if(sequence)return sequence;
     const local=localEffects(tokens,resolveUse.recordIndex);
     if(local)return local;
     const direction=analysisDirection(tokens,resolveUse.recordIndex);
