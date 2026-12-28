@@ -18,11 +18,11 @@ export type TerminatorKind<$tcx> =
     Exclude<TerminatorInput<$tcx>, {tag:"UnwindTerminate"}> |
     { tag:"UnwindTerminate"; data:UnwindTerminateReason };
 export const TerminatorKind = {
-    Return: { tag:"Return",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined } as const,
-    Goto(target:Block, loop_hint_attrs: Extract<TerminatorInput<unknown>,{tag:"Goto"}>["loop_hint_attrs"]) { return { tag:"Goto" as const, data:undefined, target, loop_hint_attrs,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined }; },
-    UnwindResume: { tag:"UnwindResume",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined } as const,
-    Unreachable: { tag:"Unreachable",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined } as const,
-    UnwindTerminate(data:UnwindTerminateReason) { return { tag:"UnwindTerminate" as const, data,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined }; },
+    Return: { tag:"Return",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined } as const,
+    Goto(target:Block, loop_hint_attrs: Extract<TerminatorInput<unknown>,{tag:"Goto"}>["loop_hint_attrs"]) { return { tag:"Goto" as const, data:undefined, target, loop_hint_attrs,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined }; },
+    UnwindResume: { tag:"UnwindResume",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined } as const,
+    Unreachable: { tag:"Unreachable",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined } as const,
+    UnwindTerminate(data:UnwindTerminateReason) { return { tag:"UnwindTerminate" as const, data,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined }; },
 };
 export type StatementKind<$tcx> = Kind<$tcx>;
 const StmtDebugInfo = {
@@ -45,8 +45,8 @@ export const StatementKind = {
         }
         return None;
     },
-    Nop: {kind:"Nop",Intrinsic:undefined,Assign:undefined,StorageLive:undefined} as const,
-    Assign<$tcx>(Assign: Assignment<Place<$tcx>, Rvalue<$tcx>>): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined};return k; }
+    Nop: {kind:"Nop",Intrinsic:undefined,Assign:undefined,StorageLive:undefined,StorageDead:undefined} as const,
+    Assign<$tcx>(Assign: Assignment<Place<$tcx>, Rvalue<$tcx>>): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined,StorageDead:undefined};return k; }
 };
 export class Statement<$tcx> implements Stmt<$tcx> {
     constructor(public source_info: SourceInfo, public kind: StatementKind<$tcx>, public debuginfos: StmtDebugInfo<$tcx>[]) {}

@@ -21,6 +21,10 @@ export function iteratorInput(ctx:RecordIndex){
   same(place.owner,elem.name,elem);same(place.owner,ty.name,ty);
   signature(place.owner,"pub type PlaceElem<'tcx>=ProjectionElem<Local,Ty<'tcx>>;");
   signature(decls.owner,"pub trait HasLocalDecls<'tcx>{fn local_decls(&self)->&LocalDecls<'tcx>;}");
+  signature(decls.owner,"impl<'tcx> HasLocalDecls<'tcx> for Body<'tcx>{#[inline]fn local_decls(&self)->&LocalDecls<'tcx>{&self.local_decls}}");
+  signature(decls.owner,"pub type LocalDecls<'tcx>=IndexSlice<Local,LocalDecl<'tcx>>;");
+  field(find(decls.owner,"LocalDecl"),"pub ty:Ty<'tcx>");
+  const handle=ctx.typeImport(s,["rustc_middle","ty","Ty"],true);
   field(find(stmt,"PlaceTy"),"pub ty:Ty<'tcx>");
   operation(place,stmt,life,"fn iter_projections(self,)->impl Iterator<Item=(PlaceRef<'tcx>,PlaceElem<'tcx>)>+DoubleEndedIterator");
   operation(place,stmt,life,"fn ty<D:?Sized>(&self,local_decls:&D,tcx:TyCtxt<'tcx>)->PlaceTy<'tcx> where D:HasLocalDecls<'tcx>,");
@@ -62,7 +66,7 @@ type Opaque<N extends string,L> = {readonly [$rust]:readonly [N,L]};
 export interface Align {bytes():bigint}
 export interface AdtDef<L> {repr():{pack:Align|null};descr():string}
 export interface Ty<L> {ty_adt_def():AdtDef<L>|null; kind():{tag:${tags(kinds)}}}
-export interface HasLocalDecls<L> {local_decls():Opaque<"LocalDecls",L>}
+export interface HasLocalDecls<L> {readonly local_decls:(()=>Opaque<"LocalDecls",L>) | readonly {ty:import("${handle}").Ty<L>}[]}
 export interface PlaceRef<L> {ty(decls:HasLocalDecls<L>,tcx:TyCtxt<L>):{ty:Ty<L>}}
 export type PlaceElem = {tag:${tags(projection)}};
 export interface Place<L> extends PlaceRef<L> {iter_projections():DoubleEnded<[PlaceRef<L>,PlaceElem]>}

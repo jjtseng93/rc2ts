@@ -24,13 +24,13 @@ export class Instruction<K extends StatementKind<unknown>> extends Statement<unk
 }
 export class Data<S extends Statement<unknown>,Term extends Terminator<unknown>>{
     readonly after_last_stmt_debuginfos=[];
-    readonly is_cleanup=false;
+    is_cleanup=false;
     constructor(public statements:S[],public terminator:Term){}
 }
 import {TerminatorKind,type Body} from "../output/rustc_mir_transform/src/patch.inputs";
 import {span} from "./mir-handles";
 import type {TyCtxt,Body as Evaluated} from "../output/rustc_mir_transform/src/simplify_branches.api";
-export class Cfg<B extends BasicBlockData<unknown>> implements Body<unknown>{
+export class Cfg<B extends BasicBlockData<unknown>,D extends Body<unknown>["local_decls"]=Body<unknown>["local_decls"],E=ReturnType<Evaluated<unknown>["typing_env"]>> implements Body<unknown>{
     readonly span=span;
     copies=0;
     readonly source={} as Evaluated<unknown>["source"];
@@ -38,10 +38,15 @@ export class Cfg<B extends BasicBlockData<unknown>> implements Body<unknown>{
         if(this.context!==cx)throw Error("context");
         if(!this.env)throw Error("typing env");return this.env;
     }
-    constructor(public basic_blocks:Blocks<B>,readonly local_decls:Body<unknown>["local_decls"],readonly context?:TyCtxt<unknown>,readonly env?:ReturnType<Evaluated<unknown>["typing_env"]>){}
+    constructor(public basic_blocks:Blocks<B>,readonly local_decls:D,readonly context?:TyCtxt<unknown>,readonly env?:E){}
     clone_kind(kind:TerminatorKind<unknown>){
         this.copies++;
         if(kind.tag==="Goto")return TerminatorKind.Goto(kind.target,kind.loop_hint_attrs.slice());
         throw Error("unexpected clone");
     }
+}
+
+import type {Ty} from "../output/rustc_const_eval/src/util/@alignment";
+export class TypingEnv {
+    as_query_input(value:Ty<unknown>){return {typing_env:this,value};}
 }

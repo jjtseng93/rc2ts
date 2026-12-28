@@ -54,7 +54,7 @@ export class Visitor<$tcx> {
         this.super_projection_elem(place_ref, elem, context, location);
     }
     super_place(place: Place<$tcx>, context: PlaceContext, location: Location) {
-        if (!("local" in place && "projection" in place)) throw TypeError("invalid place");
+        if (typeof place !== "object" || place === null || !("local" in place && "projection" in place)) throw TypeError("invalid place");
         if (place.projection.length && is_use(context)) {
             context = is_mutating_use(context) ? PlaceContext.MutatingUse(MutatingUseContext.Projection) : PlaceContext.NonMutatingUse(NonMutatingUseContext.Projection);
         }

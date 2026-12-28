@@ -56,6 +56,7 @@ export {Some,None,type Option} from "@rc2ts/compat";
 export type {TyCtxt};
 export type Place<T>=m.Place<T>;
 export function PlaceEq<T>(a:Place<T>,b:Place<T>){
+    if(!("local" in b&&"projection" in b))throw TypeError("invalid Place");
     return a.local===b.local&&a.projection===b.projection;
 }
 export function Location(loc:m.Location){return loc;}

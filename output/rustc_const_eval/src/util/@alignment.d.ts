@@ -5,7 +5,7 @@ type Opaque<N extends string,L> = {readonly [$rust]:readonly [N,L]};
 export interface Align {bytes():bigint}
 export interface AdtDef<L> {repr():{pack:Align|null};descr():string}
 export interface Ty<L> {ty_adt_def():AdtDef<L>|null; kind():{tag:"Bool"|"Char"|"Int"|"Uint"|"Float"|"Adt"|"Foreign"|"Str"|"Array"|"Pat"|"Slice"|"RawPtr"|"Ref"|"FnDef"|"FnPtr"|"UnsafeBinder"|"Dynamic"|"Closure"|"CoroutineClosure"|"Coroutine"|"CoroutineWitness"|"Never"|"Tuple"|"View"|"Alias"|"Param"|"Bound"|"Placeholder"|"Infer"|"Error"}}
-export interface HasLocalDecls<L> {local_decls():Opaque<"LocalDecls",L>}
+export interface HasLocalDecls<L> {readonly local_decls:(()=>Opaque<"LocalDecls",L>) | readonly {ty:import("types/rustc_middle/ty").Ty<L>}[]}
 export interface PlaceRef<L> {ty(decls:HasLocalDecls<L>,tcx:TyCtxt<L>):{ty:Ty<L>}}
 export type PlaceElem = {tag:"Deref"|"Field"|"Index"|"ConstantIndex"|"Subslice"|"Downcast"|"OpaqueCast"|"UnwrapUnsafeBinder"|"PhantomDeref"|"Wrap"};
 export interface Place<L> extends PlaceRef<L> {iter_projections():DoubleEnded<[PlaceRef<L>,PlaceElem]>}

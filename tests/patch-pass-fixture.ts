@@ -24,7 +24,22 @@ macro_rules! debug {
 }
 `);
     await Bun.write(join(vec,"Cargo.toml"),'[package]\nname="thin-vec"\nversion="0.2.21"\nedition="2021"\n');
-    await Bun.write(join(vec,"src/lib.rs"),"pub struct ThinVec<T>(Vec<T>);");
+    await Bun.write(join(vec,"src/lib.rs"),`
+      #[macro_export] macro_rules! thin_vec{
+        (@UNIT $($t:tt)*) => (());
+        ($($x:expr),*) => ({
+          let len = [$($crate::thin_vec!(@UNIT $x)),*].len();
+          let mut vec = $crate::ThinVec::with_capacity(len);
+          $(vec.push($x);)*
+          vec
+        });
+      }
+      pub struct ThinVec<T>(Vec<T>);
+      impl<T> ThinVec<T>{
+        pub fn with_capacity(cap:usize)->Self{ThinVec(Vec::with_capacity(cap))}
+        pub fn push(&mut self,val:T){self.0.push(val)}
+      }
+    `);
     options.crateSources=[tracing,hash,attr,vec];
     for(const arch of ["arm64","x64"]){
       const index=translationIndex(compiler,join(root,"output"),hostCfg(arch,"linux"),options);

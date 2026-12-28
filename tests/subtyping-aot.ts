@@ -53,8 +53,8 @@ class Rhs{
 
 function assign(i:number,j:number,reborrow=false){
     const rv=Rhs.new(reborrow?"Reborrow":"CopyForDeref",new Lhs(j));
-    const k:{kind:"Assign";Intrinsic:undefined;Assign:{lhs:Place<T>,rvalue:Rvalue<T>};StorageLive:undefined}={
-        kind:"Assign",Intrinsic:undefined,Assign:new Assignment(new Lhs(i),rv),StorageLive:undefined
+    const k:{kind:"Assign";Intrinsic:undefined;Assign:{lhs:Place<T>,rvalue:Rvalue<T>};StorageLive:undefined,StorageDead:undefined}={
+        kind:"Assign",Intrinsic:undefined,Assign:new Assignment(new Lhs(i),rv),StorageLive:undefined,StorageDead:undefined
     };
     return new Instruction(info,k);
 }

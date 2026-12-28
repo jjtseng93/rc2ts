@@ -245,7 +245,7 @@ export {CollectedIndexVec} from "./collection-project";
 export {ByteIndexVec,ReusableVec,PoolRows,prefix,next_power_of_two,repeat} from "./collection-bytes";
 export * as pair_ops from "./collection-ops";
 export {PairRows,zip_iter} from "./collection-zip";
-export {MapFilters,InternedSet,VectorList,smallvec as small_rows} from "./collection-filter-pair";
+export {MapFilters,InternedSet,InlineVec,MappedRows,FlatRows,singleVec,BorrowedRows,VectorList,smallvec as small_rows} from "./collection-filter-pair";
 export {PairIndexMap,WordIndexMap} from "./collection-pair-index";
 export {IndexedDeque,boxedSome,type BoxedOption,type ReadIndex,type WriteIndex,dequeIndex} from "./indexed-deque";
 export {OrderedIndex} from "./collection-ordered-index";

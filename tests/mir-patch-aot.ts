@@ -14,7 +14,7 @@ function block(kind:TerminatorKind<unknown>,cleanup=false):Block{
 function at(index:number,statement_index=0):Location{
   return {block:BasicBlock.new(index),statement_index};
 }
-function live(n:number):StatementKind<unknown>{const k={kind:"StorageLive" as const,Intrinsic:undefined,Assign:undefined,StorageLive:Local.new(n)};return k;}
+function live(n:number):StatementKind<unknown>{const k={kind:"StorageLive" as const,Intrinsic:undefined,Assign:undefined,StorageLive:Local.new(n),StorageDead:undefined};return k;}
 export function exercise(){
   const start=BasicBlock.new(0),next=BasicBlock.new(1);
   const blocks=new Blocks<Block>([]);
@@ -24,7 +24,7 @@ export function exercise(){
   blocks.values.push(block(TerminatorKind.UnwindTerminate(UnwindTerminateReason.InCleanup),true));
   blocks.values.push(block(TerminatorKind.Unreachable,false));
   blocks.values.push(block(TerminatorKind.UnwindResume,true));
-  const body=new Cfg(blocks,[]);
+  const body=new Cfg(blocks,[] as Body<unknown>["local_decls"]);
   const first=SourceInfo.outermost(span),second=SourceInfo.outermost(span);
   const old=blocks.at(start).statements;
   old.push(Statement.new(first,live(8)),Statement.new(second,live(9)));

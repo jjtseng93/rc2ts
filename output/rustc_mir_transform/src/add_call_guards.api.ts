@@ -48,7 +48,7 @@ export type Asm<T>=Omit<Extract<Input<T>,{tag:"InlineAsm"}>,"unwind"|"targets"|"
 export type TerminatorKind<T>=Exclude<Input<T>,{tag:"Call"|"InlineAsm"}>|Call<T>|Asm<T>;
 export const TerminatorKind={
     Call:"Call" as const,InlineAsm:"InlineAsm" as const,
-    goto(target:BasicBlock){return {tag:"Goto" as const,data:undefined,target,loop_hint_attrs:[],discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined};}
+    goto(target:BasicBlock){return {tag:"Goto" as const,data:undefined,target,loop_hint_attrs:[],discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined};}
 };
 export interface Terminator<T>{
     kind:TerminatorKind<T>;

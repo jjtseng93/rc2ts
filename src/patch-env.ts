@@ -53,7 +53,7 @@ type Part={rs:string[];ts:string[]};
 
 // Disjoint fields of these MIR variants share one physical layout.
 // Test the actual discriminant, because inactive payloads are undefined.
-export const branchSlots="discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined";
+export const branchSlots="discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined";
 
 
 // Group the actual constructor bodies from the MIR module. The edit
@@ -218,8 +218,8 @@ function as_local<$tcx>(place:Place<$tcx>) { return place.projection.length ? No
 export class Assignment<A,B>{constructor(public lhs:A,public rvalue:B){}}
 export const StatementKind = {
 ${asDebuginfo}
-    Nop: {kind:"Nop",Intrinsic:undefined,Assign:undefined,StorageLive:undefined} as const,
-    Assign<$tcx>(Assign: Assignment<Place<$tcx>, Rvalue<$tcx>>): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined};return k; }
+    Nop: {kind:"Nop",Intrinsic:undefined,Assign:undefined,StorageLive:undefined,StorageDead:undefined} as const,
+    Assign<$tcx>(Assign: Assignment<Place<$tcx>, Rvalue<$tcx>>): Kind<$tcx> { const k={kind:"Assign" as const,Intrinsic:undefined,Assign,StorageLive:undefined,StorageDead:undefined};return k; }
 };
 export class Statement<$tcx> implements Stmt<$tcx> {
     constructor(public source_info: SourceInfo, public kind: StatementKind<$tcx>, public debuginfos: StmtDebugInfo<$tcx>[]) {}

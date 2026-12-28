@@ -196,7 +196,7 @@ export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema,
       const fields=recordFields(decl(b).row.slice(formals(b).end+1,-1));
       const indices=[...fields.values()].filter(f=>f.type.join("")===a.index);
       if(indices.length!==1||!fields.has(a.projection))throw SyntaxError("invalid place input");
-      body='if (!("'+indices[0].name+'" in '+place+' && "'+a.projection+'" in '+place+')) throw TypeError("invalid place");\n'+body;
+      body='if (typeof '+place+' !== "object" || '+place+' === null || !("'+indices[0].name+'" in '+place+' && "'+a.projection+'" in '+place+')) throw TypeError("invalid place");\n'+body;
     }
     code.set(fn.name,typeName(fn.name)+"("+params.join(", ")+") {"+(body?"\n"+indent(body)+"\n":"")+"}");
     active.delete(fn.name);
