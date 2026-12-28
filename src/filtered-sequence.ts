@@ -36,7 +36,8 @@ class Mapped<T,U extends {},V>{
 }
 export class AppendVec<V>{
   readonly #items:V[]=[];
-  extend<T,U extends {}>(iter:Mapped<T,U,V>){iter.append(this.#items);}
+  len(){return this.#items.length;}
+  extend(iter:{append(output:V[]):void}){iter.append(this.#items);}
   iter():readonly V[]{return this.#items;}
 }
 

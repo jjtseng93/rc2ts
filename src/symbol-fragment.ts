@@ -93,7 +93,7 @@ export async function symbolFragment(input?:string) {
         "        return Ident.new(this.name, Span.with_ctxt(span, Span.ctxt(this.span)));","    }");
     } else {
       source.push("impl Symbol {");
-      out.push("class Symbol {","    readonly index: number;",
+      out.push("export class Symbol {","    readonly index: number;",
         "    constructor(readonly text: string) { this.index = rank(text); }");
     }
     for(const method of methods) {

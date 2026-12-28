@@ -11,7 +11,7 @@ export type RecordBinding={
   intrinsic?:Row;
   symbolType?:boolean;symbolValue?:string;symbolCharacter?:(value:string)=>string|undefined;hashSet?:boolean;hashMap?:boolean;
   expandedRecord?:Declaration;expandedDeclaration?:Declaration;
-  indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;bitOr:boolean;orAssign:boolean;contains:boolean;iterable:boolean};
+  indexType?:boolean;indexMax?:string;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;bitOr:boolean;orAssign:boolean;contains:boolean;iterable:boolean};
 };
 export type RecordScope={
   id:string;file:string;local:boolean;registry?:string;packageTokens?:()=>Row;

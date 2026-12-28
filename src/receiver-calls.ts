@@ -1,13 +1,14 @@
+import {rangeAny} from "./receiver-pair";
 import {chainLoop} from "./receiver-iteration";
 import {chainedGuard,namedGuard} from "./receiver-pattern-chain";
 import {compareWrapper,optionalCall} from "./receiver-chain";
-import {enumChoice} from "./receiver-local";
+import {enumChoice,guardedChoice} from "./receiver-local";
 import {optionalUse,assignOption} from "./receiver-optional";
 import {fresh,indexedPattern,everyEmpty} from "./receiver-indexed";
 // Resolve calls on input records without treating method names as global.
 // The callee's type variables belong to its defining module, not the caller.
 import {parts,type Row} from "./item-syntax";
-import {conditional,branchBody,ifEnd,scalarAccess,statementEnd,writeScalar} from "./receiver-control";
+import {argumentType,conditional,branchBody,ifEnd,scalarAccess,statementEnd,writeScalar} from "./receiver-control";
 import type {ReceiverState} from "./receiver-state";
 import {contextValue,optionComparable} from "./payload-context";
 import {tupleCheck,tuplePredicate,variantBinding} from "./payload-pattern";
@@ -120,6 +121,13 @@ export class Calls{
       if(!satisfies(actual,required,vars))throw SyntaxError("unsatisfied bound "+required.name);
     }
     if([...slots.keys()].some(k=>!vars.has(k)))throw SyntaxError("undetermined generic argument");
+    if(receiver&&op.result.name==="Option"&&op.result.args[0]?.name==="(,)"){
+      const b=receiver.type.binding!,name=fresh(this,fn.name),p=this.graph.section(b.owner);
+      if(!p.functions.has(name))throw SyntaxError("missing search function");
+      this.graph.caller.request(b,name,p.spec,name);
+      this.graph.caller.qualified.add(name);
+      return {text:name+"("+[receiver.text,...codes].join(", ")+")",type:subst(op.result,vars)};
+    }
     const text=(receiver?receiver.text+".":"associated" in op&&op.associated?op.fn.receiver?"this.":"Self.":"")+tsName(fn.name)+"("+codes.join(", ")+")";
     return {text,type:subst(op.result,vars)};
   }
@@ -180,7 +188,7 @@ export class Calls{
   }
   expr(row:Row,expected?:Type):Value{
     if(!row.length)throw SyntaxError("missing receiver expression");
-    const empty=everyEmpty(this,row)??optionalUse(this,row);
+    const empty=rangeAny(this,row)??everyEmpty(this,row)??optionalUse(this,row);
     if(empty)return empty;
     if(row[0]==="match")return enumChoice(this,row,expected)??matchValue(this,row,expected);
     if(row[0]==="if")return conditional(this,row,expected);
@@ -203,7 +211,7 @@ export class Calls{
       const comparison=compareWrapper(this,a,choice,operator);
       if(comparison)return comparison;
       const b=this.expr(choice,a.type);
-      const singleton=owner&&choice.length===3&&choice[1]==="::"&&info?.mode==="ordinal"&&
+      const singleton=owner&&choice.length===3&&choice[1]==="::"&&(info?.mode==="ordinal"||info?.mode==="named"&&info.unitValues)&&
         unit&&!unit.fields&&!unit.tuple&&owner.owner.prelude("PartialEq")&&decl(owner).attrs.some(r=>r[0]==="derive"&&
           parts(r.slice(2,-1)).some(path=>path.length===1&&path[0]==="PartialEq"));
       const unitComparable=owner&&info?.mode==="unit"&&owner.owner.prelude("PartialEq")&&decl(owner).attrs.some(a=>
@@ -232,7 +240,8 @@ export class Calls{
         return {text:"BigInt("+v.text+")",type:expected,exact:true};
     }
     if(row.length===1){
-      const token=row[0];
+      const token=row[0],variant=this.graph.localVariants.get(token);
+      if(variant&&!this.locals.has(token))return {text:token,type:ty(variant.name,[],variant)};
       if(token==="true"||token==="false")return {text:token,type:ty("bool")};
       if(token==="None"&&expected?.name==="Option"&&this.graph.ctx.scope.prelude("None")){
         if(expected===this.plan.result){
@@ -376,6 +385,11 @@ export class Calls{
     if(value.type.name!=="Option"||value.type.binding||value.type.borrow||!inner||inner.name==="Option"&&!inner.binding)
       throw SyntaxError("expected an option");
     this.locals.set(name,{text:name,type:inner});
+    // These payloads are always objects. An ordinal zero must still
+    // be distinguished from None for other Option representations.
+    const key=inner.binding&&id(inner.binding);
+    if(key&&(this.graph.payloads.inputs.has(key)||this.graph.factories.models.has(key)))
+      return {name,init:"let "+name+" = "+value.text+";",test:{text:name,type:ty("bool")}};
     return {name,init:"const "+name+" = "+value.text+";",test:{text:name+" !== null",type:ty("bool")}};
   }
   block(row:Row,docs:Map<number,Row>,offset=0,tail=offset===0&&this.plan.result.name!=="()",retain=false){
@@ -514,7 +528,9 @@ export class Calls{
           const vector=mutable?vectorBinding(this,row,name,at+2,end):undefined;
           const optional=optionValue(this,row.slice(at+2,end),name);
           if(optional)result.push(optional.init);
-          const value:Value=vector??optional??this.expr(row.slice(at+2,end));
+          const choice=guardedChoice(this,row.slice(at+2,end),"$"+name);
+          if(choice)result.push(choice.init);
+          const value:Value=vector??optional??choice??this.expr(row.slice(at+2,end),argumentType(this,row,at,end));
           const type=value.provider?value.type:plain(value.type);
           const model=type.binding&&this.graph.factories.models.get(id(type.binding));
           const owned=!!(model&&!value.type.borrow&&(mutable&&row[at+3]==="::"&&model.constructors.has(row[at+4])||
@@ -530,7 +546,8 @@ export class Calls{
           this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,owned,provider:value.provider,place:value.provider?value.place:storage});
           bound.push(name);
           const initializer=cell?this.state!.cell(type,value.text):value.text;
-          result.push("let "+name+" = "+initializer+";");
+          const annotation=model&&row[at+3]==="{"?": "+this.graph.text(this.graph.caller,type):"";
+          result.push("let "+name+annotation+" = "+initializer+";");
         }else if(row[i]==="return"){
           if(i+1===end){
             this.match(this.plan.result,ty("()"));

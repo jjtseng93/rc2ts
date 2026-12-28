@@ -11,7 +11,11 @@ import {groupEnd} from "./rust";
 
 export function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number,literal=false){
   const {path,end}=pathAt(row,at);
-  const variant=path.at(-1)!,name=typeName(path.at(-2)??"");
+  const variant=path.at(-1)!;
+  const local=c.graph.localVariants.get(variant);
+  if(path.length===1&&local&&id(local)===id(b)&&!c.locals.has(variant))
+    return {variant,text:variant,name:b.name,end};
+  const name=typeName(path.at(-2)??"");
   const scope=c.graph.ctx.scope,choice=scope.variant(path),owner=scope.find(path.slice(0,-1));
   if(!owner||id(owner)!==id(b)||!choice||choice.name!==b.name||choice.owner!==b.owner||choice.variant!==variant||
      c.locals.has(name)||c.functions.has(name)||c.state?.constants.has(name))

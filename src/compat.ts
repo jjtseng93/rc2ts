@@ -28,7 +28,9 @@ declare const refRegion: unique symbol;
 export type ref<T,L = unknown> = T extends null|undefined ? T : Readonly<T> & { readonly [refRegion]?: L };
 export {Symbol,SessionGlobals,SESSION_GLOBALS} from "./text-symbol";
 export {InternStorage} from "./intern-storage";
-export {cmp,chars,range,vec,assert_ne} from "./sequence-runtime";
+export {cmp,chars,range,vec,assert_ne,anyIndex} from "./sequence-runtime";
+export {Range} from "./collection-ordered";
+export {Key as Index} from "./collection-indexed";
 export {Line,Lines} from "./text-lines";
 export namespace rustc_span {
   export type Symbol=string;
@@ -46,6 +48,10 @@ export namespace rustc_data_structures.fx {
 
 type WriteResult=Result<void,Error>;
 export {FromStr,split_once,ParseIntError,Display,from_fn,debug} from "./host-numbers";
+export function match_label<T extends number>(value:T,...arms:[T,string][]){
+  for(const [tag,text] of arms)if(tag===value)return text;
+  throw Error("unmatched discriminant");
+}
 export namespace fmt {
   export type Formatter=Write;
   export interface Display<T> {fmt(self:T,f:Formatter):Result;}

@@ -18,7 +18,7 @@ function classify_shared<$a, Ty>(val: ArgAbi<$a, Ty>) {
 }
 
 function classify_complex_ret<$a, Ty>(ret: ArgAbi<$a, Ty>, component: Numeric) {
-    let reg = { kind: component.reg_kind(), size: component.size() };
+    let reg: Reg = { kind: component.reg_kind(), size: component.size() };
     let cast = CastTarget.pair(reg, reg);
     {
         const v = component;
@@ -47,8 +47,8 @@ function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
         return;
     }
     {
-        const component = arg.layout.complex_number(cx);
-        if (component !== null) {
+        let component = arg.layout.complex_number(cx);
+        if (component) {
             if (Numeric.Int === component.tag && tupleIs(component.data, Integer.I8, Integer.I16, Integer.I32)) {
                 arg.cast_to({ kind: RegKind.Integer, size: component.size().mul(2n) });
             } else {
@@ -70,8 +70,8 @@ export class SparcCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends H
     compute_ret_abi(cx: C, ret: ArgAbi<$a, Ty>) {
         if (!ret.is_ignore()) {
             {
-                const component = ret.layout.complex_number(cx);
-                if (component !== null) {
+                let component = ret.layout.complex_number(cx);
+                if (component) {
                     classify_complex_ret(ret, component);
                 } else {
                     classify_shared(ret);

@@ -36,3 +36,17 @@ export class SymbolIdMap<K extends string,V extends DefId>{
   get(key:K){return this.byName.get(key)?.value??null;}
   iter():readonly Readonly<Entry<K,DefId>>[]{return this.order;}
 }
+
+// Local IDs are Copy keys. Distinct JS wrappers around the same local
+// index identify the same slot. No iterator exposes an insertion order.
+type Local={readonly local_def_index:number};
+export class LocalDefIdMap<V extends {}>{
+  private readonly inner=new Map<number,V>();
+  insert(key:Local,value:V){
+    const index=key.local_def_index;
+    const old=this.inner.get(index);
+    this.inner.set(index,value);
+    return old??null;
+  }
+  get(key:Local){return this.inner.get(key.local_def_index)??null;}
+}

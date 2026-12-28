@@ -1761,3 +1761,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 自動微分、展開與變異性回歸
 
 `trait-peekable`、`trait-vector` 覆蓋混用探看和消耗迭代器。`attr-stream`、`attr-builder` 和 `attr-fn-aot` 驗證從權杖到 AST 的真實呼叫。`query-variance` 涵蓋查詢結果與 UTF-8 診斷。原生及 PRoot 各 67 項測試、3,746 個斷言通過，原生 199 個 AOT 入口均為 0 causes。另重跑修正空白後的檔案及兩個呼叫端，結果一致。
+
+### ABI 欄位搜尋與變異性項的回歸
+
+`payload-search` 交叉核對 ELFv1、ELFv2、AIX、透明及非透明聯合、陣列、一般欄位以及索引上限。已知物件的可選值可直接判斷，數字及其餘表示法維持明確的 null 比對。`query-terms` 涵蓋 15 處可能失敗的輸出，`trait-tuple` 驗證 22 種屬性情形。原生 98 項測試、10,231 個斷言通過，202 個 AOT 入口均為 0 causes。PRoot 嚴格檢查 2,620 份，重跑 26 項測試及 11 份範例的 JIT 和 AOT 雙輸出。

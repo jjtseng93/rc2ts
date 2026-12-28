@@ -152,7 +152,7 @@ export function contextValue(c:Calls,row:Row,expected?:Type){
       if(type)return {type,text:local.text+"."+item.via+"."+row[2]};
     }
   }
-  if(row.length===7&&row[1]==="."&&row[3]==="("&&row[4]===")"&&row[5]==="."){
+  if((row.length===7||row.length===9&&row[7]===".")&&row[1]==="."&&row[3]==="("&&row[4]===")"&&row[5]==="."){
     const local=c.locals.get(row[0]),bound=local?.type.borrow&&c.plan.bounds.get(local.type.name);
     if(!local||!bound)return;
     const candidates=boundTraits(bound).flatMap(({binding})=>{
@@ -160,10 +160,12 @@ export function contextValue(c:Calls,row:Row,expected?:Type){
       return item?.name===row[2]?[item]:[];
     });
     if(candidates.length!==1)throw SyntaxError("unresolved context accessor "+row[2]);
-    const [item]=candidates,type=item.fields.get(row[6]),own=item.direct.get(row[6]);
+    const [item]=candidates;
+    if(row.length===9&&row[6]!==item.via)throw SyntaxError("unavailable provider record "+row[6]);
+    const type=item.fields.get(row.at(-1)!),own=row.length===7&&item.direct.get(row[6]);
     if(own)return {type:own,text:local.text+"."+item.name+"()."+row[6]};
     if(!type)throw SyntaxError("unavailable provider field "+row[6]);
-    return {type,text:local.text+"."+item.name+"()."+item.via+"."+row[6]};
+    return {type,text:local.text+"."+item.name+"()."+item.via+"."+row.at(-1)};
   }
   if(expected?.name==="Option"&&!expected.binding&&row[0]==="Some"&&row[1]==="("&&row.at(-1)===")"&&
      !c.locals.has("Some")&&!c.functions.has("Some")&&!c.state?.constants.has("Some")&&c.graph.ctx.scope.prelude("Some")){

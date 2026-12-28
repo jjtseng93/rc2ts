@@ -1,9 +1,24 @@
 import type {Calls} from "./receiver-calls";
 import {groupEnd} from "./rust";
-import {ty,type Type} from "./receiver-types";
+import {ty,scalar,type Type} from "./receiver-types";
 import type {Row} from "./item-syntax";
 import {id} from "./receiver-inputs";
 import {mutableWord} from "./receiver-state";
+
+// Infer an unsuffixed conditional from a subsequent method argument. Look
+// through places only. The call is still checked in its own position.
+export function argumentType(c:Calls,row:Row,at:number,end:number){
+  if(row[at+2]!=="if")return;
+  const i=row.indexOf(row[at],end+1);
+  if(i<4||row[i-1]!=="("||row[i-3]!=="."||![",",")"].includes(row[i+1]))return;
+  let start=i-4;
+  while(start>=2&&row[start-1]===".")start-=2;
+  if(!c.locals.has(row[start])||row.slice(start,i-3).includes("("))return;
+  const b=c.access(row.slice(start,i-3)).type.binding;
+  const op=b&&c.graph.classes.get(b.owner)?.get(b.name)?.methods.get(row[i-2]);
+  const param=op?.fn.params[0]?.type;
+  if(op?.instance&&param?.length===1&&scalar(param[0])&&b?.owner.primitive(param[0]))return ty(param[0]);
+}
 
 export function conditional(c:Calls,row:Row,expected?:Type){
   const open=row.indexOf("{"),next=groupEnd(row,open);

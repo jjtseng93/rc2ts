@@ -13,7 +13,7 @@ import {groupEnd} from "./rust";
 import {need} from "./traversal-model";
 import type {ResolveUse} from "./use";
 
-function idMap(owner:RecordScope,key:string,map:string){
+export function idMap(owner:RecordScope,key:string,map:string){
   const path=["rustc_data_structures","define_id_collections"],macro=owner.macro(path);
   need(macro?.owner.id==="rustc_data_structures::fx","ID map macro");
   const row=owner.source().tokens;

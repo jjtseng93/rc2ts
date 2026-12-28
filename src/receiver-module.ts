@@ -1,3 +1,4 @@
+import {id} from "./receiver-inputs";
 import {shape} from "./record-repetitions";
 import {optionalChain} from "./receiver-chain";
 import {localUnit} from "./receiver-local";
@@ -56,7 +57,7 @@ function parse(input:Row){
     else return;
     i=end;
   }
-  if(!unit||!impl||pairs.length&&inherent||!directives.uses.length||directives.uses.some(v=>v.glob||v.vis||v.extern||v.selfImport))return;
+  if(!unit||!impl||pairs.length&&inherent||!directives.uses.length||directives.uses.some(v=>v.glob&&(v.path.length!==1||!enums.some(({d})=>d.row[d.start+1]===v.path[0]))||v.vis||v.extern||v.selfImport))return;
   if(tokens.includes("BigInt"))throw SyntaxError("shadowed BigInt binding");
   return {enums,pairs:[...pairs,{unit,impl}],inherent,fns,header,footer:comments.get(tokens.length)??[],uses:directives.uses};
 }
@@ -101,6 +102,19 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     throw SyntaxError("unexpected receiver implementations");
   const graph=new ReceiverGraph(ctx,api),functions=new Map<string,FunctionPlan>();
   const local=p.enums.flatMap(({d,docs})=>[...[...docs.values()].flat(),...localUnit(graph,d),""]);
+  for(const u of p.uses.filter(u=>u.glob)){
+    const b=scope.find(u.path),name=u.path[0];
+    if(!b||b.owner!==scope||b.name!==name)throw SyntaxError("expected a local enum glob");
+    const tags=graph.factories.enums.tables.get(id(b));
+    if(tags?.mode!=="unit")throw SyntaxError("expected unit variants");
+    for(const key of tags.cases.keys()){
+      const tag=scope.variant([key]);
+      if(!tag||tag.owner!==scope||tag.name!==name||tag.variant!==key||graph.localVariants.has(key)||
+         memberName(key)!==key||scope.find([key]))throw SyntaxError("shadowed enum glob "+key);
+      graph.localVariants.set(key,b);
+    }
+    local.push("const { "+[...tags.cases.keys()].join(", ")+" } = "+name+";","");
+  }
   const state=new ReceiverState(graph,impls[0].unit.d,new Set(api.methods.keys()),checked);
   graph.accessors=contextAccessors(graph,implBounds);
   const text=(t:Type)=>state.type(t);
@@ -238,7 +252,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
         const result=plan.result.name==="()"?"":": "+text(plan.result);
         lines.push(...before.map(indent),indent(key+"("+args+")"+result+" "+body(plan,inside,receiver)),"");
       }else{
-        if(inside.size||fn.params.some(p=>tsName(p.name)===name||receiver.constants.has(p.name)))
+        if(inside.size&&fn.body[0]!=="let"||fn.params.some(p=>tsName(p.name)===name||receiver.constants.has(p.name)))
           throw SyntaxError("expected unit constructor");
         const init:Row=[];
         let source=fn.body,caller:Calls|undefined;
@@ -248,6 +262,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
             throw SyntaxError("expected a final receiver constructor");
           caller=new Calls(graph,plan,functions);
           caller.state=receiver;
+          if([...inside.keys()].some(i=>i>=split))throw SyntaxError("unplaced constructor comment");
           const block=caller.block(source.slice(0,split),inside,0,false,true);
           init.push(block.slice(2,-2));
           source=["Self",...source.slice(split+1)];
@@ -267,7 +282,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     const uses=p.uses.filter(u=>u.local==="iter");
     if(uses.length!==1||uses[0].path.join("::")!=="std::iter"||scope.find(["std"]))throw SyntaxError("unverified standard iterator");
   }
-  const order=p.uses.filter(u=>!stdIterator||u.local!=="iter").map(u=>{
+  const order=p.uses.filter(u=>!u.glob&&(!stdIterator||u.local!=="iter")).map(u=>{
     const b=scope.find(u.path),found=graph.caller.imports.get(u.local)?.binding??graph.caller.nativeUses.get(u.local);
     if(!found||b?.owner!==found.owner||b.name!==found.name)throw SyntaxError("unmatched import "+u.local);
     return u.local;

@@ -8,7 +8,6 @@ class Newtype<K extends number> extends Key<K>{
   constructor(max:number){super(max);this.layout={bytes:4,niches:usize(0xffff_ffff-max)};}
   from_u32(value:number){return this.new(value);}
   readonly ZERO=this.new(0);
-  from_usize(value:number){return this.new(value);}
 }
 export function newtype_index<K extends number>(max:number){return new Newtype<K>(max);}
 export function min<N extends number>(a:N,b:N){return Math.min(a,b) as N;}

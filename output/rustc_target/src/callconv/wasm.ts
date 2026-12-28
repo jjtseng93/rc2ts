@@ -55,7 +55,7 @@ function is_aggregate_for_abi<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extend
     if (!(val.layout.is_aggregate() || val.layout.peel_transparent_wrappers_from_non_1zst(cx).is_enum())) {
         return false;
     }
-    const scalar = singleton_scalar(cx, val.layout);
+    let scalar = singleton_scalar(cx, val.layout);
     if (scalar === null) { return true; }
     // This is an enum with integer layout, no need to cast.
     if (!val.layout.is_aggregate()) {

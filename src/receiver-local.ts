@@ -3,7 +3,7 @@ import {type Row,parts} from "./item-syntax";
 import {memberName,typeName,variants} from "./record-fields";
 import {type Declaration} from "./record-index";
 import type {ReceiverGraph} from "./receiver-contract";
-import {decl,type Type} from "./receiver-types";
+import {decl,ty,type Type} from "./receiver-types";
 import {id} from "./receiver-inputs";
 import type {Calls} from "./receiver-calls";
 import {matchRows} from "./record-repetitions";
@@ -50,7 +50,7 @@ export function enumChoice(c:Calls,row:Row,expected?:Type){
         if(pattern.slice(i,i+3).join("")!=="{..}")throw SyntaxError("unsupported field pattern");
         tests.push("typeof "+value.text+' === "object" && '+JSON.stringify(variant)+" in "+value.text);
         i+=3;
-      }else tests.push(value.text+" === "+(table.mode==="unit"?text:JSON.stringify(variant)));
+      }else tests.push(table.unitValues?text+" === "+value.text:value.text+" === "+(table.mode==="unit"?text:JSON.stringify(variant)));
       if(i===pattern.length)break;
       if(pattern[i++]!=="|"||i===pattern.length)throw SyntaxError("expected enum alternatives");
     }
@@ -64,4 +64,38 @@ export function enumChoice(c:Calls,row:Row,expected?:Type){
   }
   if(remaining.size||!type||type.borrow||!c.copy(type))throw SyntaxError("incomplete enum match");
   return {text:lines.join(" :\n    "),type};
+}
+
+// Guards evaluate after the discriminant is known. The fallback must
+// diverge, so an unknown or data-bearing ordinal cannot be accepted.
+export function guardedChoice(c:Calls,row:Row,temp:string){
+  if(row[0]!=="match")return;
+  const open=row.indexOf("{");
+  if(open<2||!row.includes("if",open))return;
+  const arms=matchRows(row,open);
+  if(!arms||arms.length<2||arms.at(-1)!.pattern.join("")!=="_")return;
+  const fail=diverging(c,arms.at(-1)!.expr);
+  if(!fail)return;
+  const value=c.expr(row.slice(1,open)),b=value.type.binding;
+  const table=b&&c.graph.factories.enums.tables.get(id(b));
+  if(!b||value.type.borrow||table?.mode!=="ordinal")return;
+  const seen=new Set<string>(),lines:Row=[];
+  let type:Type|undefined;
+  for(const {pattern,expr} of arms.slice(0,-1)){
+    const {variant,text,end}=resolveVariant(c,b,pattern,0),v=table.cases.get(variant);
+    if(!v||v.fields||v.tuple||seen.has(variant))throw SyntaxError("expected a unit case");
+    let test=text+" === "+temp;
+    if(pattern.length!==end){
+      if(pattern[end]!=="if")throw SyntaxError("invalid ordinal guard");
+      const guard=c.expr(pattern.slice(end+1),ty("bool"));
+      c.match(guard.type,ty("bool"));
+      test+=" && "+(guard.text.includes(" || ")?"("+guard.text+")":guard.text);
+    }else seen.add(variant);
+    const selected=c.expr(expr,type);
+    type??=selected.type;
+    c.match(selected.type,type);
+    lines.push("    "+test+" ? "+selected.text+" :");
+  }
+  if(!type||type.borrow||!c.copy(type))throw SyntaxError("expected copied result");
+  return {type,init:"let "+temp+" = "+value.text+";",text:lines.join("\n").trimStart()+"\n    "+fail};
 }

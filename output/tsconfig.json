@@ -812,6 +812,9 @@
       "rustc_attr_parsing/attributes/pin_v2/@sym": [
         "./rustc_attr_parsing/src/attributes/pin_v2.sym.ts"
       ],
+      "rustc_attr_parsing/attributes/proc_macro_attrs/@imports": [
+        "./rustc_attr_parsing/src/attributes/proc_macro_attrs.imports.ts"
+      ],
       "rustc_attr_parsing/attributes/splat/@imports": [
         "./rustc_attr_parsing/src/attributes/splat.imports.ts"
       ],
@@ -1363,6 +1366,9 @@
       ],
       "rustc_feature/@values-UnstableFeatures": [
         "./rustc_feature/src/lib.values-UnstableFeatures.ts"
+      ],
+      "rustc_feature/builtin_attrs": [
+        "./rustc_feature/src/builtin_attrs.ts"
       ],
       "rustc_feature/unstable/@Features.methods": [
         "./rustc_feature/src/unstable.Features.methods.ts"
@@ -2753,6 +2759,9 @@
       "rustc_type_ir::UpcastFrom": [
         "./rustc_type_ir/src/upcast.ts"
       ],
+      "rustc_type_ir/@Variance": [
+        "./rustc_type_ir/src/lib.Variance.ts"
+      ],
       "rustc_type_ir/binder/@Binder": [
         "./rustc_type_ir/src/binder.Binder.ts"
       ],
@@ -3190,6 +3199,9 @@
       ],
       "type:rustc_hir_analysis::variance::dump::@inputs": [
         "./rustc_hir_analysis/src/variance/@dump.d.ts"
+      ],
+      "type:rustc_hir_analysis::variance::terms::@inputs": [
+        "./rustc_hir_analysis/src/variance/@terms.d.ts"
       ],
       "type:rustc_hir_id::HirId": [
         "./rustc_hir_id/src/lib.types.d.ts"
@@ -4721,6 +4733,26 @@
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::data_structures::RustcAutodiff",
+        "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::@inputs",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::MetaItemListParser",
+        "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+        "type:rustc_attr_parsing::parser::MetaItemParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts": [
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
@@ -5227,6 +5259,9 @@
         "type:rustc_span::def_id::CrateNum::@input",
         "type:rustc_span::def_id::DefId::@input",
         "type:rustc_span::def_id::DefIndex::@input"
+      ],
+      "./rustc_hir_analysis/src/variance/terms.ts": [
+        "type:rustc_hir_analysis::variance::terms::@inputs"
       ],
       "./rustc_hir/src/lints.ts": [
         "type:rustc_errors::DiagCtxtHandle",
@@ -6057,6 +6092,16 @@
         "type:rustc_hashes::Hash64"
       ],
       "./rustc_target/src/callconv/powerpc.ts": [
+        "type:rustc_abi::BackendLaneCount",
+        "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
+        "type:rustc_hashes::Hash64"
+      ],
+      "./rustc_target/src/callconv/powerpc64.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
         "type:rustc_abi::callconv::Heterogeneous",
@@ -9138,6 +9183,134 @@
           "source": "rustc_ast::attr::version::RustcVersion",
           "name": "RustcVersion",
           "local": "RustcVersion"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/data_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::data_structures::RustcAutodiff",
+          "name": "RustcAutodiff",
+          "local": "RustcAutodiff"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemParser",
+          "name": "MetaItemParser",
+          "local": "MetaItemParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+          "name": "MetaItemOrLitParser",
+          "local": "MetaItemOrLitParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemListParser",
+          "name": "MetaItemListParser",
+          "local": "MetaItemListParser"
+        },
+        {
+          "module": "types/rustc_attr_ir/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+          "name": "AttrErrorGuaranteed",
+          "local": "AttrErrorGuaranteed"
         }
       ],
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts": [
@@ -15215,6 +15388,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15227,13 +15407,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15273,6 +15446,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15285,13 +15465,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15331,6 +15504,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15343,13 +15523,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15389,6 +15562,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15401,13 +15581,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15447,6 +15620,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15459,13 +15639,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15505,6 +15678,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15517,13 +15697,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15563,6 +15736,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15575,13 +15755,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15621,6 +15794,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15633,13 +15813,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15679,6 +15852,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15691,13 +15871,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15737,6 +15910,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15749,13 +15929,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15795,6 +15968,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15807,13 +15987,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15853,6 +16026,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15867,11 +16047,62 @@
           "local": "Heterogeneous"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "type:rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        }
+      ],
+      "./rustc_target/src/callconv/powerpc64.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi",
@@ -15911,6 +16142,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15923,13 +16161,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -15969,6 +16200,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -15981,13 +16219,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -16027,6 +16258,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -16039,13 +16277,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -16085,6 +16316,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -16097,13 +16335,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -16143,6 +16374,13 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
           "source": "type:rustc_abi::callconv::HomogeneousAggregate",
@@ -16155,13 +16393,6 @@
           "source": "type:rustc_abi::callconv::Heterogeneous",
           "name": "Heterogeneous",
           "local": "Heterogeneous"
-        },
-        {
-          "module": "types/rustc_abi/layout",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::layout::FieldIdx",
-          "name": "FieldIdx",
-          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -16395,6 +16626,9 @@
         "enum:rustc_span::hygiene::Transparency"
       ],
       "./rustc_attr_parsing/src/attributes/pin_v2.ts": [
+        "enum:rustc_span::hygiene::Transparency"
+      ],
+      "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts": [
@@ -16990,6 +17224,16 @@
         "rustc_attr_parsing::attributes::NoArgsAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
+      "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/diagnostic",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/proc_macro_attrs/@imports",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::@traits",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/diagnostic",
@@ -17207,6 +17451,9 @@
       ],
       "./rustc_hir_analysis/src/variance/dump.ts": [
         "rustc_middle/ty/generic_args/@GenericArgs"
+      ],
+      "./rustc_hir_analysis/src/variance/terms.ts": [
+        "rustc_type_ir/@Variance"
       ],
       "./rustc_hir/src/lints.ts": [
         "rustc_error_messages/@labels",
@@ -17725,6 +17972,15 @@
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/powerpc.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/canon_abi",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
+        "@/rustc_target/callconv",
+        "@/rustc_target/spec"
+      ],
+      "./rustc_target/src/callconv/powerpc64.ts": [
         "@/rustc_abi",
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
@@ -19823,6 +20079,7 @@
       "./rustc_attr_parsing/src/attributes/non_exhaustive.ts",
       "./rustc_attr_parsing/src/attributes/path.ts",
       "./rustc_attr_parsing/src/attributes/pin_v2.ts",
+      "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts",
       "./rustc_attr_parsing/src/attributes/rustc_dump.ts",
       "./rustc_attr_parsing/src/attributes/semantics.ts",
@@ -19876,6 +20133,7 @@
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_hir_analysis/src/outlives/dump.ts",
       "./rustc_hir_analysis/src/variance/dump.ts",
+      "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_interface/src/diagnostics.ts",
@@ -19980,6 +20238,7 @@
       "./rustc_target/src/callconv/msp430.ts",
       "./rustc_target/src/callconv/nvptx64.ts",
       "./rustc_target/src/callconv/powerpc.ts",
+      "./rustc_target/src/callconv/powerpc64.ts",
       "./rustc_target/src/callconv/s390x.ts",
       "./rustc_target/src/callconv/sparc.ts",
       "./rustc_target/src/callconv/wasm.ts",
@@ -20451,6 +20710,7 @@
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
       "./rustc_attr_parsing/src/attributes/doc_comment.ts",
+      "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/unroll.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
@@ -20492,6 +20752,7 @@
       "./rustc_feature/src/tests.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
+      "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_lint/src/let_underscore.ts",
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
       "./rustc_macros/src/diagnostics/msg_macro.ts",
@@ -20553,6 +20814,7 @@
       "./rustc_attr_parsing/src/attributes/non_exhaustive.ts",
       "./rustc_attr_parsing/src/attributes/path.ts",
       "./rustc_attr_parsing/src/attributes/pin_v2.ts",
+      "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts",
       "./rustc_attr_parsing/src/attributes/rustc_dump.ts",
       "./rustc_attr_parsing/src/attributes/semantics.ts",
@@ -20580,6 +20842,7 @@
       "./rustc_hir/src/lints.ts",
       "./rustc_hir/src/stable_hash_impls.ts",
       "./rustc_hir_analysis/src/variance/dump.ts",
+      "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_index/src/vec/tests.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_lint/src/expect.ts",

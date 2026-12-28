@@ -1,4 +1,5 @@
 import {externalResults,returnType,type ResultOps} from "./receiver-result";
+import {uniqueField} from "./receiver-search";
 import {enumConversions} from "./receiver-conversion";
 import {fieldEnum,indexedCases} from "./receiver-field-enum";
 import type {contextAccessors} from "./payload-context";
@@ -82,6 +83,8 @@ export class Portion{
   forward=new Set<string>();
   typeExports=new Map<string,string>();
   valueExports=new Set<string>();
+  indexes=new Map<string,string>();
+  functions=new Map<string,{rs:string;ts:string}>();
   items=new Map<string,{rs:string;ts:string}>();
   imports=new Map<string,{spec:string;binding:RecordBinding;original:string}>();
   constructor(readonly scope:RecordScope,readonly spec:string,readonly key:string){}
@@ -159,6 +162,8 @@ export class Portion{
     for(const name of [...compat,...this.typeExports.keys(),...native])imports.set(name,{id:name,value:false});
     const {lines,order}=projectionUses(this.scope,imports);
     if([...this.imports.keys()].some(name=>!order.includes(name)&&this.imports.get(name)!.binding.owner!==this.scope))throw SyntaxError("missing projected import");
+    for(const [name,max] of this.indexes)extra.push("const "+name+" = new Index<"+name+">("+max+");");
+    body.push(...this.functions.values());
     const source=[...lines,...body.map(v=>v.rs)].join("\n");
     const ts=[...this.header(order,compat),...extra,"",...body.map(v=>v.ts+"\n")].join("\n");
     return {source,ts};
@@ -166,6 +171,8 @@ export class Portion{
 }
 
 export class ReceiverGraph{
+  readonly checkedConstructors=new Map<string,Type>();
+  readonly localVariants=new Map<string,RecordBinding>();
   results:ResultOps=new Map();
   inputs=inputShapes();
   roots=new Map<string,RecordBinding>();
@@ -431,6 +438,12 @@ export class ReceiverGraph{
             p.compat.add(name);
             if(name!==item.id)p.aliases.set(name,item.id);
           }
+          for(const [key,fn] of checked.signatures){
+            const arg=fn.params[0];
+            if(fn.vis==="pub"&&fn.result.name==="Result"&&!fn.result.def&&fn.result.args[0]?.def===root&&
+               fn.params.length===1&&!arg.borrow&&!arg.shared&&!arg.iterator&&!arg.type.def&&scalar(arg.type.name))
+              this.checkedConstructors.set(id(b)+"::"+key,ty(arg.type.name));
+          }
           for(const [def,item] of checked.errors)p.add(def,item.source,item.ts);
         }
         for(const name of body.imports)p.compat.add(name);
@@ -489,6 +502,11 @@ export class ReceiverGraph{
     const extra=externalResults(this,info);
     if(extra)lines.unshift("type where<T, U> = { "+extra.field+": T & U };");
     for(const op of ops.values()){
+      if(op.result.name==="Option"&&op.result.args[0]?.name==="(,)"){
+        if(!extra)throw SyntaxError("missing indexed search constraint");
+        uniqueField(this,p,info,op,extra.variable);
+        continue;
+      }
       rs.push(op.fn.signature);
       const ext=this.results.get(id(info.b)+"::"+op.fn.name);
       if(ext)rs.push(ext.access.fn.signature);

@@ -32,3 +32,8 @@ export function range(end:number){
   for(let i=0;i<=end;i++)data[i]=i;
   return data;
 }
+
+export function anyIndex(end:number,test:(i:number)=>boolean){
+  for(let i=0;i<end;i++)if(test(i))return true;
+  return false;
+}

@@ -41,7 +41,7 @@ function single_element_struct_to_reg<$a, Ty extends TyAbiInterface<$a, C, Ty>, 
         }
         // clang passes the inner type directly, we emulate it with a vector of the same type.
         // The size is rounded up to the size of the complete type (including alignment).
-        let reg = { kind: { Vector: { hint_vector_elem: element.primitive() } } satisfies RegKind, size: field.layout.size };
+        let reg: Reg = { kind: { Vector: { hint_vector_elem: element.primitive() } } satisfies RegKind, size: field.layout.size };
         return Some(Uniform.new(reg, field.layout.size));
     }
     else if (BackendRepr.Memory === v.tag) { return single_element_struct_to_reg(cx, field); }
@@ -63,8 +63,8 @@ export class AmdGpuCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends 
         // Try to fill first registers with values and pass by_ref pointers for later indirect arguments
         if (this.conv === CanonAbi.GpuKernel) {
             if (arg.layout.is_aggregate()) {
-                const uniform = single_element_struct_to_reg(cx, arg.layout);
-                if (uniform !== null) {
+                let uniform = single_element_struct_to_reg(cx, arg.layout);
+                if (uniform) {
                     // Single element structs are passed directly as the inner type
                     arg.cast_to(uniform);
                 } else {

@@ -3369,6 +3369,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(!found||found.variant||!visible(found,scope))return;
         const def=found.def;
         const flags=def.flags&&verifiedFlags(def,true);
+        const index=def.kind==="struct"&&def.expansion?indexType(def.name,def.expansion):undefined;
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
         return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
@@ -3378,7 +3379,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
-          indexType:def.kind==="struct"&&!!def.expansion&&!!indexType(def.name,def.expansion),
+          indexType:!!index,indexMax:index?.max,
           expandedDeclaration:def.expandedDeclaration,expandedRecord:def.expandedRecord,expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){

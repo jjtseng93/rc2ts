@@ -2,6 +2,7 @@ import {usize,Iterator} from "./collection-map";
 import type {Idx} from "./indexed-storage";
 export class Key<N extends Idx>{
   constructor(readonly max:number){}
+  from_usize(value:usize){return this.new(value);}
   new(n:usize){if(n>this.max)throw RangeError("index out of range");return usize(n) as N;}
 }
 export const Usize=new Key<number>(Number.MAX_SAFE_INTEGER),U32=new Key<number>(4294967295);

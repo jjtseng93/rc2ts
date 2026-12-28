@@ -49,6 +49,18 @@ export function optionalCall(c:Calls,row:Row,expected?:Type){
     return {type:expected,text:"then_some("+cond.text+", "+value.text+")"};
   }
   if(row.slice(-4).join("")!==".unwrap()"||row.at(-5)!==")")return;
+  if(row[1]==="::"&&row[3]==="("&&groupEnd(row,3)===row.length-4){
+    const b=c.graph.ctx.scope.find([row[0]]);
+    const param=b&&c.graph.checkedConstructors.get(id(b)+"::"+row[2]);
+    if(b&&param){
+      fresh(c,"unwrap");
+      const value=c.expr(row.slice(4,-5),param),type=ty(row[0],[],b);
+      c.match(value.type,param);
+      c.graph.caller.compat.add("unwrap");
+      const name=c.graph.text(c.graph.caller,type);
+      return {type,text:"unwrap("+name+"."+row[2]+"("+value.text+"))"};
+    }
+  }
   const open=row.lastIndexOf("(",row.length-5);
   if(open<3||row[open-2]!=="."||groupEnd(row,open)!==row.length-4)return;
   const receiver=c.access(row.slice(0,open-2)),type={...receiver.type,borrow:undefined};

@@ -30,9 +30,9 @@ function is_homogeneous_aggregate<$a, Ty extends TyAbiInterface<$a, C, Ty>, C ex
         }
         // The softfloat ABI treats floats like integers, so they
         // do not get homogeneous aggregate treatment.
-        let valid_unit = unit.kind === "Integer" ? false :
-            unit.kind === "PpcF128" ? unreachable() :
-            unit.kind === "Float" ? cx.target_spec().options.rustc_abi !== Some(RustcAbi.Softfloat) :
+        let valid_unit = RegKind.Integer === unit.kind ? false :
+            RegKind.PpcF128 === unit.kind ? unreachable() :
+            RegKind.Float === unit.kind ? cx.target_spec().options.rustc_abi !== Some(RustcAbi.Softfloat) :
             BigInt(unit.size.bits()) == 64n || BigInt(unit.size.bits()) == 128n;
         return then_some(valid_unit, Uniform.consecutive(unit, size));
     } finally { end(); }
@@ -92,8 +92,8 @@ function classify_ret<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
             return;
         }
         {
-            const uniform = is_homogeneous_aggregate(cx, ret);
-            if (uniform !== null) {
+            let uniform = is_homogeneous_aggregate(cx, ret);
+            if (uniform) {
                 ret.cast_to(uniform);
                 return;
             }
@@ -131,8 +131,8 @@ function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
             return;
         }
         {
-            const uniform = is_homogeneous_aggregate(cx, arg);
-            if (uniform !== null) {
+            let uniform = is_homogeneous_aggregate(cx, arg);
+            if (uniform) {
                 arg.cast_to(uniform);
                 return;
             }

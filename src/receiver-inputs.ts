@@ -113,15 +113,20 @@ function publicScalarTuple(t:Type){
 function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
   const self=fn.result.length===1&&fn.result[0]==="Self"&&fn.receiver==="value"&&
     fn.generics.length===1&&[1,2].includes(fn.params.length);
+  const indexedSelf=fn.receiver==="shared"&&fn.generics.length===1&&fn.params.length===1&&
+    fn.result.length===8&&fn.result.slice(0,3).join("")==="Option<("&&fn.result.slice(4).join("")===",Self)>"&&
+    b.owner.prelude("Option");
   const optional=fn.receiver==="shared"&&fn.generics.length===1&&fn.params.length===1&&
     fn.result.length===4&&fn.result[0]==="Option"&&fn.result[1]==="<"&&fn.result[3]===">";
   const indexed=b.kind==="enum"&&fn.receiver==="shared"&&!fn.generics.length&&fn.params.length===1&&
     fn.params[0].type.join("")==="usize"&&fn.result.length===1;
   const context=fn.receiver==="value"&&fn.generics.length===1&&fn.params.length===2&&fn.result.join("")==="bool";
-  if(!fn.receiver||!fn.body||!self&&!optional&&!indexed&&!context&&(fn.params.length>1||
+  if(!fn.receiver||!fn.body||!self&&!indexedSelf&&!optional&&!indexed&&!context&&(fn.params.length>1||
       fn.result.length&&(fn.result.length!==1||!scalar(fn.result[0]))))return;
   const vars=bind(fn.generics,undefined,locals);
-  const result=self?ty(b.name,formals(b).params.map(p=>vars.get(region(p))!),b):resolve(b.owner,fn.result,vars);
+  const owner=()=>ty(b.name,formals(b).params.map(p=>vars.get(region(p))!),b);
+  const result=indexedSelf?ty("Option",[ty("(,)",[resolve(b.owner,[fn.result[3]],vars),owner()])]):
+    self?owner():resolve(b.owner,fn.result,vars);
   if(optional){
     const item=result.args[0]?.binding;
     if(result.binding||!item||item.kind!=="enum"||!item.owner.local||decl(item).vis!=="pub"||formals(item).params.length)return;

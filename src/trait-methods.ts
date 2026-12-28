@@ -292,6 +292,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string,state?:State
     return ctor+"("+args.map(checked).join(", ")+")";
   }
   const body=fn.body,lines:string[]=[];
+  if(!unit&&!element&&!state&&v.tupleHelper)return v.tupleHelper.convert(key,body,locals,args,target);
   if(!unit&&!element&&!state&&body.includes("peekable"))return peekableConversion(v,key,body,locals,args,target);
   const i=methodStatements(ctx,body,lines);
   for(const vector of ctx.vectors?.values()??[])if(!vector.lines[vector.at])throw SyntaxError("unknown vector element");

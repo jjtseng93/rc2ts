@@ -21,8 +21,8 @@ function is_homogeneous_aggregate<$a, Ty extends TyAbiInterface<$a, C, Ty>, C ex
     if (size.bytes() > unwrapOption(unit.size.checked_mul(4n, cx)).bytes()) {
         return None;
     }
-    let valid_unit = unit.kind === "Integer" ? false :
-        unit.kind === "Float" ? BigInt(unit.size.bits()) == 32n || BigInt(unit.size.bits()) == 64n :
+    let valid_unit = RegKind.Integer === unit.kind ? false :
+        RegKind.Float === unit.kind ? BigInt(unit.size.bits()) == 32n || BigInt(unit.size.bits()) == 64n :
         typeof unit.kind === "object" && "Vector" in unit.kind ? BigInt(unit.size.bits()) == 64n || BigInt(unit.size.bits()) == 128n :
         unreachable();
     return then_some(valid_unit, Uniform.consecutive(unit, size));
@@ -38,8 +38,8 @@ function classify_ret<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
         return;
     }
     if (vfp) {
-        const uniform = is_homogeneous_aggregate(cx, ret);
-        if (uniform !== null) {
+        let uniform = is_homogeneous_aggregate(cx, ret);
+        if (uniform) {
             ret.cast_to(uniform);
             return;
         }
@@ -74,8 +74,8 @@ function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
     // watchOS also passes homogeneous aggregates in VFP registers, and unlike `AapcsVfp` it does
     // so even for variadics and for `extern "aapcs"`: the backend will use GPRs if needed.
     if (vfp || matches(abi_kind, ArmAbiKind.Aapcs16Vfp)) {
-        const uniform = is_homogeneous_aggregate(cx, arg);
-        if (uniform !== null) {
+        let uniform = is_homogeneous_aggregate(cx, arg);
+        if (uniform) {
             arg.cast_to(uniform);
             return;
         }

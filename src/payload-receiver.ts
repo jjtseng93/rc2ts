@@ -1,7 +1,8 @@
+import {filteredPair} from "./receiver-pair";
 // Evaluate the scrutinee once. In particular, open ranges may overlap,
 // so checking the predicates and their bodies in source order matters.
 import {diagnostic} from "./payload-predicate";
-import {VariantPatterns} from "./payload-pattern";
+import {resolveVariant,VariantPatterns} from "./payload-pattern";
 import {id} from "./receiver-inputs";
 import {payloadCases} from "./payload-inputs";
 import type {Calls} from "./receiver-calls";
@@ -109,9 +110,20 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
   const end=groupEnd(row,open),arms=matchRows(row.slice(i,end),open-i,true);
   if(!arms?.length)throw SyntaxError("empty receiver match");
   const returns=tail&&end===row.length;
+  if(returns){
+    const pair=filteredPair(c,row.slice(i+1,open),arms,result);
+    if(pair){
+      const notes:Row=[];
+      for(let j=i;j<end;j++)notes.push(...docs.get(j+offset)??[]);
+      return {returns,text:[...notes,...pair].join("\n"),end};
+    }
+  }
   const value=c.expr(row.slice(i+1,open)),{name,binding,borrow}=value.type;
   const positional=!!binding&&c.graph.factories.enums.tables.get(id(binding))?.mode==="tuple";
-  const table=binding&&(positional?payloadCases(binding):c.graph.payloads.tables.get(id(binding)));
+  const unit=binding&&c.graph.factories.enums.tables.get(id(binding));
+  const fieldCases=unit?.mode==="unit"?unit.cases:binding&&c.graph.fieldTags.get(id(binding));
+  const table=binding&&(positional?payloadCases(binding):fieldCases?
+    new Map([...fieldCases].map(([k,v],tag)=>[k,{...v,tag}])):c.graph.payloads.tables.get(id(binding)));
   if(!table&&(binding||borrow||!/^(?:u(?:8|16|32|64|size)|i(?:8|16|32|size))$/.test(name)))
     throw SyntaxError("unsupported match input "+name);
   if(table&&!value.member&&!c.copy(value.type))throw SyntaxError("expected a borrowed or copied input variant");
@@ -123,19 +135,21 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
   const direct=table&&!positional&&(c.loops>0||nested||arms.some(({pattern})=>pattern.some((t,i)=>
     t==="ref"&&pattern[i+1]==="mut"||pattern[i-1]==="{"&&identifierToken(t)&&pattern[i+1]===",")));
   const field=binding&&c.graph.payloads.keyed.has(id(binding))?binding.name:"tag";
-  const tag=direct?target+"."+field:depth?"tag$"+depth:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
+  const tag=unit?.mode==="unit"?target:direct?target+"."+field:depth?"tag$"+depth:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
   // For positional subpatterns, read the tag and first slot together.
   // The tag guard precedes every comparison of the selected payload.
   const first=positional&&arms.some(({pattern})=>pattern.some((t,i)=>t==="("&&pattern[i+2]==="::"))?
     tag+"$field":undefined;
   const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag,positional,first):undefined;
   const init=name==="u64"?"BigInt("+value.text+")":value.text;
+  const dispatch=returns&&fieldCases&&unit?.mode!=="unit"&&arms.every(({pattern})=>!pattern.includes("|")&&pattern[0]!=="_");
   const lines=["const "+target+" = "+init+";"];
   if(positional&&binding){
     const type=c.graph.text(c.graph.caller,value.type);
     lines[0]="const "+target+": "+type+" = "+init+";";
     lines.push(first?"const ["+tag+", "+first+"] = "+target+";":"const "+tag+" = "+target+"[0];");
-  }else if(choices&&!direct)lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
+  }else if(choices&&!direct&&unit?.mode!=="unit")lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
+  if(dispatch)lines.length=0;
   let remaining=true,cursor=open+1;
   const comments=(a:number,b:number)=>{
     for(let j=a;j<b;j++)lines.push(...docs.get(j+offset)??[]);
@@ -206,12 +220,19 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
         local.name+" = "+local.from;
       body="{\n    const "+binding+";"+rest;
     }
+    if(dispatch&&binding){
+      const item=resolveVariant(c,binding,pattern,0);
+      if(local||choice?.test!==item.text+" === "+tag)throw SyntaxError("expected independent field alternatives");
+      lines.push("case "+item.text+": "+(body.startsWith("{ return ")&&!body.includes("\n")?body.slice(2,-2):body));
+      continue;
+    }
     const last=returns&&choices&&j===arms.length-1&&choices.covered.size===choices.table.size;
     const predicate=remaining&&!last?"if ("+(choice?.test??condition(pattern,name,target))+") ":"";
     lines.push((j?"else ":"")+predicate+body);
   }
   if(remaining&&(!choices||choices.covered.size!==choices.table.size))throw SyntaxError("non-exhaustive receiver match");
   comments(cursor,end+Number(row[end]===";"));
+  if(dispatch)return {returns,text:"switch ("+init+"."+field+") {\n"+indent(lines.join("\n"))+"\n}",end};
   const whole=(i===0||returns)&&end===row.length;
   return {returns,text:whole?lines.join("\n"):"{\n"+indent(lines.join("\n"))+"\n}",end:end+Number(row[end]===";")};
 }

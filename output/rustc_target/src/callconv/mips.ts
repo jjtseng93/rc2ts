@@ -17,8 +17,8 @@ function classify_ret<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
         else { return bug("unsupported on mips"); }
     };
     {
-        const component = ret.layout.complex_number(cx);
-        if (component !== null && (is_supported_complex_component(component))) {
+        let component = ret.layout.complex_number(cx);
+        if (component && (is_supported_complex_component(component))) {
             const v = component;
             const { tag } = v;
             if (Numeric.Int === tag && tupleIs(v.data, Integer.I8, Integer.I16)) {
@@ -26,7 +26,7 @@ function classify_ret<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
                 ret.cast_to({ kind: RegKind.Integer, size });
             }
             else {
-                let reg = { kind: component.reg_kind(), size: component.size() };
+                let reg: Reg = { kind: component.reg_kind(), size: component.size() };
                 ret.cast_to(CastTarget.from(Uniform.new(reg, size)));
             }
         } else if (ret.layout.is_aggregate()) {

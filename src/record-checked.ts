@@ -124,5 +124,5 @@ export function checkedMethods(parent:RecordFunctions,root:Definition,classes?:R
       throw SyntaxError("untranslated scalar dependency "+def.name);
   parent.imports=code.imports;
   parent.methods.set(root,methods.get(root)!);
-  return {ts:items.map(i=>i.ts).join("\n\n"),source:items.map(i=>i.source).join("\n"),errors,emitted:groups.get(root)!.emitted};
+  return {ts:items.map(i=>i.ts).join("\n\n"),source:items.map(i=>i.source).join("\n"),errors,signatures:methods.get(root)!,emitted:groups.get(root)!.emitted};
 }

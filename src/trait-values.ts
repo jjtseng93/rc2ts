@@ -1,3 +1,4 @@
+import {TupleHelper} from "./trait-tuple-helper";
 import {ensure} from "./body-inputs";
 import {mappedAdapters} from "./trait-mapping-contract";
 import {DirectImports} from "./trait-direct";
@@ -24,7 +25,7 @@ type Unit={name:string;docs:Row;exported:boolean;body?:Row};
 
 // Select only complete modules composed of imports, unit structs and
 // corresponding trait impls. Other items must use the normal item parser.
-function units(tokens:Row){
+function units(tokens:Row,extra?:{constants:Row[];helper?:Row}){
   const directives:Directives={uses:[],modules:[]};
   const header:Row=[],values=new Map<string,Unit>();
   let docs:Row=[];
@@ -38,6 +39,15 @@ function units(tokens:Row){
       const next=readDirective(tokens,start,directives);
       if(next<=i)return;
       header.push(...docs);docs=[];i=next;
+    }else if(extra&&!attrs.attrs.length&&attrs.end===start&&kind==="const"&&!values.size){
+      const end=itemEnd(tokens,start);
+      extra.constants.push([...docs,...tokens.slice(start,end)]);
+      docs=[];i=end;
+    }else if(extra&&!attrs.attrs.length&&attrs.end===start&&kind==="fn"&&values.size&&!extra.helper){
+      const end=itemEnd(tokens,start);
+      if(tokens.slice(end).some(t=>!comment(t)))return;
+      extra.helper=[...docs,...tokens.slice(start,end)];
+      docs=[];i=end;
     }else if(kind==="struct"&&tokens[start+2]===";"){
       const name=typeName(tokens[start+1]);
       if(values.has(name))throw SyntaxError("duplicate unit "+name);
@@ -57,6 +67,8 @@ function units(tokens:Row){
 }
 
 export class Values{
+  constants=new Map<string,AssociatedType>();
+  tupleHelper?:TupleHelper;
   bodyNotes=new Map<number,Row>();
   factories?:Map<string,string>;
   conversionImports?:{names:Row;ts:string};
@@ -212,6 +224,11 @@ export class Values{
   }
   preferRaw=false;
   expression(row:Row,t:AssociatedType):string{
+    const constant=row.length===1?this.constants.get(row[0]):undefined;
+    if(constant){
+      ensure(sameAssociatedType(constant,t),"incompatible shared constant");
+      return row[0];
+    }
     if(t.name==="fn")return this.pointer(row,t);
     if(!t.binding&&t.name==="Option"&&t.args.length===1&&t.args[0].name!=="Option"){
       if(row.length===1&&row[0]==="None"&&this.ctx.scope.prelude("None"))return "null";
@@ -417,7 +434,9 @@ function sharedContracts(ctx:RecordIndex,impls:Implementation[]){
 
 export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string){
   if(!tokens.includes("impl")||!tokens.includes("const")||!tokens.includes("for"))return;
-  const module=units(tokens);
+  const extra:{constants:Row[];helper?:Row}|undefined=["as_list","as_no_args","mixed","ThinVec"].every(k=>tokens.includes(k))?{constants:[]}:undefined;
+  const module=units(tokens,extra);
+  if(extra?.constants.length&&!extra.helper)return;
   if(!module)return;
   const ctx=index(),impls:Implementation[]=[];
   for(const item of module.values.values()){
@@ -430,6 +449,10 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   const lines:string[]=[];
   for(const trait of sharedContracts(ctx,impls))graph.trait(trait);
   mappedAdapters(graph,impls[0].trait.binding.owner);
+  if(extra?.helper){
+    values.tupleHelper=new TupleHelper(values,extra.helper,module.uses);
+    lines.push(...values.tupleHelper.constants(extra.constants));
+  }
   if(impls.length===1&&[...impls[0].methods.values()].some(row=>row.includes("peekable"))){
     values.factories=new Map();
     values.symbols=new Map();
@@ -438,6 +461,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   for(const plan of impls){
     lines.push(...values.implementation(plan,module.values.get(plan.name)!));
   }
+  if(values.tupleHelper)lines.push(...values.tupleHelper.emit());
   const order:string[]=[];
   for(const u of module.uses){
     if(u.glob)continue;
@@ -446,7 +470,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   }
   if(values.conversionImports){
     const {names,ts}=values.conversionImports;
-    ensure(impls.length===1&&module.uses.every(u=>!u.glob)&&!values.optional&&!values.hooks,"single borrowed conversion");
+    ensure((values.tupleHelper||impls.length===1&&module.uses.every(u=>!u.glob))&&!values.optional&&!values.hooks,"borrowed conversion");
     const ordered=module.uses.map(u=>u.local).filter(name=>names.includes(name));
     const selected=[...new Set([...ordered,...names])];
     graph.publish();

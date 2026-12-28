@@ -29,6 +29,27 @@ function words(v:Values,a:Captures,role:string,method:string){
   return b;
 }
 
+export function conversionExports(v:Values){
+  const lines:Row=[],names:Row=[];
+  for(const [name,dep] of v.imports){
+    if(name==="AcceptContext"||name==="ArgParser")continue;
+    const prefix=dep.value?"":"type ";
+    if(!dep.value)lines.push("export type "+name+" = import("+q(dep.spec)+")."+dep.id+";");
+    else lines.push("import "+prefix+"{ "+dep.id+(name===dep.id?"":" as "+name)+" } from "+q(dep.spec)+";",
+      "export "+prefix+"{ "+name+" };");
+    names.push(name);
+  }
+  for(const [name,items] of v.symbols??[]){
+    lines.push("export const "+name+" = { "+[...items].map(([k,val])=>k+": "+q(val)).join(", ")+" } as const;");
+    names.push(name);
+  }
+  for(const [name,line] of v.factories??[]){
+    lines.push(line);
+    names.push(name);
+  }
+  return {lines,names};
+}
+
 function imports(v:Values,a:Captures){
   const {ctx}=v,scope=ctx.scope;
   const mode=words(v,a,"First","firstSet"),item=words(v,a,"Element","itemsSet");
@@ -83,23 +104,7 @@ function imports(v:Values,a:Captures){
   const type=(owner:RecordScope,name:string)=>"import("+q(ctx.typeImport(owner,[name]))+")."+name;
 
   for(const k of ["FromStr","MetaItemOrLitParser","LitKind","ThinVec",record.name])v.used.add(k);
-  const lines:Row=[],names:Row=[];
-  for(const [name,dep] of v.imports){
-    if(name==="AcceptContext"||name==="ArgParser")continue;
-    const prefix=dep.value?"":"type ";
-    if(!dep.value)lines.push("export type "+name+" = import("+q(dep.spec)+")."+dep.id+";");
-    else lines.push("import "+prefix+"{ "+dep.id+(name===dep.id?"":" as "+name)+" } from "+q(dep.spec)+";",
-      "export "+prefix+"{ "+name+" };");
-    names.push(name);
-  }
-  for(const [name,items] of v.symbols??[]){
-    lines.push("export const "+name+" = { "+[...items].map(([k,val])=>k+": "+q(val)).join(", ")+" } as const;");
-    names.push(name);
-  }
-  for(const [name,line] of v.factories??[]){
-    lines.push(line);
-    names.push(name);
-  }
+  const {lines,names}=conversionExports(v);
   names.push(...v.functions.keys(),"AcceptContext","ArgParser","MetaItemOrLitParser","LitKind","ThinVec",mode.name,item.name,record.name,"Option","Some","None","Box","u32");
   need(!v.conversionImports&&!v.collection&&!v.host.size,"unexpected extra conversion");
   v.conversionImports={names,ts:lines.join("\n")+"\n"+v.helpers().map(s=>"export "+s).join("\n")+"\n"+print(a,`

@@ -25,7 +25,8 @@ test("recursive helpers use the original layout, binding and associated constant
   expect(ts).toContain("return single_element_struct_to_reg(cx, field);");
   expect(ts).toContain("const element = v.element;");
   expect(ts).toContain("hint_vector_elem: element.primitive()");
-  expect(ts).toContain("const uniform = single_element_struct_to_reg(cx, arg.layout);");
+  expect(ts).toContain("let uniform = single_element_struct_to_reg(cx, arg.layout);");
+  expect(ts).toContain("if (uniform) {");
   expect(ts).toContain("arg.pass_amdgpu_kernel_arg(Some(AddressSpace.GPU_CONSTANT))");
   expect(CanonAbi.GpuKernel).toBe(8);
   const abi=CanonAbi.Arm(ArmCall.CCmseNonSecureEntry);

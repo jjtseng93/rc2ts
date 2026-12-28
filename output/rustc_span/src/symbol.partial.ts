@@ -124,7 +124,7 @@ const ranks = new Map<string, number>();
 for (const name of Object.values(kw)) ranks.set(name, ranks.size);
 function rank(text: string) { return ranks.get(text) ?? ranks.size; }
 
-class Symbol {
+export class Symbol {
     readonly index: number;
     constructor(readonly text: string) { this.index = rank(text); }
     is_special(): bool {
