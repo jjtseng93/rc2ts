@@ -13,7 +13,11 @@ export function derivedImports(source:string,output:string,body:string,uses:Use[
   }
   const all=new Set<string>(),aliases=new Set<string>();
   const entries=[];
-  for(const line of lines){
+  for(const original of lines){
+    // A referenced enum can acquire a value export when its defining
+    // module starts translating. In type-only field positions, try the
+    // same type import as before. The emitted JS must still match below.
+    const line=original.replace(/^import \{ (?!type )/,"import type { ");
     const named=/^import type \{ (.+) \} from "[^"]+";$/.exec(line);
     const ns=/^import type \* as (.+) from "[^"]+";$/.exec(line);
     // A closed nullable alias can precede the explicit Rust uses.

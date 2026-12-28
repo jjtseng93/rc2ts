@@ -2,7 +2,7 @@ import {check_crate} from "../output/rustc_resolve/src/late/weak_lang_items";
 import type {Diagnostics,Diagnostic} from "../output/rustc_resolve/src/late/@weak_lang_items";
 import {LangItem as L,LanguageItems} from "../output/rustc_attr_ir/src/lang_items";
 import {TyCtxt} from "../output/rustc_middle/src/middle/lang_items";
-import {CrateType as C} from "../output/rustc_structures/src/crate_type.CrateType.enum";
+import {CrateType as C} from "../output/rustc_structures/src/crate_type";
 import {PanicStrategy as P} from "../output/rustc_target/src/spec";
 
 // The external diagnostic context supplies the configured runtime templates.

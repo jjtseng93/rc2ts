@@ -3,7 +3,7 @@ import type { FxIndexMap } from "type:rustc_data_structures::fx::FxIndexMap";
 import type { CrateNum } from "type:rustc_hir::def_id::CrateNum";
 import type { IndexVec } from "type:rustc_index::IndexVec";
 import type { Decodable, Encodable, StableHash } from "@rc2ts/derive/rustc_macros";
-import type { CrateType } from "type:rustc_structures::CrateType";
+import { CrateType } from "rustc_structures::CrateType";
 
 /// A list of dependencies for a certain crate type.
 export type DependencyList = IndexVec<CrateNum, Linkage>;

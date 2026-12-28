@@ -7,7 +7,7 @@ export type TyCtxt={
 export enum CollectionMode { UsedItems }
 export class Limit {
   constructor(readonly depth=128){}
-  value_within_limit(n:number){return n<this.depth;}
+  value_within_limit(n:number){return n<=this.depth;}
 }
 class Visited {
   seen=new Set<string>();

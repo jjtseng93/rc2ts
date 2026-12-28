@@ -407,6 +407,7 @@ export const env = {
 // through Cow::to_mut requires a distinct adapter and is not emitted here.
 export type Cow<T> = T;
 export const Cow = {
+  into_owned(value:Cow<string>):string { return value; },
   Owned<T>(value:T):Cow<T> { return value; },
   Borrowed<T>(value:T):Cow<T> { return value; },
   from(value:str):Cow<str> { return value; },
@@ -1145,7 +1146,7 @@ export function panic_debug(pattern:string,...args:string[]):never {
   for(let i=0;i<args.length;i++)text+=args[i]+parts[i+1];
   throw Error(text);
 }
-export {SymbolIndexMap, type Iterator} from "./symbol-index";
+export {SymbolIndexMap, RustIterator, type Iterator} from "./symbol-index";
 export {type Send,AssertUnwindSafe,Drop,forward,named,thread,unwind} from "./unwind";
 
 // Preserve the resolved discriminant and names of the supplied fields.

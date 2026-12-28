@@ -40,3 +40,16 @@ test("collector deduplicates recursion and detects expanding instances",()=>{
   const cx={def_id:()=>"f",def_path_str:(s:string)=>s,items_of_instance:(s:string)=>[{node:s+"x",span:s}]};
   expect(()=>collect_items_root(cx,{node:"f",span:"f"},new SharedState(),new Limit(3))).toThrow("recursion limit");
 });
+test("collector accepts the configured depth and only rejects a deeper call",()=>{
+  const root={node:"f",span:"root"},limit=new Limit(1);
+  const cx={
+    def_id:()=>"f",def_path_str:(id:string)=>id,
+    items_of_instance:(node:string)=>node==="f"?[{node:"f<i32>",span:"boundary"}]:[]
+  };
+  const state=new SharedState();
+  collect_items_root(cx,root,state,limit);
+  expect(state.usage_map.size).toBe(2);
+  expect(()=>collect_items_root(cx,root,new SharedState(),new Limit(0))).toThrow("recursion limit f at boundary");
+  const deeper={...cx,items_of_instance:(node:string)=>node==="f"?cx.items_of_instance(node):[{node:"f<T>",span:"past"}]};
+  expect(()=>collect_items_root(deeper,root,new SharedState(),limit)).toThrow("recursion limit f at past");
+});

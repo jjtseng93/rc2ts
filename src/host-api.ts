@@ -14,6 +14,7 @@ export {Bytes,ConstPtr,PhantomData,size_of,div_ceil,type Writers,type Readers} f
 export {ByteVec,type Writer,type Reader} from "./host-byte-vec";
 export {unwrap} from "./compat";
 export {Cow} from "./compat";
+export {enums} from "./host-enum-ops";
 export {formatWidth,joinDisplay} from "./host-width";
 export {gen,type Iterator} from "./host-gen";
 export {Ops,type Ty,type Self} from "./host-trait-ops";

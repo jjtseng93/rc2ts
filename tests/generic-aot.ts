@@ -19,3 +19,5 @@ const state=new SharedState();
 collect_items_root({items_of_instance:()=>[{node:"id",span:"call"}],def_id:s=>s,def_path_str:s=>s},
   {node:"main",span:"root"},state,new Limit());
 if(result.identText!=="i32"||state.visited.seen.size!==2)throw Error("generic probe");
+const limit=new Limit(1);
+if(!limit.value_within_limit(1)||limit.value_within_limit(2))throw Error("recursion depth boundary");

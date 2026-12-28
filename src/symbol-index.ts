@@ -11,6 +11,21 @@ class Cursor<T>{
     return value===null?{done:true,value:undefined}:{done:false,value};
   }
 }
+// Wrap the same cursor for JS iteration, leaving explicit Rust next()
+// calls and short-circuit consumers at their original positions.
+export abstract class RustIterator<T extends {}> implements Iterator<T>{
+  abstract next():T|null;
+  enumerate():Enumerate<T>{return new Enumerate(this);}
+  [Symbol.iterator]():Cursor<T>{return new Cursor(this);}
+}
+class Enumerate<T extends {}> extends RustIterator<[number,T]>{
+  private index=0;
+  constructor(private base:RustIterator<T>){super();}
+  next(){
+    const value=this.base.next();
+    return value===null?null:[this.index++,value] as [number,T];
+  }
+}
 class Borrowed<T extends {}>{
   constructor(private value:T|null,private copy:(v:T)=>T){}
   copied(){return this.value===null?null:this.copy(this.value);}

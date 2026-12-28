@@ -6,7 +6,7 @@ import { WEAK_LANG_ITEMS } from "rustc_attr_ir/weak_lang_items/@slice";
 import { FxHashSet } from "@rc2ts/compat";
 import { required } from "rustc_middle/middle/lang_items";
 import { TyCtxt } from "./@weak_lang_items";
-import { CrateType } from "enum:rustc_structures::crate_type::CrateType";
+import { CrateType } from "rustc_structures::crate_type::CrateType";
 
 /// Checks the crate for usage of weak lang items. Erroring on all the
 /// lang items required by this crate, but not defined yet.

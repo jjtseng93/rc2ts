@@ -1793,3 +1793,8 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 
 - `owned-ffi` 比對 UTF-8 特徵長度、結尾 NUL、錯誤回傳、逆序釋放和重入。測試注入具型別的 LLVM 回呼以記錄實參及釋放順序，尚未連結外部 LLVM 函式庫。`lint-reference`、`lint-ownership`、`field-delegates`、`query-proof` 覆蓋非空輸入、錯誤分支與守衛還原。
 - 原生 Termux 與 PRoot 各通過 50 項測試、1,840 個斷言。原生 227 個入口均為 0 causes。Linux arm64、x64 設定各通過 792 份，保留全部 786 份。11 個範例在 JIT 與 Native AOT 產生逐位元組一致的 TS 及 LLVM IR，兩條 Hello 路徑執行結果均為 `Hello, 測試🦀!`。
+
+### 迭代、借用位置和列舉匯入回歸
+
+- `iterator-state` 和 `place-extension` 檢查交錯迭代、停止條件、巢狀投影與 thread-local。`symbol-enums` 在完整型別供應端已載入時重測匯入順序和相依診斷，也檢查非 ASCII 字串、填補失敗與實際符號別名。`generic` 檢查深度上限。
+- PRoot 和原生 Termux 各通過 49 項測試、1,731 個斷言，230 個原生入口均為 0 causes。Linux arm64、x64 設定各通過 795 份，原來 792 份無缺漏。11 個範例的 JIT 與 Native AOT 產物逐位元組一致，LLVM IR 經 Clang 執行和 Bun 執行 TS 皆印出 `Hello, 測試🦀!`。

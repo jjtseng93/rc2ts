@@ -20,6 +20,7 @@ import {solveQuery} from "./query-solve";
 import {debugVariants} from "./debug-variants";
 import {variantConditions} from "./variant-conditions";
 import {fieldDelegates} from "./field-delegates";
+import {symbolEnums} from "./symbol-enums";
 import {termQuery} from "./query-terms";
 import {varianceQuery} from "./query-variance";
 import {queryNotes} from "./query-notes";
@@ -85,6 +86,8 @@ import {docTarget} from "./doc-target";
 import {enumPredicateModule} from "./enum-predicate-module";
 import {mappingModule} from "./trait-mapping";
 import {queryOperation} from "./query-type-op";
+import {iteratorState} from "./iterator-state";
+import {placeExtension} from "./place-extension";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
 import {associatedImpl} from "./associated-impl";
@@ -350,6 +353,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(check)return check;
     const queryOp=queryOperation(tokens,resolveUse.recordIndex);
     if(queryOp)return queryOp;
+    const iteratorResult=iteratorState(tokens,resolveUse.recordIndex);
+    if(iteratorResult)return iteratorResult;
+    const extension=placeExtension(tokens,resolveUse.recordIndex);
+    if(extension)return extension;
     const mapping=mappingModule(tokens,resolveUse.recordIndex);
     if(mapping)return mapping;
     const values=traitValuesModule(tokens,resolveUse.recordIndex,source);
@@ -457,6 +464,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(conditions)return conditions;
     const delegates=fieldDelegates(tokens,resolveUse);
     if(delegates)return delegates;
+    const symbolMethods=symbolEnums(tokens,resolveUse);
+    if(symbolMethods)return symbolMethods;
     const terms=termQuery(tokens,resolveUse.recordIndex);
     if(terms)return terms;
     const dump=varianceQuery(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
@@ -6456,6 +6465,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   if (prelude.size || declarations.length) {
     const lines=directives.onlyBoundAliases || contextImports ? [...prelude,...declarations] : [...declarations,...prelude];
+    // A type alias may point at an enum with a runtime export. Do not
+    // move its use ahead of earlier type-only imports when the enum becomes
+    // available. Keep initialization order if the runtime module changes.
+    if (!hoisted.length && lines.length>1 && !directives.payloadExports &&
+        items.length && items.every(item=>/^export (type|enum) /m.test(item)) &&
+        lines.some(line=>line.startsWith("import { ")) && lines.some(line=>line.startsWith("import type { "))) {
+      const ranks=lines.map(line=>{
+        const id=/^import (?:type )?\{ (?:type )?(\w+)(?: as (\w+))?[, ]/.exec(line);
+        return id?directives.uses.findIndex(u=>u.local===(id[2]??id[1])):-1;
+      });
+      if(ranks.every(i=>i>=0)&&ranks.some((r,i)=>i>0&&r<ranks[i-1])){
+        const ordered=lines.map((line,i)=>({line,rank:ranks[i]})).sort((a,b)=>a.rank-b.rank).map(x=>x.line);
+        const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+        const js=(imports:string[])=>bun.transformSync([...imports,...items].join("\n"));
+        if(js(ordered)===js(lines))lines.splice(0,lines.length,...ordered);
+      }
+    }
     if (directives.payloadExports) lines.unshift(directives.payloadExports);
     items.unshift(lines.join("\n"));
   }

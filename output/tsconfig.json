@@ -365,9 +365,6 @@
       "enum:rustc_span::hygiene::Transparency": [
         "./rustc_span/src/hygiene.Transparency.enum.ts"
       ],
-      "enum:rustc_structures::crate_type::CrateType": [
-        "./rustc_structures/src/crate_type.CrateType.enum.ts"
-      ],
       "enum:rustc_target::spec::SymbolVisibility": [
         "./rustc_target/src/spec/mod.SymbolVisibility.enum.ts"
       ],
@@ -869,6 +866,12 @@
       "rustc_attr_parsing/validate_attr/@imports": [
         "./rustc_attr_parsing/src/validate_attr.imports.ts"
       ],
+      "rustc_borrowck/place_ext/@imports": [
+        "./rustc_borrowck/src/place_ext.imports.ts"
+      ],
+      "rustc_borrowck/prefixes/@imports": [
+        "./rustc_borrowck/src/prefixes.imports.ts"
+      ],
       "rustc_borrowck/session_diagnostics/@imports": [
         "./rustc_borrowck/src/session_diagnostics.imports.ts"
       ],
@@ -1217,11 +1220,17 @@
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
       ],
+      "rustc_error_messages/@args": [
+        "./rustc_error_messages/src/lib.args.ts"
+      ],
       "rustc_error_messages/@labels": [
         "./rustc_error_messages/src/lib.labels.ts"
       ],
       "rustc_error_messages/@labels.Token": [
         "./rustc_error_messages/src/lib.labels.Token.ts"
+      ],
+      "rustc_error_messages/@String": [
+        "./rustc_error_messages/src/diagnostic_impls.String.ts"
       ],
       "rustc_errors::Applicability": [
         "./rustc_lint_defs/src/lib.types.d.ts"
@@ -2657,8 +2666,11 @@
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
       ],
+      "rustc_structures::crate_type::CrateType": [
+        "./rustc_structures/src/crate_type.ts"
+      ],
       "rustc_structures::CrateType": [
-        "./rustc_structures/src/crate_type.types.d.ts"
+        "./rustc_structures/src/crate_type.ts"
       ],
       "rustc_structures::Limit": [
         "./rustc_structures/src/limit.types.d.ts"
@@ -2668,6 +2680,12 @@
       ],
       "rustc_structures/collapse_macro_debug_info": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
+      ],
+      "rustc_structures/crate_type": [
+        "./rustc_structures/src/crate_type.ts"
+      ],
+      "rustc_structures/crate_type/@sym": [
+        "./rustc_structures/src/crate_type.sym.ts"
       ],
       "rustc_structures/native_lib_kind": [
         "./rustc_structures/src/native_lib_kind.ts"
@@ -3875,8 +3893,8 @@
       "type:rustc_span::symbol::Symbol::@input": [
         "./rustc_span/src/symbol.Symbol.input.d.ts"
       ],
-      "type:rustc_structures::CrateType": [
-        "./rustc_structures/src/crate_type.types.d.ts"
+      "type:rustc_structures::crate_type::@inputs": [
+        "./rustc_structures/src/@crate_type.d.ts"
       ],
       "type:rustc_structures::limit::Limit": [
         "./rustc_structures/src/limit.types.d.ts"
@@ -4224,6 +4242,7 @@
       "rustc_session::SizeKind": "./rustc_session/src/lib.ts",
       "rustc_session::VariantInfo": "./rustc_session/src/lib.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
+      "rustc_structures::CrateType": "./rustc_structures/src/lib.ts",
       "rustc_structures::NativeLibKind": "./rustc_structures/src/lib.ts",
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts",
       "rustc_type_ir::Alias": "./rustc_type_ir/src/lib.ts",
@@ -4338,6 +4357,9 @@
       ],
       "./rustc_structures/src/collapse_macro_debug_info.ts": [
         "@rc2ts/derive/rustc_macros"
+      ],
+      "./rustc_structures/src/crate_type.ts": [
+        "rustc_macros"
       ],
       "./rustc_structures/src/native_lib_kind.ts": [
         "@rc2ts/derive/rustc_macros"
@@ -5546,7 +5568,6 @@
         "type:rustc_middle::ty::predicate::@inputs"
       ],
       "./rustc_interface/src/diagnostics.ts": [
-        "rustc_structures::CrateType",
         "rustc_target::spec::TargetTuple",
         "type:rustc_interface::diagnostics::@use",
         "type:rustc_span::span_encoding::Span",
@@ -5712,8 +5733,7 @@
       "./rustc_middle/src/middle/dependency_format.ts": [
         "type:rustc_data_structures::fx::FxIndexMap",
         "type:rustc_hir::def_id::CrateNum",
-        "type:rustc_index::IndexVec",
-        "type:rustc_structures::CrateType"
+        "type:rustc_index::IndexVec"
       ],
       "./rustc_middle/src/middle/lang_items.ts": [
         "type:rustc_middle::middle::lang_items::@inputs"
@@ -6308,6 +6328,9 @@
         "type:rustc_session::session::EarlyDiagCtxt::@input",
         "type:rustc_target::spec::tuple::TargetTuple::@input"
       ],
+      "./rustc_structures/src/crate_type.ts": [
+        "type:rustc_structures::crate_type::@inputs"
+      ],
       "./rustc_structures/src/sanitizer_set.ts": [
         "type:rustc_structures::sanitizer_set::@inputs"
       ],
@@ -6714,13 +6737,6 @@
           "source": "enum:rustc_attr_ir::data_structures::CoverageAttrKind",
           "name": "CoverageAttrKind",
           "local": "CoverageAttrKind"
-        },
-        {
-          "module": "types/rustc_structures",
-          "pkg": "compiler",
-          "source": "enum:rustc_structures::crate_type::CrateType",
-          "name": "CrateType",
-          "local": "CrateType"
         },
         {
           "module": "types/rustc_attr_ir/data_structures",
@@ -11201,13 +11217,6 @@
           "local": "CoverageAttrKind"
         },
         {
-          "module": "types/rustc_structures",
-          "pkg": "compiler",
-          "source": "enum:rustc_structures::crate_type::CrateType",
-          "name": "CrateType",
-          "local": "CrateType"
-        },
-        {
           "module": "types/rustc_attr_ir/data_structures",
           "pkg": "compiler",
           "source": "enum:rustc_attr_ir::data_structures::MirDialect",
@@ -11530,13 +11539,6 @@
           "source": "enum:rustc_attr_ir::data_structures::CoverageAttrKind",
           "name": "CoverageAttrKind",
           "local": "CoverageAttrKind"
-        },
-        {
-          "module": "types/rustc_structures",
-          "pkg": "compiler",
-          "source": "enum:rustc_structures::crate_type::CrateType",
-          "name": "CrateType",
-          "local": "CrateType"
         },
         {
           "module": "types/rustc_attr_ir/data_structures",
@@ -17914,8 +17916,7 @@
         "enum:rustc_attr_ir::data_structures::RustcShowSpansKind",
         "enum:rustc_attr_ir::data_structures::UsedBy",
         "enum:rustc_attr_ir::data_structures::WindowsSubsystemKind",
-        "enum:rustc_span::hygiene::Transparency",
-        "enum:rustc_structures::crate_type::CrateType"
+        "enum:rustc_span::hygiene::Transparency"
       ],
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts": [
         "enum:rustc_span::hygiene::Transparency"
@@ -18052,8 +18053,7 @@
         "enum:rustc_attr_ir::data_structures::RustcShowSpansKind",
         "enum:rustc_attr_ir::data_structures::UsedBy",
         "enum:rustc_attr_ir::data_structures::WindowsSubsystemKind",
-        "enum:rustc_span::hygiene::Transparency",
-        "enum:rustc_structures::crate_type::CrateType"
+        "enum:rustc_span::hygiene::Transparency"
       ],
       "./rustc_attr_parsing/src/synthetic.ts": [
         "enum:rustc_ast::ast::AttrStyle",
@@ -18071,8 +18071,7 @@
         "enum:rustc_attr_ir::data_structures::RustcShowSpansKind",
         "enum:rustc_attr_ir::data_structures::UsedBy",
         "enum:rustc_attr_ir::data_structures::WindowsSubsystemKind",
-        "enum:rustc_span::hygiene::Transparency",
-        "enum:rustc_structures::crate_type::CrateType"
+        "enum:rustc_span::hygiene::Transparency"
       ],
       "./rustc_borrowck/src/def_use.ts": [
         "enum:rustc_middle::mir::visit::PlaceContext",
@@ -18092,6 +18091,9 @@
         "enum:rustc_middle::mir::syntax::WithRetag",
         "enum:rustc_middle::ty::instance::ReifyReason",
         "enum:rustc_type_ir::Variance"
+      ],
+      "./rustc_borrowck/src/place_ext.ts": [
+        "enum:rustc_ast_ir::Mutability"
       ],
       "./rustc_borrowck/src/session_diagnostics.ts": [
         "enum:rustc_errors::Style",
@@ -18256,9 +18258,6 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel",
         "enum:rustc_passes::check_attr::ProcMacroKind"
-      ],
-      "./rustc_resolve/src/late/weak_lang_items.ts": [
-        "enum:rustc_structures::crate_type::CrateType"
       ],
       "./rustc_type_ir/src/error.ts": [
         "enum:rustc_type_ir::predicate::ClausePolarity"
@@ -18792,8 +18791,14 @@
         "@/rustc_middle/mir/visit/walk",
         "@/rustc_middle/mir/walk"
       ],
+      "./rustc_borrowck/src/place_ext.ts": [
+        "rustc_borrowck/place_ext/@imports"
+      ],
       "./rustc_borrowck/src/polonius/legacy/location.ts": [
         "rustc_middle/mir/@Locations"
+      ],
+      "./rustc_borrowck/src/prefixes.ts": [
+        "rustc_borrowck/prefixes/@imports"
       ],
       "./rustc_borrowck/src/session_diagnostics.ts": [
         "rustc_borrowck/session_diagnostics/@imports",
@@ -19303,6 +19308,11 @@
       "./rustc_span/src/symbol/tests.ts": [
         "rustc_span/@session-intern",
         "rustc_span/symbol/@interner"
+      ],
+      "./rustc_structures/src/crate_type.ts": [
+        "rustc_error_messages/@String",
+        "rustc_error_messages/@args",
+        "rustc_structures/crate_type/@sym"
       ],
       "./rustc_target/src/asm/aarch64.ts": [
         "rustc_abi/@records.Target",
@@ -21656,6 +21666,8 @@
       "./rustc_attr_parsing/src/synthetic.ts",
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
+      "./rustc_borrowck/src/place_ext.ts",
+      "./rustc_borrowck/src/prefixes.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_builtin_macros/src/alloc_error_handler.ts",
@@ -22300,6 +22312,7 @@
       "./rustc_attr_parsing/src/attributes/proc_macro_attrs.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/unroll.ts",
+      "./rustc_borrowck/src/place_ext.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_codegen_cranelift/build_system/build_backend.ts",
       "./rustc_codegen_cranelift/build_system/config.ts",
@@ -22361,6 +22374,7 @@
       "./rustc_session/src/config/native_libs/tests.ts",
       "./rustc_session/src/macros.ts",
       "./rustc_session/src/search_paths.ts",
+      "./rustc_structures/src/crate_type.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_type_ir/src/error.ts",
       "./rustc_type_ir/src/predicate_kind.ts",
