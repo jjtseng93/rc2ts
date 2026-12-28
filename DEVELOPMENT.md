@@ -1895,3 +1895,7 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 ### 走訪器、明確生命週期與 undo log 回歸驗證
 
 `type-folder-explicit` 檢查快取與重複來源，`spanned-walk` 連同三個獨立走訪器入口檢查順序與早停，`infer-snapshot` 檢查混合型別 push、回滾和二層快照。兩個 Linux 設定各通過 868 個完整檔，301 個 Native AOT 入口全部為 0 causes。PRoot 嚴格型別檢查通過 3,245 個檔案，18 個測試檔共 51 項、2,400 個斷言通過。11 個範例的兩種入口產生相同 TS 和 LLVM IR，UTF-8 測試輸出一致。
+
+### 約束查詢與可變枚舉回歸驗證
+
+`bound-queries` 同時呼叫七個 trait 查詢、結構匹配、子型別檢查與關係比較，覆蓋新舊求解器、失敗傳遞和參數改名。`type-folder-cell` 檢查多次寫入、相等判斷及中斷後的狀態。兩個 Linux 設定各通過 872 個完整檔，303 個 Native AOT 入口均為 0 causes。PRoot 嚴格型別檢查通過 3,262 檔，19 個測試檔共通過 52 項、2,418 個斷言。11 個範例的 TS 和 LLVM IR 在 JIT 與 Native AOT 間逐位元組相同，UTF-8 執行通過。
