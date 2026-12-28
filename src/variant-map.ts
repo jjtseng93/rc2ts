@@ -1,3 +1,4 @@
+import {vectorFactories} from "./variant-new";
 // Type projection for data enums whose discriminants are examined without
 // unpacking the fields. A tuple of one field has a scalar 'data' value;
 // multiple fields retain their positions, and named fields keep their names.
@@ -28,12 +29,13 @@ export function variantTypes(key:string,helper:string,choices:ReturnType<typeof 
   return lines;
 }
 
-type VariantReads={tags?:ReadonlySet<string>;list?:RecordBinding;fields?:ReadonlySet<string>};
+type VariantReads={triples?:ReadonlySet<string>;values?:ReadonlyMap<string,ReadonlySet<string>>;tags?:ReadonlySet<string>;list?:RecordBinding;fields?:ReadonlySet<string>};
 export function variantMap(ctx:RecordIndex,root:RecordBinding,reads:VariantReads={}) {
   if(root.kind!=="enum"||!root.owner.local)throw SyntaxError("expected a compiler data enum");
   const scope=root.owner,items=scope.source().items;
   const imports=new ProjectionImports(ctx,scope),{compat}=imports,defs=new Map<string,string>();
   const selected=new Set([root.name]);
+  const constructors=new Map<string,{source:string;ts:string;parameter:string}>();
   const conditions=new Map<string,"tuple"|"record"|"unit">(),arities=new Map<string,number>();
   function render(row:Row,params:Map<string,unknown>):string{
     const token=row[0];
@@ -141,26 +143,39 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding,reads:VariantReads
     }
     const lines=variantTypes(key,compat(named?"VariantCases":"Cases"),choices,text,b.name===root.name?conditions:undefined,"tag",
       (variant,rows,fields)=>{
+        if(reads.triples?.has(name+"::"+variant)){
+          if(rows.length!==3)throw SyntaxError("expected three tuple fields");
+          return compat("EnumTriple")+types(fields);
+        }
         if(rows.length!==2||dataEnum(rows[0])!==false||dataEnum(rows[1])!==true)return;
         pairs.add(name+"::"+variant);
         return compat("EnumPair")+types(fields);
       });
-    if(b.name===root.name||reads.tags?.has(name)){
+    const read=reads.values?.get(name);
+    if(b.name===root.name||reads.tags?.has(name)||read){
       if(b.name===root.name)for(const [key,v] of choices)if(v.tuple)arities.set(key,v.tuple.length);
-      lines.push("export const "+name+" = {",...[...choices.keys()].map(k=>"    "+k+": "+JSON.stringify(k)+","),"} as const;");
+      if(b.name===root.name&&g.params.length===1&&g.params[0][0]==="'"&&
+          [...choices.values()].some(v=>v.fields&&[...v.fields.values()].some(f=>f.type[0]==="ThinVec"))){
+        for(const [id,fn] of vectorFactories(b,region(g.params[0]),choices))constructors.set(id,fn);
+      }
+      const keys=[...choices.keys()].filter(k=>!read||read.has(k));
+      if(read&&keys.length!==read.size)throw SyntaxError("unknown projected variant");
+      lines.push("export const "+name+" = {",...keys.map(k=>"    "+k+": "+JSON.stringify(k)+","),
+        ...b.name===root.name?[...constructors.values()].map(f=>f.ts):[],"} as const;");
     }
     defs.set(name,lines.join("\n"));
   }
-  for(const tag of reads.tags??[])if(!defs.get(tag)?.includes("export const "+tag+" ="))
+  for(const tag of [...reads.tags??[],...reads.values?.keys()??[]])if(!defs.get(tag)?.includes("export const "+tag+" ="))
     throw SyntaxError("unobserved variant dependency "+tag);
   if(!conditions.size)throw SyntaxError("missing data enum");
   const {lines:sources,code}=imports.render();
   for(const [name,d]of items){
     if(!defs.has(name))continue;
     sources.push(d.row.join(" "));
+    if(name===root.name)for(const f of constructors.values())sources.push(f.source);
     code.push("",defs.get(name)!);
   }
-  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions,arities,pairs,declared:new Set(defs.keys())};
+  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions,arities,pairs,constructors,declared:new Set(defs.keys())};
 }
 
 // A pattern that ignores payloads still has to match the shape, and the

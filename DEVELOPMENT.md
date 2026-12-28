@@ -1721,3 +1721,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 從空的 output 建立 lexer 與驗證 ABI 共用類別
 
 `bun src/lexer-fragment.ts` 只需要翻譯器和 compiler 下的 rustc_lexer、rustc_unicode。用 `bun test tests/lexer-bootstrap.test.ts` 在暫存目錄重建並逐位元組比較，保留工作目錄原有產物。全樹翻譯仍使用鎖定來源。接著執行 `bun test ./tests/{lexer-raw,lexer-snapshots,character-factory,product,records-conversions,records-receivers,payload-receivers,expansion-match,parser-expansion,edition-expansion}.test.ts` 以及 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,lexer,lexer-raw,character-factory,product,payload-receivers,attr-expansion,parser-expansion,edition-expansion,stats}-aot.ts`。
+
+### 驗證格式、診斷顏色與 MIR 後處理
+
+重建時執行 `bun src/format-fragment.ts` 並重跑全樹翻譯。執行 `bun test ./tests/{cleanup-pass,records-passes,index-fold,call-fold,visitor-indexed,walk-collect,style-writer,format-fragment,parse-format-fragment,parser-expansion,scalar-scanner,comments,lexer-bootstrap}.test.ts`。涵蓋原始字串偏移、各模式的報錯、ANSI 位元組輸出和跳轉變更前後的快取身分。對 `tests/{scalar-scanner,parser,style,cleanup-pass}-aot.ts` 及 `src/rustc.ts` 一起執行原生檢查。

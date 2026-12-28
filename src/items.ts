@@ -1,3 +1,5 @@
+import {cleanupPass} from "./cleanup-pass";
+import {styleWriter} from "./style-writer";
 import {lexerFunction,lexerMethod} from "./lexer-methods";
 import {attrExpansion} from "./attr-expansion";
 import {parserExpansion} from "./parser-expansion";
@@ -287,6 +289,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
       const delegate=forwardTests(tokens,resolveUse.recordIndex(),(s,row)=>translateItems(s,compatPath,undefined,row));
       if(delegate)return delegate;
     }
+    const writer=styleWriter(tokens,resolveUse,resolveUse.compatPath??compatPath);
+    if(writer)return writer;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
     const sequences=sequenceFunctions(tokens,resolveUse);
@@ -336,6 +340,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(filtered)return filtered;
     const loweredCall=callFold(tokens,resolveUse.recordIndex);
     if(loweredCall)return loweredCall;
+    const cleaned=cleanupPass(tokens,resolveUse.recordIndex);
+    if(cleaned)return cleaned;
     const folded=indexFold(tokens,resolveUse.recordIndex);
     if(folded)return folded;
     const indexVisitor=indexedVisitor(tokens,resolveUse.recordIndex);

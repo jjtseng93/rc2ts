@@ -20,6 +20,7 @@ export function shape(tokens:Row,pattern:string,names:Capture=Object.create(null
   let i=0;
   for(let j=0;j<form.length;j++,i++){
     const value=tokens[i];
+    if(form[j]==="@"&&form[j+1]==="@"){if(value!=="@")return;j++;continue;}
     if(form[j]!=="@"){
       if(value!==form[j])return;
       continue;

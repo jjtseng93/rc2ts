@@ -16,7 +16,7 @@ export function invalid(msg:string):never {throw SyntaxError(msg);}
 export {tag} from "./parse-compat";
 export {FormatArgsPiece,type FormatArgs} from "../output/rustc_ast/src/format.partial";
 export {expr_to_spanned_string,type ExprToSpannedString} from "../output/rustc_builtin_macros/src/util.partial";
-export * as parse from "../output/rustc_parse_format/src/lib.partial";
+export * as parse from "../output/rustc_parse_format/src/lib";
 export {ExpandResult,Ok,type ErrorGuaranteed,type Result} from "./builtin";
 export {Vec} from "./compat";
 export {String,Symbol} from "./literal";

@@ -49,6 +49,9 @@ export const TerminatorKind = {
     FalseEdge: "FalseEdge",
     FalseUnwind: "FalseUnwind",
     InlineAsm: "InlineAsm",
+    goto<$tcx>(target: BasicBlock): TerminatorKind<$tcx> {
+        return { tag: "Goto", target, loop_hint_attrs: ThinVec.new() };
+    },
 } as const;
 
 export type UnwindAction = Cases<{

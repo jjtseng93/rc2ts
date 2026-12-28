@@ -190,3 +190,4 @@ export declare namespace std.fmt {
   export type Result=import("./display-record").Result;
 }
 export * from "./host-byte-lanes";
+export {matches} from "./nested-match";

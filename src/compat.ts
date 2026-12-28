@@ -323,6 +323,7 @@ if (Object.isExtensible(Number.prototype)) {
 // Structural types also accept equivalent records supplied by a caller.
 export type Pair<A,B> = { readonly first:A; readonly second:B };
 export const Pair=class<A,B>{constructor(readonly first:A,readonly second:B){}};
+export class EnumTriple<A,B,C>{constructor(public first:A,public second:B,public third:C){}}
 export type EnumPair<A,B>={first:A;second:B};
 export const EnumPair=class<A,B>{constructor(public first:A,public second:B){}};
 // Multiple arguments sharing N must not infer a union of different lengths.
@@ -1107,3 +1108,4 @@ export function matchesVariant(value:number|{tag:number;v0:unknown},pattern:{tag
   return tag===pattern.tag&&v0===pattern.v0;
 }
 export {CheckedResult} from "./checked-result";
+export {AnsiColor,Color,Style,Effects,write_ansi} from "./host-style";

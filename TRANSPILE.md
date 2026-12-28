@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 713／2,277 檔通過，其中 712 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 716／2,277 檔通過，其中 715 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 713 份（31.31%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 663 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 26 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 18 份、`rustc_lint` 16 份、`rustc_middle` 14 份、`rustc_mir_transform` 9 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_builtin_macros` 5 份、`rustc_codegen_ssa` 5 份、`rustc_passes` 5 份、`rustc_borrowck` 4 份、`rustc_ast` 4 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_macros` 3 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_abi` 3 份、`rustc_parse` 2 份、`rustc_lexer` 2 份、`rustc_errors` 2 份、`rustc_hir` 2 份、`rustc_ast_passes` 1 份、`rustc_index` 1 份、`rustc_metadata` 1 份、`rustc_windows_rc` 1 份、`rustc_thread_pool` 1 份、`rustc_lint_defs` 1 份、`rustc` 1 份、`rustc_driver_impl` 1 份、`rustc_expand` 1 份、`rustc_mir_build` 1 份、`rustc_codegen_llvm` 1 份、`rustc_next_trait_solver` 1 份、`rustc_interface` 1 份、`rustc_driver` 1 份、`rustc_error_codes` 1 份、`rustc_ast_lowering` 1 份、`rustc_hir_analysis` 1 份、`rustc_pattern_analysis` 1 份、`rustc_resolve` 1 份、`rustc_incremental` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 716 份（31.44%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 666 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 26 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 18 份、`rustc_lint` 16 份、`rustc_middle` 14 份、`rustc_mir_transform` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_codegen_ssa` 5 份、`rustc_passes` 5 份、`rustc_builtin_macros` 5 份、`rustc_attr_ir` 4 份、`rustc_ast` 4 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_abi` 3 份、`rustc_macros` 3 份、`rustc_hir` 2 份、`rustc_lexer` 2 份、`rustc_driver_impl` 2 份、`rustc_errors` 2 份、`rustc_parse` 2 份、`rustc_windows_rc` 1 份、`rustc_lint_defs` 1 份、`rustc_hir_analysis` 1 份、`rustc` 1 份、`rustc_mir_build` 1 份、`rustc_index` 1 份、`rustc_interface` 1 份、`rustc_thread_pool` 1 份、`rustc_expand` 1 份、`rustc_incremental` 1 份、`rustc_ast_lowering` 1 份、`rustc_resolve` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_llvm` 1 份、`rustc_driver` 1 份、`rustc_pattern_analysis` 1 份、`rustc_metadata` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_passes` 1 份、`rustc_parse_format` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4731,6 +4731,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | HIR 的位置投影、符號實例與型別大小統計 | 3 | 710 |
 | 完整詞法分析與原始字串、文件前言 | 1 | 711 |
 | 詞法快照、從空目錄建立 lexer 與 ABI 暫存器建構式 | 2 | 713 |
+| 完整格式解析、MIR 清理與診斷原始碼上色 | 3 | 716 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6867,3 +6868,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [詞法快照](output/rustc_lexer/src/tests.ts) 63.03%。依鎖定來源解析 expect-test 巨集與原始字串，依 Rust 宣告順序格式化欄位。17 個上游測試在 JIT、Native 執行，另以錯誤快照確認比較會失敗。沒有自動更新期望值。
 - [ABI 暫存器](output/rustc_abi/src/callconv/reg.ts) 60.07%。將 Size、Align 等同檔純量抽到共用投影，原有匯入路徑仍能使用相同的類別。建構器保留巨集給定的名稱。支援已驗證的單值及遞增且互不重疊的閉區間，巢狀 Size 的錯誤訊息使用原始數值，尚未翻譯自訂 Debug。
 - arm64、x64 各通過 713／2,277，沒有舊檔退出。剩餘 1,553 份待支援、7 份相似度不足、4 份未啟用。
+
+### 完整格式字串解析、MIR 清理與診斷上色
+
+- [格式解析](output/rustc_parse_format/src/lib.ts) 60.58%。一般格式、行內組合語言和診斷三種模式共用 Unicode 純量掃描器。保留位元組位置、原始與跳脫字串的 snippet、建議和錯誤標記順序。巨集消費端已改用完整 Parser。位置類別用獨立欄位保存資料，以保留 `position.index()`。早期片段僅留作回歸比較。
+- [借用檢查後的清理](output/rustc_mir_transform/src/cleanup_post_borrowck.ts) 61.20%。辨識 `ref mut x @ Pattern` 的原位指派。三元組分開存放，覆寫轉型種類時保留運算元與型別。照來源調用 make_nop，清理型別註記，僅在改寫假分支時撤銷 CFG 快取。輸入提供已驗證的 Statement、Coverage 等接收者。混合測試由 getter 讀取 real_target 時 Native 0 causes，直接改用不同形狀的普通物件仍出現 1 個 unknown-object。
+- [診斷上色](output/rustc_driver_impl/src/highlighter.ts) 67.16%。用完整詞法分析器和已驗證的 anstyle 輸入對接 UTF‑8 寫入。這是底層的著色功能，命令列尚未加入完整的 `--explain`。
+- arm64、x64 各 716／2,277，沒有原有檔案退出。整合測試 165 個原生入口均為 0 causes。較早的符號表匯入和 boxed pair 型別測試在擴大回歸時發現兩處不一致，已另外追蹤。
