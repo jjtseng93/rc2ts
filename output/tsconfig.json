@@ -872,6 +872,9 @@
       "rustc_attr_parsing/validate_attr/@imports": [
         "./rustc_attr_parsing/src/validate_attr.imports.ts"
       ],
+      "rustc_borrowck/constraints/graph/@imports": [
+        "./rustc_borrowck/src/constraints/graph.imports.ts"
+      ],
       "rustc_borrowck/place_ext/@imports": [
         "./rustc_borrowck/src/place_ext.imports.ts"
       ],
@@ -1462,6 +1465,9 @@
       ],
       "rustc_hir/hir/@tuple": [
         "./rustc_hir/src/hir.tuple.ts"
+      ],
+      "rustc_infer/infer/free_regions/@inputs": [
+        "./rustc_infer/src/infer/free_regions.inputs.ts"
       ],
       "rustc_infer/traits/@Obligation": [
         "./rustc_infer/src/traits/mod.Obligation.ts"
@@ -2300,6 +2306,12 @@
       "rustc_middle/query": [
         "./@deps/compiler/rustc_middle/query.exports.d.ts"
       ],
+      "rustc_middle/traits/@cause": [
+        "./rustc_middle/src/traits/mod.cause.ts"
+      ],
+      "rustc_middle/traits/@cause.inputs": [
+        "./rustc_middle/src/traits/mod.cause.inputs.ts"
+      ],
       "rustc_middle/traits/@fmt": [
         "./rustc_middle/src/traits/mod.fmt.ts"
       ],
@@ -2849,6 +2861,9 @@
       "rustc_trait_selection/traits/util/@ty": [
         "./rustc_trait_selection/src/traits/util.ty.ts"
       ],
+      "rustc_traits/normalize_erasing_regions/@inputs": [
+        "./rustc_traits/src/normalize_erasing_regions.inputs.ts"
+      ],
       "rustc_type_ir": [
         "./@deps/compiler/rustc_type_ir.exports.d.ts"
       ],
@@ -2878,6 +2893,9 @@
       ],
       "rustc_type_ir::FreeAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
+      ],
+      "rustc_type_ir::GenericTypeVisitable": [
+        "./rustc_type_ir/src/generic_visit.ts"
       ],
       "rustc_type_ir::InherentAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
@@ -3274,6 +3292,9 @@
       ],
       "type:rustc_attr_parsing::template::@inputs": [
         "./rustc_attr_parsing/src/@template.d.ts"
+      ],
+      "type:rustc_borrowck::constraints::graph::@inputs": [
+        "./rustc_borrowck/src/constraints/@graph.d.ts"
       ],
       "type:rustc_borrowck::diagnostics::region_name::RegionName": [
         "./rustc_borrowck/src/diagnostics/region_name.crate.types.d.ts"
@@ -3974,6 +3995,9 @@
       "type:rustc_type_ir::generic_arg::@inputs": [
         "./rustc_type_ir/src/@generic_arg.d.ts"
       ],
+      "type:rustc_type_ir::generic_visit::@inputs": [
+        "./rustc_type_ir/src/@generic_visit.d.ts"
+      ],
       "type:rustc_type_ir::interner::Interner::@input": [
         "./rustc_type_ir/src/interner.Interner.input.d.ts"
       ],
@@ -4296,6 +4320,7 @@
       "rustc_type_ir::AliasTerm": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::AliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::FreeAliasTy": "./rustc_type_ir/src/lib.ts",
+      "rustc_type_ir::GenericTypeVisitable": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::InherentAliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::OpaqueAliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::OpaqueTypeKey": "./rustc_type_ir/src/lib.ts",
@@ -5295,6 +5320,9 @@
         "type:rustc_span::symbol::Symbol",
         "type:rustc_span::symbol::Symbol::@input",
         "type:rustc_structures::limit::Limit"
+      ],
+      "./rustc_borrowck/src/constraints/graph.ts": [
+        "type:rustc_borrowck::constraints::graph::@inputs"
       ],
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts": [
         "type:rustc_abi::layout::FieldIdx",
@@ -6595,6 +6623,9 @@
         "type:rustc_type_ir::generic_arg::@inputs",
         "type:rustc_type_ir::sty::Region",
         "type:rustc_type_ir::sty::consts::Const"
+      ],
+      "./rustc_type_ir/src/generic_visit.ts": [
+        "type:rustc_type_ir::generic_visit::@inputs"
       ],
       "./rustc_type_ir/src/macros.ts": [
         "type:rustc_type_ir::macros::@inputs"
@@ -18851,6 +18882,9 @@
         "rustc_attr_ir/diagnostic",
         "rustc_attr_ir::AttributeKind"
       ],
+      "./rustc_borrowck/src/constraints/graph.ts": [
+        "rustc_borrowck/constraints/graph/@imports"
+      ],
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts": [
         "@/rustc_middle/mir/visit/walk",
         "@/rustc_middle/mir/walk"
@@ -19005,6 +19039,9 @@
         "rustc_error_messages/@labels",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api"
+      ],
+      "./rustc_infer/src/infer/free_regions.ts": [
+        "rustc_infer/infer/free_regions/@inputs"
       ],
       "./rustc_infer/src/infer/projection.ts": [
         "rustc_infer/traits/@Obligation",
@@ -21663,6 +21700,11 @@
         "rustc_trait_selection/traits/util/@implicit_fast_path",
         "rustc_trait_selection/traits/util/@ty"
       ],
+      "./rustc_traits/src/normalize_erasing_regions.ts": [
+        "rustc_middle/traits/@cause",
+        "rustc_middle/traits/@cause.inputs",
+        "rustc_traits/normalize_erasing_regions/@inputs"
+      ],
       "./rustc_type_ir/src/error.ts": [
         "rustc_type_ir/error/@variants",
         "rustc_type_ir/solve/@NoSolution"
@@ -21739,6 +21781,7 @@
       "./rustc_attr_parsing/src/attributes/unroll.ts",
       "./rustc_attr_parsing/src/generated.ts",
       "./rustc_attr_parsing/src/synthetic.ts",
+      "./rustc_borrowck/src/constraints/graph.ts",
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/place_ext.ts",
@@ -22310,6 +22353,7 @@
       "./rustc_trait_selection/src/traits/query/type_op/normalize.ts",
       "./rustc_trait_selection/src/traits/query/type_op/outlives.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
+      "./rustc_traits/src/normalize_erasing_regions.ts",
       "./rustc_ty_utils/src/diagnostics.ts",
       "./rustc_type_ir/src/generic_arg.ts",
       "./rustc_type_ir/src/opaque_ty.ts",
@@ -22453,6 +22497,7 @@
       "./rustc_session/src/search_paths.ts",
       "./rustc_structures/src/crate_type.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
+      "./rustc_traits/src/normalize_erasing_regions.ts",
       "./rustc_type_ir/src/error.ts",
       "./rustc_type_ir/src/macros.ts",
       "./rustc_type_ir/src/predicate_kind.ts",
@@ -22468,6 +22513,7 @@
       "./rustc_data_structures/src/graph/linked_graph/tests.ts",
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_hir/src/lints.ts",
+      "./rustc_infer/src/infer/free_regions.ts",
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_passes/src/diagnostics.ts"
@@ -22516,6 +22562,7 @@
       "./rustc_attr_parsing/src/attributes/unroll.ts",
       "./rustc_attr_parsing/src/generated.ts",
       "./rustc_attr_parsing/src/synthetic.ts",
+      "./rustc_borrowck/src/constraints/graph.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/polonius/legacy/location.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",

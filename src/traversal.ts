@@ -124,7 +124,7 @@ function render(tokens:Row,ctx:RecordIndex){
     out.push(...notes(at+row.length),"");
   }
   const names=["ControlFlow","DenseBitSet","IndexSlice","Flags as IndexVec","Vector as Vec","bool",
-    "Optional as Option","None","Some","assert","fmt","Iterator","Iter","Stack","Lifo"];
+    "Optional as Option","None","Some","assert","fmt","Nodes as Iterator","Iter","Stack","Lifo"];
   header.push("import { "+names.join(", ")+" } from "+JSON.stringify(collections)+";",
     "import type { "+[...api.traits].join(", ")+" } from "+JSON.stringify(api.publish())+";","export type { "+[...api.traits].join(", ")+" };","");
   return [...header,...out,...notes(Infinity)].join("\n").trimEnd()+"\n";

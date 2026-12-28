@@ -1803,3 +1803,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 
 - `ffi-buffers` 以實際 LLVM 和 sanitizer 模組互寫，驗證跨寫入的 UTF-8、錯誤位元組、界限、借用失效與複製行為。另一組用 x86、NVPTX 設定檢查回呼順序和 ARM 排除，沒有載入外部 LLVM 函式庫。`trivial-impls` 和 `lint-noop` 驗證 trait、實際接收者、快取與診斷。
 - PRoot 和原生 Termux 各通過 42 項測試、1,763 個斷言，原生 233 個入口皆為 0 causes。Linux arm64、x64 設定各通過 799 份，原有 795 份全部保留。11 個範例的 TS、LLVM IR 在 JIT 和 Native AOT 逐位元組相同，Hello 執行結果均為 `Hello, 測試🦀!`。
+
+### 限制圖和容器迭代驗證
+
+兩種 Linux 目標設定都通過 803 份完整來源，沒有先前通過的檔案退回。Termux 與 PRoot 的 42 項回歸、2,634 次斷言通過，237 個原生入口皆為 0 causes。11 個範例在 JIT 與 Native 的 TS、LLVM IR 逐位元組相同，兩種 Hello World 路徑都印出 `Hello, 測試🦀!`。同步產物時一併移除已由完整模組取代的 reg 與 CrateType 的三個舊產物。

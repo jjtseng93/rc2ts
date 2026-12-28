@@ -23,11 +23,24 @@ export function index<I extends number>(v:readonly I[],i:I){
 }
 // Option::take clears the cell before the value can be unwrapped.
 // Independent cells avoid mixing nullable object slots with array rows.
+class Slot<T>{
+  constructor(public value:T|null){}
+  is_none(){return this.value===null;}
+}
+export function slotAt<I extends number,T>(v:Slots<I,T>,i:I){return v.at(i);}
+export function bounds():never{throw RangeError("index out of bounds");}
 export class Slots<I extends number,T>{
-  private data:{value:T|null}[]=[];
+  static from_elem<I extends number,T>(value:T|null,src:{len():number}){return Slots.from_elem_n<I,T>(value,src.len());}
+  len(){return this.data.length;}
+  at_mut(i:I){
+    const data=this.data,j=i>>>0;
+    if(j!==i||j>=data.length)throw RangeError("index out of bounds");
+    return data[j];
+  }
+  private data:Slot<T>[]=[];
   static from_elem_n<I extends number,T>(value:T|null,n:number){
     const r=new Slots<I,T>();
-    for(let i=0;i<n;i++)r.data.push({value});
+    for(let i=0;i<n;i++)r.data.push(new Slot(value));
     return r;
   }
   at(i:I){

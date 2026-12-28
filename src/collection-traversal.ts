@@ -61,7 +61,7 @@ export class IndexSlice<I extends number,T extends boolean>{
 export class Flags<I extends number,T extends boolean> extends IndexSlice<I,T>{
   static from_elem_n<I extends number,T extends boolean>(x:T,n:number){
     if(!Number.isSafeInteger(n)||n<0)throw RangeError("invalid index vector length");
-    return new Flags<I,T>(new Uint8Array(n).fill(Number(x)));
+    const array=new Uint8Array(n);if(x)array.fill(1);return new Flags<I,T>(array);
   }
 }
 

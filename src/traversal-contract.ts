@@ -83,13 +83,13 @@ export function traversalContract(ctx:RecordIndex,uses:Use[]){
      !scope.primitive("bool")||!scope.primitive("usize")||
      !["Vec","Option","None","Some","Iterator","assert","vec","Sized"].every(key=>scope.prelude(key)))
     throw SyntaxError("unverified collection prelude");
-  return graphContract(ctx,storage(bit,vec,slice),imports,traits);
+  return graphContract(ctx,storage(bit,vec,slice),imports,traits,"",true);
 }
 
-function graphContract(ctx:RecordIndex,idx:RecordBinding,imports:Map<string,RecordBinding>,traits:Set<string>,aggregate=""){
+function graphContract(ctx:RecordIndex,idx:RecordBinding,imports:Map<string,RecordBinding>,traits:Set<string>,aggregate="",structural=false){
   const {scope}=ctx,associated=new Set<string>(),parents=new Set<string>();
   const methods=new Map<string,{owner:string;params:number;result:string;associated:boolean}>();
-  const lines=['import type { usize, Iterator } from "'+collections+'";'];
+  const lines=['import type { usize, '+(structural?"Nodes as ":"")+'Iterator } from "'+collections+'";'];
   for(const name of traits){
     const b=imports.get(name)!,d=decl(b),{row,start}=d,open=row.indexOf("{");
     const parent=row[start+2]===":"?row[start+3]:undefined;
@@ -172,12 +172,12 @@ export function compositeTraversal(ctx:RecordIndex,uses:Use[]){
 
 // A scalar graph may override iter_nodes. The runtime uses that method
 // when present and otherwise applies the verified contiguous default.
-export function successorContract(ctx:RecordIndex,mod:string,idx:RecordBinding){
+export function successorContract(ctx:RecordIndex,mod:string,idx:RecordBinding,structural=false){
   const base=ctx.scope.find([mod,"DirectedGraph"]),out=ctx.scope.find([mod,"Successors"]);
   if(!base||!out||base.kind!=="trait"||out.kind!=="trait"||base.owner!==out.owner||!base.owner.local)
     throw SyntaxError("missing successor graph contract");
   const methods=new Map([[base.name,base],[out.name,out]]);
-  const c=graphContract(ctx,idx,methods,new Set(methods.keys()));
+  const c=graphContract(ctx,idx,methods,new Set(methods.keys()),"",structural);
   const d=decl(base),ops=[...members(d.row,d.row.indexOf("{",d.start))];
   const bound=ops.some(m=>shape(m.row.slice(m.start),
     "fn iter_nodes(&self,)->impl Iterator<Item=Self::Node>+DoubleEndedIterator+ExactSizeIterator{(0..self.num_nodes()).map(<Self::Node as Idx>::new)}"));
