@@ -43,7 +43,7 @@ export namespace StableOrd {
   ctx.provide(owner,key,ts);
   return {rust,ts,report,spec:ctx.relative(owner,wide?api:key)};
 }
-export function pairInputs(ctx:RecordIndex,word:string){
+export function translatedWord(ctx:RecordIndex,word:string){
   const s=ctx.scope;
   const h=definition(s,word,"struct","rustc_hashes");
   const hashes=ctx.load(h);
@@ -51,6 +51,10 @@ export function pairInputs(ctx:RecordIndex,word:string){
     hashes.includes("as_u64(self): u64 { return self."),"translated integer record");
   const field=/as_u64\(self\): u64 \{ return self\.(\w+) \}/.exec(hashes)?.[1];
   need(field&&hashes.includes("export type "+word+" = { "+field+": u64, }"),"word copy field");
+  return {h,field};
+}
+export function pairInputs(ctx:RecordIndex,word:string){
+  const s=ctx.scope,{h,field}=translatedWord(ctx,word);
   const u=definition(s,"crate::unhash::Unhasher","struct","rustc_data_structures::unhash");
   need(ctx.load(u)?.includes("export class Unhasher implements Hasher"),"translated unaligned key hasher");
   const owner=definition(s,"StableHash","trait","rustc_data_structures::stable_hash");

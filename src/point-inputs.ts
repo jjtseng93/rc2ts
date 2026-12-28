@@ -10,11 +10,16 @@ import type {Directives} from "./use";
 
 // This slice is needed because the scalar MIR StatementKind does not include
 // instrumentation. Only the default, empty debug list is constructed here.
-function statement(ctx:RecordIndex,owner:RecordScope,markers:RecordScope){
+export function markerStatement(ctx:RecordIndex,owner:RecordScope,markers:RecordScope){
   const source=select(owner.source().tokens,"use super::*;",
     "pub struct Statement<'tcx>{pub source_info:SourceInfo,pub kind:StatementKind<'tcx>,pub debuginfos:StmtDebugInfos<'tcx>,}",
     "impl<'tcx> Statement<'tcx>{",
     "pub fn new(source_info:SourceInfo,kind:StatementKind<'tcx>)->Self{Statement{source_info,kind,debuginfos:StmtDebugInfos::default()}}}");
+  const syntax=find(owner,"StatementKind").owner;
+  signature(syntax,"Assign(Box<(Place<'tcx>,Rvalue<'tcx>)>),");
+  signature(syntax,"FakeRead(Box<(FakeReadCause,Place<'tcx>)>),");
+  signature(syntax,"PlaceMention(Box<Place<'tcx>>),");
+  signature(syntax,"pub enum FakeReadCause{ForMatchGuard,ForMatchedPlace(Option<LocalDefId>),ForGuardBinding,ForLet(Option<LocalDefId>),ForIndex,}");
   const fields=owner.source().items.get("StmtDebugInfos");
   need(fields?.attrs.some(a=>a[0]==="derive"&&a.includes("Default")),"debug-info default");
   signature(owner,"pub struct StmtDebugInfos<'tcx>(Option<ThinVec<StmtDebugInfo<'tcx>>>);");
@@ -37,7 +42,13 @@ export type { SourceInfo } from "@rc2ts/mir";
 export type StmtDebugInfos<T> = null;
 export const StmtDebugInfos = { default(): null { return null; } };
 export type CoverageKind = {tag: "Point", Point: {point_kind: PointKind, hir_id: HirId}};
-export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind} | {tag:"StorageLive",StorageLive:number};
+import type { Place, Rvalue } from "@rc2ts/mir";
+type LocalDefId = HirId["owner"]["def_id"];
+export type FakeReadCause = {tag:"ForMatchGuard"|"ForGuardBinding"|"ForIndex"} |
+    {tag:"ForMatchedPlace"|"ForLet",data:LocalDefId|null};
+export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind} | {tag:"StorageLive",StorageLive:number} |
+    {tag:"Assign",Assign:[Place<T>,Rvalue<T>]} | {tag:"FakeRead",FakeRead:[FakeReadCause,Place<T>]} |
+    {tag:"PlaceMention",PlaceMention:Place<T>};
 `);
 }
 
@@ -98,7 +109,7 @@ export function pointInputs(ctx:RecordIndex,d:Directives,tags:string[]){
   same(term,"Operand",find(s,"mir::Operand"));
   signature(term,"pub fn if_(cond:Operand<'tcx>,t:BasicBlock,f:BasicBlock)->TerminatorKind<'tcx>{TerminatorKind::SwitchInt{discr:cond,targets:SwitchTargets::static_if(0,f,t)}}");
   signature(kind.owner,"Copy(Place<'tcx>),");
-  statement(ctx,stmt.owner,owner);
+  markerStatement(ctx,stmt.owner,owner);
   ctx.provide(s,"api",`import type { HirId } from "@rc2ts/collections";
 export type { HirId } from "@rc2ts/collections";
 export { type bool, assert } from "@rc2ts/compat";

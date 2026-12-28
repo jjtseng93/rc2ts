@@ -5,4 +5,10 @@ export type { SourceInfo } from "@rc2ts/mir";
 export type StmtDebugInfos<T> = null;
 export const StmtDebugInfos = { default(): null { return null; } };
 export type CoverageKind = {tag: "Point", Point: {point_kind: PointKind, hir_id: HirId}};
-export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind} | {tag:"StorageLive",StorageLive:number};
+import type { Place, Rvalue } from "@rc2ts/mir";
+type LocalDefId = HirId["owner"]["def_id"];
+export type FakeReadCause = {tag:"ForMatchGuard"|"ForGuardBinding"|"ForIndex"} |
+    {tag:"ForMatchedPlace"|"ForLet",data:LocalDefId|null};
+export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind} | {tag:"StorageLive",StorageLive:number} |
+    {tag:"Assign",Assign:[Place<T>,Rvalue<T>]} | {tag:"FakeRead",FakeRead:[FakeReadCause,Place<T>]} |
+    {tag:"PlaceMention",PlaceMention:Place<T>};

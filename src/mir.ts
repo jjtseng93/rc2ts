@@ -70,6 +70,7 @@ export class Either<L,R>{
   static Right<L,R>(value:R){return new Either<L,R>(null,value);}
   replace(other:Either<L,R>){this.l=other.l;this.r=other.r;}
   is_left(){return this.l!==null;}
+  is_right(){return this.r!==null;}
   as_ref(){return this;}
   as_mut(){return this;}
   left(){if(this.l===null)throw Error("unterminated block");return this.l;}

@@ -1,0 +1,11 @@
+import {Config,type DefPathHashMap} from "../output/rustc_hir_id/src/def_path_hash_map";
+import {Hash64,DefIndex,odht} from "../output/rustc_hir_id/src/def_path_hash_map.api";
+const config=Config.default().clone();
+const table:DefPathHashMap=new odht.HashTableOwned(config);
+const key=Hash64.new(0x8877_6655_4433_2211n),other=Hash64.new(0x8877_6655_0000_0000n);
+const bytes=config.encode_key(key);
+console.log(bytes.bytes[0],bytes.bytes[7],config.decode_key(bytes).inner);
+console.log(config.encode_value(DefIndex.from_u32(0x0302_0100)).bytes[3]);
+console.log(table.insert(key,DefIndex.from_u32(77)));
+console.log(table.get(other),table.insert(other,DefIndex.from_u32(40)));
+console.log(table.insert(key,DefIndex.from_u32(80)),table.get(key),table.get(other));

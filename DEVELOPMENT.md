@@ -1069,7 +1069,7 @@ bun src/cache-sources.ts "$cache" "$cache/base.json" \
   compiler/rustc_codegen_cranelift/Cargo.lock \
   --include=cranelift-control,cranelift-srcgen,cranelift-codegen-shared,cranelift-entity,cranelift-codegen-meta \
   --include=unic-langid-macros-impl,unic-langid-macros,unic-langid-impl,colorchoice,tracing-attributes \
-  --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive,schemars
+  --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive,schemars,odht
 bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
@@ -1947,3 +1947,7 @@ Linux arm64、x64 設定各通過 884／2,277。以 derive-builders、attr-build
 ### 918 份完整翻譯的回歸驗證
 
 Linux arm64、x64 各新增 3 份，917 份原始分達標，1 份沿用已核准的對照規則。兩邊建置失敗與 AOT causes 都為 0，未失去原先的通過檔案。原生 Termux 與 PRoot 分別檢查 3,533、3,535 份 TS，各通過 20 份測試的 56 項、5,853 次斷言。339 個混合 AOT 入口全部 0 causes。兩種執行方式產生的 11 組 TS 與 LLVM IR 逐位元組一致，Hello 的 TS、clang 執行檔都印出 `Hello, 測試🦀!`。
+
+### 921 份完整翻譯的回歸驗證
+
+兩個 Linux 目標各新增 3 份，920 份原始分達標，1 份沿用既有核准。建置失敗和 AOT causes 都為 0。原生 Termux 與 PRoot 分別檢查 3,552 和 3,554 份 TS，各通過 25 份測試的 71 項、6,214 次斷言。342 個混合 AOT 入口全部 0 causes。11 個範例在 JIT 與 Native 下產生完全相同的 TS、LLVM IR。用 Bun 和 clang 分別執行兩路 Hello 都印出 `Hello, 測試🦀!`。外部原始碼快取的建立指令已納入 odht，沿用鎖定檔校驗。

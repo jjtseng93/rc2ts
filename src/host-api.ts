@@ -334,3 +334,4 @@ export function format_debug_pair(pattern:string,first:DebugInput,second:DebugIn
   return pattern.replace(/\{[^{}:]*:(#?)\?\}/g,(_match,pretty:string)=>
     n++===0?first.debug(pretty==="#"):second.debug(pretty==="#"));
 }
+export {odht,u8 as ByteArray,Little64,Little32} from "./host-odht";
