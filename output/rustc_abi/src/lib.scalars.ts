@@ -94,6 +94,7 @@ export class Size {
         if (bytes < dl.obj_size_bound()) { return Size.from_bytes(bytes); } else { return null; }
     }
     public add(this: Size, other: Size): Size { return Size.from_bytes(u64.checked_add(this.bytes(), other.bytes()) ?? panic("Size::add: {} + {} doesn't fit in u64", this.bytes(), other.bytes())); }
+    public sub(this: Size, other: Size): Size { return Size.from_bytes(u64.checked_sub(this.bytes(), other.bytes()) ?? panic("Size::sub: {} - {} would result in negative size", this.bytes(), other.bytes())); }
     public static mul(self: u64, size: Size): Size { return size.mul(self); }
     public mul(this: Size, count: u64): Size {
         const bytes = u64.checked_mul(this.bytes(), count);

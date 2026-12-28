@@ -313,8 +313,8 @@ ${notes(0, "fn", "reachable_as_bitset")}export function @reachable_as_bitset<@tc
     while (@iter.next() != null) {}
     return @iter.@visited;
 }
-${notes(0, "fn", "reverse_postorder")}export function @reverse_postorder<@tcx>(@body: Body<@tcx>): ExactSizeIterator<[BasicBlock, BasicBlockData<@tcx>]>
-    & DoubleEndedIterator<[BasicBlock, BasicBlockData<@tcx>]> {
+${notes(0, "fn", "reverse_postorder")}export function @reverse_postorder<@tcx, B extends BasicBlockData<@tcx> = BasicBlockData<@tcx>, I extends BasicBlock = BasicBlock>(@body: Body<@tcx,B,I>): ExactSizeIterator<[I,B]>
+    & DoubleEndedIterator<[I,B]> {
     return @body.basic_blocks.reverse_postorder().iter().map(@bb => [@bb, @body.basic_blocks.at(@bb)]);
 }
 ${notes(0, "fn", "mono_reachable")}export function @mono_reachable<@tcx>(@body: Body<@tcx>, @tcx: TyCtxt<@tcx>, @instance: Instance<@tcx>): @MonoReachable<@tcx> {

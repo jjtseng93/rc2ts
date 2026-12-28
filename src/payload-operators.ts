@@ -14,7 +14,7 @@ import {id} from "./receiver-inputs";
 import type {Portion} from "./receiver-contract";
 
 type Signature={instance:boolean;params:string[];type:string};
-export type Operators={mul?:boolean;reverse?:boolean;add?:boolean;assign?:boolean;ord?:boolean};
+export type Operators={mul?:boolean;reverse?:boolean;add?:boolean;sub?:boolean;assign?:boolean;ord?:boolean};
 
 function panic(row:Row,left:string,right:string){
   if(row[0]!=="panic"||row[1]!=="!"||row[2]!=="("||row.at(-1)!==")")return;
@@ -46,18 +46,18 @@ function multiply(row:Row,name:string,param:string,table:ReadonlyMap<string,Sign
   ];
 }
 
-function plus(row:Row,name:string,param:string,table:ReadonlyMap<string,Signature>){
+function checked(op:"add"|"sub",row:Row,name:string,param:string,table:ReadonlyMap<string,Signature>){
   const ctor=row[2],make=table.get(ctor),getter=row[6],read=table.get(getter);
   if(!read?.instance||read.params.length||read.type!=="u64"||!make||make.instance||
      make.params.join()!=="TryInto<u64>"||make.type!==name)return;
   const first="self."+getter+"()",other=param+"."+getter+"()";
   const brace=row.indexOf("{");
-  if(row.slice(0,brace+1).join("")!==name+"::"+ctor+"("+first+".checked_add("+other+").unwrap_or_else(||{"||
+  if(row.slice(0,brace+1).join("")!==name+"::"+ctor+"("+first+".checked_"+op+"("+other+").unwrap_or_else(||{"||
      row.slice(-3).join("")!=="}))")return;
   const error=panic(row.slice(brace+1,-3),first,other);
   if(!error)return;
-  const expr="u64.checked_add(this."+getter+"(), "+other+") ?? "+error;
-  return "public add(this: "+name+", "+param+": "+name+"): "+name+" { return "+name+"."+ctor+"("+expr+"); }";
+  const expr="u64.checked_"+op+"(this."+getter+"(), "+other+") ?? "+error;
+  return "public "+op+"(this: "+name+", "+param+": "+name+"): "+name+" { return "+name+"."+ctor+"("+expr+"); }";
 }
 
 export function scalarOperators(p:Portion,b:RecordBinding,table:ReadonlyMap<string,Signature>,width:string){
@@ -67,10 +67,10 @@ export function scalarOperators(p:Portion,b:RecordBinding,table:ReadonlyMap<stri
     return {ops,methods,original};
   for(const d of scope.source().implementations){
     const row=d.row.slice(d.start),trait=row[1],open=row.indexOf("{");
-    if(d.vis||d.attrs.some(a=>!metadataAttribute(a))||row[0]!=="impl"||!["Mul","Add","AddAssign"].includes(trait))continue;
+    if(d.vis||d.attrs.some(a=>!metadataAttribute(a))||row[0]!=="impl"||!["Mul","Sub","Add","AddAssign"].includes(trait))continue;
     const head=row.slice(2,open).join(" ");
     const item=scope.find([trait]);
-    if(!item?.external||!/^(?:std|core)::ops::(?:arith::)?(?:Mul|Add|AddAssign)$/.test(item.external)||
+    if(!item?.external||!/^(?:std|core)::ops::(?:arith::)?(?:Mul|Sub|Add|AddAssign)$/.test(item.external)||
        !item.external.endsWith("::"+trait))continue;
     if(trait==="AddAssign"){
       if(head!=="for "+name||!ops.add||ops.assign||table.has("add_assign"))continue;
@@ -88,21 +88,21 @@ export function scalarOperators(p:Portion,b:RecordBinding,table:ReadonlyMap<stri
       ops.assign=true;
       continue;
     }
-    const add=trait==="Add",reverse=!add&&head==="< "+name+" > for u64";
-    if(add?table.has("add")||head!=="for "+name:table.has("mul")||!reverse&&head!=="< u64 > for "+name)continue;
+    const op=trait==="Sub"?"sub":trait==="Add"?"add":undefined,reverse=!op&&head==="< "+name+" > for u64";
+    if(op?table.has(op)||head!=="for "+name:table.has("mul")||!reverse&&head!=="< u64 > for "+name)continue;
     const [output,fn,...other]=members(row,open);
     if(other.length||output?.row.join(" ")!=="type Output = "+name+" ;"||!fn||fn.vis||
        fn.attrs.some(a=>!metadataAttribute(a)))continue;
     const f=method(fn),body=f?.body;
-    if(!f||!body||f.receiver!=="value"||f.name!==(add?"add":"mul")||f.result.join("")!==name||
-       f.generics.length||f.predicates.length||f.params.length!==1||f.params[0].type.join("")!==(add||reverse?name:"u64"))continue;
+    if(!f||!body||f.receiver!=="value"||f.name!==(op??"mul")||f.result.join("")!==name||
+       f.generics.length||f.predicates.length||f.params.length!==1||f.params[0].type.join("")!==(op||reverse?name:"u64"))continue;
     const param=typeName(f.params[0].name);
     if([name,"this","self","panic","u64"].includes(param))continue;
     let text:string;
-    if(add){
-      const bodyText=plus(body,name,param,table);
-      if(ops.add||!bodyText)continue;
-      text=bodyText;ops.add=true;
+    if(op){
+      const bodyText=checked(op,body,name,param,table);
+      if(ops[op]||!bodyText)continue;
+      text=bodyText;ops[op]=true;
     }else if(reverse){
       if(ops.reverse||body.join(" ")!==param+" * self")continue;
       text="public static mul(self: u64, "+param+": "+name+"): "+name+" { return "+param+".mul(self); }";
@@ -118,7 +118,7 @@ export function scalarOperators(p:Portion,b:RecordBinding,table:ReadonlyMap<stri
     methods.push(indent(text));
   }
   if(ops.reverse&&!ops.mul)throw SyntaxError("unverified reverse multiply");
-  if(ops.add||ops.mul){p.compat.add("panic");p.compat.add("u64");}
+  if(ops.add||ops.sub||ops.mul){p.compat.add("panic");p.compat.add("u64");}
   // Number and bigint wrappers cannot share a runtime comparison shape.
   // Require the original numeric representation before selecting Ord.
   if(width==="u8"&&scope.prelude("Ord")&&!table.has("min")&&!table.has("max")&&decl(b).attrs.some(a=>a[0]==="derive"&&
@@ -132,10 +132,11 @@ export function product(c:Calls,row:Row,op:number,expected?:Type){
   const b=expected?.binding;
   if(!b||expected.borrow)return;
   const ops=c.graph.operators.get(id(b));
-  if(row[op]==="+"&&ops?.add){
+  const binary=row[op]==="+"?"add":row[op]==="-"?"sub":undefined;
+  if(binary&&ops?.[binary]){
     const lhs=c.expr(row.slice(0,op),expected),rhs=c.expr(row.slice(op+1),expected);
     c.match(lhs.type,expected);c.match(rhs.type,expected);
-    return {text:lhs.text+".add("+rhs.text+")",type:expected};
+    return {text:lhs.text+"."+binary+"("+rhs.text+")",type:expected};
   }
   if(row[op]!=="*")return;
   if(!ops?.mul)return;

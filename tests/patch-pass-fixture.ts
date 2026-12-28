@@ -51,7 +51,7 @@ macro_rules! debug {
       const ts=translate(source,target,r);
       expect(readFileSync(target,"utf8")).toEndWith(ts);
       expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
-      for(const note of source.match(/\/\/[^\n]+/g)!)expect(ts).toContain(note);
+      for(const note of source.match(/\/\/[^\n]+/g)??[])expect(ts).toContain(note);
       const gen=(text:string)=>translate(text,target,r);
       probe(source,gen);
     }

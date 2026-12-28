@@ -145,7 +145,10 @@ class Products{
     }
     if(row.length===1){
       if(["false","true"].includes(name)&&equal(want,ty("bool")))return name;
-      if(name==="None"&&!want.binding&&want.name==="Option"&&this.scope.prelude("None"))return "null";
+      if(name==="None"&&!want.binding&&want.name==="Option"&&this.scope.prelude("None")){
+        this.family.graph.base.compat.add("None");
+        return "None";
+      }
     }
     if(name==="Default"&&row.join("")==="Default::default()"&&this.scope.prelude(name)&&
        !want.binding&&want.name==="ArrayVec")return "new "+this.text(want)+"("+want.args[1].name+")";
@@ -217,10 +220,52 @@ class Products{
     p.constructors.set(key,ctor);
     return ctor;
   }
+  // A consuming setter moves its argument directly into a single public
+  // field. A static method avoids duplicating functions on each literal.
+  setters(p:Product){
+    for(const {row,open,trait} of implementations(p.b)){
+      if(trait.length===4&&trait[0]==="From"&&trait[1]==="<"&&trait[3]===">"&&!p.methods.has("from")){
+        const input=this.scope.find([trait[2]]);
+        if(!input||!this.defaults.has(id(input))||!this.scope.prelude("From"))continue;
+        const funcs=[...members(row,open)],fn=funcs.length===1?method(funcs[0]):undefined;
+        if(!fn||fn.name!=="from"||fn.decl.vis||fn.decl.attrs.some(a=>!metadataAttribute(a))||
+           fn.receiver||fn.generics.length||fn.predicates.length||fn.result.join("")!=="Self"||
+           fn.params.length!==1||fn.params[0].type.join("")!==input.name||fn.body?.[1]!=="{")continue;
+        const arg=typeName(fn.params[0].name),init=fn.body;
+        const base=[...p.selected].find(([,m])=>[...m.values()].includes("new"));
+        if(!base||arg==="self"||arg===p.b.name)continue;
+        const original=[...base[1]].find(([,k])=>k==="new")![0].split(" ");
+        const start=original.indexOf("{");
+        if(original.slice(0,start).join("")!=="pubfnnew()->Self"||original[start+1]!==p.b.name||
+           init[0]!=="Self"||groupEnd(init,1)!==init.length)continue;
+        const old=parts(original.slice(start+3,-2),true),next=parts(init.slice(2,-1),true);
+        const key=next[0]?.[0],field=p.fields.get(key);
+        if(!field||!equal(field,concrete(input))||next[0].join("")!==key+":"+arg||
+           old[0].join("")!==key+":"+input.name+"::default()"||
+           old.length!==next.length||old.slice(1).some((item,i)=>item.join(" ")!==next[i+1].join(" ")))continue;
+        include(p,row,fn.decl.row,"from");
+        p.methods.set("from","from("+arg+": "+input.name+"): "+p.b.name+" { const self = "+p.b.name+".new(); self."+key+" = "+arg+"; return self; },");
+        p.constructors.set("from",{params:[field],result:concrete(p.b)});
+      }
+      if(trait.length)continue;
+      for(const d of members(row,open)){
+        if(d.vis!=="pub"||d.attrs.some(a=>!metadataAttribute(a))||!d.row.join(" ").includes("( mut self ,"))continue;
+        const fn=method(d,false,false,true);
+        if(!fn||fn.receiver!=="value"||fn.generics.length||fn.predicates.length||
+           fn.params.length!==1||fn.result.join("")!=="Self"||fn.body?.length!==7)continue;
+        const arg=typeName(fn.params[0].name),key=fn.body[2],field=p.fields.get(key);
+        if(!field?.binding||fn.params[0].type.join("")!==field.name||fn.body.join(" ")!=="self . "+key+" = "+arg+" ; self")continue;
+        if(p.methods.has(fn.name))throw SyntaxError("duplicate receiver method "+fn.name);
+        include(p,row,d.row,fn.name);
+        p.methods.set(fn.name,fn.name+"(self: "+p.b.name+", "+arg+": "+this.text(field)+") { self."+key+" = "+arg+"; return self; },");
+      }
+    }
+  }
   publish(){
     for(const p of this.products.values()){
       forwarding(this.family,p,(row,item,key)=>include(p,row,item,key));
       vectorFactories(p,name=>this.method(p,name));
+      this.setters(p);
       this.family.models.set(id(p.b),p);
       const lines=[...p.headers,"export interface "+p.b.name+" {"];
       for(const [key,t] of p.fields)lines.push("    "+key+": "+this.text(t)+";");

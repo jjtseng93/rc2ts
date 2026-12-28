@@ -159,6 +159,10 @@ export const u64 = {
     const sum=BigInt(u64.check(lhs))+BigInt(u64.check(rhs));
     return sum>0xffff_ffff_ffff_ffffn?None:sum;
   },
+  checked_sub(lhs:u64,rhs:u64):Option<u64>{
+    const diff=BigInt(u64.check(lhs))-BigInt(u64.check(rhs));
+    return diff<0n?None:diff;
+  },
   checked_mul(lhs:u64,rhs:u64):Option<u64>{
     const product=BigInt(u64.check(lhs))*BigInt(u64.check(rhs));
     return product>0xffff_ffff_ffff_ffffn?None:product;
@@ -1099,6 +1103,10 @@ export function matchTag<K extends string,V>(value:{tag:K},patterns:readonly NoI
 }
 
 // Capacity is part of both the Rust type and the runtime invariant.
+export class CapacityError<T>{
+  constructor(private readonly value:T){}
+  element(){return this.value;}
+}
 export class ArrayVec<T,const N extends number>{
   private readonly items:T[]=[];
   constructor(private readonly limit:N){
@@ -1107,6 +1115,11 @@ export class ArrayVec<T,const N extends number>{
   len(){return this.items.length;}
   is_empty(){return this.items.length===0;}
   capacity(){return this.limit;}
+  try_push(value:T):Result<void,CapacityError<T>> {
+    if(this.items.length===this.limit)return Err(new CapacityError(value));
+    this.items.push(value);
+    return Ok(undefined);
+  }
   push(value:T){
     if(this.items.length===this.limit)throw RangeError("ArrayVec capacity exceeded");
     this.items.push(value);
@@ -1118,6 +1131,10 @@ export class ArrayVec<T,const N extends number>{
 // that field. Rust's max keeps the last equal value and min the first.
 export abstract class Ord<T extends number>{
   protected constructor(protected readonly value:T){}
+  clamp(min:this,max:this):this{
+    if(min.value>max.value)throw RangeError("min > max");
+    return this.value<min.value?min:this.value>max.value?max:this;
+  }
   max(other:this):this{return Number(this.value)>Number(other.value)?this:other;}
   min(other:this):this{return Number(this.value)<=Number(other.value)?this:other;}
 }

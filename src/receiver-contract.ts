@@ -79,6 +79,7 @@ export class Portion{
   compat=new Set<string>();
   aliases=new Map<string,string>();
   qualified=new Set<string>();
+  privateInto=false;
   nativeUses=new Map<string,RecordBinding>();
   forward=new Set<string>();
   typeExports=new Map<string,string>();
@@ -379,7 +380,7 @@ export class ReceiverGraph{
     return this.api.b.owner.directory()&&this.ctx.scope.id.split("::").slice(0,-1).join("::")===this.api.b.owner.id;
   }
 
-  operation(p:Portion,op:Operation,self?:Input,variable?:string){
+  operation(p:Portion,op:Operation,self?:Input,variable?:string,conversion?:RecordBinding){
     const text=(t:Type)=>this.text(p,t);
     const {fn}=op;
     const named=fn.params.map((r,i)=>(r.name==="this"?"$this":tsName(r.name))+": "+text(op.params[i]));
@@ -397,7 +398,7 @@ export class ReceiverGraph{
         named.unshift("this: this & where<"+variable+", "+text(traitInstance(requirement,variable,this.selfTypes))+">");
       }else named.unshift("this: "+self.b.name+types(args));
     }
-    const generics=op.into?[region(fn.generics[0])+" extends "+op.into.map(text).join(" | ")]:fn.generics.map(r=>{
+    const generics=op.into?[region(fn.generics[0])+" extends "+(conversion?"Into<"+conversion.name+">":op.into.map(text).join(" | "))]:fn.generics.map(r=>{
       const name=region(r),bound=op.bounds.get(name);
       return name+(bound?" extends "+text(bound):"");
     });
@@ -499,6 +500,17 @@ export class ReceiverGraph{
       lines.push(indent(access+key+": "+text(f.type)+members+";"));
     }
     rs.push("}");
+    // Multiple Into<T> methods may share an identical set of conversions.
+    // The private alias is instantiated only with the checked local target.
+    const conversions=[...ops.values()].filter(op=>op.into);
+    const first=conversions[0],target=first?.target;
+    const shared=!p.privateInto&&target&&target.owner.id===b.owner.id&&conversions.length>1&&
+      first.into!.at(-1)?.binding&&id(first.into!.at(-1)!.binding!)===id(target)&&first.into!.every(t=>t.name!=="T")&&
+      !params.some(r=>r[0]==="Into")&&!p.imports.has("Into")&&
+      conversions.every(op=>op.target&&id(op.target)===id(target)&&op.into!.length===first.into!.length&&
+        op.into!.every((t,i)=>equal(t,first.into![i]))&&op.fn.generics[0][0]!=="Into");
+    if(shared)p.privateInto=true;
+    if(shared)lines.unshift("type Into<T> = "+first.into!.slice(0,-1).map(text).concat("T").join(" | ")+";");
     const extra=externalResults(this,info);
     if(extra)lines.unshift("type where<T, U> = { "+extra.field+": T & U };");
     for(const op of ops.values()){
@@ -510,7 +522,7 @@ export class ReceiverGraph{
       rs.push(op.fn.signature);
       const ext=this.results.get(id(info.b)+"::"+op.fn.name);
       if(ext)rs.push(ext.access.fn.signature);
-      lines.push(indent(access+this.operation(p,op,info,extra?.variable)));
+      lines.push(indent(access+this.operation(p,op,info,extra?.variable,shared?target:undefined)));
     }
     lines.push("}");
     p.add(b,[...methods,...rs].join("\n"),lines.join("\n"));

@@ -14,9 +14,9 @@ export interface BasicBlockData<tcx> {
     mono_successors(tcx: TyCtxt<tcx>, instance: Instance<tcx>): Successors;
 }
 export interface IndexSlice<I, T> { at(index: I): T; len(): usize }
-export interface Body<tcx> {
-    readonly basic_blocks: IndexSlice<BasicBlock, BasicBlockData<tcx>> & {
-        reverse_postorder(): SliceView<BasicBlock>;
+export interface Body<tcx,B extends BasicBlockData<tcx>=BasicBlockData<tcx>,I extends BasicBlock=BasicBlock> {
+    readonly basic_blocks: IndexSlice<I,B> & {
+        reverse_postorder(): SliceView<I>;
     };
-    at(index: BasicBlock): BasicBlockData<tcx>;
+    at(index:I):B;
 }

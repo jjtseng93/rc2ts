@@ -240,8 +240,8 @@ export function reachable_as_bitset<tcx>(body: Body<tcx>): DenseBitSet<BasicBloc
 /// A reverse postorder traversal of this graph is either `A B C D` or `A C B D`
 /// Note that for a graph containing no loops (i.e., A DAG), this is equivalent to
 /// a topological sort.
-export function reverse_postorder<tcx>(body: Body<tcx>): ExactSizeIterator<[BasicBlock, BasicBlockData<tcx>]>
-    & DoubleEndedIterator<[BasicBlock, BasicBlockData<tcx>]> {
+export function reverse_postorder<tcx, B extends BasicBlockData<tcx> = BasicBlockData<tcx>, I extends BasicBlock = BasicBlock>(body: Body<tcx,B,I>): ExactSizeIterator<[I,B]>
+    & DoubleEndedIterator<[I,B]> {
     return body.basic_blocks.reverse_postorder().iter().map(bb => [bb, body.basic_blocks.at(bb)]);
 }
 /// Traversal of a [`Body`] that tries to avoid unreachable blocks in a monomorphized [`Instance`].

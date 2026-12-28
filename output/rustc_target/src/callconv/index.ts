@@ -2,7 +2,7 @@
 import { AddressSpace, Align, Signedness, Size } from "@/rustc_abi";
 import { Reg, RegKind } from "@/rustc_abi/Reg";
 import { TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
-import { bool, ArrayVec, u16, Some, assert, Option, Cases, u8, Box, u64 } from "@rc2ts/compat";
+import { bool, ArrayVec, u16, None, Some, assert, Option, Cases, u8, Box, u64 } from "@rc2ts/compat";
 export { Reg, RegKind };
 
 export enum IndirectMode {
@@ -58,8 +58,9 @@ export interface ArgAttributes {
 
 export const ArgAttributes = {
     new(): ArgAttributes {
-        return { regular: ArgAttribute.default(), arg_ext: null, pointee_size: Size.ZERO, pointee_align: null, ext(ext: ArgExtension) { const { signedness, with_assumption } = ext; assert(this.arg_ext === null || this.arg_ext.signedness === signedness && this.arg_ext.with_assumption === with_assumption, "cannot set {:?} when {:?} is already set", ext, this.arg_ext); this.arg_ext = Some({ signedness, with_assumption }); return this; }, set(attr: ArgAttribute): ArgAttributes { this.regular = [this.regular[0] | attr[0]]; return this; } };
+        return { regular: ArgAttribute.default(), arg_ext: None, pointee_size: Size.ZERO, pointee_align: None, ext(ext: ArgExtension) { const self = this; const { signedness, with_assumption } = ext; assert(self.arg_ext === None || self.arg_ext.signedness === signedness && self.arg_ext.with_assumption === with_assumption, "cannot set {:?} when {:?} is already set", ext, self.arg_ext); self.arg_ext = Some({ signedness, with_assumption }); return self; }, set(attr: ArgAttribute): ArgAttributes { this.regular = [this.regular[0] | attr[0]]; return this; } };
     },
+    from(value: ArgAttribute): ArgAttributes { const self = ArgAttributes.new(); self.regular = value; return self; },
 };
 
 export interface Uniform {
@@ -96,13 +97,14 @@ export const CastTarget = {
         return CastTarget.prefixed(new ArrayVec<Reg, 8>(8), uniform);
     },
     prefixed(prefix: ArrayVec<Reg, 8>, rest: Uniform): CastTarget {
-        return { prefix, rest_offset: null, rest, attrs: ArgAttributes.new(), pass_via_x87_floating_point_stack: false };
+        return { prefix, rest_offset: None, rest, attrs: ArgAttributes.new(), pass_via_x87_floating_point_stack: false };
     },
     offset_pair(a: Reg, offset_from_start: Size, b: Reg): CastTarget {
         let prefix = new ArrayVec<Reg, 8>(8);
         prefix.push(a);
         return { prefix, rest_offset: Some(offset_from_start), rest: Uniform.from(b), attrs: ArgAttributes.new(), pass_via_x87_floating_point_stack: false };
     },
+    with_attrs(self: CastTarget, attrs: ArgAttributes) { self.attrs = attrs; return self; },
     pair(a: Reg, b: Reg): CastTarget {
         let prefix = new ArrayVec<Reg, 8>(8);
         prefix.push(a);
@@ -110,6 +112,7 @@ export const CastTarget = {
     },
 };
 
+type Into<T> = Reg | Uniform | T;
 export declare abstract class ArgAbi<$a, Ty> {
     public layout: TyAndLayout<$a, Ty>;
     public mode: PassModeData;
@@ -120,8 +123,9 @@ export declare abstract class ArgAbi<$a, Ty> {
     public pass_amdgpu_kernel_arg(this: this, addrspace: Option<AddressSpace>): void;
     public extend_integer_width_to(this: this, bits: u64): void;
     public extend_integer_width_to_without_assuming_extension(this: this, bits: u64): void;
-    public cast_to<T extends Reg | Uniform | CastTarget>(this: this, target: T): void;
-    public cast_to_and_pad_i32<T extends Reg | Uniform | CastTarget>(this: this, target: T, pad_i32_count: u8): void;
+    public cast_to<T extends Into<CastTarget>>(this: this, target: T): void;
+    public cast_to_with_attrs<T extends Into<CastTarget>>(this: this, target: T, attrs: ArgAttributes): void;
+    public cast_to_and_pad_i32<T extends Into<CastTarget>>(this: this, target: T, pad_i32_count: u8): void;
     public is_indirect(this: this): bool;
     public is_sized_indirect(this: this): bool;
     public is_unsized_indirect(this: this): bool;

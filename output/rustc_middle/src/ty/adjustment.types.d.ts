@@ -12,4 +12,4 @@ export type DerefAdjustKind = { readonly [$rustType]: readonly ["rustc_middle::t
 export type OverloadedDeref = { readonly [$rustType]: readonly ["rustc_middle::ty::adjustment::OverloadedDeref"] };
 export type PatAdjust = { readonly [$rustType]: readonly ["rustc_middle::ty::adjustment::PatAdjust"] };
 export type PatAdjustment<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::adjustment::PatAdjustment", $L0] };
-export type PointerCoercion = { readonly [$rustType]: readonly ["rustc_middle::ty::adjustment::PointerCoercion"] };
+export type PointerCoercion = import("./adjustment").PointerCoercion;

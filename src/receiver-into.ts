@@ -10,7 +10,7 @@ import {type ReceiverGraph} from "./receiver-contract";
 import {Factories} from "./receiver-factory";
 import {projectConversions} from "./payload-products";
 import {id,implementations,type Input} from "./receiver-inputs";
-import {bind,equal,formals,members,method,resolve,scalar,ty,type Method,type Type} from "./receiver-types";
+import {bind,decl,equal,formals,members,method,resolve,scalar,ty,type Method,type Type} from "./receiver-types";
 
 function fromSources(target:RecordBinding){
   const s=target.owner,types:Type[]=[];
@@ -35,9 +35,13 @@ function fromSources(target:RecordBinding){
 
 function intoReceiver(input:Input,fn:Method){
   const {owner}=input.b,g=fn.generics[0];
+  function owned(name:string){
+    const b=owner.find([name]);
+    return b?.kind==="struct"&&b.owner===owner&&decl(b).vis==="pub"&&!formals(b).params.length;
+  }
   if(!g||g[1]!==":"||g[2]!=="Into"||g[3]!=="<"||g.at(-1)!==">"||fn.generics.length!==1||
      !fn.params.length||fn.params[0].type.join("")!==g[0]||fn.predicates.length||!fn.body||
-     fn.params.slice(1).some(p=>p.type.length!==1||!scalar(p.type[0]))||
+     fn.params.slice(1).some(p=>p.type.length!==1||!scalar(p.type[0])&&!owned(p.type[0]))||
      fn.result.length||fn.receiver!=="mut"||fn.decl.attrs.some(a=>!metadataAttribute(a)))return;
   bind(fn.generics,undefined,bind(input.params));
   const target=resolve(owner,g.slice(4,-1),new Map());

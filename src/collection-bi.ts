@@ -5,7 +5,7 @@ export interface SizedCursor<T> extends NextCursor<T>{
   len():number;
   size_hint():[number,number];
 }
-export interface DoubleCursor<T> extends NextCursor<T>{
+export interface DoubleCursor<T> extends NextCursor<T>,Iterable<T>{
   next_back():T|null;
   rev():SizedCursor<T>&DoubleCursor<T>;
 }
@@ -15,7 +15,7 @@ export class SliceView<T extends {}>{
 }
 class SliceIter<T extends {}>{
   constructor(private readonly values:readonly T[]){}
-  map<U extends {}>(project:(x:T)=>U){return new BiIter(this.values,0,this.values.length,false,project);}
+  map<U extends {}>(project:(x:T)=>U):SizedCursor<U>&DoubleCursor<U>{return new BiIter(this.values,0,this.values.length,false,project);}
 }
 class BiIter<T extends {},U extends {}> implements SizedCursor<U>,DoubleCursor<U>{
   constructor(private readonly values:readonly T[],private lo:number,private hi:number,

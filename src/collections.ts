@@ -257,3 +257,4 @@ export {MapFilters,InternedSet,InlineVec,MappedRows,FlatRows,singleVec,BorrowedR
 export {PairIndexMap,WordIndexMap} from "./collection-pair-index";
 export {IndexedDeque,boxedSome,type BoxedOption,type ReadIndex,type WriteIndex,dequeIndex} from "./indexed-deque";
 export {OrderedIndex} from "./collection-ordered-index";
+export * as vector_ptr from "./collection-pointer";

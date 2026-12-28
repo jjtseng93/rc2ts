@@ -11,6 +11,17 @@ import {WalkBody} from "./walk-body";
 import {publishWalkBody} from "./walk-collect";
 import {enumChoices} from "./walk-types";
 
+export function readVisitor(ctx:RecordIndex,hooks:string[]){
+  const trait=find(ctx.scope,"Visitor"),mir=trait.owner.parent?.();
+  need(mir?.id==="rustc_middle::mir","MIR visitor");
+  const methods={visitor:trait.name,entry:"visit_body",bodyType:"Body",local:"visit_local",
+    index:"Local",context:"PlaceContext",location:"Location"};
+  const c=new WalkBody(ctx,setup({...ctx,scope:mir},trait,methods,trait.owner));
+  c.visit(methods.entry);
+  for(const hook of hooks)need(c.methods.has(hook)||c.w.base.code.has(hook),"missing visitor method "+hook);
+  return c;
+}
+
 export function collectorInputs(ctx:RecordIndex,d:Directives){
   const names=new Set(["rustc_middle::mir::visit::Visitor","rustc_middle::mir","rustc_middle::mir::Location",
     "rustc_middle::mir::MentionedItem","rustc_middle::ty::adjustment::PointerCoercion","rustc_middle::ty",
@@ -50,11 +61,7 @@ export function collectorInputs(ctx:RecordIndex,d:Directives){
   signature(ptr.owner,"ClosureFnPointer(hir::Safety),");
   const unsize=enumChoices(ptr).get("Unsize");
   need(unsize&&!unsize.tuple&&!unsize.fields,"coercion unit");
-  const methods={visitor:trait.name,entry:"visit_body",bodyType:"Body",local:"visit_local",
-    index:"Local",context:"PlaceContext",location:"Location"};
-  const c=new WalkBody(ctx,setup({...ctx,scope:mir},trait,methods,trait.owner));
-  c.visit(methods.entry);
-  need(c.methods.has("visit_rvalue")&&c.methods.has("visit_terminator"),"missing visitation hooks");
+  const c=readVisitor(ctx,["visit_rvalue","visit_terminator"]);
   publishPassGraph(ctx,root);
   const {spec,visitor}=publishWalkBody(c),manager="./@"+pass.id.split("::").at(-1);
   const tags=[...enumChoices(find(mir,"CastKind")).keys()].filter(k=>k!=="PointerCoercion").map(k=>JSON.stringify(k)).join("|");

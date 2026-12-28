@@ -49,11 +49,11 @@ function optionalSetter(model:Model,fn:NonNullable<ReturnType<typeof method>>){
     for(const v of variants(decl(e).row.slice(formals(e).end+1,-1)).values())if(v.fields||v.tuple)return;
   }
   const name=memberName(fn.name),call=name+"("+arg+": "+b.name+")";
-  const old="this."+field,keys=[...fields.keys()],copy=keys.join(", ");
-  if(keys.includes(arg)||keys.some(k=>["Some","assert"].includes(k)||typeName(k)!==k))return;
+  const old="self."+field,keys=[...fields.keys()],copy=keys.join(", ");
+  if(["self","Some","None","assert"].includes(arg)||keys.includes(arg)||keys.some(k=>["self","Some","None","assert"].includes(k)||typeName(k)!==k))return;
   const equal=keys.map(k=>old+"."+k+" === "+k).join(" && ");
-  return {type,decl:call+": "+model.b.name+";",body:call+" { const { "+copy+" } = "+arg+"; assert("+old+" === null || "+equal+", "+
-    JSON.stringify(fmt)+", "+arg+", "+old+"); "+old+" = Some({ "+copy+" }); return this; }"};
+  return {type,decl:call+": "+model.b.name+";",body:call+" { const self = this; const { "+copy+" } = "+arg+"; assert("+old+" === None || "+equal+", "+
+    JSON.stringify(fmt)+", "+arg+", "+old+"); "+old+" = Some({ "+copy+" }); return self; }"};
 }
 
 export function flagSetters(model:Model,include:(row:Row,item:Row)=>void,storage:Map<string,string>,compat:Set<string>){
@@ -68,7 +68,7 @@ export function flagSetters(model:Model,include:(row:Row,item:Row)=>void,storage
          fn.result.join("")!=="&mutSelf"||!r)continue;
       const setter=optionalSetter(model,fn);
       if(setter){
-        compat.add("Some");compat.add("assert");
+        compat.add("None");compat.add("Some");compat.add("assert");
         const name=memberName(fn.name);
         if(setters.has(name)||model.fields.has(name))throw SyntaxError("invalid optional setter "+name);
         setters.set(name,setter);
