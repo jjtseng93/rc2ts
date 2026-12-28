@@ -42,6 +42,7 @@ export function $freeze<T extends object>(record:T):Readonly<T>{
 export class MutableOption<T extends {}>{
   static None<T extends {}>(){return new MutableOption<T>();}
   value:T|null=null;
+  is_some(){return this.value!==null;}
   map<U extends {}>(f:(value:T)=>U):U|null{return this.value===null?null:f(this.value);}
   take(){
     const current=this.value;

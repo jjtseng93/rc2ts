@@ -10,7 +10,7 @@ export class OnUnmatchedArgsParser extends p.AttributeParser {
     directive: p.Slot<[p.Span, Directive]> = new p.Slot();
     readonly ATTRIBUTES: p.AcceptMapping<this> = [[
         [p.sym.diagnostic, p.sym.on_unmatched_args],
-        p.template({ list: ["/*opt*/ message = \"...\", /*opt*/ label = \"...\", /*opt*/ note = \"...\""] }),
+        p.template({ list: ['/*opt*/ message = "...", /*opt*/ label = "...", /*opt*/ note = "..."'] }),
         AttributeStability.Stable,
         (_this, cx, args) => {
             if (!d.gate_diagnostic_attr(cx, args, p.sym.diagnostic_on_unmatched_args)) return;
@@ -18,7 +18,7 @@ export class OnUnmatchedArgsParser extends p.AttributeParser {
             _this.span = p.Some(span);
             let mode = d.Mode.DiagnosticOnUnmatchedArgs;
             let items = d.parse_list(cx, args, mode);
-            if (!(items instanceof p.MetaItemListParser)) return;
+            if (items === p.None) return;
             let directive = d.parse_directive_items(cx, mode, items.mixed(), true);
             if (directive === p.None) return;
             d.merge_directives(cx, _this.directive, [span, directive]);

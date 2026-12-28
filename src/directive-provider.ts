@@ -66,7 +66,8 @@ import { ThinVec, thin_vec } from "@rc2ts/collections";
 import { AcceptContext, Feature } from "${ns}";
 import { ${[...diags,macro.diag].join(", ")} } from "${runtime}";
 import { ArgParser, NameValueParser, MetaItemListParser, MetaItemOrLitParser, MetaItemParser } from "${ns}";
-export type { Directive } from "${data}";`;
+export type { Directive } from "${data}";
+export { AstTarget, GenericParamKind, MALFORMED_DIAGNOSTIC_ATTRIBUTES };`;
   const rs=[...uses.lines,macro.source,decl.row.join(" "),bodies[0].row.join(" "),
     ...[...items].filter(([name])=>name!=="Mode").map(([name,d])=>{
       need(d.row[d.start]==="fn"&&[list,directives,format,filter].some(section=>section.includes("function "+name+"(")||section.includes("function "+name+"<")),"unprojected directive member "+name);

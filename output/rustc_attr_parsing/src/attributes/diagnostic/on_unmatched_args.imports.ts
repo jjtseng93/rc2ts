@@ -5,7 +5,7 @@ import type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
 import { Target } from "rustc_attr_ir::target::Target";
 export { Target };
 export { Box, Some, None, MutableOption as Slot, type Option } from "@rc2ts/compat";
-export { MetaItemListParser, type Span } from "./mod.arguments";
+export type { Span } from "./mod.arguments";
 export type { FinalizeContext } from "rustc_attr_parsing::context::FinalizeContext";
 export type AllowedTargets = import("../../target_checking.AllowedTargets").AllowedTargets;
 export const AttributeParser = Base<AcceptContext, ArgParser>;

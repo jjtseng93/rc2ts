@@ -11,6 +11,7 @@ import { AcceptContext, Feature } from "./mod.arguments";
 import { FormatWarning, IgnoredDiagnosticOption, InvalidOnClause, MalFormedDiagnosticAttributeLint, MissingOptionsForDiagnosticAttribute, NonMetaItemDiagnosticAttribute, WrappedParserError, UnstableDiagnosticAttribute } from "./mod.messages";
 import { ArgParser, NameValueParser, MetaItemListParser, MetaItemOrLitParser, MetaItemParser } from "./mod.arguments";
 export type { Directive } from "rustc_attr_ir/diagnostic";
+export { AstTarget, GenericParamKind, MALFORMED_DIAGNOSTIC_ATTRIBUTES };
 
 export function gate_diagnostic_attr(cx:AcceptContext, args:ArgParser, feature:Feature) {
     let features = cx.features_option();

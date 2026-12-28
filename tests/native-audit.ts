@@ -4,9 +4,20 @@ import {basename,resolve} from "node:path";
 
 const root=resolve(import.meta.dir,"..");
 
-export function buildProbe(cwd:string,entry:string,tsconfig:string|null="output/tsconfig.json"){
+// Repacking the runtime dominates the temporary bytes written by a tree
+// audit. Keep that step for callers that actually run the resulting binary.
+let compact:boolean|undefined;
+function splitRuntime(){
+  if(compact===undefined){
+    const help=Bun.spawnSync([process.execPath,"compile","--help"],{cwd:root});
+    compact=help.exitCode===0&&(help.stdout.toString()+help.stderr.toString()).includes("--no-compile-runtime");
+  }
+  return compact;
+}
+function compileProbe(cwd:string,entry:string,tsconfig:string|null="output/tsconfig.json",reportOnly=false){
   const probe=resolve(cwd,process.platform==="win32"?"probe.exe":"probe");
   const build=Bun.spawnSync([process.execPath,"compile","--no-script","--aot","--explain=json",
+    ...(reportOnly&&splitRuntime()?["--no-compile-runtime"]:[]),
     ...(tsconfig?["--tsconfig-override="+tsconfig]:[]),entry,"--outfile",probe],{cwd:root});
   const log=build.stdout.toString()+"\n"+build.stderr.toString();
   if(build.exitCode!==0)throw Error(entry+"\n"+log);
@@ -17,10 +28,12 @@ export function buildProbe(cwd:string,entry:string,tsconfig:string|null="output/
   return {probe,causes:Number(causes),log};
 }
 
-// These audits only need the compiler report. Release each executable
-// before the next build so two standalone Bun images need not coexist.
+export function buildProbe(cwd:string,entry:string,tsconfig?:string|null){
+  return compileProbe(cwd,entry,tsconfig);
+}
+
 export function auditProbe(cwd:string,entry:string,tsconfig?:string|null){
-  const {probe,causes,log}=buildProbe(cwd,entry,tsconfig);
+  const {probe,causes,log}=compileProbe(cwd,entry,tsconfig,true);
   rmSync(probe);
   return {causes,log};
 }

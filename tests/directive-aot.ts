@@ -6,6 +6,9 @@ import {OnUnknownParser} from "../output/rustc_attr_parsing/src/attributes/diagn
 import {OnConstParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_const";
 import {OnMoveParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_move";
 import {OnUnmatchedArgsParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args";
+import {OnTypeErrorParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_type_error";
+import type {FinalizeContext as CheckContext} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_type_error.imports";
+import {OnUnimplementedParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_unimplemented";
 
 class SourceSpan {
     constructor(readonly start:number,readonly end:number,readonly snippet:string|null=null){}
@@ -64,7 +67,7 @@ let enabled=false;
 const session:Pick<AcceptContext,"attr_span"|"attr_path"|"ast_target"|"sess"|"emit_lint"|"features_option">={
     attr_span:span,
     attr_path:{span,to_string:()=>"path"},
-    ast_target:{tag:"Struct",generics:{params:[{kind:"Type",ident:{name:"T",span}}]}},
+    ast_target:{tag:"Struct",generics:{span,params:[{kind:"Type",ident:{name:"T",span}}]}},
     sess:{is_nightly_build:()=>true,source_map:()=>({span_to_snippet:(s:Span)=>({ok:()=>s instanceof SourceSpan?s.snippet:null})})},
     emit_lint(lint,event,where){
         events.push(event.kind+" "+event.diag);
@@ -121,3 +124,25 @@ constParser.ATTRIBUTES[0][3](constParser,cx,items);
 const constParserResult=constParser.finalize(done);
 if(!constParserResult||typeof constParserResult==="number"||constParserResult.tag!==69)throw Error("on_const");
 console.log("on_const",constParserResult.tag,constParserResult.v0.directive?.notes.as_slice().length);
+
+const check:Pick<CheckContext,"ast_target"|"emit_lint">={
+    ast_target:{tag:"Enum",generics:{span,params:[
+        {kind:"Lifetime",ident:{name:"a",span}},
+        {kind:"Type",ident:{name:"T",span}},
+        {kind:"Const",ident:{name:"N",span}}
+    ]}},
+    emit_lint(lint,event,where){
+        if(where!==span)throw Error("wrong generic span");
+        console.log("arity",event.kind,event.payload.count,event.diag);
+    }
+};
+const typeError=new OnTypeErrorParser();
+typeError.ATTRIBUTES[0][3](typeError,cx,list(note));
+const typeResult=typeError.finalize(check as CheckContext);
+if(!typeResult||typeof typeResult==="number"||typeResult.tag!==71||typeResult.v0.span!==span)throw Error("on_type_error");
+const legacy=new OnUnimplementedParser();
+legacy.ATTRIBUTES[0][3](legacy,cx,list(note));
+legacy.ATTRIBUTES[1][3](legacy,cx,list(filtered));
+const legacyResult=legacy.finalize(done);
+if(!legacyResult||typeof legacyResult==="number"||legacyResult.tag!==72)throw Error("on_unimplemented");
+console.log("merged",legacyResult.v0.directive?.is_rustc_attr,legacyResult.v0.directive?.filters.as_slice().length);

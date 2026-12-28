@@ -19,13 +19,21 @@ test("two-glob callbacks resolve the shared parser, verified trait and boxed pay
   try{
     for(const arch of ["arm64","x64"] as const){
       const index=moduleIndex(src,dir,hostCfg(arch),undefined,undefined,[],undefined,undefined,new Map([["CFG_RELEASE","測試"]]));
-      for(const name of ["on_unknown","on_const","on_unmatched_args","on_move"]){
+      for(const name of ["on_unknown","on_const","on_unmatched_args","on_move","on_type_error","on_unimplemented"]){
         const file=join(src,moduleDir,name+".rs"),rs=read(file);
         const out=index.target(file),resolver=index.resolver(file,out,f=>{try{return code(f);}catch{return;}},true);
         const run=(text:string)=>translate(text,out,resolver);
         const ts=run(rs);
         expect(ts).toBe(code(file));
         expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+        if(name==="on_type_error"){
+          expect(()=>run(rs.replace("GenericParamKind::Lifetime","GenericParamKind::Const"))).toThrow();
+          expect(()=>run(rs.replace("generics.span","cx.attr_span"))).toThrow();
+        }
+        if(name==="on_unimplemented"){
+          expect(()=>run(rs.replace("Mode::RustcOnUnimplemented","Mode::Missing"))).toThrow();
+          expect(()=>run(rs.replace("this.parse(cx, args","this.parse(args, cx"))).toThrow();
+        }
         if(name!=="on_unknown")continue;
         const ctx=resolver.recordIndex!(),owner=ctx.scope.parent!()!,data=ctx.scope.find(["Directive"])!.owner;
         const p=directiveProvider(ctx,owner,data,data.id.replaceAll("::","/"),"gate_diagnostic_attr");
@@ -66,6 +74,8 @@ test("directive callbacks share the actual format iterator and report byte spans
     expect(lines).toContain("InvalidOnClause::InvalidFlag invalid flag in `on`-clause");
     expect(lines).toContain("WrappedParserError expected `}` but string was terminated");
     expect(lines).toContain("IgnoredDiagnosticOption `label` is ignored due to previous definition of `label`");
+    expect(lines).toContain("arity OnTypeErrorNotExactlyOneGeneric 2 `#[diagnostic::on_type_error]` only supports exactly one ADT generic parameter, but found `2`");
+    expect(lines).toContain("merged true 1");
     for(const value of ["on_unknown 73 4","on_unmatched_args 74 4","on_move 70 4","on_const 69 4"])expect(lines).toContain(value);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },180000);

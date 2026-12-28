@@ -1737,3 +1737,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 診斷屬性與推導方法
 
 以 `bun test tests/{directive,inherent,query-peel,trait-mapping}.test.ts` 驗證具名參數、衝突診斷、推導上下文的輸入契約與 lint 剝除規則。兩種 Rust 設定完成逐檔 AOT，10 個整合入口均無 causes。PRoot 嚴格檢查 2,416 份、25 項測試共 553 個斷言通過，11 個公開範例兩路輸出一致。
+
+### 衍生巨集與稽核速度
+
+`tests/syn-derive.test.ts` 以含 18 欄的 MIR Body 等實際宣告驗證選取欄位、忽略標記、生命週期與 UTF-8，對照 JIT 與 Native AOT。加入 `tests/query-peel-suggestions.test.ts` 等回歸共 25 項測試。稽核只需讀取報告時，若 Bun 支援 `--no-compile-runtime` 就省去附帶 runtime，否則保留原指令。以已知有 causes 與無 causes 的入口比對 explain 結果，執行測試與交付的可執行檔仍包含 runtime。

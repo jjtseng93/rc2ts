@@ -1,12 +1,13 @@
 // Stateful callbacks over two globs. Resolve every spelling in the parser's
 // own scope; a re-export does not imply access to a sibling's private item.
 import {bind,braces,inside,print,read} from "./choice-head";
+import {cardinality} from "./directive-check";
 import {directiveProvider} from "./directive-provider";
 import {binding} from "./flow-bindings";
 import {parts,top} from "./fragment";
 import {sameBinding} from "./input-shapes";
 import type {Row} from "./item-syntax";
-import {indent} from "./record-code";
+import {indent,stringToken} from "./record-code";
 import {memberName,structure,typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
 import {shape} from "./record-repetitions";
@@ -17,22 +18,44 @@ import {Values} from "./trait-values";
 import {need} from "./traversal-model";
 import type {Use} from "./use";
 
-type State={slot:string;span:string;features:Row;modes:Set<string>;named:Set<string>};
+type State={slot:string;span:string;features:Row;modes:Set<string>;named:Set<string>;method?:string;check?:string;factory?:string;unstable?:boolean};
 const q=(s:string)=>JSON.stringify(s);
 function qualify(state:State,name:string){return (state.named.has(name)?"":"p.")+name;}
 
-function closure(v:Values,state:State,row:Row){
-  const h=read(row,"|@state,@cx,@args| @@body");
-  const a=read(inside(h.body),`
-    gate_diagnostic_attr!(@feature);
+function closure(v:Values,state:State,row:Row,impl=false){
+  if(state.method&&!impl){
+    const a=read(row,"|@state,@cx,@args| { @state.@method(@cx,@args,Mode::@variant); }");
+    need(a.method[0]===state.method&&state.modes.has(a.variant[0]),"unresolved parser method or mode");
+    if(a.state[0]==="this")a.state=["_this"];
+    // Closures with identical bodies share a single shape. The receiver
+    // still comes from the caller and dispatches its own method at runtime.
+    const factory=print(a,`private bind(mode: d.Mode): p.AcceptFn<this> {
+    return (@state, @cx, @args) => @state.@method(@cx, @args, mode);
+}`);
+    need(!state.factory||state.factory===factory,"different callback signatures");
+    state.factory=factory;
+    return print(a,"this.bind(d.Mode.@variant)");
+  }
+  const h=impl?read(row,`impl @class { fn @method<'@s>(&mut self,@cx:&mut AcceptContext<'_,'@s>,@args:&ArgParser,@mode:Mode) @@body }`):
+    read(row,"|@state,@cx,@args| @@body");
+  if(impl){state.method=h.method[0];h.state=["self"];}
+  const a=read(inside(h.body),(impl?"":"gate_diagnostic_attr!(@feature);")+`
     let @span=@@@position;
     @state.@field=Some(@span);
-    let @mode=Mode::@variant;
+  `+(impl?"":"let @mode=Mode::@variant;")+`
     let Some(@items)=parse_list(@cx,@args,@mode)else{return};
     @@@tail`,h);
-  const feature=a.feature[0],scope=v.ctx.scope;
-  need(state.span===a.field[0]&&state.features.includes(feature)&&state.modes.has(a.variant[0])&&
-    scope.find(["sym",feature])?.symbolValue===feature,"invalid directive slot, feature or mode");
+  const scope=v.ctx.scope;
+  need(state.span===a.field[0],"invalid span field");
+  let header="",mode="";
+  if(!impl){
+    const feature=a.feature[0];
+    need(state.features.includes(feature)&&state.modes.has(a.variant[0])&&
+      scope.find(["sym",feature])?.symbolValue===feature,"invalid directive feature or mode");
+    const sym=v.symbol(["sym",feature],feature);
+    header=`(@state, @cx, @args) => {\n    if (!d.gate_diagnostic_attr(@cx, @args, ${sym})) return;`;
+    mode="\n    let @mode = d.Mode.@variant;";
+  }else header="private @method(@cx: p.AcceptContext, @args: p.ArgParser, @mode: d.Mode) {\n    let self = this;";
   const direct=bind(a.position,"@cx.attr_span",a);
   if(!direct)read(a.position,"@cx.attr_path.span",a);
   const b=a.tail.at(-1)===";"&&a.tail[0]==="if"?a.tail.slice(0,-1):a.tail;
@@ -41,17 +64,14 @@ function closure(v:Values,state:State,row:Row){
   const guard=bind(b,init+"else{return;};"+merge,a);
   const args=guard??read(b,"if "+init+"{"+merge+"}",a);
   need(args.slot[0]===state.slot,"mismatched directive output");
-  const sym=v.symbol(["sym",feature],feature);
   const self=args.state[0]==="this"?"_this":typeName(args.state[0]);
   const call="d.merge_directives(@cx, @state.@slot, [@span, @directive]);";
   const finish=guard?"if (@directive === p.None) return;\n"+call:"if (@directive) "+braces(call);
-  return print({...args,state:[self]},`(@state, @cx, @args) => {
-    if (!d.gate_diagnostic_attr(@cx, @args, ${sym})) return;
+  return print({...args,state:[self]},`${header}
     let @span = @cx.${direct?"attr_span":"attr_path.span"};
-    @state.@field = p.Some(@span);
-    let @mode = d.Mode.@variant;
+    @state.@field = p.Some(@span);${mode}
     let @items = d.parse_list(@cx, @args, @mode);
-    if (!(@items instanceof p.MetaItemListParser)) return;
+    if (@items === p.None) return;
     let @directive = d.parse_directive_items(@cx, @mode, @items.mixed(), true);
 ${indent(finish)}
 }`);
@@ -63,7 +83,17 @@ function table(v:Values,m:Mapping,state:State,row:Row){
     let pos=0;
     for(const ty of [{name:"&[]",args:[m.symbol]},m.template,m.stability]){
       const end=top(t,",",pos);need(end<t.length,"missing callback");
-      const expression=v.expression(t.slice(pos,end),ty);
+      const raw=t.slice(pos,end);
+      let expression=v.expression(raw,ty);
+      const unstable=ty===m.stability&&bind(raw,"unstable!(@gate,@@message)");
+      if(unstable){
+        const gate=unstable.gate[0],message=stringToken(unstable.message[0]);
+        // Retain the macro call only when the actual expansion confirmed
+        // exactly this constructor, symbol and single message.
+        need(message!==undefined&&expression==="AttributeStability.Unstable("+q(gate)+", ["+q(message)+"])","invalid stability");
+        expression="p.unstable("+q(gate)+", "+q(message)+")";
+        state.unstable=true;
+      }
       args.push(ty===m.template&&state.named.has("template")&&expression.startsWith("p.template(")?expression.slice(2):expression);
       pos=end+1;
     }
@@ -76,17 +106,21 @@ function table(v:Values,m:Mapping,state:State,row:Row){
 function finish(v:Values,m:Mapping,state:State,row:Row){
   const a=read(row,`fn @fn(self,@cx:&mut FinalizeContext<'_,'_>)->Option<AttributeKind>{
     if let Some(@local)=self.@field{
+      ${state.check?"if self.@slot.is_some(){@check(@cx);}":""}
       Some(AttributeKind::@variant @@fields)
     }else{None}
   }`);
   need(a.fn[0]===m.finish.name&&a.field[0]===state.span,"mismatched finalizer");
+  if(state.check)need(a.slot[0]===state.slot&&a.check[0]===state.check,"mismatched validator");
   const kind=binding(v.ctx.scope,"AttributeKind","enum"),variant=a.variant[0],c=v.graph.lookup(kind).model?.members.get(variant);
   need(c?.fields&&v.ctx.scope.variant(["AttributeKind",variant])?.owner===kind.owner,"invalid attribute kind");
   const fields=parts(inside(a.fields)).map(t=>{
     const key=memberName(t[0]),ty=c.args[c.fields!.indexOf(key)];
     need(ty,"undefined attribute field");
     if(key==="span"){
-      read(t,"span:@local",a);need(ty.name==="Span","expected span");
+      need(ty.name==="Span","expected span");
+      if(t.length===1&&a.local[0]==="span")return "span";
+      read(t,"span:@local",a);
       return "span: @local";
     }
     const r=read(t,"@key:self.@slot.map(|@d| Box::new(@d.1))",a);
@@ -100,13 +134,14 @@ function finish(v:Values,m:Mapping,state:State,row:Row){
     let self = this;
     let @local = self.@field;
     if (@local !== p.None) {
-        return p.Some(${attr}.@variant({ ${fields.join(", ")} }));
+        ${state.check?"if (self.@slot.is_some()) @check(@cx);\n        ":""}return p.Some(${attr}.@variant({ ${fields.join(", ")} }));
     } else {
         return p.None;
     }
 }`);
 }
-export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,plan:Implementation,uses:Use[],comments:Row){
+export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,plan:Implementation,uses:Use[],comments:Row,impl:Row,check:Row){
+  const rule=check.length?cardinality(ctx,check):undefined;
   const {scope}=ctx,owner=scope.parent?.(),d=scope.source().items.get(plan.name)!;
   const globs=uses.filter(u=>u.glob),direct=uses.filter(u=>!u.glob),named=new Set(direct.map(u=>u.local));
   need(owner&&globs.length===2&&d.attrs.length===1&&shape(d.attrs[0],"derive(Default)")&&
@@ -118,7 +153,7 @@ export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,pl
   const verify=(name:string,path:Row)=>{
     const b=binding(scope,name);need(sameBinding(scope.find([...path,name]),b),"mismatched import "+name);return b;
   };
-  for(const u of direct)need(["AttributeKind","AttributeStability","Directive","AllowedTargets","template","sym"].includes(u.local)&&
+  for(const u of direct)need(["AttributeKind","AttributeStability","Directive","AllowedTargets","template","sym",rule?.diag].includes(u.local)&&
     sameBinding(scope.find(u.path),binding(scope,u.local)),"unexpected direct import "+u.local);
   const [dg,pg]=globs;
   for(const id of ["Mode","gate_diagnostic_attr","parse_list","parse_directive_items","merge_directives"]){
@@ -135,12 +170,13 @@ export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,pl
     sameBinding(scope.find(["AcceptContext"]),m.context)&&sameBinding(scope.find(["AcceptMapping"]),m.mapping),"incompatible mapping");
   const family=g.data.get(g.id(data));need(family,"missing projected directive");
   const provider=directiveProvider(ctx,owner,data.owner,family.spec,"gate_diagnostic_attr");
-  const state:State={slot:entries[1].name,span:entries[0].name,named,features:provider.features,modes:provider.mode.values};
-  const v=new Values(g,ctx,true);v.namedUnits=true;v.symbols=new Map();
+  const state:State={slot:entries[1].name,span:entries[0].name,named,check:rule?.name,features:provider.features,modes:provider.mode.values};
+  const v=new Values(g,ctx,true);v.namedUnits=true;v.preferRaw=true;v.symbols=new Map();
   const names=new Set(prelude.filter(n=>!named.has(n)&&n!=="template"));
   names.add("Allow");
   v.glob={alias:"p",names,path:pg.path,factories:new Map(),direct:new Set()};
   const constants:Row=[];
+  if(impl.length)constants.push(closure(v,state,impl,true));
   for(const c of plan.values.values()){
     need(c.value,"missing mapping value");
     if(c.name===m.table.name)constants.push("readonly "+c.name+": p.AcceptMapping<this> = "+table(v,m,state,c.value)+";");
@@ -164,7 +200,7 @@ export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,pl
     'import { Target } from '+targets+';',
     'export { Target };',
     'export { Box, Some, None, MutableOption as Slot, type Option } from "@rc2ts/compat";',
-    'export { MetaItemListParser, type Span } from '+ns+';',
+    'export type { Span } from '+ns+';',
     'export type { FinalizeContext } from '+finalCtx+';',
     'export type AllowedTargets = import('+allowed+').AllowedTargets;',
     'export const AttributeParser = Base<AcceptContext, ArgParser>;',
@@ -174,10 +210,24 @@ export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,pl
     'export const AllowedTargets = { '+[...constructors].map(([name,fn])=>name+": "+fn).join(", ")+' };',
     factory
   ];
+  if(rule){
+    need(named.has(rule.diag),"expected explicit diagnostic import");
+    ctx.provide(scope,"messages",'import type { usize } from "@rc2ts/compat";\n'+rule.event);
+    const key=helpers.findIndex(s=>s.startsWith("export type { FinalizeContext }"));
+    helpers[key]='export type FinalizeContext = import('+finalCtx+').FinalizeContext & {\n'+
+      '    ast_target: import('+ns+').AstTarget;\n'+
+      '    emit_lint(lint: typeof import("rustc_lint_defs/builtin").MALFORMED_DIAGNOSTIC_ATTRIBUTES, '+
+      'event: import('+q(ctx.relative(scope,"messages"))+').Event, span: import('+ns+').Span): void;\n};';
+  }
+  if(impl.length)helpers.push('export type { AcceptContext, ArgParser };');
+  if(state.factory)helpers.push('export type AcceptFn<T> = import('+trait+').AcceptFn<T, AcceptContext, ArgParser>;');
+  if(state.unstable)helpers.push('import { AttributeStability } from '+stable+';',
+    'export const unstable = (gate: Parameters<typeof AttributeStability.Unstable>[0], message: string) => AttributeStability.Unstable(gate, [message]);');
   if(!named.has("AttributeKind"))helpers.push('export { AttributeKind } from '+kind+';');
   const local:Row=[];
   const imports=uses.map(u=>{
     if(u.glob)return u===dg?'import * as d from '+q(provider.relative)+';':'import * as p from '+imported+';';
+    if(u.local===rule?.diag)return "import { "+rule.diag+" } from "+q(ctx.relative(scope,"messages"))+";";
     const spec=u.local==="AttributeKind"?kind:u.local==="Directive"?q(family.spec):u.local==="AttributeStability"?stable:imported;
     if(spec===imported){local.push(u.local);return "";}
     return "import { "+u.local+" } from "+spec+";";
@@ -187,9 +237,9 @@ export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,pl
   const body=[
     state.span+": p.Option<p.Span> = p.None;",
     state.slot+": p.Slot<[p.Span, "+directive+"]> = new p.Slot();",
-    ...constants,final,
+    ...constants.flatMap(line=>state.factory&&line.startsWith("readonly "+m.table.name+":")?[state.factory,line]:[line]),final,
   ];
-  const ts=[...comments,...imports.filter(Boolean),"",(d.vis?"export ":"")+"class "+plan.name+" extends p.AttributeParser "+braces(body.join("\n")),""].join("\n");
+  const ts=[...comments,...imports.filter(Boolean),"",(d.vis?"export ":"")+"class "+plan.name+" extends p.AttributeParser "+braces(body.join("\n")),...(rule?["",rule.code]:[]),""].join("\n");
   g.publish();ctx.provide(scope,"imports",helpers.join("\n")+"\n");
   return ts;
 }

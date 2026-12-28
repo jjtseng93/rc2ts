@@ -115,18 +115,21 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   const start=visibility(tokens,attributes(tokens,i).end).end;
   if(tokens[start]!=="struct"||tokens[start+2]!=="{")return;
   const end=itemEnd(tokens,start),globs=dirs.uses.filter(u=>u.glob);
-  if(tokens[end]!=="impl"||tokens[end+2]!=="for"||tokens[end+3]!==tokens[start+1]||itemEnd(tokens,end)!==tokens.length||
-     (globs.length!==1&&globs.length!==2)||dirs.uses.some(u=>u.vis||u.selfImport||u.extern))return;
+  const directives=globs.length===2&&tokens.includes("parse_directive_items");
+  const base=directives&&tokens[end]==="impl"&&tokens[end+1]===tokens[start+1]&&tokens[end+2]==="{"?itemEnd(tokens,end):end;
+  if(tokens[base]!=="impl"||tokens[base+2]!=="for"||tokens[base+3]!==tokens[start+1]||
+     !directives&&globs.length!==1||dirs.uses.some(u=>u.vis||u.selfImport||u.extern))return;
+  const stop=itemEnd(tokens,base);
+  if(stop!==tokens.length&&(!directives||tokens[stop]!=="fn"||itemEnd(tokens,stop)!==tokens.length))return;
   const ctx=get(),{scope}=ctx;
   const raw=tokens.slice(i,end);
   if(scope.source().items.get(tokens[start+1])?.row.join(" ")!==raw.join(" "))return;
-  const trait=scope.find([tokens[end+1]]);
+  const trait=scope.find([tokens[base+1]]);
   if(trait?.kind!=="trait"||!trait.owner.local||!trait.owner.source().items.get(trait.name)?.row.includes("Default"))return;
-  const plan=constantImplementation(scope,declaration(tokens.slice(end)),true);
+  const plan=constantImplementation(scope,declaration(tokens.slice(base,stop)),true);
   if(!plan||plan.trait.binding.owner===scope||plan.values.size!==2)return;
   const graph=new TraitProjections(ctx),m=mappingFamily(graph,plan.trait);
-  if(globs.length===2&&!tokens.includes("parse_directive_items"))return;
-  if(globs.length===2)return directiveMapping(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")));
+  if(directives)return directiveMapping(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")),tokens.slice(end,base),tokens.slice(stop));
   const path=globs[0].path,alias=path.at(-1)?.[0];
   ensure(alias&&/^[a-zA-Z]$/.test(alias)&&!tokens.includes(alias),"conflicting glob alias");
   const v=new Values(graph,ctx,true);v.namedUnits=true;

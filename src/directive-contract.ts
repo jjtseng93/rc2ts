@@ -86,7 +86,7 @@ export function inputs(ctx:RecordIndex,owner:RecordScope,k:Keys,features:Row,eve
   signature(binding(sess,"SourceMap","struct").owner,"pub fn span_to_snippet(&self,sp:Span)->Result<String,SpanSnippetError>");
   const ast=tags(owner,"AstTarget"),generic=tags(owner,"GenericParamKind");
   const gen=binding(owner,"GenericParamKind").owner;
-  signature(gen,"pub params:ThinVec<GenericParam>,");
+  signature(gen,"pub params:ThinVec<GenericParam>,pub where_clause:WhereClause,pub span:Span,");
   signature(gen,"pub ident:Ident,");signature(gen,"pub kind:GenericParamKind,");
   need(generic.has("Lifetime")&&!generic.get("Lifetime")!.fields,"missing lifetime variant");
   for(const key of k.targets){
@@ -122,7 +122,7 @@ ${[...tables].map(([ns,row])=>"export const "+ns+" = { "+row.join(", ")+" } as c
 export const GenericParamKind = { Lifetime: "Lifetime" } as const;
 export const AstTarget = { ${values(k.targets)} } as const;
 export type AstTarget =
-    | { tag: ${names(k.targets)}; generics: { params: readonly { kind: ${names(generic.keys())}; ident: ParsedIdent }[] } }
+    | { tag: ${names(k.targets)}; generics: { span: Span; params: readonly { kind: ${names(generic.keys())}; ident: ParsedIdent }[] } }
     | { tag: ${names([...ast.keys()].filter(v=>!k.targets.has(v)))} };
 
 export interface Iterator<T> { next(): T | null }

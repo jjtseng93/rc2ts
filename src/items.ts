@@ -1,3 +1,4 @@
+import {syntaxDerives} from "./syn-derive";
 import {mutableVisitorPass} from "./mut-walk";
 import {cleanupPass} from "./cleanup-pass";
 import {styleWriter} from "./style-writer";
@@ -299,6 +300,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     }
     const terminal=terminalWriter(tokens,resolveUse);
     if(terminal)return terminal;
+    const deriveSyntax=syntaxDerives(tokens,resolveUse);if(deriveSyntax)return deriveSyntax;
     const args=argumentFiles(tokens,resolveUse);if(args)return args;
     const writer=styleWriter(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(writer)return writer;

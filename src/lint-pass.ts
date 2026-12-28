@@ -1,3 +1,4 @@
+import {suggestionLint} from "./lint-suggestions";
 import {multiLint} from "./lint-multi";
 import {literalLint} from "./lint-literal";
 import {borrowLint} from "./lint-borrow";
@@ -134,7 +135,9 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   requireMatch(binding?.name===(early?"EarlyLintPass":"LateLintPass")&&binding.kind==="trait"&&binding.owner.local,"trait");
   if(!early)c.need("<","'",lifetime,">");
   c.need("for",name);
-  const method=new MethodSyntax(c.group("{")),after=helpers(c);
+  const method=new MethodSyntax(c.group("{"));
+  const generic=c.peek()==="fn"&&c.rest()[2]==="<";
+  const after=generic?[]:helpers(c);
   if(!early&&!qualified&&method.rest().filter(t=>t==="fn").length>1){
     c.done();
     requireMatch(!functions.length&&table.used.size===2&&!native.size&&!table.freezes,"simple visitor");
@@ -173,6 +176,12 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
   }
   requireMatch(keys.length===1||expression,"shared lint visitor");
+  if(generic){
+    requireMatch(node&&params.module&&!rooted&&!qualified&&!functions.length&&table.used.size===2&&!table.freezes,"generic helper");
+    const body=method.group("{");method.done();
+    return suggestionLint(index,compat,input.owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses,c,[...native]);
+  }
   if(expression){
     requireMatch(!rooted&&!qualified&&!functions.length&&!after.length&&table.used.size===2&&!native.size&&!table.freezes,"expression callback");
     const body=method.group("{");method.done();c.done();

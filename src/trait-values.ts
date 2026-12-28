@@ -204,6 +204,7 @@ export class Values{
       return this.direct.factory(this,path[0],fn,init,t)??result;
     return result;
   }
+  preferRaw=false;
   expression(row:Row,t:AssociatedType):string{
     if(t.name==="fn")return this.pointer(row,t);
     if(!t.binding&&t.name==="Option"&&t.args.length===1&&t.args[0].name!=="Option"){
@@ -215,7 +216,12 @@ export class Values{
     if(!t.binding&&t.name==="bool"&&row.length===1&&["true","false"].includes(row[0]))return row[0];
     if(!t.binding&&t.name==="&str"&&row.length===1){
       const text=stringToken(row[0]);
-      if(text!==undefined)return JSON.stringify(text);
+      if(text!==undefined){
+        const value=JSON.stringify(text);
+        if(this.preferRaw&&row[0].startsWith("r")&&text.includes('"')&&!text.includes("'"))
+          return "'"+value.slice(1,-1).replaceAll('\\"','"')+"'";
+        return value;
+      }
     }
     if(!t.binding&&t.name==="&[]"&&row[0]==="&"&&row[1]==="["&&groupEnd(row,1)===row.length){
       const items=parts(row.slice(2,-1),true);

@@ -16,7 +16,7 @@ export const kw = { SelfUpper: "Self" } as const;
 export const GenericParamKind = { Lifetime: "Lifetime" } as const;
 export const AstTarget = { Struct: "Struct", Enum: "Enum", Union: "Union" } as const;
 export type AstTarget =
-    | { tag: "Struct" | "Enum" | "Union"; generics: { params: readonly { kind: "Lifetime" | "Type" | "Const"; ident: ParsedIdent }[] } }
+    | { tag: "Struct" | "Enum" | "Union"; generics: { span: Span; params: readonly { kind: "Lifetime" | "Type" | "Const"; ident: ParsedIdent }[] } }
     | { tag: "Delegation" | "MacroCall" | "AssocConst" | "Method" | "AssocTy" | "ForeignStatic" | "ForeignFn" | "ForeignTy" | "ExternCrate" | "Use" | "Static" | "Const" | "Fn" | "Mod" | "ForeignMod" | "GlobalAsm" | "TyAlias" | "Trait" | "TraitAlias" | "Impl" | "MacroDef" | "Closure" | "Expression" | "Arm" | "Crate" | "ExprField" | "Field" | "GenericParam" | "Param" | "PatField" | "Statement" | "Variant" | "WherePredicate" | "None" };
 
 export interface Iterator<T> { next(): T | null }
