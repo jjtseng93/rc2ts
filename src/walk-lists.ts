@@ -259,7 +259,7 @@ function contextAdapter(ctx:RecordIndex,a:Capture,ts:string){
   const fn=a.classify+"(c: "+a.context+") {\n"+indent([...plain,...mapped].join("\n"))+"\n}";
   return {line:'import { '+imports.join(", ")+' } from "'+path+'";',object:"export const "+a.module+" = {\n"+indent(fn)+"\n};"};
 }
-function provider(ctx:RecordIndex,a:Capture){
+export function walkerWithLocations(ctx:RecordIndex,a:Capture){
   const {scope}=ctx,code=(s:string)=>substitute(s,a);
   const dep=binding(scope,a.kind,"enum").owner,points=binding(scope,a.map,"struct").owner;
   const category=binding(dep,a.classify,"fn");
@@ -279,6 +279,11 @@ function provider(ctx:RecordIndex,a:Capture){
     visitor:a.visitor,bodyType:a.bodyType,entry:a.entry,local:a.local,location:a.location,index:a.index,
     context:a.context,declarations:a.declarations
   });
+  return {code,visitor,spec,adapter,dep,points};
+}
+function provider(ctx:RecordIndex,a:Capture){
+  const {scope}=ctx;
+  const {code,visitor,spec,adapter,dep,points}=walkerWithLocations(ctx,a);
   return [
     code('import type { @context } from "')+visitor+'";',adapter.line,
     code('import { @classify, @kind } from "')+ctx.relative(dep)+'";',

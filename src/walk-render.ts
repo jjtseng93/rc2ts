@@ -197,6 +197,6 @@ export function render(c:WalkBody){
     'import { variant } from "'+collections+'";',
     'import { Cases, bool, usize, '+[...c.uses].join(", ")+' } from "@rc2ts/compat";'];
   const visit={source:[route[0].join(" "),source,ctx.source,data.prefix.source].join("\n"),
-    ts:[...imports,ts,ctx.ts,data.prefix.ts].join("\n\n")+"\n"};
+    ts:[...imports,ts,ctx.ts,"export "+data.prefix.ts].join("\n\n")+"\n"};
   return {data,visit,spec};
 }
