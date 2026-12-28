@@ -11,7 +11,7 @@ import { fmt, write, matches, match2, lookup as match, u16, static_str, Option, 
 import type { Decodable_NoContext, Encodable_NoContext, StableHash } from "rustc_macros";
 import { Symbol, sym } from "./lib.sym";
 
-export * as visit from "rustc_ast_ir/visit";
+export * as visit from "./visit";
 
 // #[derive(Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Hash)]
 // #[derive(Encodable_NoContext,Decodable_NoContext,StableHash)]

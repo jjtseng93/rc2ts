@@ -126,5 +126,5 @@ export function publishWalkBody(c:WalkBody){
   checkSimilarity(trait.owner.id+"::walk",visit.source,visit.ts);
   ctx.provide(root,"walk",inputs.ts,spec);
   ctx.provide(trait.owner,"walk",visit.ts,visitor);
-  return {spec,visitor};
+  return {spec,visitor,methods:visit.ts,data:inputs.ts};
 }

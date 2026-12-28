@@ -154,6 +154,13 @@ export class WalkPatterns extends WalkTypes {
       for(const [k,bound] of first.locals){
         need(!expression,"binding in value match");
         for(const p of alternatives)need(p.locals.get(k)?.code===bound.code&&show(p.locals.get(k)!.t)===show(bound.t),"inconsistent binding "+k);
+        // Different enum variants can carry records under different
+        // names. Keep the discriminant check and prove the presence
+        // of each directly bound record before passing it by reference.
+        if(bound.t.binding?.kind==="struct"&&!bound.t.binding.indexType&&bound.code.startsWith(v.code+".")){
+          const field=bound.code.slice(v.code.length+1);
+          if(/^\w+$/.test(field))for(const p of alternatives)p.conditions.push(JSON.stringify(field)+" in "+v.code);
+        }
         // All alternatives bind the same field to the same nonnullable
         // type, but only some need Some(x). TS can lose this refinement
         // across an or-pattern with nested discriminants.

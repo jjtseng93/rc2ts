@@ -6,7 +6,7 @@ import type {Row} from "./item-syntax";
 import type {RecordScope} from "./record-index";
 import {groupEnd,rustTokens} from "./rust";
 
-function source(scope:RecordScope|undefined){
+export function source(scope:RecordScope|undefined){
   const row=scope?.packageTokens?.();
   ensure(row,"missing registry source");
   return row;
@@ -15,7 +15,7 @@ function at(row:Row,syntax:string){
   const expected=rustTokens(syntax);
   return row.findIndex((v,i)=>v===expected[0]&&expected.every((word,j)=>row[i+j]===word));
 }
-function requireCode(row:Row,syntax:string){
+export function requireCode(row:Row,syntax:string){
   const i=at(row,syntax);
   ensure(i>=0,"unverified code generator: "+syntax);
   return i+rustTokens(syntax).length;

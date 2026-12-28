@@ -10332,10 +10332,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (built!==out) {
         const registered=(await Bun.file(join(built,"tsconfig.json")).json()).compilerOptions.paths;
         for (const spec of Object.keys(registered)) {
-          if (!/^@rc2ts\/derive\/\w+$/.test(spec)||paths.has(spec)) continue;
+          const registration=/^@rc2ts\/derive\/(\w+)$/.exec(spec);
+          if (!registration) continue;
           const file=resolve(built,registered[spec][0]);
-          if (file.startsWith(built+sep)&&file.endsWith(".derive.d.ts")&&existsSync(file))
-            paths.set(spec,"./"+relative(out,file).split(sep).join("/"));
+          if (!file.startsWith(built+sep)||!file.endsWith(".derive.d.ts")||!existsSync(file)) continue;
+          const local=paths.get(spec)??"./"+relative(out,file).split(sep).join("/");
+          paths.set(spec,local);
+          // The linked parser can use a named crate import as well as the
+          // internal derive specifier. Only follow aliases of the exact same
+          // declaration file. Never replace an existing local crate.
+          const crate=registration[1],alias=registered[crate];
+          if (!paths.has(crate)&&alias?.length===1&&resolve(built,alias[0])===file)
+            paths.set(crate,local);
         }
       }
     }

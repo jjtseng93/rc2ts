@@ -259,27 +259,35 @@ function contextAdapter(ctx:RecordIndex,a:Capture,ts:string){
   const fn=a.classify+"(c: "+a.context+") {\n"+indent([...plain,...mapped].join("\n"))+"\n}";
   return {line:'import { '+imports.join(", ")+' } from "'+path+'";',object:"export const "+a.module+" = {\n"+indent(fn)+"\n};"};
 }
-export function walkerWithLocations(ctx:RecordIndex,a:Capture){
+export function classifiedWalker(ctx:RecordIndex,a:Capture){
   const {scope}=ctx,code=(s:string)=>substitute(s,a);
-  const dep=binding(scope,a.kind,"enum").owner,points=binding(scope,a.map,"struct").owner;
+  const dep=binding(scope,a.kind,"enum").owner;
   const category=binding(dep,a.classify,"fn");
-  need(category.owner===dep&&binding(scope,a.point).owner===points,"module origins");
-  need(sameBinding(dep.find([a.context]),binding(scope,a.context))&&
-    sameBinding(points.find([a.location]),binding(scope,a.location)),"MIR input identity");
+  need(category.owner===dep,"module origins");
+  need(sameBinding(dep.find([a.context]),binding(scope,a.context)),"MIR input identity");
   const fn=method(dep.source().items.get(a.classify)!);
   need(fn?.body&&fn.decl.vis&&!fn.receiver&&fn.params.length===1&&!fn.generics.length&&
     fn.params[0].type.join("")===a.context&&fn.result.join("")==="Option<"+a.kind+">","classification");
-  const convert=api(binding(scope,a.map),a.convert);
-  requireShape(convert.slice(0,convert.indexOf("{")),"fn @convert(&self,@arg:@location)->@point",a);
-  const ts=ctx.load(dep),map=ctx.load(points);
-  need(ts&&ts.includes("export function "+a.classify+"(")&&map?.includes("export class "+a.map+" ")&&
-    map.includes(code("@convert(@arg: @location): @point {")),"untranslated list inputs");
+  const ts=ctx.load(dep);
+  need(ts&&ts.includes("export function "+a.classify+"("),"untranslated classifier");
   const adapter=contextAdapter(ctx,a,ts);
-  const {spec,visitor}=publishWalker(ctx,binding(scope,a.visitor,"trait"),{
+  const walker=publishWalker(ctx,binding(scope,a.visitor,"trait"),{
     visitor:a.visitor,bodyType:a.bodyType,entry:a.entry,local:a.local,location:a.location,index:a.index,
     context:a.context,declarations:a.declarations
   });
-  return {code,visitor,spec,adapter,dep,points};
+  return {code,...walker,adapter,dep};
+}
+
+export function walkerWithLocations(ctx:RecordIndex,a:Capture){
+  const walker=classifiedWalker(ctx,a),{code}=walker,{scope}=ctx;
+  const points=binding(scope,a.map,"struct").owner;
+  need(binding(scope,a.point).owner===points&&sameBinding(points.find([a.location]),binding(scope,a.location)),"MIR point origin");
+  const convert=api(binding(scope,a.map),a.convert);
+  requireShape(convert.slice(0,convert.indexOf("{")),"fn @convert(&self,@arg:@location)->@point",a);
+  const map=ctx.load(points);
+  need(map?.includes("export class "+a.map+" ")&&
+    map.includes(code("@convert(@arg: @location): @point {")),"untranslated list inputs");
+  return {...walker,points};
 }
 function provider(ctx:RecordIndex,a:Capture){
   const {scope}=ctx;

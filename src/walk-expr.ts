@@ -107,7 +107,7 @@ export abstract class WalkExpressions extends WalkPatterns {
       const fn=this.w.items.get(r[2]),args=parts(r.slice(4,-1),true);
       need(fn&&fn.params.length===args.length,"missing visitor method "+r[2]);
       const values=args.map((arg,i)=>this.expr(arg,env,this.type(fn.params[i].type)).code);
-      this.visit(fn.name);return value("this."+fn.name+"("+values.join(", ")+")",ty("void"));
+      this.visit(fn.name);return value((env.has("self")?"self.":"this.")+fn.name+"("+values.join(", ")+")",ty("void"));
     }
     if(k==="assert_eq"&&r[1]==="!"){
       const args=parts(r.slice(3,-1),true);

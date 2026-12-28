@@ -326,3 +326,9 @@ export function return_ty<$tcx>(self: Body<$tcx>) { if (RETURN_PLACE >= self.loc
 export function compare(a: Location, b: Location) {
     return Number(a.block) - Number(b.block) || Number(a.statement_index) - Number(b.statement_index);
 }
+
+export function position(self: Location) {
+    return { successor_within_block(): Location {
+        return { block: self.block, statement_index: self.statement_index + 1 };
+    }};
+}

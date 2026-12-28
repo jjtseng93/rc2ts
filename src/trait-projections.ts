@@ -104,7 +104,7 @@ export class TraitProjections{
   readonly groups=new Map<RecordScope,Plan>();
   readonly links=new Map<string,Link>();
   constructor(readonly ctx:RecordIndex){}
-  group(b:RecordBinding,spec:string){
+  group(b:Pick<RecordBinding,"owner"|"name">,spec:string){
     const current=this.groups.get(b.owner);
     if(current)return current;
     const group:Plan={globs:new Map(),owner:b.owner,key:b.name,spec,uses:uses(b.owner),imports:new Map(),
@@ -119,6 +119,14 @@ export class TraitProjections{
       throw SyntaxError("expected an external enum");
     this.type(this.group(owner,this.id(owner)),associatedType(owner.owner,[binding.name]),payload);
     this.groups.delete(owner.owner);
+    return this.lookup(binding);
+  }
+  // An external impl can own no named declaration. Use the original
+  // source module to resolve its imports without inventing a local type.
+  importedType(owner:RecordScope,binding:RecordBinding){
+    if(this.groups.has(owner)||owner===binding.owner)throw SyntaxError("expected an imported type");
+    this.type(this.group({owner,name:binding.name},owner.id),associatedType(owner,[binding.name]));
+    this.groups.delete(owner);
     return this.lookup(binding);
   }
   result():TypedProjection[]{

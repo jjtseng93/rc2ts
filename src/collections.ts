@@ -231,3 +231,6 @@ export {slotAt,bounds} from "./collection-rows";
 export type Nodes<T extends number>=Pick<import("./collection-map").Iterator<T>,"next"|"filter"|typeof Symbol.iterator> & {by_ref():Iterable<T>};
 export {Lookup,Unique,IndexStream} from "./collection-chunks";
 export {OptionalRows} from "./collection-rows";
+export {VecDeque,Coordinates,IndexFilter} from "./collection-pair-set";
+export {FxIndexSet,matchesPayload} from "./collection-buckets";
+export {type ExtendUnord,UnordSet} from "./collection-symbols";

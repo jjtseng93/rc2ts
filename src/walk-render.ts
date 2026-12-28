@@ -1,3 +1,5 @@
+import {checkSimilarity} from "./similarity";
+import {substitute} from "./visitor-walker";
 import {collections} from "./collection-types";
 import {moduleSpec} from "./collection-graph";
 import {parts,type Row} from "./item-syntax";
@@ -93,6 +95,23 @@ function records(c:WalkBody,imports:ProjectionImports,extension?:WalkExtension){
   need(fields.length===2&&fields.includes(a.block)&&fields.includes(a.position),"unexpected location ordering");
   const cmp=fields.map(k=>"Number(a."+k+") - Number(b."+k+")").join(" || ");
   code.push("export function compare(a: "+a.location+", b: "+a.location+") {\n    return "+cmp+";\n}");
+  if(!extension)for(const {row,start} of w.root.source().implementations){
+    if(row[start+1]!==a.location||row[start+2]!=="{")continue;
+    for(const d of members(row,start+2)){
+      if(d.vis!=="pub")continue;
+      const names=shape(d.row.slice(d.start),
+        "fn @next(&self)->@location{@location{@block:self.@block,@position:self.@position+1}}",{...a});
+      if(!names)continue;
+      const src="impl "+a.location+" { "+d.row.join(" ")+" }";
+      const method=substitute(`export function position(self: @location) {
+    return { @next(): @location {
+        return { @block: self.@block, @position: self.@position + 1 };
+    }};
+}`,names);
+      checkSimilarity(a.location+"::"+names.next,src,method);
+      source.push(src);code.push(method);
+    }
+  }
   return {source:source.join("\n"),ts:code.join("\n\n")};
 }
 
@@ -150,11 +169,34 @@ export function unitPredicates(c:WalkBody){
     const selected:Row=[];
     for(const item of members(impl.row,impl.open)){
       const row=item.row.slice(item.start);
-      if(item.vis!=="pub"||row[0]!=="fn"||row[1]!=="is_borrow"||c.w.base.used.predicates.has(row[1]))continue;
+      if(item.vis!=="pub"||row[0]!=="fn"||c.w.base.used.predicates.has(row[1]))continue;
       const i=row.indexOf("!");
       if(!shape(row.slice(0,i+4),"fn @name(self)->bool{matches!(self,")||row.slice(-2).join("")!==")}")continue;
       const checks:Row=[];
       const cases=row.slice(i+4,-2);
+      const or=shape(cases.slice(0,4),"@context::@tag(",{context});
+      if(or&&cases.slice(-2).join("")===",)"){
+        const typ=outer.get(or.tag)?.tuple;
+        if(typ?.length!==1||typ[0].length!==1)continue;
+        const unit=typ[0][0],inner=c.names.get(unit);
+        if(!inner||c.roles.get(unit)!=="context")continue;
+        const variants=enumChoices(inner.b),args:Row=[];
+        const split=parts(cases.slice(4,-2).map(t=>t==="|"? ",":t));
+        for(const part of split){
+          const cap=shape(part,"@unit::@item",{unit});
+          const tag=cap&&variants.get(cap.item);
+          if(!cap||!tag||tag.fields||tag.tuple)break;
+          args.push(unit+"."+cap.item);
+        }
+        if(args.length!==split.length||args.length<2)continue;
+        need(!code.some(line=>line.startsWith("export function predicate("))&&!!b.owner.prelude("matches"),"ambiguous walk predicate");
+        const method="export function predicate(self: "+context+") {\n    return { "+typeName(row[1])+"(): bool {\n"+
+          "        return matches(self, "+JSON.stringify(or.tag)+", "+args.join(", ")+");\n    }};\n}";
+        checkSimilarity(context+"::"+row[1],"impl "+context+" { "+item.row.join(" ")+" }",method);
+        code.push(method);selected.push(item.row.join(" "));
+        continue;
+      }
+      if(row[1]!=="is_borrow")continue;
       for(let j=0;j<cases.length;j+=9){
         const v=shape(cases.slice(j,j+8),"@context::@tag(@unit::@value)",{context});
         if(!v)break;
@@ -196,6 +238,8 @@ export function render(c:WalkBody){
   const imports=["import { "+[...types].join(", ")+" } from "+JSON.stringify(spec)+";",
     'import { variant } from "'+collections+'";',
     'import { Cases, bool, usize, '+[...c.uses].join(", ")+' } from "@rc2ts/compat";'];
+  if(ctx.ts.includes("export function predicate("))
+    imports.push('import { matchesPayload as matches } from "'+collections+'";');
   const visit={source:[route[0].join(" "),source,ctx.source,data.prefix.source].join("\n"),
     ts:[...imports,ts,ctx.ts,"export "+data.prefix.ts].join("\n\n")+"\n"};
   return {data,visit,spec};

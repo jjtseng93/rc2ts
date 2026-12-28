@@ -130,7 +130,9 @@ export function enumLookup(tokens:Row,resolve:ResolveUse){
   need(mod,"public external module");
   const id=typeName(mod.child),child=scope.child(id);
   need(child&&ctx.load(child),"translated public child");
-  const lead=notes(first.at),out=[...notes(first.at+row.length),"export * as "+id+" from "+quote(ctx.link(child))+";",""];
+  // A public child module is a local dependency even when the parent is
+  // loaded through a different consumer's generated tsconfig.
+  const lead=notes(first.at),out=[...notes(first.at+row.length),"export * as "+id+" from "+quote(ctx.relative(child))+";",""];
   const tables:Tables=new Map(),impls=new Map<string,Map<string,string>>(),debug=new Set<string>();
   const reserved=new Set(["fmt","write","matches","match2","match","u16","static_str","Option","bool","Symbol","sym",id,...derives]);
   for(const {d,kind} of items){

@@ -73,7 +73,7 @@ export function folderMethods(ctx:RecordIndex,owner:RecordScope){
 import type { Result } from "@rc2ts/compat";
 export { Ok, type Result } from "@rc2ts/compat";
 export interface Clone { clone():this }
-export interface TypeVisitable<I> { has_non_region_infer():boolean; has_infer():boolean }
+export interface TypeVisitable<I> { has_non_region_infer():boolean; has_infer():boolean; has_type_flags(flags:number):boolean }
 interface FoldableSlot<I extends Interner<I>,K extends keyof I> {
     super_fold_with<F extends TypeFolder<I>>(folder:F):I[K];
     try_super_fold_with<F extends FallibleTypeFolder<I>>(folder:F):Result<I[K],F["Error"]>;

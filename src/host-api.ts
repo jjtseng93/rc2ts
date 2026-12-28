@@ -289,3 +289,4 @@ export * as proc_macro from "./host-token-stream";
 export {TokenStream,quote,Span,Level,Diagnostic,type MultiSpan} from "./host-token-stream";
 export {LitStr,parse_macro_input} from "./host-macro-input";
 export * as result from "./host-result";
+export {ValueDef,Opcode,Imm64,InstructionData,type FunctionBuilder,type Value} from "./host-clif";

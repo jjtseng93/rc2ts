@@ -50,3 +50,42 @@ export function FnOnce<F extends (...args:never[])=>unknown>(callback:FnSlot<F>)
     return invoke.direct(a,b,c);
   }) as unknown as FnOnce<F>;
 }
+
+// IndexSet preserves order on insertion and fills a removed slot from
+// the tail. The borrowed union copies integer keys only on collect().
+export class FxIndexSet<K extends number>{
+  private slots=new Map<K,number>();
+  private ids:K[]=[];
+  insert(id:K){
+    if(this.slots.has(id))return false;
+    this.slots.set(id,this.ids.length);
+    this.ids.push(id);
+    return true;
+  }
+  contains(id:K){return this.slots.has(id);}
+  swap_remove(id:K){
+    const idx=this.slots.get(id);
+    if(idx===undefined)return false;
+    const last=this.ids.pop()!;
+    this.slots.delete(id);
+    if(idx<this.ids.length){
+      this.ids.splice(idx,1,last);
+      this.slots.set(last,idx);
+    }
+    return true;
+  }
+  union(other:FxIndexSet<K>){
+    const first=this.ids,second=other.ids;
+    return {cloned(){return {collect(){
+      const result=new FxIndexSet<K>();
+      for(const id of first)result.insert(id);
+      for(const id of second)result.insert(id);
+      return result;
+    }};}};
+  }
+  keys(){return this.ids.slice();}
+}
+
+export function matchesPayload(value:{tag:string;data:unknown},tag:string,...patterns:number[]){
+  return value.tag===tag&&typeof value.data==="number"&&patterns.includes(value.data);
+}

@@ -16,3 +16,10 @@ export function match2<const T extends readonly (Pair|number|string|null)[]>(key
   }
   throw new Error("unmatched pair of enum discriminants");
 }
+
+// The compiler only selects this form for total, side-effect-free
+// constructors. An unmatched panic arm remains lazy.
+export function matchEnum<T extends number|{tag:number}>(value:{tag:number},arms:[number,NoInfer<T>][],panic?:string):T {
+  for(const [key,result] of arms)if(value.tag===key)return result;
+  throw new Error(panic??"unmatched variant");
+}

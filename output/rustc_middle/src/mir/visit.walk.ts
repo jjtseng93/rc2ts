@@ -5,6 +5,8 @@ import { variant } from "@rc2ts/collections";
 
 import { Cases, bool, usize, unreachable, assert_eq } from "@rc2ts/compat";
 
+import { matchesPayload as matches } from "@rc2ts/collections";
+
 export class Visitor<$tcx> {
     visit_body(body: Body<$tcx>) {
         this.super_body(body);
@@ -178,91 +180,94 @@ export class Visitor<$tcx> {
         this.visit_terminator(terminator, location);
     }
     super_source_scope_data(scope_data: SourceScopeData<$tcx>) {
+        const self = this;
         let { span, parent_scope, inlined, inlined_parent_scope } = scope_data;
-        this.visit_span(span);
+        self.visit_span(span);
         if (parent_scope !== null) {
-            this.visit_source_scope(parent_scope);
+            self.visit_source_scope(parent_scope);
         }
         if (inlined !== null) {
             let { 0: callee, 1: callsite_span } = inlined;
             let location = Location.START;
-            this.visit_span(callsite_span);
+            self.visit_span(callsite_span);
             let { def: callee_def, args: callee_args } = callee;
             if (callee_def.tag === "Item") {} else if (callee_def.tag === "Intrinsic" || callee_def.tag === "LlvmIntrinsic" || callee_def.tag === "Shim" && callee_def.data.tag === "VTable" || callee_def.tag === "Shim" && callee_def.data.tag === "Reify" || callee_def.tag === "Virtual" || callee_def.tag === "Shim" && callee_def.data.tag === "ThreadLocal" || callee_def.tag === "Shim" && callee_def.data.tag === "ClosureOnce" || callee_def.tag === "Shim" && callee_def.data.tag === "ConstructCoroutineInClosure" || callee_def.tag === "Shim" && callee_def.data.tag === "DropGlue" && callee_def.data.data[1] === null) {} else if (callee_def.tag === "Shim" && callee_def.data.tag === "FnPtr" || callee_def.tag === "Shim" && callee_def.data.tag === "DropGlue" && callee_def.data.data[1] !== null || callee_def.tag === "Shim" && callee_def.data.tag === "Clone" || callee_def.tag === "Shim" && callee_def.data.tag === "FnAddrAsPtr" || callee_def.tag === "Shim" && callee_def.data.tag === "FnStaticInstance" || callee_def.tag === "Shim" && callee_def.data.tag === "FnStaticAsPtr" || callee_def.tag === "Shim" && callee_def.data.tag === "FnPtrFromPtr" || callee_def.tag === "Shim" && callee_def.data.tag === "AsyncDropGlue" || callee_def.tag === "Shim" && callee_def.data.tag === "AsyncDropGlueCtor") {
                 let ty = callee_def.data.data[1]!;
-                this.visit_ty(ty, TyContext.Location(location));
+                self.visit_ty(ty, TyContext.Location(location));
             } else if (callee_def.tag === "Shim" && callee_def.data.tag === "FutureDropPoll") {
                 let { 1: proxy_ty, 2: impl_ty } = callee_def.data.data;
-                this.visit_ty(proxy_ty, TyContext.Location(location));
-                this.visit_ty(impl_ty, TyContext.Location(location));
+                self.visit_ty(proxy_ty, TyContext.Location(location));
+                self.visit_ty(impl_ty, TyContext.Location(location));
             }
-            this.visit_args(callee_args, location);
+            self.visit_args(callee_args, location);
         }
         if (inlined_parent_scope !== null) {
-            this.visit_source_scope(inlined_parent_scope);
+            self.visit_source_scope(inlined_parent_scope);
         }
     }
     super_statement_debuginfo(stmt_debuginfo: StmtDebugInfo<$tcx>, location: Location) {
+        const self = this;
         if (typeof stmt_debuginfo !== "object" || stmt_debuginfo === null) throw TypeError("invalid enum");
         if (stmt_debuginfo.kind === "AssignRef") {
             let { 0: local, 1: place } = stmt_debuginfo.AssignRef;
-            this.visit_local(local, PlaceContext.NonUse(NonUseContextKind.VarDebugInfo), location);
-            this.visit_place(place, PlaceContext.NonUse(NonUseContextKind.VarDebugInfo), location);
+            self.visit_local(local, PlaceContext.NonUse(NonUseContextKind.VarDebugInfo), location);
+            self.visit_place(place, PlaceContext.NonUse(NonUseContextKind.VarDebugInfo), location);
         } else if (stmt_debuginfo.kind === "InvalidAssign") {
             let local = stmt_debuginfo.InvalidAssign;
-            this.visit_local(local, PlaceContext.NonUse(NonUseContextKind.VarDebugInfo), location);
+            self.visit_local(local, PlaceContext.NonUse(NonUseContextKind.VarDebugInfo), location);
         }
     }
     super_statement(statement: Statement<$tcx>, location: Location) {
+        const self = this;
         let { source_info, kind, debuginfos } = statement;
-        this.visit_source_info(source_info);
+        self.visit_source_info(source_info);
         for (const debuginfo of debuginfos) {
-            this.visit_statement_debuginfo(debuginfo, location);
+            self.visit_statement_debuginfo(debuginfo, location);
         }
         if (typeof kind !== "object" || kind === null) throw TypeError("invalid enum");
         if (kind.kind === "Assign") {
             let { 0: place, 1: rvalue } = kind.Assign;
-            this.visit_assign(place, rvalue, location);
+            self.visit_assign(place, rvalue, location);
         } else if (kind.kind === "FakeRead") {
             let { 1: place } = kind.FakeRead;
-            this.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect), location);
-        } else if (kind.kind === "SetDiscriminant") {
+            self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect), location);
+        } else if (kind.kind === "SetDiscriminant" && "place" in kind) {
             let place = kind.place;
-            this.visit_place(place, PlaceContext.MutatingUse(MutatingUseContext.SetDiscriminant), location);
+            self.visit_place(place, PlaceContext.MutatingUse(MutatingUseContext.SetDiscriminant), location);
         } else if (kind.kind === "StorageLive") {
             let local = kind.StorageLive;
-            this.visit_local(local, PlaceContext.NonUse(NonUseContextKind.StorageLive), location);
+            self.visit_local(local, PlaceContext.NonUse(NonUseContextKind.StorageLive), location);
         } else if (kind.kind === "StorageAlloc") {
             let local = kind.StorageAlloc;
-            this.visit_local(local, PlaceContext.NonUse(NonUseContextKind.StorageAlloc), location);
+            self.visit_local(local, PlaceContext.NonUse(NonUseContextKind.StorageAlloc), location);
         } else if (kind.kind === "StorageDead") {
             let local = kind.StorageDead;
-            this.visit_local(local, PlaceContext.NonUse(NonUseContextKind.StorageDead), location);
-        } else if (kind.kind === "PlaceMention") {
+            self.visit_local(local, PlaceContext.NonUse(NonUseContextKind.StorageDead), location);
+        } else if (kind.kind === "PlaceMention" && "PlaceMention" in kind) {
             let place = kind.PlaceMention;
-            this.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.PlaceMention), location);
+            self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.PlaceMention), location);
         } else if (kind.kind === "AscribeUserType") {
             let { 0: { 0: place, 1: user_ty }, 1: variance } = kind.AscribeUserType;
-            this.visit_ascribe_user_ty(place, variance, user_ty, location);
+            self.visit_ascribe_user_ty(place, variance, user_ty, location);
         } else if (kind.kind === "Coverage") {
             let coverage = kind.Coverage;
-            this.visit_coverage(coverage, location);
+            self.visit_coverage(coverage, location);
         } else if (kind.kind === "Intrinsic") {
             let intrinsic = kind.Intrinsic;
             if (intrinsic.tag === "Assume") {
                 let op = intrinsic.payload;
-                this.visit_operand(op, location);
+                self.visit_operand(op, location);
             } else if (intrinsic.tag === "CopyNonOverlapping") {
                 let src = intrinsic.payload.src;
                 let dst = intrinsic.payload.dst;
                 let count = intrinsic.payload.count;
-                this.visit_operand(src, location);
-                this.visit_operand(dst, location);
-                this.visit_operand(count, location);
+                self.visit_operand(src, location);
+                self.visit_operand(dst, location);
+                self.visit_operand(count, location);
             }
-        } else if (kind.kind === "BackwardIncompatibleDropHint") {
+        } else if (kind.kind === "BackwardIncompatibleDropHint" && "place" in kind) {
             let place = kind.place;
-            this.visit_place(place, PlaceContext.NonUse(NonUseContextKind.BackwardIncompatibleDropHint), location);
+            self.visit_place(place, PlaceContext.NonUse(NonUseContextKind.BackwardIncompatibleDropHint), location);
         } else if (kind.kind === "ConstEvalCounter") {} else if (kind.kind === "Nop") {}
     }
     super_assign(place: Place<$tcx>, rvalue: Rvalue<$tcx>, location: Location) {
@@ -270,171 +275,175 @@ export class Visitor<$tcx> {
         this.visit_rvalue(rvalue, location);
     }
     super_terminator(terminator: Terminator<$tcx>, location: Location) {
+        const self = this;
         let { source_info, kind } = terminator;
-        this.visit_source_info(source_info);
+        self.visit_source_info(source_info);
         if (kind.tag === "Goto" || kind.tag === "UnwindResume" || kind.tag === "UnwindTerminate" || kind.tag === "CoroutineDrop" || kind.tag === "Unreachable" || kind.tag === "FalseEdge" || kind.tag === "FalseUnwind") {} else if (kind.tag === "Return") {
             let local = RETURN_PLACE;
-            this.visit_local(local, PlaceContext.NonMutatingUse(NonMutatingUseContext.Move), location);
+            self.visit_local(local, PlaceContext.NonMutatingUse(NonMutatingUseContext.Move), location);
             assert_eq(local, RETURN_PLACE, "`MutVisitor` tried to mutate return place of `return` terminator");
         } else if (kind.tag === "SwitchInt") {
             let discr = kind.discr;
-            this.visit_operand(discr, location);
-        } else if (kind.tag === "Drop") {
+            self.visit_operand(discr, location);
+        } else if (kind.tag === "Drop" && "place" in kind) {
             let place = kind.place;
-            this.visit_place(place, PlaceContext.MutatingUse(MutatingUseContext.Drop), location);
-        } else if (kind.tag === "Call") {
+            self.visit_place(place, PlaceContext.MutatingUse(MutatingUseContext.Drop), location);
+        } else if (kind.tag === "Call" && "destination" in kind && "fn_span" in kind) {
             let func = kind.func;
             let args = kind.args;
             let destination = kind.destination;
             let fn_span = kind.fn_span;
-            this.visit_span(fn_span);
-            this.visit_operand(func, location);
+            self.visit_span(fn_span);
+            self.visit_operand(func, location);
             for (const arg of args) {
-                this.visit_operand(arg.node, location);
+                self.visit_operand(arg.node, location);
             }
-            this.visit_place(destination, PlaceContext.MutatingUse(MutatingUseContext.Call), location);
-        } else if (kind.tag === "TailCall") {
+            self.visit_place(destination, PlaceContext.MutatingUse(MutatingUseContext.Call), location);
+        } else if (kind.tag === "TailCall" && "fn_span" in kind) {
             let func = kind.func;
             let args = kind.args;
             let fn_span = kind.fn_span;
-            this.visit_span(fn_span);
-            this.visit_operand(func, location);
+            self.visit_span(fn_span);
+            self.visit_operand(func, location);
             for (const arg of args) {
-                this.visit_operand(arg.node, location);
+                self.visit_operand(arg.node, location);
             }
         } else if (kind.tag === "Assert") {
             let cond = kind.cond;
             let msg = kind.msg;
-            this.visit_operand(cond, location);
-            this.visit_assert_message(msg, location);
-        } else if (kind.tag === "Yield") {
+            self.visit_operand(cond, location);
+            self.visit_assert_message(msg, location);
+        } else if (kind.tag === "Yield" && "resume_arg" in kind) {
             let value = kind.value;
             let resume_arg = kind.resume_arg;
-            this.visit_operand(value, location);
-            this.visit_place(resume_arg, PlaceContext.MutatingUse(MutatingUseContext.Yield), location);
+            self.visit_operand(value, location);
+            self.visit_place(resume_arg, PlaceContext.MutatingUse(MutatingUseContext.Yield), location);
         } else if (kind.tag === "InlineAsm") {
             let operands = kind.operands;
             for (const op of operands) {
                 if (op.tag === "In") {
                     let value = op.value;
-                    this.visit_operand(value, location);
-                } else if (op.tag === "Out" && op.place !== null) {
+                    self.visit_operand(value, location);
+                } else if (op.tag === "Out" && op.place !== null && "place" in op) {
                     let place = op.place!;
-                    this.visit_place(place, PlaceContext.MutatingUse(MutatingUseContext.AsmOutput), location);
+                    self.visit_place(place, PlaceContext.MutatingUse(MutatingUseContext.AsmOutput), location);
                 } else if (op.tag === "InOut") {
                     let in_value = op.in_value;
                     let out_place = op.out_place;
-                    this.visit_operand(in_value, location);
+                    self.visit_operand(in_value, location);
                     if (out_place !== null) {
-                        this.visit_place(out_place, PlaceContext.MutatingUse(MutatingUseContext.AsmOutput), location);
+                        self.visit_place(out_place, PlaceContext.MutatingUse(MutatingUseContext.AsmOutput), location);
                     }
-                } else if (op.tag === "Const" || op.tag === "SymFn") {
+                } else if (op.tag === "Const" && "value" in op || op.tag === "SymFn" && "value" in op) {
                     let value = op.value;
-                    this.visit_const_operand(value, location);
+                    self.visit_const_operand(value, location);
                 } else if (op.tag === "Out" && op.place === null || op.tag === "SymStatic" || op.tag === "Label") {}
             }
         }
     }
     super_assert_message(msg: AssertMessage<$tcx>, location: Location) {
+        const self = this;
         if (msg.tag === "BoundsCheck") {
             let len = msg.len;
             let index = msg.index;
-            this.visit_operand(len, location);
-            this.visit_operand(index, location);
+            self.visit_operand(len, location);
+            self.visit_operand(index, location);
         } else if (msg.tag === "Overflow") {
             let { 1: l, 2: r } = msg.data;
-            this.visit_operand(l, location);
-            this.visit_operand(r, location);
+            self.visit_operand(l, location);
+            self.visit_operand(r, location);
         } else if (msg.tag === "OverflowNeg" || msg.tag === "DivisionByZero" || msg.tag === "RemainderByZero" || msg.tag === "InvalidEnumConstruction") {
             let op = msg.data;
-            this.visit_operand(op, location);
+            self.visit_operand(op, location);
         } else if (msg.tag === "ResumedAfterReturn" || msg.tag === "ResumedAfterPanic" || msg.tag === "NullPointerDereference" || msg.tag === "NullReferenceConstructed" || msg.tag === "ResumedAfterDrop") {} else if (msg.tag === "MisalignedPointerDereference") {
             let required = msg.required;
             let found = msg.found;
-            this.visit_operand(required, location);
-            this.visit_operand(found, location);
+            self.visit_operand(required, location);
+            self.visit_operand(found, location);
         }
     }
     super_rvalue(rvalue: Rvalue<$tcx>, location: Location) {
+        const self = this;
         if (typeof rvalue !== "object" || rvalue === null) throw TypeError("invalid enum");
         if (rvalue.kind === "Use") {
             let { 0: operand } = rvalue.Use;
-            this.visit_operand(operand, location);
+            self.visit_operand(operand, location);
         } else if (rvalue.kind === "Repeat") {
             let { 0: value, 1: ct } = rvalue.Repeat;
-            this.visit_operand(value, location);
-            this.visit_ty_const(ct, location);
+            self.visit_operand(value, location);
+            self.visit_ty_const(ct, location);
         } else if (rvalue.kind === "ThreadLocalRef") {} else if (rvalue.kind === "Ref") {
             let { 0: r, 1: bk, 2: path } = rvalue.Ref;
-            this.visit_region(r, location);
+            self.visit_region(r, location);
             let ctx: PlaceContext = bk.tag === "Shared" ? PlaceContext.NonMutatingUse(NonMutatingUseContext.SharedBorrow) : bk.tag === "Fake" ? PlaceContext.NonMutatingUse(NonMutatingUseContext.FakeBorrow) : bk.tag === "Mut" ? PlaceContext.MutatingUse(MutatingUseContext.Borrow) : unreachable();
-            this.visit_place(path, ctx, location);
+            self.visit_place(path, ctx, location);
         } else if (rvalue.kind === "Reborrow") {
             let { 0: target, 1: mutability, 2: place } = rvalue.Reborrow;
-            this.visit_ty(target, TyContext.Location(location));
-            this.visit_place(place, mutability.tag === "Not" ? PlaceContext.NonMutatingUse(NonMutatingUseContext.SharedBorrow) : mutability.tag === "Mut" ? PlaceContext.MutatingUse(MutatingUseContext.Borrow) : unreachable(), location);
-        } else if (rvalue.kind === "CopyForDeref") {
+            self.visit_ty(target, TyContext.Location(location));
+            self.visit_place(place, mutability.tag === "Not" ? PlaceContext.NonMutatingUse(NonMutatingUseContext.SharedBorrow) : mutability.tag === "Mut" ? PlaceContext.MutatingUse(MutatingUseContext.Borrow) : unreachable(), location);
+        } else if (rvalue.kind === "CopyForDeref" && "CopyForDeref" in rvalue) {
             let place = rvalue.CopyForDeref;
-            this.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect), location);
+            self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect), location);
         } else if (rvalue.kind === "RawPtr") {
             let { 0: m, 1: path } = rvalue.RawPtr;
             let ctx: PlaceContext = m.tag === "Mut" ? PlaceContext.MutatingUse(MutatingUseContext.RawBorrow) : m.tag === "Const" ? PlaceContext.NonMutatingUse(NonMutatingUseContext.RawBorrow) : m.tag === "FakeForPtrMetadata" ? PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect) : unreachable();
-            this.visit_place(path, ctx, location);
+            self.visit_place(path, ctx, location);
         } else if (rvalue.kind === "Cast") {
             let { 1: operand, 2: ty } = rvalue.Cast;
-            this.visit_operand(operand, location);
-            this.visit_ty(ty, TyContext.Location(location));
+            self.visit_operand(operand, location);
+            self.visit_ty(ty, TyContext.Location(location));
         } else if (rvalue.kind === "BinaryOp") {
             let { 1: { 0: lhs, 1: rhs } } = rvalue.BinaryOp;
-            this.visit_operand(lhs, location);
-            this.visit_operand(rhs, location);
+            self.visit_operand(lhs, location);
+            self.visit_operand(rhs, location);
         } else if (rvalue.kind === "UnaryOp") {
             let { 1: op } = rvalue.UnaryOp;
-            this.visit_operand(op, location);
-        } else if (rvalue.kind === "Discriminant") {
+            self.visit_operand(op, location);
+        } else if (rvalue.kind === "Discriminant" && "Discriminant" in rvalue) {
             let place = rvalue.Discriminant;
-            this.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect), location);
+            self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Inspect), location);
         } else if (rvalue.kind === "Aggregate") {
             let { 0: kind, 1: operands } = rvalue.Aggregate;
             let $kind = kind;
-            if ($kind.tag === "Array") {
+            if ($kind.tag === "Array" && "data" in $kind) {
                 let ty = $kind.data;
-                this.visit_ty(ty, TyContext.Location(location));
+                self.visit_ty(ty, TyContext.Location(location));
             } else if ($kind.tag === "Tuple") {} else if ($kind.tag === "Adt") {
                 let { 2: args } = $kind.data;
-                this.visit_args(args, location);
+                self.visit_args(args, location);
             } else if ($kind.tag === "Closure") {
                 let { 1: closure_args } = $kind.data;
-                this.visit_args(closure_args, location);
+                self.visit_args(closure_args, location);
             } else if ($kind.tag === "Coroutine") {
                 let { 1: coroutine_args } = $kind.data;
-                this.visit_args(coroutine_args, location);
+                self.visit_args(coroutine_args, location);
             } else if ($kind.tag === "CoroutineClosure") {
                 let { 1: coroutine_closure_args } = $kind.data;
-                this.visit_args(coroutine_closure_args, location);
+                self.visit_args(coroutine_closure_args, location);
             } else if ($kind.tag === "RawPtr") {
                 let { 0: ty } = $kind.data;
-                this.visit_ty(ty, TyContext.Location(location));
+                self.visit_ty(ty, TyContext.Location(location));
             }
             for (const operand of operands) {
-                this.visit_operand(operand, location);
+                self.visit_operand(operand, location);
             }
         } else if (rvalue.kind === "WrapUnsafeBinder") {
             let { 0: op, 1: ty } = rvalue.WrapUnsafeBinder;
-            this.visit_operand(op, location);
-            this.visit_ty(ty, TyContext.Location(location));
+            self.visit_operand(op, location);
+            self.visit_ty(ty, TyContext.Location(location));
         }
     }
     super_operand(operand: Operand<$tcx>, location: Location) {
-        if (operand.tag === "Copy") {
+        const self = this;
+        if (operand.tag === "Copy" && "payload" in operand) {
             let place = operand.payload;
-            this.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Copy), location);
-        } else if (operand.tag === "Move") {
+            self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Copy), location);
+        } else if (operand.tag === "Move" && "payload" in operand) {
             let place = operand.payload;
-            this.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Move), location);
-        } else if (operand.tag === "Constant") {
+            self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Move), location);
+        } else if (operand.tag === "Constant" && "payload" in operand) {
             let constant = operand.payload;
-            this.visit_const_operand(constant, location);
+            self.visit_const_operand(constant, location);
         } else if (operand.tag === "RuntimeChecks") {}
     }
     super_ascribe_user_ty(place: Place<$tcx>, variance: Variance, user_ty: UserTypeProjection, location: Location) {
@@ -527,6 +536,12 @@ enum NonMutatingUseContext { Inspect, Copy, Move, SharedBorrow, FakeBorrow, RawB
 export function is_borrow({tag, data}: PlaceContext): bool {
     return tag === "NonMutatingUse" && data === NonMutatingUseContext.SharedBorrow ||
         tag === "MutatingUse" && data === MutatingUseContext.Borrow;
+}
+
+export function predicate(self: PlaceContext) {
+    return { is_place_assignment(): bool {
+        return matches(self, "MutatingUse", MutatingUseContext.Store, MutatingUseContext.Call, MutatingUseContext.AsmOutput);
+    }};
 }
 
 function is_mutating_use(self: PlaceContext): bool { return self.tag === "MutatingUse"; }

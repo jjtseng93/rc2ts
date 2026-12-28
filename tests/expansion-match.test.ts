@@ -48,6 +48,9 @@ test("keyword macros consume one token tree and return a valid dummy even after 
       await Bun.write(target,ts);
       await index.writePaths(new Map([[file,ts]]));
       const cfg=join(out,"tsconfig.json"),entry=join(out,"caller.ts");
+      const paths=(await Bun.file(cfg).json()).compilerOptions.paths;
+      expect(paths.rustc_macros).toHaveLength(1);
+      expect(paths.rustc_macros).toEqual(paths["@rc2ts/derive/rustc_macros"]);
       await Bun.write(entry,caller);
       expect(auditProbe(dir,target,cfg).causes).toBe(0);
       const {probe,log,causes}=buildProbe(dir,entry,cfg);

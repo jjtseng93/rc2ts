@@ -1819,3 +1819,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 借用存取、推論與選擇結果的整合檢查
 
 兩種 Linux 目標設定各通過 813 份，沒有先前成功的來源退回。主專案嚴格檢查涵蓋 2,899 份檔案。原生 Termux 和 PRoot 分別通過 53 項回歸、1,789 次斷言，246 個原生入口皆為 0 causes。11 個範例的 TS 與 LLVM IR 在 JIT、Native AOT 之間皆逐位元組一致，包含中文及 emoji 的 Hello World 在兩條輸出路徑均通過。
+
+### 指令比對與隔離匯入的驗證
+
+兩種 Linux 架構設定的整檔稽核各通過 820 / 2,277，原有 813 份全數保留。原生 Termux 的 253 個 Native AOT 入口均為 0 causes。主專案嚴格檢查通過 2,942 份檔案，原生與 PRoot 各跑過 57 項回歸、2,084 次斷言。11 個範例分別以 JIT 與 Native 產生 TS 和 LLVM IR，逐一比對一致。含中文和 emoji 的範例在 Bun 及 clang 編譯後都印出 `Hello, 測試🦀!`。Cranelift 測試涵蓋實際指令格式及查詢行為，完整後端尚未連結。

@@ -90,8 +90,12 @@ export class WalkBody extends WalkExpressions {
       need(b?.kind==="enum"&&body[end-1]==="*","unsupported block import");
       this.wildcards.add(wildcard=b.name);body=body.slice(end+1);
     }
+    // Keep a single receiver for all arms of a match, including
+    // callbacks made through overridden visitor methods.
+    const receiver=body.includes("match")&&body.includes("self");
+    if(receiver)env.set("self",value("self",ty("Self")));
     let code:string;
-    try{code=this.emit(body,env);}
+    try{code=(receiver?"const self = this;\n":"")+this.emit(body,env);}
     catch(e){if(e instanceof SyntaxError)throw SyntaxError(k+": "+e.message);throw e;}
     if(wildcard)this.wildcards.delete(wildcard);
     this.methods.set(k,typeName(k)+"("+params.join(", ")+") {"+(code?"\n"+indent(code)+"\n":"")+"}");

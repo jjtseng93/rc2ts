@@ -211,7 +211,7 @@ export const u8 = {
   from(value:bool):u8{return Number(value);},
   try_from(value:u64){return new CheckedU8(value);},
 };
-export {lookup,match2} from "./enum-match";
+export {lookup,match2,matchEnum} from "./enum-match";
 export {type ident,type expr,extra} from "./host-fragments";
 export {ControlFlow} from "./collection-traversal";
 export type static_str=str<"static">;

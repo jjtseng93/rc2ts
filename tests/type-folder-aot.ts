@@ -15,6 +15,7 @@ class Life {
   constructor(readonly tag:RegionKind){}
   kind(){return this;}
   clone(){return this;}
+  has_type_flags(_flags:number){return this.has_infer();}
   has_non_region_infer(){return false;}
   has_infer(){return this.tag===RegionKind.ReVar;}
   fold_with(f:Folder):Region<void>{return f.fold_region(this);}
@@ -24,6 +25,7 @@ let visits=0;
 class Base {
   constructor(readonly active=true){}
   clone(){return this;}
+  has_type_flags(_flags:number){return this.has_infer();}
   has_non_region_infer(){return this.active;}
   has_infer(){return this.active;}
   debug(){return "變數🦀";}

@@ -1,3 +1,4 @@
+import {clifPatterns} from "./clif-patterns";
 import {sliceProgram} from "./slice-pattern";
 import {modifierRecords} from "./modifier-records";
 import {libpathRecords} from "./libpath-records";
@@ -94,6 +95,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   if(resolveUse?.recordIndex&&tokens.includes("Instant")&&tokens.includes("Lock")&&tokens.includes("FxHashSet")&&tokens.includes("Drop")){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)return clockRecords(ready.tokens,resolveUse.recordIndex());
+  }
+  if(resolveUse?.recordIndex&&["InstructionData","FunctionBuilder","value_def","bits","UnaryImm"].every(t=>tokens.includes(t))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)try{return clifPatterns(ready.tokens,resolveUse.recordIndex());}
+    catch(e){if(!(e instanceof SyntaxError))throw e;}
   }
   if(resolveUse?.recordIndex&&resolveUse.cfg?.has("target_pointer_width=64")&&tokens.includes("macro_rules")&&
      tokens.includes("extern")&&tokens.includes("symbol")&&tokens.includes("stringify")){

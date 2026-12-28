@@ -30,3 +30,51 @@ export function slice_index<T>(values:readonly T[],i:number){
   if(!Number.isSafeInteger(i)||i<0||i>=values.length)throw RangeError("index out of bounds");
   return values.at(i)!;
 }
+
+// Numeric coordinate keys use both fields, independent of JS identity.
+export class Coordinates{
+  private readonly rows=new Map<number,Set<number>>();
+  add(x:number,y:number){
+    let row=this.rows.get(x);
+    if(!row)this.rows.set(x,row=new Set());
+    const old=row.size;
+    return row.add(y).size!==old;
+  }
+}
+
+class Link<T>{
+  next:Link<T>|null=null;
+  constructor(readonly value:T){}
+}
+
+export class VecDeque<T extends {}>{
+  private head:Link<T>|null=null;
+  private tail:Link<T>|null=null;
+  push_back(x:T){
+    const row=new Link(x);
+    if(this.tail)this.tail.next=row;
+    else this.head=row;
+    this.tail=row;
+  }
+  pop_front(){
+    const row=this.head;
+    if(!row)return null;
+    this.head=row.next;
+    if(!this.head)this.tail=null;
+    return row.value;
+  }
+  extend(iterable:{next():T|null}){for(let x=iterable.next();x!==null;x=iterable.next())this.push_back(x);}
+}
+
+export class IndexFilter<T extends number>{
+  constructor(private source:{next():T|null}){}
+  filter(test:(item:T)=>boolean){
+    const {source}=this;
+    return {map<U extends {}>(f:(v:T)=>U){
+      return {next():U|null{
+        for(let v=source.next();v!==null;v=source.next())if(test(v))return f(v);
+        return null;
+      }};
+    }};
+  }
+}

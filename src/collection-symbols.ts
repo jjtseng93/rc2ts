@@ -88,3 +88,38 @@ export class LocalDefIdMap<V extends {},K extends Local=Local>{
   }
   items(){return new LocalItems(this.keys,this.values);}
 }
+
+// A copied UnordItems stream cannot be converted into an ordered JS
+// iterator. Only extend_unord can consume it, and only once. Rust's
+// LocalDefId has one Copy field so retaining its index preserves Eq.
+declare const unordered:unique symbol;
+type Copied<K>={readonly [unordered]:(value:K)=>K};
+export interface ExtendUnord<K>{extend_unord(items:Copied<K>):void}
+const copies=new WeakMap<object,Set<number>>();
+export class UnordSet<K extends Local> implements ExtendUnord<K>{
+  readonly #indices=new Set<number>();
+  static default<K extends Local>(){return new UnordSet<K>();}
+  contains(key:K){return this.#indices.has(key.local_def_index);}
+  insert(key:K){
+    const size=this.#indices.size;
+    this.#indices.add(key.local_def_index);
+    return this.#indices.size!==size;
+  }
+  items(){
+    const indices=this.#indices;
+    let consumed=false;
+    return {copied():Copied<K>{
+      if(consumed)throw TypeError("consumed UnordItems");
+      consumed=true;
+      const stream={} as Copied<K>;
+      copies.set(stream,indices);
+      return stream;
+    }};
+  }
+  extend_unord(stream:Copied<K>){
+    const source=copies.get(stream);
+    if(!source||source===this.#indices)throw TypeError("invalid unordered extension");
+    copies.delete(stream);
+    for(const key of source)this.#indices.add(key);
+  }
+}

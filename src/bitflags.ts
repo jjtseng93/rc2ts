@@ -65,6 +65,21 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
     if(!declaration.endsWith("pub struct "+name+" ( < "+name+" as bitflags :: __private :: PublicFlags > :: Internal ) ;")||
        !forward.includes("pub const fn empty ( ) -> Self { Self ( InternalBitFlags :: empty ( ) ) }"))return;
   }
+  // A public wrapper must forward the operation to the verified internal
+  // bitset. A tuple impl has a different receiver layout.
+  const readable=!existing&&
+    methods.includes("pub const fn bits ( & self ) -> "+type+" { self . 0 }")&&
+    methods.includes("pub const fn from_bits_retain ( bits : "+type+" ) -> Self { Self ( bits ) }")&&
+    forward.includes("pub const fn bits ( & self ) -> "+type+" { self . 0 . bits ( ) }")&&
+    forward.includes("pub const fn from_bits_retain ( bits : "+type+" ) -> Self { Self ( InternalBitFlags :: from_bits_retain ( bits ) ) }");
+  if(readable){
+    const ops=child(outer,"__impl_public_bitflags_ops").join(" ").replaceAll("# [ inline ] ","");
+    bitOr=methods.includes("pub const fn union ( self , other : Self ) -> Self { Self ( self . 0 | other . 0 ) }")&&
+      forward.includes("pub const fn union ( self , other : Self ) -> Self { Self ( self . 0 . union ( other . 0 ) ) }")&&
+      ops.includes("impl bitflags :: __private :: core :: ops :: BitOr for "+name+
+        " { type Output = Self ; fn bitor ( self , other : "+name+" ) -> Self { self . union ( other ) } }");
+  }
+  const deps=new Map<string,string[]>();
   const lines=["type "+name+" = number;","export const empty = (): "+name+" => 0;"];
   const values=new Map<string,string>();
   for (let i=start+2;i<args.length-1;) {
@@ -82,11 +97,38 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
                Number(literal.replaceAll("_",""))<2**Math.min(31,width)) {
       text=original=literal;
       i+=5;
+    } else if(readable&&literal===name){
+      const start=i+3,keys:string[]=[];
+      i=start;
+      for(;;){
+        const key=args[i+2];
+        if(!identifierToken(key)||args.slice(i,i+7).join(" ")!==name+" :: "+key+" . bits ( )")return;
+        keys.push(key);
+        i+=7;
+        if(args[i]===";")break;
+        if(args[i++]!=="|")return;
+      }
+      original=args.slice(start,i++).join(" ");
+      text=keys.join(" | ");
+      deps.set(id,keys);
     } else return;
     if (!constants.includes("pub const "+id+" : Self = Self :: from_bits_retain ( "+original+" ) ;")) return;
     values.set(id,text);
-    lines.push("export const "+id+" = "+text+";");
   }
+  // Rust constants may reference later constants. Emit in dependency
+  // order so every initializer reads an initialized JS binding.
+  const pending=new Set<string>(),done=new Set<string>();
+  function emit(id:string):boolean{
+    if(done.has(id))return true;
+    if(pending.has(id)||!values.has(id))return false;
+    pending.add(id);
+    for(const key of deps.get(id)??[])if(!emit(key))return false;
+    pending.delete(id);
+    done.add(id);
+    lines.push("export const "+id+" = "+values.get(id)+";");
+    return true;
+  }
+  for(const key of values.keys())if(!emit(key))return;
   // The public method forwards to the internal representation. Only
   // enable subset tests when both expanded bodies have this meaning.
   const signature="pub const fn contains ( & self , other : Self ) -> bool { ";
