@@ -27,6 +27,14 @@ export {ArgVec,assert_index_eq,assert_debug,type DebugValue} from "./collection-
 export class OwnedVec<T>{
   private readonly items:T[]=[];
   static new<T>(){return new OwnedVec<T>();}
+  static with_capacity<T>(size:number){
+    if(!Number.isSafeInteger(size)||size<0||size>0xffff_ffff)throw RangeError("invalid Vec capacity");
+    return new OwnedVec<T>();
+  }
+  extend(values:readonly T[]){
+    if(values===this.items)throw TypeError("cannot extend from the same vector");
+    for(const value of values)this.items.push(value);
+  }
   [Symbol.iterator](){return this.items.values();}
   into_iter<U extends {}>(this:OwnedVec<U>){return new IntoIter(this.items);}
   push(value:T){this.items.push(value);}

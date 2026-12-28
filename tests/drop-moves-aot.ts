@@ -76,6 +76,7 @@ export function run(packed:boolean,sized:boolean,aligned:boolean){
     }
     ensure(blocks.changes===1&&body.local_decls[1].ty===field&&body.local_decls.length===2);
     ensure(after!==before&&after.unwind===unwind&&after.replace&&after.drop===drop&&blocks.len()===3);
+    if(!(after.place instanceof api.Place))throw Error("missing cleanup place");
     ensure(first.statements.length===3&&after.place.local===Local.new(1)&&!after.place.projection.length);
     const live=first.statements[1],move=first.statements[2];
     ensure(live.kind.kind==="StorageLive"&&live.kind.StorageLive===after.place.local&&live.source_info===source_info);

@@ -6,8 +6,8 @@ import {parametersAt,type Row} from "./item-syntax";
 import {variants,memberName,recordFields} from "./record-fields";
 import {variantTypes} from "./variant-map";
 import type {RecordBinding} from "./record-index";
-import {id,type Operation} from "./receiver-inputs";
-import {bind,decl,formals,region,resolve,types} from "./receiver-types";
+import {id,implementations,type Operation} from "./receiver-inputs";
+import {bind,decl,formals,region,resolve,types,members,method} from "./receiver-types";
 import {indent} from "./record-code";
 import {metadataAttribute} from "./item-attributes";
 
@@ -83,8 +83,24 @@ export function fieldEnum(g:ReceiverGraph,p:Portion,b:RecordBinding,ops:Map<stri
   const signatures=[...ops.values()];
   const source=[item.row.join(" "),...signatures.map(op=>op.fn.signature)];
   lines.unshift("export enum "+b.name+" { "+[...choices.keys()].map(memberName).join(", ")+" }");
-  lines[lines.length-1]="}, typeof "+b.name+(tag==="tag"?"":', "kind"')+">"+(signatures.length?" & {":";");
+  const iterators:string[]=[];
+  if(s.prelude("ExactSizeIterator")&&s.primitive("usize")){
+    for(const impl of implementations(b)){
+      if(impl.trait.length||impl.params.some((r,i)=>r.join("")!==params[i].join("")))continue;
+      for(const d of members(impl.row,impl.open)){
+        if(d.vis!=="pub"||!d.row.includes("ExactSizeIterator")||d.attrs.some(a=>!metadataAttribute(a)))continue;
+        const fn=method(d);
+        if(!fn||fn.receiver!=="shared"||fn.params.length||fn.predicates.length||fn.generics.length||
+           fn.result.join("")!=="implExactSizeIterator<Item=usize>")continue;
+        source.push(fn.signature);
+        p.compat.add("ExactSizeIterator");
+        p.compat.add("usize");
+        iterators.push(indent(memberName(fn.name)+"(): ExactSizeIterator<usize>;"));
+      }
+    }
+  }
+  lines[lines.length-1]="}, typeof "+b.name+(tag==="tag"?"":', "kind"')+">"+(signatures.length||iterators.length?" & {":";");
   for(const op of signatures)lines.push(indent(g.operation(p,op)));
-  if(signatures.length)lines.push("};");
+  if(signatures.length||iterators.length)lines.push(...iterators,"};");
   p.add(b,source.join("\n"),lines.join("\n"));
 }

@@ -1,5 +1,6 @@
 // Public MIR data reached by the two mutable callbacks. Derive the payload
 // and its replacement independently, including the constructor arguments.
+import {placeExtensions} from "./owned-projections";
 import {moduleSpec} from "./collection-graph";
 import {binding} from "./flow-bindings";
 import {indexedMethod} from "./graph-compact";
@@ -88,6 +89,15 @@ export function mutationInputs(c:WalkBody,a:Capture,route:Capture){
     },
 };`)]
   };
+  // Extra owned-place constructors are optional for readers. A consumer
+  // that requires them checks the same method group without a fallback.
+  if([a.placeType,"PlaceRef","PlaceElem"].every(k=>c.roles.has(k)||w.schema.defs.has(k))){
+    try{
+      const group=placeExtensions(root);
+      extension.source.push(group.source);
+      extension.code.push(group.code);
+    }catch(error){if(!(error instanceof SyntaxError))throw error;}
+  }
   const data=mutableRecords(c,extension);
   checkSimilarity(root.id+"::mut",data.source,data.ts);
   const path=moduleSpec(root).slice(2)+"/mut";

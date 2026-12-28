@@ -340,6 +340,39 @@ export const Operand = {
     },
 };
 
+export type PlaceInterner<tcx>={mk_place_elems(elems:readonly PlaceElem<tcx>[]):readonly PlaceElem<tcx>[]};
+const empty:readonly never[]=[];
+export const Place=class Place<tcx>{
+    static set<T>(a:{local:Local,projection:readonly PlaceElem<T>[]},b:Place<T>){a.local=b.local;a.projection=b.projection;}
+    constructor(public local:Local,public projection:readonly PlaceElem<tcx>[]){}
+    as_ref(){
+        const self=this;
+        return new PlaceRef(self.local,self.projection);
+    }
+    project_deeper(more_projections:readonly PlaceElem<tcx>[],tcx:PlaceInterner<tcx>){
+        const self=this;
+        if(!more_projections.length)return self;
+        return self.as_ref().project_deeper(more_projections,tcx);
+    }
+    static from<tcx>(local:Local){
+        return new Place<tcx>(local,empty);
+    }
+};
+const PlaceRef=class PlaceRef<tcx>{
+    constructor(public local:Local,public projection:readonly PlaceElem<tcx>[]){}
+    project_deeper(more_projections:readonly PlaceElem<tcx>[],tcx:PlaceInterner<tcx>):InstanceType<typeof Place<tcx>>{
+        const self=this;
+        let v:Vec<PlaceElem<tcx>>;
+        let new_projections=!self.projection.length?more_projections:(()=>{
+            v=Vec.with_capacity(self.projection.length+more_projections.length);
+            v.extend(self.projection);
+            v.extend(more_projections);
+            return v.iter();
+        })();
+        return new Place(self.local,tcx.mk_place_elems(new_projections));
+    }
+};
+
 export const OUTERMOST_SOURCE_SCOPE = 0 as SourceScope;
 export const SourceInfo = {
     outermost(span: Span): SourceInfo { return { span, scope: OUTERMOST_SOURCE_SCOPE }; },

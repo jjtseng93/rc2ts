@@ -7,7 +7,9 @@ export const cmp={
   utf8(a:string,b:string){return Buffer.compare(Buffer.from(a),Buffer.from(b));},
   max(a:bigint,b:bigint){return BigInt(a)>BigInt(b)?a:b;},
 };
-export function println(line=""){console.log(line);}
+export function println(line?:string):void;
+export function println(pattern:"{}",value:string):void;
+export function println(line="",value?:string){console.log(value??line);}
 export function matchGroups<T extends number>(key:T,[a,x]:[readonly T[],boolean],[b,y]:[readonly T[],boolean]){
   if(a.includes(key))return x;
   if(b.includes(key))return y;

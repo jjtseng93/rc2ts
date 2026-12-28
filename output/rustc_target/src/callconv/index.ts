@@ -2,7 +2,7 @@
 import { AddressSpace, Align, Signedness, Size } from "@/rustc_abi";
 import { Reg, RegKind } from "@/rustc_abi/Reg";
 import { TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
-import { bool, ArrayVec, u16, Option, Cases, u8, Box, u64 } from "@rc2ts/compat";
+import { bool, ArrayVec, u16, Some, assert, Option, Cases, u8, Box, u64 } from "@rc2ts/compat";
 export { Reg, RegKind };
 
 export enum IndirectMode {
@@ -52,12 +52,13 @@ export interface ArgAttributes {
     arg_ext: Option<ArgExtension>;
     pointee_size: Size;
     pointee_align: Option<Align>;
+    ext(ext: ArgExtension): ArgAttributes;
     set(attr: ArgAttribute): ArgAttributes;
 }
 
 export const ArgAttributes = {
     new(): ArgAttributes {
-        return { regular: ArgAttribute.default(), arg_ext: null, pointee_size: Size.ZERO, pointee_align: null, set(attr: ArgAttribute): ArgAttributes { this.regular = [this.regular[0] | attr[0]]; return this; } };
+        return { regular: ArgAttribute.default(), arg_ext: null, pointee_size: Size.ZERO, pointee_align: null, ext(ext: ArgExtension) { const { signedness, with_assumption } = ext; assert(this.arg_ext === null || this.arg_ext.signedness === signedness && this.arg_ext.with_assumption === with_assumption, "cannot set {:?} when {:?} is already set", ext, this.arg_ext); this.arg_ext = Some({ signedness, with_assumption }); return this; }, set(attr: ArgAttribute): ArgAttributes { this.regular = [this.regular[0] | attr[0]]; return this; } };
     },
 };
 
@@ -96,6 +97,11 @@ export const CastTarget = {
     },
     prefixed(prefix: ArrayVec<Reg, 8>, rest: Uniform): CastTarget {
         return { prefix, rest_offset: null, rest, attrs: ArgAttributes.new(), pass_via_x87_floating_point_stack: false };
+    },
+    offset_pair(a: Reg, offset_from_start: Size, b: Reg): CastTarget {
+        let prefix = new ArrayVec<Reg, 8>(8);
+        prefix.push(a);
+        return { prefix, rest_offset: Some(offset_from_start), rest: Uniform.from(b), attrs: ArgAttributes.new(), pass_via_x87_floating_point_stack: false };
     },
     pair(a: Reg, b: Reg): CastTarget {
         let prefix = new ArrayVec<Reg, 8>(8);

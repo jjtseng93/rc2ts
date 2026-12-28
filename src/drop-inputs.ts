@@ -112,7 +112,7 @@ export const TerminatorKind={
     goto(target:p.BasicBlock){return Kind.Goto(target,[]);},
     Drop<T>({place:input,target,unwind,replace,drop}:Omit<Drop<T>,"tag"|"place">&{place:Place<T>|ReturnType<typeof Place.from>}):Drop<T>{
         const place=input instanceof Place?input:Place.local<T>(input.local);
-        const k={tag:"Drop" as const,data:undefined,target,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind,place,replace,drop};return k;
+        const k={tag:"Drop" as const,data:undefined,target,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind,place,replace,drop,operands:undefined,func:undefined};return k;
     }
 };
 `);

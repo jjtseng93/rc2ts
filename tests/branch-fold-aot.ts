@@ -36,14 +36,14 @@ function number(n:bigint|null):Operand<T>{
     return new Op("Constant",new Holder(new Literal(n)));
 }
 function assertion(cond:Operand<T>,expected:boolean){
-    return {tag:"Assert" as const,data:undefined,target:BasicBlock.new(0),loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond,expected,msg:{} as Assert["msg"],unwind:{} as Assert["unwind"],place:undefined,replace:undefined,drop:undefined};
+    return {tag:"Assert" as const,data:undefined,target:BasicBlock.new(0),loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond,expected,msg:{} as Assert["msg"],unwind:{} as Assert["unwind"],place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined};
 }
 class Targets{
     target_for_value(n:bigint){return BasicBlock.new(n===127n?1:2);}
 }
 function select(discr:Operand<T>){
     const targets=new Targets() as Targets&Switch["targets"];
-    return {tag:"SwitchInt" as const,data:undefined,target:undefined,loop_hint_attrs:undefined,discr,targets,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined};
+    return {tag:"SwitchInt" as const,data:undefined,target:undefined,loop_hint_attrs:undefined,discr,targets,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined};
 }
 
 function assume(payload:Operand<T>){

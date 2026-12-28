@@ -45,7 +45,7 @@ export function vectorFactories(p:Family,request:(name:string)=>void){
       if(d.vis!=="pub"||d.row[d.start]!=="fn"||!d.row.includes("push")||!d.row.includes("::"))continue;
       const fn=method(d);
       if(fn?.body?.slice(0,2).join("")==="letmut"&&fn.body.includes("Self")&&
-         fn.body.some((t,i)=>t==="Self"&&fn.body![i+1]==="::"&&p.constructors.has(fn.body![i+2])))request(fn.name);
+         fn.body.some((t,i)=>t==="Self"&&(fn.body![i+1]==="{"||fn.body![i+1]==="::"&&p.constructors.has(fn.body![i+2]))))request(fn.name);
     }
   }
 }
@@ -64,10 +64,16 @@ export function vectorPrefix(p:Family,fn:Method,locals:Map<string,Type>,text:(t:
     i=end+1;
   }
   const tail=row.slice(i),ctor=p.constructors.get(tail[2]);
-  if(!values.length||tail[0]!=="Self"||tail[1]!=="::"||!ctor||tail[3]!=="("||
-     groupEnd(tail,3)!==tail.length||tail.filter(k=>k===name).length!==1)throw SyntaxError("invalid vector factory");
-  const args=parts(tail.slice(4,-1),true);
-  const dest=ctor.params[args.findIndex(a=>a.length===1&&a[0]===name)];
+  if(!values.length||tail[0]!=="Self"||tail.filter(k=>k===name).length!==1)throw SyntaxError("invalid vector factory");
+  let dest:Type|undefined;
+  if(tail[1]==="{"&&groupEnd(tail,1)===tail.length){
+    const arg=parts(tail.slice(2,-1),true).find(f=>f.length===1&&f[0]===name||f.length===3&&f[1]===":"&&f[2]===name);
+    if(arg)dest=p.fields.get(arg[0]);
+  }else{
+    if(tail[1]!=="::"||!ctor||tail[3]!=="("||groupEnd(tail,3)!==tail.length)throw SyntaxError("invalid vector factory");
+    const args=parts(tail.slice(4,-1),true);
+    dest=ctor.params[args.findIndex(a=>a.length===1&&a[0]===name)];
+  }
   if(!dest||dest.name!=="ArrayVec"||dest.binding||dest.args.length!==2||values.some(v=>!equal(locals.get(v)!,dest.args[0])))
     throw SyntaxError("unexpected factory vector type");
   locals.set(name,dest);

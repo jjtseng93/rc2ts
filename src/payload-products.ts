@@ -124,12 +124,22 @@ class Products{
       if(f.vis!=="pub"||f.initial)throw SyntaxError("unavailable conversion field "+key);
       p.fields.set(key,this.field(f.type,p));
     }
-    p.setters=flagSetters(p,(row,item)=>include(p,row,item),this.defaults);
+    p.setters=flagSetters(p,(row,item)=>include(p,row,item),this.defaults,this.family.graph.base.compat);
     return p;
   }
   expression(p:Product,locals:Map<string,Type>,row:Row,want:Type):string{
     const [name,op,key]=row;
+    if(name==="Some"&&op==="("&&row.length===4&&row[3]===")"&&this.scope.prelude("Some")&&
+       !want.binding&&want.name==="Option"&&locals.has(key)&&equal(want.args[0],locals.get(key)!)){
+      this.family.graph.base.compat.add("Some");
+      return "Some("+key+")";
+    }
     if(locals.has(name)){
+      if(row.length===5&&row.slice(1).join("")===".into()"&&want.binding&&this.scope.prelude("Into")){
+        const target=this.family.models.get(id(want.binding))?.constructors.get("from");
+        if(target?.params.length===1&&equal(target.params[0],locals.get(name)!)&&equal(want,target.result))
+          return this.text(want)+".from("+name+")";
+      }
       if(row.length===1&&equal(want,locals.get(name)!))return name;
       throw SyntaxError("invalid conversion operand "+name);
     }

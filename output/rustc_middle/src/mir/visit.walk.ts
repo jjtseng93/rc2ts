@@ -524,7 +524,7 @@ export type PlaceContext = Cases<{ NonMutatingUse: [NonMutatingUseContext], Muta
 
 const PlaceContext = { NonMutatingUse(data:NonMutatingUseContext){return {tag:"NonMutatingUse",data} as const;}, MutatingUse(data:MutatingUseContext){return {tag:"MutatingUse",data} as const;}, NonUse(data:NonUseContext){return {tag:"NonUse",data} as const;} };
 
-enum NonUseContextKind { StorageLive, StorageDead, StorageAlloc, VarDebugInfo, BackwardIncompatibleDropHint }
+export enum NonUseContextKind { StorageLive, StorageDead, StorageAlloc, VarDebugInfo, BackwardIncompatibleDropHint }
 
 type NonUseContext = NonUseContextKind | { v3: Variance };
 

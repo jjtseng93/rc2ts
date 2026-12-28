@@ -29,6 +29,11 @@ export function sharedMir(ctx:RecordIndex){
     test:"is_deref_temp",storage:"local_info",borrow:"as_mut",unwrap:"unwrap_crate_local",infoType:"LocalInfo",unit:"Boring"
   };
   const {data}=publishMutable(ctx,trait,a,ty);
+  publishPassGraph(ctx,root);
+  return data;
+}
+
+export function publishPassGraph(ctx:RecordIndex,root:RecordScope){
   for(const scope of root.children()){
     for(const d of scope.source().implementations){
       if(!d.row.includes("MirPass"))continue;
@@ -44,7 +49,7 @@ export function sharedMir(ctx:RecordIndex){
       })();
       if(!model)continue;
       publishPortions(ctx,model.portions);
-      return data;
+      return;
     }
   }
   throw SyntaxError("missing shared body");
@@ -53,7 +58,7 @@ type Part={rs:string[];ts:string[]};
 
 // Disjoint fields of these MIR variants share one physical layout.
 // Test the actual discriminant, because inactive payloads are undefined.
-export const branchSlots="discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined";
+export const branchSlots="discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined";
 
 
 // Group the actual constructor bodies from the MIR module. The edit

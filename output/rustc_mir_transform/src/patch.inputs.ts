@@ -18,11 +18,11 @@ export type TerminatorKind<$tcx> =
     Exclude<TerminatorInput<$tcx>, {tag:"UnwindTerminate"}> |
     { tag:"UnwindTerminate"; data:UnwindTerminateReason };
 export const TerminatorKind = {
-    Return: { tag:"Return",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined } as const,
-    Goto(target:Block, loop_hint_attrs: Extract<TerminatorInput<unknown>,{tag:"Goto"}>["loop_hint_attrs"]) { return { tag:"Goto" as const, data:undefined, target, loop_hint_attrs,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined }; },
-    UnwindResume: { tag:"UnwindResume",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined } as const,
-    Unreachable: { tag:"Unreachable",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined } as const,
-    UnwindTerminate(data:UnwindTerminateReason) { return { tag:"UnwindTerminate" as const, data,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined }; },
+    Return: { tag:"Return",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined } as const,
+    Goto(target:Block, loop_hint_attrs: Extract<TerminatorInput<unknown>,{tag:"Goto"}>["loop_hint_attrs"]) { return { tag:"Goto" as const, data:undefined, target, loop_hint_attrs,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined }; },
+    UnwindResume: { tag:"UnwindResume",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined } as const,
+    Unreachable: { tag:"Unreachable",data:undefined,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined } as const,
+    UnwindTerminate(data:UnwindTerminateReason) { return { tag:"UnwindTerminate" as const, data,target:undefined,loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined }; },
 };
 export type StatementKind<$tcx> = Kind<$tcx>;
 const StmtDebugInfo = {

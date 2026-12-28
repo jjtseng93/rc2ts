@@ -15,7 +15,7 @@ function at(index:number,statement_index=0):Location{
   return {block:BasicBlock.new(index),statement_index};
 }
 function live(n:number):StatementKind<unknown>{const k={kind:"StorageLive" as const,Intrinsic:undefined,Assign:undefined,StorageLive:Local.new(n),StorageDead:undefined};return k;}
-export function exercise(){
+export function exercise(place:Place<unknown>){
   const start=BasicBlock.new(0),next=BasicBlock.new(1);
   const blocks=new Blocks<Block>([]);
   blocks.values.push(block(TerminatorKind.Goto(next, [])));
@@ -40,7 +40,6 @@ export function exercise(){
   check(patch.new_local_with_info(ty,span,{tag:"DerefTemp"})===0&&patch.new_temp(ty,span)===1,"fresh locals");
   check(patch.local_ty(Local.new(1))===ty&&body.local_decls.length===0,"delayed local");
   patch.nop_statement(at(0,1));
-  const place:Place<unknown>={local:Local.new(0),projection:[]};
   const deref={kind:"CopyForDeref" as const,Use:undefined,CopyForDeref:place};
   patch.add_assign(at(0,2),place,deref);
   patch.add_statement(at(0,1),live(2));
@@ -83,4 +82,5 @@ export function exercise(){
   fresh.apply(body);
   check(empty.len()===4&&empty.values[1].is_cleanup&&!empty.values[2].is_cleanup,"new cache cleanup");
 }
-exercise();
+export function plainPlace(){return {local:Local.new(0),projection:[]};}
+if(import.meta.main)exercise(plainPlace());

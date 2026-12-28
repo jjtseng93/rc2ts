@@ -57,7 +57,7 @@ export function resultFragment(t:Tokens,source:string[],out:string[]){
   out.push("export type ExpandResult<T, U> = { Ready: T } | { Retry: U };",
     "export const ExpandResult = {","    Ready<T>(Ready: T) { return { Ready } },",
     "    Retry<U>(Retry: U) { return { Retry } },","};",
-    "export type MacroExpanderResult = ExpandResult<Box<MacResult>, void>;","");
+    "export type MacroExpanderResult<$cx = unknown> = ExpandResult<Box<MacResult>, void>;","");
   const def=item(t,"struct","DummyResult"),impl=item(t,"impl","DummyResult");
   const trait=groups(t,"impl","MacResult").find(m=>m.head.join("")==="implMacResultforDummyResult");
   check(def.body.join("")==="guar:Option<ErrorGuaranteed>,span:Span,"&&trait,def.body);

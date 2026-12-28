@@ -150,7 +150,7 @@ function contexts(c:WalkBody){
     const pre=name===w.a.context?"export ":"";
     if(variants.length){
       const unit=cases.length?name+"Kind":name;
-      code.push("enum "+unit+" { "+variants.join(", ")+" }");
+      code.push((cases.length?"export ":"")+"enum "+unit+" { "+variants.join(", ")+" }");
       if(cases.length){
         code.push("type "+name+" = "+unit+" | "+cases.join(" | ")+";");
         code.push("const "+name+" = { "+factory.join(", ")+" };");

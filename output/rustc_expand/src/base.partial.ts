@@ -55,7 +55,7 @@ export const ExpandResult = {
     Ready<T>(Ready: T) { return { Ready } },
     Retry<U>(Retry: U) { return { Retry } },
 };
-export type MacroExpanderResult = ExpandResult<Box<MacResult>, void>;
+export type MacroExpanderResult<$cx = unknown> = ExpandResult<Box<MacResult>, void>;
 
 export class DummyResult extends MacResult {
     private constructor(readonly guar: Option<ErrorGuaranteed>, readonly span: Span) { super(); }

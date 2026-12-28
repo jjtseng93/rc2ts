@@ -13,9 +13,9 @@ import {signature} from "./lint-handler";
 import {enumChoices} from "./walk-types";
 import {sharedMir} from "./patch-env";
 
-function inputs(ctx:RecordIndex,d:Directives){
+export function queueVisitor(ctx:RecordIndex,d:Directives,extra:readonly string[]=[]){
   const s=ctx.scope,patch=find(s,"MirPatch").owner;
-  const names=new Set(["rustc_middle::mir::visit::MutVisitor","rustc_middle::mir","rustc_middle::ty::TyCtxt","crate::PassPolicy",
+  const names=new Set([...extra,"rustc_middle::mir::visit::MutVisitor","rustc_middle::mir","rustc_middle::ty::TyCtxt","crate::PassPolicy",
     patch.id.replace(/^[^:]+/,"crate")+"::MirPatch"]);
   for(const u of d.uses){
     const path=u.path.join("::");
@@ -34,6 +34,17 @@ function inputs(ctx:RecordIndex,d:Directives){
   for(const kind of ["Operand","CastKind","StatementKind","Rvalue","Place","Location","LocalDecls"])same(s,kind,find(mir,kind));
   const op=mir.child("statement");
   need(op,"missing MIR statement methods");
+  const data=sharedMir(ctx);
+  const index=find(mir,"IndexSlice").owner;
+  signature(index,"pub fn iter_enumerated_mut(&mut self,)->impl DoubleEndedIterator<Item=(I,&mut T)>+ExactSizeIterator{let _=I::new(self.len());self.raw.iter_mut().enumerate().map(|(n,t)|(I::new(n),t))}");
+  need(pass.parent?.()===root,"pass manager imports");
+  const ty="./@"+pass.id.split("::").at(-1);
+  signature(mir,"pub type LocalDecls<'tcx>=IndexSlice<Local,LocalDecl<'tcx>>;");
+  return {s,mir,op,patch,data,ty};
+}
+
+function inputs(ctx:RecordIndex,d:Directives){
+  const {s,op,patch,data,ty}=queueVisitor(ctx,d);
   inputMethod(ctx,op,"impl<'tcx> Place<'tcx>","fn ty<D:?Sized>(&self,local_decls:&D,tcx:TyCtxt<'tcx>)->PlaceTy<'tcx> where D:HasLocalDecls<'tcx>,");
   inputMethod(ctx,op,"impl<'tcx> Rvalue<'tcx>","fn ty<D>(&self,local_decls:&D,tcx:TyCtxt<'tcx>)->Ty<'tcx> where D:?Sized+HasLocalDecls<'tcx>,");
   signature(op,"pub fn as_ref(&self)->PlaceRef<'tcx>{PlaceRef{local:self.local,projection:self.projection}}");
@@ -48,12 +59,6 @@ function inputs(ctx:RecordIndex,d:Directives){
   signature(syntax,"Assign(Box<(Place<'tcx>, Rvalue<'tcx>)>),");
   need(syntax.source().items.get("Rvalue")?.attrs.some(a=>a[0]==="derive"&&a.includes("Clone")),"cloneable Rvalue");
   signature(find(s,"TyCtxt").owner.parent?.()?.child("erase_regions"),"pub fn erase_and_anonymize_regions<T>(self,value:T)->T");
-  const data=sharedMir(ctx);
-  const index=find(mir,"IndexSlice").owner;
-  signature(index,"pub fn iter_enumerated_mut(&mut self,)->impl DoubleEndedIterator<Item=(I,&mut T)>+ExactSizeIterator{let _=I::new(self.len());self.raw.iter_mut().enumerate().map(|(n,t)|(I::new(n),t))}");
-  need(pass.parent?.()===root,"pass manager imports");
-  const ty="./@"+pass.id.split("::").at(-1);
-  signature(mir,"pub type LocalDecls<'tcx>=IndexSlice<Local,LocalDecl<'tcx>>;");
   ctx.provide(s,"api",`import type * as m from "${data}";
 import type * as p from "${ctx.relative(patch,"inputs")}";
 import type {TyCtxt as Ctx} from "${ty}";

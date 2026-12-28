@@ -1,3 +1,4 @@
+import {evaluation as evaluationMethods,requireTraitRef} from "./trait-engine-inputs";
 // Checked projections for the public fulfillment interface. The caller
 // supplies both concrete solver constructors and the interner. Selection,
 // registration, normalization and error handling remain in Rust order.
@@ -263,11 +264,7 @@ export function engineInputs(ctx:RecordIndex,scope:RecordScope){
   signature(alias,"pub type Unnormalized<'tcx,T>=ir::Unnormalized<TyCtxt<'tcx>,T>;");
   const marker=definition(alias,"ir::Unnormalized","struct","rustc_type_ir::unnormalized");
   const mark=ctx.provide(marker,"constructors",markedValues(marker,"new").ts);
-  const reference=definition(scope,"ty::TraitRef","type","rustc_middle::ty::predicate");
-  signature(reference,"pub type TraitRef<'tcx>=ir::TraitRef<TyCtxt<'tcx>>;");
-  const ir=definition(reference,"ir::TraitRef","struct","rustc_type_ir::predicate");
-  signature(ir,"pub fn new(interner:I,trait_def_id:I::TraitId,args:impl IntoIterator<Item:Into<I::GenericArg>>,)->Self");
-  signature(reference,"impl<'tcx> UpcastFrom<TyCtxt<'tcx>,TraitRef<'tcx>> for Predicate<'tcx>");
+  requireTraitRef(scope);
   const err=checked(errorsOwner,errors,[1,4],`export class TraitErrors<E> {
     constructor(readonly errors: ThinVec<E> | null) {}
 
@@ -281,16 +278,8 @@ export function engineInputs(ctx:RecordIndex,scope:RecordScope){
 }
 
 export abstract class TraitEngine<$tcx, E> {
-    abstract try_evaluate_obligations(infcx: InferCtxt<$tcx>): TraitErrors<E>;
-    abstract collect_remaining_errors(infcx: InferCtxt<$tcx>): TraitErrors<E>;
-
-    evaluate_obligations_error_on_ambiguity(infcx: InferCtxt<$tcx>): TraitErrors<E> {
-        let errors = this.try_evaluate_obligations(infcx);
-        if (errors.has_errors()) {
-            return errors;
-        }
-        return this.collect_remaining_errors(infcx);
-    }
+${evaluationMethods("$tcx","TraitErrors","E","infcx","errors","try_evaluate_obligations","collect_remaining_errors",
+    "evaluate_obligations_error_on_ambiguity","has_errors")}
 }
 `,"TraitErrors");
   const types=ctx.provide(errorsOwner,"evaluation",`import type { bool } from "@rc2ts/compat";

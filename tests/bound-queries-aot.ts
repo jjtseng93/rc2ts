@@ -141,5 +141,6 @@ export function exercise(){
   let caught=false;
   try{sub_types(tcx,env,src,dst);}catch{caught=true;}
   need(caught,"solver mismatch");
+  return {infcx,target:src,env:param_env,id:items[items.length-1]};
 }
 exercise();
