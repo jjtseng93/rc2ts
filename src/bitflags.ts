@@ -97,12 +97,13 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
                Number(literal.replaceAll("_",""))<2**Math.min(31,width)) {
       text=original=literal;
       i+=5;
-    } else if(readable&&literal===name){
+    } else if(readable&&(literal===name||literal==="Self")){
       const start=i+3,keys:string[]=[];
       i=start;
       for(;;){
         const key=args[i+2];
-        if(!identifierToken(key)||args.slice(i,i+7).join(" ")!==name+" :: "+key+" . bits ( )")return;
+        const owner=args[i];
+        if((owner!==name&&owner!=="Self")||!identifierToken(key)||args.slice(i,i+7).join(" ")!==owner+" :: "+key+" . bits ( )")return;
         keys.push(key);
         i+=7;
         if(args[i]===";")break;

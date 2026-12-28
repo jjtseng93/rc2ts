@@ -3,10 +3,11 @@ import {type PassCtx,PassPolicy} from "../output/rustc_mir_transform/src";
 import {type TyCtxt} from "../output/rustc_mir_transform/src/@pass_manager";
 import {BasicBlocks} from "../output/rustc_middle/src/mir/basic_blocks.api";
 import {type BasicBlockData as Block} from "../output/rustc_middle/src/mir";
-import {BasicBlockData,Body,Local,LocalInfo,Place,Rvalue,SourceInfo,Span,Ty,WithRetag} from "../output/rustc_middle/src/mir/mod.mut";
+import {BasicBlockData,Body,Local,LocalInfo,Place,Rvalue,SourceInfo,WithRetag} from "../output/rustc_middle/src/mir/mod.mut";
 import {Arc,OwnedVec} from "../src/collections";
 
-const span={} as Span,ty={} as Ty<unknown>,source_info=SourceInfo.outermost(span);
+import {span,ty} from "./mir-handles";
+const source_info=SourceInfo.outermost(span);
 const one=1 as Local;
 const place:Place<unknown>={local:one,projection:[{kind:"Index",Index:one}]};
 class LocalRecord {

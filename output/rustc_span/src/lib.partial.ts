@@ -1,12 +1,12 @@
 import * as analyze_source_file from "./analyze_source_file";
-import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, FreezeLock, SourceFileLines} from "../../../src/source";
+import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, FreezeLock, SourceFileLines, Range, partition_point} from "../../../src/source";
 
 export interface MultiByteChar { pos: RelativeBytePos, bytes: u8 }
 export interface NormalizedPos { pos: RelativeBytePos, diff: u32 }
 
 export class SourceFile {
     static get MAX_FILE_SIZE() { return u32.MAX - 1; }
-    constructor(public name: FileName, public src: string, public start_pos: BytePos, public normalized_source_len: RelativeBytePos, public unnormalized_source_len: u32, public lines: FreezeLock<SourceFileLines>, public multibyte_chars: Array<MultiByteChar>, public normalized_pos: Vec<NormalizedPos>, public stable_id: StableSourceFileId) {}
+    constructor(public name: FileName, public src: string, public start_pos: BytePos, public normalized_source_len: RelativeBytePos, public unnormalized_source_len: u32, public readonly lines: FreezeLock<SourceFileLines>, public multibyte_chars: Array<MultiByteChar>, public normalized_pos: Vec<NormalizedPos>, public stable_id: StableSourceFileId) {}
     public static new(name: FileName, input: string): SourceFile {
         let src = {str: input};
         let unnormalized_source_len = u32.try_from(Buffer.byteLength(src.str));
@@ -57,6 +57,26 @@ export class SourceFile {
         let i = self.normalized_pos.binary_search_by(np => cmp((np.pos+np.diff), offset));
         let diff = i >= 0 ? self.normalized_pos.at(i).diff : i === -1 ? 0 : self.normalized_pos.at(-i - 2).diff;
         return BytePos.from_u32(self.start_pos + offset - diff);
+    }
+
+    private starts: readonly RelativeBytePos[] | null = null;
+    private line_starts() {
+        return this.starts ??= [...this.lines.Lines];
+    }
+    public lookup_line(pos: RelativeBytePos): usize | null {
+        return partition_point(this.line_starts(), x => x <= pos).checked_sub(1);
+    }
+
+    public line_bounds(line_index: usize): Range<BytePos> {
+        let self = this;
+        if (self.is_empty()) return Range(self.start_pos, self.start_pos);
+        let lines = self.line_starts();
+        assert(line_index < lines.length);
+        if (line_index === lines.length - 1) {
+            return Range(self.absolute_position(lines[line_index]), self.end_position());
+        } else {
+            return Range(self.absolute_position(lines[line_index]), self.absolute_position(lines[line_index + 1]));
+        }
     }
 
     bytepos_to_file_charpos(bpos: RelativeBytePos): CharPos {

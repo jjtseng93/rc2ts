@@ -3,6 +3,7 @@
 export class ScanRows<T> {
   readonly #rows:T[]=[];
   push(row:T){this.#rows.push(row);}
+  as_slice():readonly T[]{return this.#rows;}
   iter(){return new Scan(this.#rows);}
 }
 class Scan<T>{
@@ -60,3 +61,52 @@ export class ScopedSet {
   }
   contains(key:ScopedKey){return this.#owners.get(key.owner.def_id.local_def_index)?.has(key.local_id.index())??false;}
 }
+
+// Rust Eq and Hash use the owner and local index, not object identity.
+// Retain the first inserted key even if the next occurrence has the same
+// value in a fresh JS object. Enumerate in global insertion order.
+function scopedId(key:ScopedKey){
+  const owner=key.owner.def_id.local_def_index,local=key.local_id.index();
+  if(!Number.isInteger(owner)||owner<0||owner>0xffffffff||!Number.isInteger(local)||local<0||local>0xffffffff)
+    throw RangeError("invalid scoped index");
+  return BigInt(owner)<<32n|BigInt(local);
+}
+export function scopedEq(a:ScopedKey,b:ScopedKey){return scopedId(a)===scopedId(b);}
+export class ScopedMap<K extends ScopedKey,V extends object>{
+  private readonly rows:{key:K,value:V}[]=[];
+  private readonly table=new Map<bigint,V>();
+  private constructor(private readonly ctor:new()=>V){}
+  static default<K extends ScopedKey,V extends object>(ctor:new()=>V){return new ScopedMap<K,V>(ctor);}
+  entry(key:K){
+    const id=scopedId(key),table=this.table,rows=this.rows,ctor=this.ctor;
+    return {or_default(){
+      const old=table.get(id);
+      if(old!==undefined)return old;
+      const value=new ctor();
+      rows.push({key,value});table.set(id,value);
+      return value;
+    }};
+  }
+  into_iter(){
+    const rows=this.rows;
+    let ix=0;
+    return {filter_map<T extends object>(choose:(key:K,value:V)=>T|null){
+      return {collect(){
+        const result:T[]=[];
+        while(ix<rows.length){
+          const row=rows[ix++],value=choose(row.key,row.value);
+          if(value!==null)result.push(value);
+        }
+        return result;
+      }};
+    }};
+  }
+}
+export class PeekRows<T>{
+  private pos=0;
+  constructor(private readonly rows:readonly T[]){}
+  peekable(){return this;}
+  peek(){return this.pos<this.rows.length?this.rows[this.pos]:null;}
+  next(){return this.pos<this.rows.length?this.rows[this.pos++]:null;}
+}
+export const swapPair={swap<T>(a:T,b:T):[T,T]{return [b,a];}};

@@ -1,4 +1,4 @@
-export {ScanRows,ScopedSet,type ScopedKey} from "./filtered-sequence";
+export {ScanRows,ScopedSet,type ScopedKey,ScopedMap,scopedEq,PeekRows,swapPair} from "./filtered-sequence";
 export {IndexSet,IndexMap,IndexListMap} from "./index-collections";
 export {DenseBitSet,equalBits} from "./bit_set";
 export {Indexed,Ordering,Ord,mem,assert_eq,assert_ne,debug_assert,debug_assert_eq,type Idx} from "./indexed-storage";
@@ -244,3 +244,4 @@ export * as pair_ops from "./collection-ops";
 export {PairRows,zip_iter} from "./collection-zip";
 export {MapFilters,InternedSet,VectorList,smallvec as small_rows} from "./collection-filter-pair";
 export {PairIndexMap,WordIndexMap} from "./collection-pair-index";
+export {IndexedDeque,boxedSome,type BoxedOption,type ReadIndex,type WriteIndex,dequeIndex} from "./indexed-deque";

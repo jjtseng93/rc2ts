@@ -101,7 +101,7 @@ export async function sourceMapFragment(input?:string) {
   const loader=item(t,"impl","FileLoader"),impl=item(t,"impl","SourceMap");
   check(loader.head.join("")==="implFileLoaderforRealFileLoader",loader.head);
   const source=[loader.head.join(" ")+" {"];
-  const out=['import {RealFileName, checked_add, usize, SourceFileAndBytePos, Result, OffsetOverflowError, Ok, RwLock, Arc, Option, MonotonicVec, UnhashMap, File, FileName, BytePos, StableSourceFileId, debug_assert_eq, FilePathMapping} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',
+  const out=['import {RealFileName, checked_add, usize, SourceFileAndBytePos, Result, OffsetOverflowError, Ok, RwLock, ReadGuard, MappedReadGuard, Arc, Option, MonotonicVec, UnhashMap, File, FileName, BytePos, StableSourceFileId, debug_assert_eq, FilePathMapping} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',
     'import {SourceFile} from "./lib.partial";',"","export class RealFileLoader {",
     ...method(loader.body,"read_file",source),"}","","class SourceMapFiles {"];
   source.push("}",files.tokens.join(" "));
@@ -116,11 +116,19 @@ export async function sourceMapFragment(input?:string) {
   const fields=parts(def.body).filter(p=>["files","file_loader","path_mapping","working_dir"].includes(p[0]));
   check(fields.map(p=>p.join("")).join(",")==="files:RwLock<SourceMapFiles>,file_loader:IntoDynSyncSend<Box<dynFileLoader+Sync+Send>>,path_mapping:FilePathMapping,working_dir:RealFileName",def.body);
   source.push(def.head.join(" ")+" { "+fields.map(p=>p.join(" ")).join(",")+" }",impl.head.join(" ")+" {");
-  out.push("}","","export class SourceMap {","    private files = new RwLock(new SourceMapFiles());",
+  out.push("}","","export class SourceMap {","    private files_ = new RwLock(new SourceMapFiles());",
     "    private file_loader = new RealFileLoader();","    private path_mapping = new FilePathMapping();",
     "    private working_dir: RealFileName = process.cwd();");
   for(const name of ["load_file","source_file_by_stable_id","register_source_file","new_source_file","try_new_source_file","lookup_source_file","lookup_byte_offset","lookup_source_file_idx"]) {
-    out.push("",...method(impl.body,name,source));
+    out.push("",...method(impl.body,name,source).map(line=>line.replaceAll("self.files.","self.files_.")));
+  }
+  // Field and method names occupy different namespaces in Rust.
+  {
+    const getter=item(impl.body,"fn","files");
+    check(getter.tokens.join("")==="pubfnfiles(&self)->MappedReadGuard<'_,monotonic::MonotonicVec<Arc<SourceFile>>>{ReadGuard::map(self.files.borrow(),|files|&files.source_files)}",getter.tokens);
+    source.push(getter.tokens.join(" "));
+    out.push("","    public files(): MappedReadGuard<MonotonicVec<Arc<SourceFile>>> {",
+      "        return ReadGuard.map(this.files_.borrow(), files => files.source_files);","    }");
   }
   source.push("}");
   out.push("}","");

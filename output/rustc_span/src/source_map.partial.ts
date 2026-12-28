@@ -1,4 +1,4 @@
-import {RealFileName, checked_add, usize, SourceFileAndBytePos, Result, OffsetOverflowError, Ok, RwLock, Arc, Option, MonotonicVec, UnhashMap, File, FileName, BytePos, StableSourceFileId, debug_assert_eq, FilePathMapping} from "../../../src/source";
+import {RealFileName, checked_add, usize, SourceFileAndBytePos, Result, OffsetOverflowError, Ok, RwLock, ReadGuard, MappedReadGuard, Arc, Option, MonotonicVec, UnhashMap, File, FileName, BytePos, StableSourceFileId, debug_assert_eq, FilePathMapping} from "../../../src/source";
 import {SourceFile} from "./lib.partial";
 
 export class RealFileLoader {
@@ -20,7 +20,7 @@ class SourceMapFiles {
 }
 
 export class SourceMap {
-    private files = new RwLock(new SourceMapFiles());
+    private files_ = new RwLock(new SourceMapFiles());
     private file_loader = new RealFileLoader();
     private path_mapping = new FilePathMapping();
     private working_dir: RealFileName = process.cwd();
@@ -34,12 +34,12 @@ export class SourceMap {
 
     public source_file_by_stable_id(stable_id:StableSourceFileId): Option<Arc<SourceFile>> {
         let self = this;
-        return self.files.borrow().stable_id_to_source_file.get(stable_id);
+        return self.files_.borrow().stable_id_to_source_file.get(stable_id);
     }
 
     register_source_file(file_id:StableSourceFileId, file:SourceFile): Result<Arc<SourceFile>, OffsetOverflowError> {
         let self = this;
-        let files = self.files.borrow_mut();
+        let files = self.files_.borrow_mut();
         let last_file = files.source_files.last();
         file.start_pos = BytePos.from_u32(last_file ? checked_add(last_file.end_position(), 1).ok_or(OffsetOverflowError) : 0);
         files.source_files.push(Arc.clone(file));
@@ -72,19 +72,23 @@ export class SourceMap {
     public lookup_source_file(pos:BytePos): Arc<SourceFile> {
         let self = this;
         let idx = self.lookup_source_file_idx(pos);
-        return Arc.clone(self.files.borrow().source_files.at(idx));
+        return Arc.clone(self.files_.borrow().source_files.at(idx));
     }
 
     public lookup_byte_offset(bpos:BytePos): SourceFileAndBytePos {
         let self = this;
         let idx = self.lookup_source_file_idx(bpos);
-        let sf = Arc.clone(self.files.borrow().source_files.at(idx));
+        let sf = Arc.clone(self.files_.borrow().source_files.at(idx));
         let offset = bpos - sf.start_pos;
         return {sf, pos: offset};
     }
 
     public lookup_source_file_idx(pos:BytePos): usize {
         let self = this;
-        return self.files.borrow().source_files.partition_point(x => x.start_pos <= pos) - 1;
+        return self.files_.borrow().source_files.partition_point(x => x.start_pos <= pos) - 1;
+    }
+
+    public files(): MappedReadGuard<MonotonicVec<Arc<SourceFile>>> {
+        return ReadGuard.map(this.files_.borrow(), files => files.source_files);
     }
 }

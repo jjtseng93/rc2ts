@@ -136,17 +136,51 @@ export async function sourceFileFragment(input?:string) {
   const moduleDecl=t.findIndex((id,i)=>id==="mod"&&t[i+1]==="analyze_source_file"&&t[i+2]===";");
   check(moduleDecl>=0,["mod","analyze_source_file"]);
   const source=[t.slice(moduleDecl,moduleDecl+3).join(" "),multi.tokens.join(" "),pos.tokens.join(" "),def.head.join(" ")+" { "+members.join(" ")+" }",impl.head.join(" ")+" {",size.join(" ")];
-  const out=['import * as analyze_source_file from "./analyze_source_file";','import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, FreezeLock, SourceFileLines} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',"",
+  const out=['import * as analyze_source_file from "./analyze_source_file";','import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, FreezeLock, SourceFileLines, Range, partition_point} from "'+modulePath(target,resolve(import.meta.dir,"source"))+'";',"",
     "export interface MultiByteChar { "+fields(multi.body).join(", ")+" }",
     "export interface NormalizedPos { "+fields(pos.body).join(", ")+" }","",
     "export class SourceFile {","    static get MAX_FILE_SIZE() { return u32.MAX - "+size.at(-2)+"; }",
-    "    constructor("+fields(members).map(f=>"public "+f.replace("Vec<MultiByteChar>","Array<MultiByteChar>")).join(", ")+") {}",
+    "    constructor("+fields(members).map(f=>(f.startsWith("lines:")?"public readonly ":"public ")+f.replace("Vec<MultiByteChar>","Array<MultiByteChar>")).join(", ")+") {}",
     ...constructorMethod(impl.body,selected,source)];
   for(const name of ["absolute_position","relative_position","end_position","contains","is_empty","original_relative_byte_pos","normalized_byte_pos"]) {
     const m=item(impl.body,"fn",name);
     source.push(m.tokens.join(" "));
     out.push("",...method(m));
   }
+  // Source files produced here already have the frozen Lines arm.
+  const frozen=item(impl.body,"fn","lines");
+  const first="pubfnlines(&self)->&[RelativeBytePos]{ifletSome(SourceFileLines::Lines(lines))=self.lines.get(){return&lines[..];}";
+  check(frozen.tokens.join("").startsWith(first),frozen.tokens);
+  const arm=groupEnd(frozen.body,top(frozen.body,"{"));
+  source.push(frozen.head.join(" ")+" { "+frozen.body.slice(0,arm).join(" ")+" }");
+  const lookup=item(impl.body,"fn","lookup_line"),bounds=item(impl.body,"fn","line_bounds");
+  check(lookup.tokens.join("")==="pubfnlookup_line(&self,pos:RelativeBytePos)->Option<usize>{self.lines().partition_point(|x|x<=&pos).checked_sub(1)}",lookup.tokens);
+  check(bounds.tokens.join("")==="pubfnline_bounds(&self,line_index:usize)->Range<BytePos>{"+
+    "ifself.is_empty(){returnself.start_pos..self.start_pos;}letlines=self.lines();assert!(line_index<lines.len());"+
+    "ifline_index==(lines.len()-1){self.absolute_position(lines[line_index])..self.end_position()}"+
+    "else{self.absolute_position(lines[line_index])..self.absolute_position(lines[line_index+1])}}",bounds.tokens);
+  source.push(lookup.tokens.join(" "),bounds.tokens.join(" "));
+  // Keep the public frozen table intact. Bun can specialize binary search
+  // on the densely packed copy created at the first line lookup.
+  out.push("",`    private starts: readonly RelativeBytePos[] | null = null;
+    private line_starts() {
+        return this.starts ??= [...this.lines.Lines];
+    }
+    public lookup_line(pos: RelativeBytePos): usize | null {
+        return partition_point(this.line_starts(), x => x <= pos).checked_sub(1);
+    }
+
+    public line_bounds(line_index: usize): Range<BytePos> {
+        let self = this;
+        if (self.is_empty()) return Range(self.start_pos, self.start_pos);
+        let lines = self.line_starts();
+        assert(line_index < lines.length);
+        if (line_index === lines.length - 1) {
+            return Range(self.absolute_position(lines[line_index]), self.end_position());
+        } else {
+            return Range(self.absolute_position(lines[line_index]), self.absolute_position(lines[line_index + 1]));
+        }
+    }`);
   const m=item(impl.body,"fn","bytepos_to_file_charpos");
   source.push(m.tokens.join(" "));
   const b=m.body,loop=top(b,"for"),test=b.indexOf("if"),add=b.indexOf("total_extra_bytes",test);

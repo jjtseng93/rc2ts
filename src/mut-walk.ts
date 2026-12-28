@@ -21,7 +21,7 @@ import {compareWalker,mutablePeer} from "./walk-mut-check";
 import {mutationInputs} from "./walk-mut-records";
 import {setup} from "./walk-setup";
 
-function publishMutable(ctx:RecordIndex,trait:RecordBinding,a:Capture,ty:string){
+export function publishMutable(ctx:RecordIndex,trait:RecordBinding,a:Capture,ty:string){
   const {m,peer}=mutablePeer(trait);
   const names={visitor:peer.name,entry:"visit_body",bodyType:a.bodyType,local:"visit_local",index:a.index,
     context:"PlaceContext",location:a.location};

@@ -6,6 +6,7 @@ import {moduleIndex} from "../src/modules";
 import {hostCfg} from "../src/rust";
 import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
+import {predicateSources} from "./predicate-sources";
 import {buildProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,".."),src=join(root,"compiler");
@@ -17,17 +18,7 @@ test("predicate queries verify bound selection and the registered obligation",as
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-query-proof-"));
   try{
     const rs=readFileSync(file,"utf8");
-    const sys=join(dir,"library");
-    for(const crate of ["std","core"])await Bun.write(join(sys,crate,"Cargo.toml"),'[package]\nname="'+crate+'"\nedition="2024"\n');
-    await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::{str,fmt}; pub mod sync {pub struct Arc<T>(T);}");
-    await Bun.write(join(sys,"core/src/lib.rs"),"pub mod fmt {pub trait Debug{}} pub mod str {pub mod traits {pub trait FromStr{}} pub use traits::FromStr;}");
-    const dep=join(dir,"tracing-0.1.0");
-    await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="tracing"\nversion="0.1.0"\nedition="2021"\n');
-    await Bun.write(join(dep,"src/lib.rs"),"mod macros;");
-    await Bun.write(join(dep,"src/macros.rs"),`
-#[macro_export] macro_rules! debug {
-  ($($t:tt)*) => { $crate::event!(target: module_path!(), $crate::Level::DEBUG, $($t)*) };
-}`);
+    const {sys,dep}=await predicateSources(dir);
     for(const arch of ["arm64","x64"] as const){
       const index=moduleIndex(src,dir,hostCfg(arch),undefined,sys,[dep],undefined,undefined,new Map([["CFG_RELEASE","測試"]]));
       const target=index.target(file);

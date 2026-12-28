@@ -17,7 +17,7 @@ import {requireOp as check} from "./visitor-index-ops";
 import {substitute} from "./visitor-walker";
 
 function fields(b:RecordBinding){return recordFields(decl(b).row.slice(formals(b).end+1,-1));}
-function choices(b:RecordBinding){
+export function choices(b:RecordBinding){
   return variants(decl(b).row.slice(formals(b).end+1,-1),attr=>
     ["type_foldable(identity)","type_visitable(ignore)"].includes(attr.join("")));
 }
@@ -25,7 +25,7 @@ function derives(b:RecordBinding,marker:string){
   return decl(b).attrs.some(attr=>attr[0]==="derive"&&attr.includes(marker));
 }
 
-function indexedSource(ctx:RecordIndex,a:Capture){
+export function indexedSource(ctx:RecordIndex,a:Capture){
   const {scope}=ctx,body=scope.find([a.ns,a.bodyType]);
   check(body?.kind==="struct"&&body.owner.local&&body.name===a.bodyType,"indexed body");
   const keys=[...implementations(body)].filter(i=>i.trait[0]==="Index");
@@ -64,7 +64,7 @@ function indexedSource(ctx:RecordIndex,a:Capture){
 
 // Only the graph iterator signature is exposed. Its implementation and
 // the order and multiplicity of the graph's nodes remain with the caller.
-function enumerated(ctx:RecordIndex,a:Capture,index:RecordBinding){
+export function enumerated(ctx:RecordIndex,a:Capture,index:RecordBinding){
   const {scope}=ctx,graph=binding(scope,a.graphType,"struct");
   const methods=[...implementations(graph)].filter(i=>!i.trait.length).flatMap(i=>[...members(i.row,i.open)])
     .filter(d=>d.row[d.start]==="fn"&&d.row[d.start+1]===a.enumerate);
@@ -84,6 +84,9 @@ function scopedSet(ctx:RecordIndex,a:Capture,key:RecordBinding){
   requireShape(field.type,"@hashSet<@idType>",a);
   const set=info.owner.find([a.hashSet]);
   check((set?.hashSet||set?.external==="rustc_hash::FxHashSet")&&sameBinding(info.owner.find([a.idType]),key),"key set type");
+  scopedEquality(key,a);
+}
+export function scopedEquality(key:RecordBinding,a:Capture){
   const owner=binding(key.owner,"OwnerId","struct"),id=binding(owner.owner,"LocalDefId","struct");
   for(const [type,layout] of [[key,"{pub owner:OwnerId,pub local_id:ItemLocalId,}"],
     [owner,"{pub def_id:LocalDefId,}"],[id,"{pub local_def_index:DefIndex,}"]] as const){

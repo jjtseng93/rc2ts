@@ -111,7 +111,7 @@ export type ParamEnv<tcx> = import("${inputs}").ty.ParamEnv<tcx, {
 `;
 }
 
-function fastPath(ctx:RecordIndex,api:string,inputs:string){
+function fastPath(ctx:RecordIndex,api:string,inputs:string,predicate:string){
   const {owner:s,name}=binding(ctx.scope,api,"fn"),d=s.source().items.get(name);
   need(d?.vis==="pub"&&!d.attrs.length&&s.prelude("Some")&&s.prelude("matches")&&!s.macro(["matches"]),"predicate helper");
   const a=read(d.row.slice(d.start),`fn @name<'@l>(
@@ -140,7 +140,7 @@ function fastPath(ctx:RecordIndex,api:string,inputs:string){
   need(log!==undefined&&!/[{}]/.test(log),"unresolved debug parameters");
   verifyEvent(s,"debug",a.message);
   same(s,"TyCtxt",binding(ctx.scope,"TyCtxt"));
-  same(s,"ty::Predicate",find(ctx.scope,"ty::Predicate"));
+  same(s,"ty::Predicate",find(ctx.scope,predicate));
   const names=["LangItem","ty","CallerBoundsIterator","SizedTraitKind","TyCtxt","debug"];
   const uses=projectionUses(s,new Map(names.map(id=>[id,{id,value:false}])));
   need(uses.order.length===names.length&&names.every(id=>uses.order.includes(id)),"fast path imports");
@@ -238,13 +238,7 @@ export function proofQuery(ctx:RecordIndex,items:Row[],notes:Row[],resolve:(a:Ca
   signature(ocx,"pub infcx:&'a InferCtxt<'tcx>,");
   signature(ocx,"pub fn register_obligation(&self,obligation:PredicateObligation<'tcx>){");
   signature(ob.owner,"pub type PredicateObligation<'tcx>=Obligation<'tcx,ty::Predicate<'tcx>>;");
-  const upper=binding(ob.owner,"Upcast","trait");
-  signature(upper.owner,"impl<I,T,U> Upcast<I,U> for T where U:UpcastFrom<I,T>,{fn upcast(self,interner:I)->U{U::upcast_from(self,interner)}}");
-  signature(upper.owner,"impl<I,T> UpcastFrom<I,T> for T{fn upcast_from(from:T,_tcx:I)->Self{from}}");
-  need(ctx.recordExport?.(upper.owner,"UpcastFrom","export function UpcastFrom<I, T>()"),"missing identity cast");
-  const cast=ctx.link(upper.owner);
-  const {ctor,inputs}=obligationConstructor(ctx,ob,"with_depth",cast);
-  const api=fastPath(ctx,a.helper[0],inputs);
+  const {ctor,inputs,cast,api}=predicatePath(ctx,ob,a.helper[0],"ty::Predicate");
   ctx.provide(scope,"imports",types+`
 import * as ty from "${api.spec}";
 import { Obligation } from "${ctor}";
@@ -303,4 +297,15 @@ export function @trait<@l>() {
     let { param_env, value: { @field } } = @key;
     @ocx.register_obligation(Obligation.new(@ocx.infcx.tcx, @cause, param_env, @field, UpcastFrom()));
 }`)].join("\n");
+}
+
+export function predicatePath(ctx:RecordIndex,ob:ReturnType<typeof binding>,helper:string,predicate:string){
+  const upper=binding(ob.owner,"Upcast","trait");
+  signature(upper.owner,"impl<I,T,U> Upcast<I,U> for T where U:UpcastFrom<I,T>,{fn upcast(self,interner:I)->U{U::upcast_from(self,interner)}}");
+  signature(upper.owner,"impl<I,T> UpcastFrom<I,T> for T{fn upcast_from(from:T,_tcx:I)->Self{from}}");
+  need(ctx.recordExport?.(upper.owner,"UpcastFrom","export function UpcastFrom<I, T>()"),"missing identity cast");
+  const cast=ctx.link(upper.owner);
+  const {ctor,inputs}=obligationConstructor(ctx,ob,"with_depth",cast);
+  const api=fastPath(ctx,helper,inputs,predicate);
+  return {ctor,inputs,cast,api};
 }

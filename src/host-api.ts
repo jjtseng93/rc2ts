@@ -290,6 +290,10 @@ export {match_env,panic_env} from "./host-exec";
 export {type ident,type expr,extra} from "./host-fragments";
 export {type Result,Ok,Err} from "./compat";
 export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";
+export * as fluent_bundle from "./host-fluent";
+export {trace} from "./flow";
+export {debug_assert} from "./compat";
+export {FluentValue,FluentResource,FluentArgs,diag_iter,type ArgIterator,type DiagArg,type DiagArgName,IntoDiagArg,langid} from "./host-fluent";
 export type Into<T> = T;
 export {type fmt,write,AppendVec} from "./compat";
 export {type Variant,type Arms,type DebugPayload,variant,write_fields} from "./host-variants";
@@ -317,6 +321,7 @@ export * as result from "./host-result";
 export {ValueDef,Opcode,Imm64,InstructionData,type FunctionBuilder,type Value} from "./host-clif";
 export {ArgSlice,os} from "./os-slice";
 export {range} from "./mapped-range";
+export {Arc,BytePos,RelativeBytePos,Range} from "./source";
 export {IdIndexMap,JoinMap,Pair,CopiedRows} from "./collection-id-index";
 
 // The caller checks this pair's format string and evaluates both arguments

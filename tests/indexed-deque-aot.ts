@@ -1,0 +1,17 @@
+import {impl,implIndex,implIndexMut} from "../output/rustc_ast_pretty/src/pp/ring";
+const Ring=impl<number>(),read=implIndex<number>(),edit=implIndexMut<number>();
+const a=Ring.new();
+console.log(Ring.is_empty(a),Ring.index_of_first(a));
+for(let i=0;i<6;i++)Ring.push(a,i);
+for(let i=0;i<5;i++)console.log(Ring.pop_first(a)?.v);
+for(let i=6;i<28;i++)Ring.push(a,i);
+Ring.first_mut(a)!.v.v=300;
+Ring.last_mut(a)!.v.v=500;
+edit.index_mut(a,11).v=99;
+console.log(Ring.first(a)?.v,Ring.last(a)?.v,read.index(a,11),Ring.index_of_first(a));
+Ring.clear(a);
+console.log(Ring.push(a,0),Ring.pop_first(a)?.v,Ring.pop_first(a));
+const Other=impl<string|null>(),b=Other.new();
+Other.push(b,"中文🦀");
+Other.push(b,null);
+console.log(Other.pop_first(b)?.v,Other.pop_first(b)?.v===null,Other.pop_first(b)===null);

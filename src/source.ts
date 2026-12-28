@@ -1,5 +1,6 @@
 // Local source files share one crate. Remapping and cross-crate identities
 // require the upstream session configuration and are not enabled yet.
+export {checked_partition_point as partition_point} from "./collection-pairs";
 export type FileName=string;
 export type StableSourceFileId=string;
 export const StableSourceFileId={
@@ -103,6 +104,7 @@ export class RwLock<T> {
 export const UnhashMap=Map;
 export class MonotonicVec<T> {
   private values:T[]=[];
+  is_empty(){return this.values.length===0;}
   push(value:T) {this.values.push(value);}
   last():T|undefined {return this.values[this.values.length-1];}
   at(index:number) {
@@ -153,3 +155,28 @@ export class File {
   }
 }
 export type RealFileName=string;
+
+// The local projection reads a MonotonicVec, allowing appends only through
+// SourceMap registration. Existing file handles retain their identity.
+export type MappedReadGuard<T extends MonotonicVec<unknown>>=Readonly<Omit<T,"push">>;
+export class ReadGuard {
+  static map<T,U extends MonotonicVec<unknown>>(guard:T,project:(value:T)=>U):MappedReadGuard<U>{
+    return project(guard);
+  }
+}
+
+// These bounds are values, never advancing iterators. A plain numeric
+// record keeps the same start/end layout as spans and format input ranges.
+export type Range<T extends number>={
+  readonly start:T;
+  readonly end:T;
+  contains(value:T):boolean;
+  clone():Range<T>;
+};
+export function Range<T extends number>(start:T,end:T):Range<T>{
+  return {
+    start,end,
+    contains(value:T){return start<=value&&value<end;},
+    clone(){return Range(start,end);},
+  };
+}
