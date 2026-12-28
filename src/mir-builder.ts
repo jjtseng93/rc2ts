@@ -21,11 +21,8 @@ export {CallSource} from "../output/rustc_middle/src/mir/syntax.partial";
 export type {BasicBlock,ExprId};
 
 type Region={region_scope:region.Scope,source_info:SourceInfo};
-export type BlockAnd<T>={block:BasicBlock,value:T};
-export const BlockAnd={
-  and<T>(block:BasicBlock,value:T):BlockAnd<T>{return {block,value};},
-  unit(block:BasicBlock):BlockAnd<void>{return {block,value:undefined};}
-};
+import {BlockAnd} from "./host-block";
+export {BlockAnd};
 export function unpack<T>(set:(block:BasicBlock)=>void,result:BlockAnd<T>):T{
   set(result.block);
   return result.value;

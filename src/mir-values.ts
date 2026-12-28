@@ -17,15 +17,13 @@ export class IndexVec<I extends number,T>{
   get(i:I){if(i<0 || i>=this.raw.length)throw RangeError("aggregate field");return this.raw[i];}
 }
 export type Place<tcx>=mir.Place<tcx>;
-export class LocalPlace<T>{
-  constructor(readonly local:number,readonly projection:import("./mir").PlaceElem<T>[]){}
-  index(){return this.local;}
-}
+import {LocalPlace} from "./host-block";
+export {LocalPlace};
 export const Place={
-  from(local:number):Place<unknown>{return new LocalPlace(local,[]);},
+  from(local:number):Place<unknown>{return LocalPlace.from(local);},
   field<T>(place:Place<T>,index:number,ty:string):Place<T>{
     if(place.projection.length)throw Error("unexpected nested field");
-    return new LocalPlace(place.local,[{tag:"Field",index,ty}]);
+    return new LocalPlace<T>(place.local,[{tag:"Field",index,ty}]);
   }
 };
 export class PlaceBuilder<tcx>{

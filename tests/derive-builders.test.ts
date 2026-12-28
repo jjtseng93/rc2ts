@@ -13,7 +13,7 @@ import {exercise} from "./derive-builders-aot";
 
 const root=resolve(import.meta.dir,".."),compiler=join(root,"compiler"),output=join(root,"output");
 const dirName="rustc_builtin_macros/src/deriving";
-const names=["copy","const_param_ty","eq","hash"];
+const names=["copy","const_param_ty","eq","hash","partial_ord","ord","partial_eq"];
 const read=(path:string)=>readFileSync(path,"utf8");
 const file=(name:string)=>join(compiler,dirName,name+".rs");
 
@@ -45,6 +45,7 @@ test("derive methods resolve inherited symbols, vector expansions and builder in
 pub struct SmallVec<T>(T);
 #[macro_export] macro_rules! smallvec {
   (@one $x:expr) => (1usize);
+  () => ($crate::SmallVec::new());
   ($($x:expr),+ $(,)?) => ({
     let count=0usize $(+$crate::smallvec!(@one $x))+;
     let mut vec=$crate::SmallVec::new();
@@ -84,10 +85,21 @@ pub struct SmallVec<T>(T);
       expect(render("eq",read(file("eq")).replaceAll("assert_fields_eq_body","build_checks"))).toContain("function build_checks(");
       expect(render("hash",read(file("hash")).replaceAll("hash_body","visit_fields"))).toContain("body_func: visit_fields,");
       expect(render("copy",base.replace("let trait_def","// 測試🦀\n    let trait_def"))).toContain("// 測試🦀");
+      expect(render("ord",read(file("ord")).replaceAll("expand_derive_ord","build_comparison")
+        .replaceAll("discr_then_data","先比欄位").replace("let trait_def","// 比較 🦀\n    let trait_def")))
+        .toContain("partial_cmp_body(先比欄位, OrdlikeDerive.Ord)");
+      expect(render("partial_eq",read(file("partial_eq")).replaceAll("peel_refs(&field","strip_refs(&field")
+        .replaceAll("peel_refs(rhs)","strip_refs(rhs)").replace("fn peel_refs(","fn strip_refs(")))
+        .toContain("function strip_refs(");
       for(const [name,changes] of [
         ["copy",[["marker::Copy","marker::UnknownSymbol"],["..",""],["path_std;","pathvec;"],["item, push","item, item"],["methods:","additional_bounds:"]]],
         ["const_param_ty",[["cmp::Eq","cmp::UnknownBound"],["smallvec![","vec!["]]],
         ["eq",[["is_simple_path()","is_self()"],["!seen_type_names","seen_type_names"],["field.ty.clone()","field.ty"],["variant.data","variant.ty"]]],
+        ["partial_ord",[["idx >= 2","idx > 2"],[".rfold(None, op)",".fold(None, op)"],
+          ["option::Option","option::Result"],["smallvec![]","smallvec![cx]"],["last.body = Some(expr2)","last.body = Some(expr1)"]]],
+        ["ord",[["OrdlikeDerive::Ord","OrdlikeDerive::PartialOrd"],["cx.ty_self_ref(span)","cx.ty_unit(span)"]]],
+        ["partial_eq",[["BorrowKind::Ref","BorrowKind::Raw"],["!maybe_scalar(field)","maybe_scalar(field)"],
+          ["BinOpKind::And","BinOpKind::Or"],["methods,","methods: smallvec![],"]]],
         ["hash",[["EnumDiscr(match_expr)","Struct(match_expr)"],["kw::SelfLower","kw::Crate"],["Mutability::Mut","Mutability::Not"],["field.self_expr","field.other_selflike_expr"]]]
       ] as const){
         const source=read(file(name));
@@ -108,12 +120,14 @@ test("one native caller observes all marker flags, assertion order and hash call
       const r=auditProbe(temp,join(output,dirName,name+suffix));
       expect(r.causes,r.log).toBe(0);
     }
-    const entry=join(import.meta.dir,"derive-builders-aot.ts");
-    const {probe,causes,log}=buildProbe(temp,entry);
-    expect(causes,log).toBe(0);
-    for(const cmd of [[process.execPath,entry],[probe]]){
-      const result=Bun.spawnSync(cmd);
-      expect(result.exitCode,result.stderr.toString()).toBe(0);
+    for(const caller of ["derive-builders-aot.ts","derive-order-aot.ts"]){
+      const entry=join(import.meta.dir,caller);
+      const {probe,causes,log}=buildProbe(temp,entry);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const result=Bun.spawnSync(cmd);
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+      }
     }
   }finally{rmSync(temp,{recursive:true,force:true});}
 },120000);

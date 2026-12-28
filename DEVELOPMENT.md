@@ -1939,3 +1939,7 @@ Linux arm64、x64 設定各通過 884／2,277。以 derive-builders、attr-build
 兩個 Linux 目標各新增 7 份，909 份原始分達標，1 份沿用已核准的對照規則。建置失敗及 AOT causes 均為 0。原生 Termux 及 PRoot 分別檢查 3,488、3,490 份 TS，兩邊各通過 24 份測試共 67 項、5,036 次斷言。334 個混合 AOT 入口全部 0 causes。11 個範例的 JIT 和 Native TS、LLVM IR 逐位元組相同，Hello 的兩種產物皆印出 `Hello, 測試🦀!`。
 
 中繼資料診斷使用上游編譯時期的 `CFG_RELEASE_CHANNEL`。整樹指令一併從對應版本的 `../rust/src/ci/channel` 讀取，這次為 `nightly`。缺少值時拒絕依賴該展開，不推測版本。
+
+### 915 份完整翻譯的回歸驗證
+
+兩個 Linux 目標各新增 5 份，914 份原始分達標，1 份沿用已核准的對照規則。兩邊建置失敗和 AOT causes 均為 0。原生 Termux 和 PRoot 分別檢查 3,515 與 3,517 份 TS，各通過 16 份測試共 46 項、5,566 次斷言。337 個混合 AOT 入口全部 0 causes。11 個範例的 JIT 與 Native TS、LLVM IR 逐位元組一致。以 Bun 執行 Hello 的 TS 和以 clang 連結 LLVM IR 都印出 `Hello, 測試🦀!`。

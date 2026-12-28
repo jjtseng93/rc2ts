@@ -16,7 +16,7 @@ function vec(d:DeriveInputs,row:Row,emit:(v:Row)=>string){
   return values.map(emit);
 }
 
-export function method(d:DeriveInputs,v:Row,a:Capture){
+export function method(d:DeriveInputs,v:Row,a:Capture,pair?:(body:Row)=>string){
   const c=new MethodSyntax(v);
   c.need("MethodDef");
   const fields=parts(c.group("{"));c.done();
@@ -26,6 +26,7 @@ export function method(d:DeriveInputs,v:Row,a:Capture){
     const name=row[0],value=row.slice(2);
     need(!seen.has(name),"repeated method field");
     seen.add(name);
+    if(name==="ret_ty"&&row.length===1&&pair&&a.ret_ty===name){out.push(name);continue;}
     if(name==="generics"&&row.length===1&&a.generics===name){
       out.push(name);
       continue;
@@ -44,6 +45,11 @@ export function method(d:DeriveInputs,v:Row,a:Capture){
       case "args":{
         const args=vec(d,value,p=>{
           if(shape(p,"@cx.param_self_ref(@span)",a))return substitute("@cx.param_self_ref(@span)",a);
+          if(pair){
+            requireShape(p,"@cx.param(@span,sym::@other_arg,@cx.ty_self_ref(@span))",a);
+            d.symbol(d.ctx.scope,a.other_arg);
+            return substitute("@cx.param(@span, sym.@other_arg, @cx.ty_self_ref(@span))",a);
+          }
           need(d.style==="fields"&&a.arg!==undefined,"derive argument");
           requireShape(p,"@cx.param(@span,sym::@state,@cx.ty_ref(@span,@arg,None,Mutability::Mut))",a);
           d.symbol(d.ctx.scope,a.state);
@@ -52,6 +58,18 @@ export function method(d:DeriveInputs,v:Row,a:Capture){
         code="["+args.join(", ")+"]";break;
       }
       case "ret_ty":
+        if(pair&&shape(value,"@cx.ty_name(@span,sym::@ret)",a)){
+          d.symbol(d.ctx.scope,a.ret);
+          code=substitute("@cx.ty_name(@span, sym.@ret)",a);
+          break;
+        }
+        if(pair&&value[2]==="ty_path"){
+          const t=new MethodSyntax(value);
+          t.need(a.cx,".","ty_path");
+          code=a.cx+".ty_path("+d.path(t.group("("),a)+")";
+          t.done();
+          break;
+        }
         requireShape(value,"@cx.ty_unit(@span)",a);
         code=substitute("@cx.ty_unit(@span)",a);break;
       case "attributes":{
@@ -64,6 +82,7 @@ export function method(d:DeriveInputs,v:Row,a:Capture){
         code="[\n"+attrs.map(t=>indent+"    "+t+",").join("\n")+"\n"+indent+"]";break;
       }
       case "body":
+        if(pair){code=pair(value);break;}
         if(d.style==="direct"){
           requireShape(value,"MethodBody::Directly(@helper(@cx,@item))",a);
           code=substitute("MethodBody.Directly(@helper(@cx, @item))",a);
@@ -82,7 +101,7 @@ export function method(d:DeriveInputs,v:Row,a:Capture){
         break;
       default:throw SyntaxError("unsupported method field "+name);
     }
-    const slot=name==="body"?(d.style==="direct"?"direct_body":"field_body"):name;
+    const slot=name==="body"&&!pair?(d.style==="direct"?"direct_body":"field_body"):name;
     out.push(slot+": "+code);
   }
   need(seen.size===6,"missing method field");

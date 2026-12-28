@@ -1,6 +1,7 @@
 // Built-in derives are ordinary compiler functions. Resolve both path macros
 // at their defining scopes, then build the actual path with the supplied AST
 // builder. Only symbol references from the selected expansion are imported.
+import {comparisonDerive} from "./derive-comparison";
 import {method,prepareMethod,callback} from "./derive-callback";
 import {methodInputs} from "./derive-api";
 import {BuildMethods} from "./attr-build-model";
@@ -108,7 +109,12 @@ export class DeriveInputs {
     c.done();
     const s=this.ctx.scope,owner=s.macro(["smallvec"])?.owner;
     smallVectorInputs(s,["smallvec"]);
-    need(owner&&owner===s.find(["SmallVec"])?.owner&&owner.registry&&elements.length>0,"smallvec provider");
+    need(owner&&owner===s.find(["SmallVec"])?.owner&&owner.registry,"smallvec provider");
+    if(!elements.length){
+      const empty=s.expand(["smallvec"],[]);
+      need(empty?.join("")==="$crate:"+owner.registry+"::SmallVec::new()","empty smallvec");
+      return callbacks?"[]":"SmallVec.new()";
+    }
     const args=elements.map((_,i)=>"elem"+i);
     const expanded=s.expand(["smallvec"],args.flatMap((k,i)=>i?[",",k]:[k]));
     const one=s.expand(["smallvec"],["@","one","field"]);
@@ -124,14 +130,14 @@ export class DeriveInputs {
   }
 }
 
-function traitFields(input:DeriveInputs,rows:Row[],a:Capture){
+export function traitFields(input:DeriveInputs,rows:Row[],a:Capture,renderMethod?:(v:Row)=>string){
   const rendered:Row=[],seen=new Set<string>();
   need(shape(rows.pop()??[],".."),"trait field defaults");
   for(const row of rows){
     const key=row[0],value=row.slice(2);
     need(!seen.has(key),"duplicate trait field");
     seen.add(key);
-    if(row.length===1&&(key==="span"||key==="is_const"||key==="path")){
+    if(row.length===1&&(key==="span"||key==="is_const"||key==="path"||key==="methods"&&renderMethod)){
       need(key===a[key],"shorthand trait field");
       rendered.push(key);
       continue;
@@ -139,12 +145,13 @@ function traitFields(input:DeriveInputs,rows:Row[],a:Capture){
     need(row[1]===":"&&value.length>0,"trait initializer");
     let code:string;
     switch(key){
-      case "is_const":case "span":requireShape(value,"@"+key,a);code=a[key];break;
+      case "is_const":if(value.length===1&&["true","false"].includes(value[0])){code=value[0];break;}
+      case "span":requireShape(value,"@"+key,a);code=a[key];break;
       case "needs_copy_as_bound_if_packed":case "skip_path_as_bound":case "document":case "supports_unions":
         need(value.length===1&&["true","false"].includes(value[0]),"derive option");code=value[0];break;
       case "path":code=input.path(value,a);break;
       case "additional_bounds":code=input.vector(value,v=>input.path(v,a));break;
-      case "methods":code=input.vector(value,v=>{need(input.style,"unexpected method");return method(input,v,a);},!!input.style);break;
+      case "methods":code=input.vector(value,renderMethod??(v=>{need(input.style,"unexpected method");return method(input,v,a);}),!!input.style||!!renderMethod);break;
       default:throw SyntaxError("unknown derive field "+key);
     }
     rendered.push((key==="methods"?input.methodSlot():key)+": "+code);
@@ -167,8 +174,8 @@ const header=`export function @name(
     @is_const: bool,
 ) {`;
 
-function inputs(d:DeriveInputs){
-  const s=d.ctx.scope,m=methodInputs(d,d.style);
+export function deriveSupport(d:DeriveInputs,m=methodInputs(d,d.style)){
+  const s=d.ctx.scope;
   d.ctx.provide(s,"inputs",`import { type Span, Safety } from "@rc2ts/expand/derive";
 import type { bool, Symbol } from "@rc2ts/compat";
 export type { Span, bool };
@@ -236,6 +243,7 @@ ${m.helpers?m.helpers+"\n":""}`);
 
 function derive(tokens:Row,get:()=>RecordIndex){
   const {imports,items,header:docs,footer}=sections(tokens);
+  if(imports.includes("thin_vec")&&!imports.includes("ThinVec"))return comparisonDerive(imports,items,docs,footer,get,parameters,header);
   const style=sameImports(imports,direct)?"direct":sameImports(imports,fields)?"fields":undefined;
   if(!style&&!sameImports(imports,common))return;
   need(items.length===(style?2:1),"extra derive declarations");
@@ -256,7 +264,7 @@ function derive(tokens:Row,get:()=>RecordIndex){
     ["Substructure","FieldlessVariantsStrategy","Ident","kw","Mutability","call_discriminant_value"]));
   const symbols=new Set(["other","strategy","type_param","state"]);
   distinct([...Object.entries(a).filter(([k])=>!symbols.has(k)).map(([,v])=>v),...all]);
-  const spec=inputs(d);
+  const spec=deriveSupport(d);
   return [...docs,'import { '+all.join(", ")+' } from '+JSON.stringify(spec)+';',"",
     ...fn.docs,substitute(header,a),...fn.comments.map(line=>"    "+line),...(init?[init,""]:[]),
     `    let ${a.def} = TraitDef(${a.cx}, {

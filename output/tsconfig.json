@@ -1001,6 +1001,18 @@
       "rustc_builtin_macros/deriving/hash/@inputs": [
         "./rustc_builtin_macros/src/deriving/hash.inputs.ts"
       ],
+      "rustc_builtin_macros/deriving/ord/@inputs": [
+        "./rustc_builtin_macros/src/deriving/ord.inputs.ts"
+      ],
+      "rustc_builtin_macros/deriving/partial_eq/@inputs": [
+        "./rustc_builtin_macros/src/deriving/partial_eq.inputs.ts"
+      ],
+      "rustc_builtin_macros/deriving/partial_ord": [
+        "./rustc_builtin_macros/src/deriving/partial_ord.ts"
+      ],
+      "rustc_builtin_macros/deriving/partial_ord/@inputs": [
+        "./rustc_builtin_macros/src/deriving/partial_ord.inputs.ts"
+      ],
       "rustc_builtin_macros/diagnostics/@imports": [
         "./rustc_builtin_macros/src/diagnostics.imports.ts"
       ],
@@ -1765,6 +1777,45 @@
       ],
       "rustc_fs_util/@try_canonicalize": [
         "./rustc_fs_util/src/lib.try_canonicalize.ts"
+      ],
+      "rustc_graphviz": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::Edges": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::escape_html": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::FillColor": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::GraphWalk": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::Id": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::LabelText": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::Nodes": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::render": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::render_opts": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::RenderOption": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz::Style": [
+        "./rustc_graphviz/src/lib.ts"
+      ],
+      "rustc_graphviz/@api": [
+        "./rustc_graphviz/src/lib.api.ts"
       ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
@@ -3058,6 +3109,9 @@
       ],
       "rustc_mir_build/builder/coverageinfo/@api": [
         "./rustc_mir_build/src/builder/coverageinfo.api.ts"
+      ],
+      "rustc_mir_build/builder/expr/as_operand/@api": [
+        "./rustc_mir_build/src/builder/expr/as_operand.api.ts"
       ],
       "rustc_mir_build/builder/matches/user_ty/@api": [
         "./rustc_mir_build/src/builder/matches/user_ty.api.ts"
@@ -22150,6 +22204,15 @@
       "./rustc_builtin_macros/src/deriving/hash.ts": [
         "rustc_builtin_macros/deriving/hash/@inputs"
       ],
+      "./rustc_builtin_macros/src/deriving/ord.ts": [
+        "rustc_builtin_macros/deriving/ord/@inputs"
+      ],
+      "./rustc_builtin_macros/src/deriving/partial_eq.ts": [
+        "rustc_builtin_macros/deriving/partial_eq/@inputs"
+      ],
+      "./rustc_builtin_macros/src/deriving/partial_ord.ts": [
+        "rustc_builtin_macros/deriving/partial_ord/@inputs"
+      ],
       "./rustc_builtin_macros/src/diagnostics.ts": [
         "rustc_builtin_macros/diagnostics/@imports",
         "rustc_error_messages/@labels",
@@ -22322,6 +22385,9 @@
       ],
       "./rustc_feature/src/tests.ts": [
         "rustc_feature/@values-UnstableFeatures"
+      ],
+      "./rustc_graphviz/src/lib.ts": [
+        "rustc_graphviz/@api"
       ],
       "./rustc_hashes/src/lib.ts": [
         "rustc_hashes/@api"
@@ -22687,6 +22753,9 @@
         "rustc_middle/mir/statement/@cov",
         "rustc_middle/mir/statement/@marker",
         "rustc_mir_build/builder/coverageinfo/@api"
+      ],
+      "./rustc_mir_build/src/builder/expr/as_operand.ts": [
+        "rustc_mir_build/builder/expr/as_operand/@api"
       ],
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "@/rustc_middle/thir/ExprKind"
@@ -25404,6 +25473,9 @@
       "./rustc_builtin_macros/src/deriving/copy.ts",
       "./rustc_builtin_macros/src/deriving/eq.ts",
       "./rustc_builtin_macros/src/deriving/hash.ts",
+      "./rustc_builtin_macros/src/deriving/ord.ts",
+      "./rustc_builtin_macros/src/deriving/partial_eq.ts",
+      "./rustc_builtin_macros/src/deriving/partial_ord.ts",
       "./rustc_builtin_macros/src/diagnostics.ts",
       "./rustc_builtin_macros/src/global_allocator.ts",
       "./rustc_builtin_macros/src/offload.ts",
@@ -25523,6 +25595,7 @@
       "./rustc_middle/src/ty/intrinsic.ts",
       "./rustc_middle/src/verify_ich.ts",
       "./rustc_mir_build/src/builder/coverageinfo.ts",
+      "./rustc_mir_build/src/builder/expr/as_operand.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_build/src/builder/matches/user_ty.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
@@ -26083,13 +26156,17 @@
       "./rustc_next_trait_solver/src/solve/eval_ctxt/fast_path.ts"
     ],
     "mirUsers": [
-      "./rustc_mir_build/src/builder/coverageinfo.ts"
+      "./rustc_mir_build/src/builder/coverageinfo.ts",
+      "./rustc_mir_build/src/builder/expr/as_operand.ts"
     ],
     "deriveBuilderUsers": [
       "./rustc_builtin_macros/src/deriving/const_param_ty.ts",
       "./rustc_builtin_macros/src/deriving/copy.ts",
       "./rustc_builtin_macros/src/deriving/eq.ts",
-      "./rustc_builtin_macros/src/deriving/hash.ts"
+      "./rustc_builtin_macros/src/deriving/hash.ts",
+      "./rustc_builtin_macros/src/deriving/ord.ts",
+      "./rustc_builtin_macros/src/deriving/partial_eq.ts",
+      "./rustc_builtin_macros/src/deriving/partial_ord.ts"
     ],
     "matchUsers": [
       "./rustc_type_ir/src/transmute.ts"
@@ -26197,6 +26274,7 @@
       "./rustc_middle/src/ptrauth/llvm_siphash/mod.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/tests.ts",
       "./rustc_middle/src/ty/codec/ref_decodable.ts",
+      "./rustc_mir_build/src/builder/expr/as_operand.ts",
       "./rustc_mir_build/src/thir/util.ts",
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
@@ -26348,6 +26426,7 @@
       "./rustc_data_structures/src/union_find.ts",
       "./rustc_data_structures/src/union_find/tests.ts",
       "./rustc_errors/src/decorate_diag.ts",
+      "./rustc_graphviz/src/lib.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir/src/stable_hash_impls.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
@@ -26376,6 +26455,7 @@
       "./rustc_middle/src/mir/traversal.ts",
       "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_mir_build/src/builder/coverageinfo.ts",
+      "./rustc_mir_build/src/builder/expr/as_operand.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_build/src/builder/matches/user_ty.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",

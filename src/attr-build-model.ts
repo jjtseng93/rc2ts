@@ -111,6 +111,18 @@ export function buildInputs(s:RecordScope){
 // Every accepted builder method supplies both the Rust signature to resolve
 // and the TS contract to expose. Check each method where it is actually used.
 const methods=[
+  "ty_self_ref(&self,span:Span)->Box<ast::Ty>",
+  "expr_self(&self,span:Span)->Box<ast::Expr>",
+  "expr_binary(&self,sp:Span,op:ast::BinOpKind,lhs:Box<ast::Expr>,rhs:Box<ast::Expr>,)->Box<ast::Expr>",
+  "expr_paren(&self,sp:Span,e:Box<ast::Expr>)->Box<ast::Expr>",
+  "expr_call_global(&self,sp:Span,fn_path:Path,args:ThinVec<Box<ast::Expr>>,)->Box<ast::Expr>",
+  "expr_bool(&self,span:Span,value:bool)->Box<ast::Expr>",
+  "expr_some(&self,sp:Span,expr:Box<ast::Expr>)->Box<ast::Expr>",
+  "pat_name(&self,span:Span,name:Symbol)->ast::Pat",
+  "pat_path(&self,span:Span,path:Path)->ast::Pat",
+  "pat_some(&self,span:Span,pat:ast::Pat)->ast::Pat",
+  "arm(&self,span:Span,pat:ast::Pat,expr:Box<ast::Expr>)->ast::Arm",
+  "expr_match(&self,span:Span,arg:Box<ast::Expr>,arms:ThinVec<ast::Arm>,)->Box<Expr>",
   "macro_call(&self,span:Span,path:Path,delim:Delimiter,tokens:TokenStream,)->Box<ast::MacCall>",
   "expr_macro_call(&self,span:Span,call:Box<ast::MacCall>)->Box<ast::Expr>",
   "stmt_expr(&self,expr:Box<ast::Expr>)->ast::Stmt",

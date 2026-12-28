@@ -24,7 +24,7 @@ impl BlockOrExpr {
     }
 
     }`;
-const block=`export type BlockOrExpr = [ThinVec<ast.Stmt>, Option<Box<Expr>>];
+export const block=`export type BlockOrExpr = [ThinVec<ast.Stmt>, Option<Box<Expr>>];
 export const BlockOrExpr = {
     new_stmts(stmts: ThinVec<ast.Stmt>): BlockOrExpr {
         return [stmts, None];
@@ -51,7 +51,7 @@ const discriminate=`fn call_discriminant_value(cx: &ExtCtxt<'_>, span: Span, arg
     cx.expr_call_intrinsic(span, sym::discriminant_value, thin_vec![cx.expr_name(span, arg)])
 }`;
 
-function methods(d:DeriveInputs,style:Style){
+export function methodShape(d:DeriveInputs){
   const g=d.generic,s=d.ctx.scope;
   definition(s,"MethodDef","struct",g.id);
   definition(s,"MethodBody","enum",g.id);
@@ -68,6 +68,44 @@ function methods(d:DeriveInputs,style:Style){
     "param_self_ref(&self,span:Span)->ast::Param",
     "generated_attr(&self,span:Span,generated:ast::GeneratedAttr)->ast::Attribute",
   ])signature(build,"pub fn "+method);
+  return build;
+}
+
+export function substructureShape(d:DeriveInputs){
+  const g=d.generic,s=d.ctx.scope;
+  signature(g,`SubstructureFunc {
+     body_func:Box<dyn Fn(&ExtCtxt<'_>,Span,Substructure<'_>)->BlockOrExpr+'a>,
+     strategy:FieldlessVariantsStrategy,has_other_selflike_arg:bool,
+  },`);
+  signature(g,`pub(crate) enum Substructure<'a>{
+    Struct(&'a ast::VariantData,Vec<FieldInfo<'a>>),
+    EnumMatching(&'a ast::Variant,Vec<FieldInfo<'a>>),
+    EnumDiscr(Option<Box<Expr>>),
+  }`);
+  signature(g,"pub(crate) enum FieldlessVariantsStrategy{Unify,Default,}");
+  for(const k of ["Struct","EnumMatching","EnumDiscr"]){
+    const v=s.variant([k]);
+    need(v?.name==="Substructure"&&v.owner===g&&v.variant===k,"substructure variant "+k);
+  }
+}
+
+export function discriminantHelper(d:DeriveInputs){
+  const s=d.ctx.scope;
+  definition(s,"call_discriminant_value","fn",d.paths.id);
+  d.symbol(d.paths,"discriminant_value");
+  need(s.find(["kw","SelfLower"])?.symbolValue==="self"&&s.prelude("None"),"self keyword");
+  thinVector(d.paths,1);
+  signature(d.paths,discriminate);
+  const code=`export function call_discriminant_value(cx: ExtCtxt, span: Span, arg: Symbol): ast.Expr {
+    return cx.expr_call_intrinsic(span, sym.discriminant_value, [cx.expr_name(span, arg)]);
+}`;
+  checkSimilarity(d.paths.id+"::call_discriminant_value",discriminate,code);
+  return code;
+}
+
+function methods(d:DeriveInputs,style:Style){
+  const g=d.generic,s=d.ctx.scope;
+  const build=methodShape(d);
   d.methods.method("ty_unit");
   signature(d.ast,"CoverageOff, DocHidden, Inline,");
   const thin=thinVector(s,1);
@@ -111,20 +149,7 @@ function methods(d:DeriveInputs,style:Style){
   definition(s,"Mutability","enum","rustc_ast_ir");
   const ident=definition(s,"Ident","struct","rustc_span::symbol");
   signature(ident,"pub fn new(name:Symbol,span:Span)->Ident");
-  signature(g,`SubstructureFunc {
-     body_func:Box<dyn Fn(&ExtCtxt<'_>,Span,Substructure<'_>)->BlockOrExpr+'a>,
-     strategy:FieldlessVariantsStrategy,has_other_selflike_arg:bool,
-  },`);
-  signature(g,`pub(crate) enum Substructure<'a>{
-    Struct(&'a ast::VariantData,Vec<FieldInfo<'a>>),
-    EnumMatching(&'a ast::Variant,Vec<FieldInfo<'a>>),
-    EnumDiscr(Option<Box<Expr>>),
-  }`);
-  signature(g,"pub(crate) enum FieldlessVariantsStrategy{Unify,Default,}");
-  for(const k of ["Struct","EnumMatching","EnumDiscr"]){
-    const v=s.variant([k]);
-    need(v?.name==="Substructure"&&v.owner===g&&v.variant===k,"substructure variant "+k);
-  }
+  substructureShape(d);
   for(const name of ["ty_name","param","expr_path","expr_name","expr_call","expr_ref","stmt_expr"])d.methods.method(name);
   for(const method of [
     "trait_bound(&self,path:Path,is_const:bool)->ast::GenericBound",
@@ -132,16 +157,7 @@ function methods(d:DeriveInputs,style:Style){
     "ty_ref(&self,span:Span,ty:Box<ast::Ty>,lifetime:Option<ast::Lifetime>,mutbl:ast::Mutability,)->Box<ast::Ty>",
     "expr_call_intrinsic(&self,span:Span,intrinsic:Symbol,args:ThinVec<Box<ast::Expr>>,)->Box<ast::Expr>",
   ])signature(build,"pub fn "+method);
-  definition(s,"call_discriminant_value","fn",d.paths.id);
-  d.symbol(d.paths,"discriminant_value");
-  need(s.find(["kw","SelfLower"])?.symbolValue==="self"&&s.prelude("None"),"self keyword");
-  thinVector(d.paths,1);
-  signature(d.paths,discriminate);
-  const code=`export function call_discriminant_value(cx: ExtCtxt, span: Span, arg: Symbol): ast.Expr {
-    return cx.expr_call_intrinsic(span, sym.discriminant_value, [cx.expr_name(span, arg)]);
-}`;
-  checkSimilarity(d.paths.id+"::call_discriminant_value",discriminate,code);
-  return code;
+  return discriminantHelper(d);
 }
 
 export function methodInputs(d:DeriveInputs,mode?:Style){

@@ -191,6 +191,7 @@ export class Arc<T>{
 }
 
 export {OnceLock} from "./once-lock";
+export * as text_io from "./collection-text-io";
 export {usize,max,FxHashMap,Iterator} from "./collection-map";
 export {Iter} from "./collection-map";
 export {type GraphIndex,view,nodes,into_flat_iter} from "./collection-node-view";
