@@ -1016,6 +1016,18 @@
       "rustc_builtin_macros/diagnostics/@imports": [
         "./rustc_builtin_macros/src/diagnostics.imports.ts"
       ],
+      "rustc_builtin_macros/format_foreign/@cursor": [
+        "./rustc_builtin_macros/src/format_foreign.cursor.ts"
+      ],
+      "rustc_builtin_macros/format_foreign/@cursor_api": [
+        "./rustc_builtin_macros/src/format_foreign.cursor_api.ts"
+      ],
+      "rustc_builtin_macros/format_foreign/shell/@api": [
+        "./rustc_builtin_macros/src/format_foreign/shell/mod.api.ts"
+      ],
+      "rustc_builtin_macros/format_foreign/shell/tests/@api": [
+        "./rustc_builtin_macros/src/format_foreign/shell/tests.api.ts"
+      ],
       "rustc_builtin_macros/global_allocator/@imports": [
         "./rustc_builtin_macros/src/global_allocator.imports.ts"
       ],
@@ -3596,6 +3608,9 @@
       "rustc_span::Span": [
         "./rustc_span/src/span_encoding.types.d.ts"
       ],
+      "rustc_span/@inner": [
+        "./rustc_span/src/lib.inner.ts"
+      ],
       "rustc_span/@lexer": [
         "./rustc_span/src/lib.lexer.ts"
       ],
@@ -3743,6 +3758,9 @@
       "rustc_thread_pool/tlv/@TLV": [
         "./rustc_thread_pool/src/tlv.TLV.ts"
       ],
+      "rustc_trait_selection::error_reporting::infer::nice_region_error::find_param_with_region": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts"
+      ],
       "rustc_trait_selection::traits::outlives_bounds": [
         "./rustc_trait_selection/src/traits/outlives_bounds.ts"
       ],
@@ -3784,6 +3802,9 @@
       ],
       "rustc_trait_selection/error_reporting/infer/nice_region_error/placeholder_relation/@api": [
         "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.api.ts"
+      ],
+      "rustc_trait_selection/error_reporting/infer/nice_region_error/util/@api": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.api.ts"
       ],
       "rustc_trait_selection/error_reporting/traits/suggestions/@desugar": [
         "./rustc_trait_selection/src/error_reporting/traits/suggestions.desugar.ts"
@@ -3953,8 +3974,14 @@
       "rustc_type_ir::UpcastFrom": [
         "./rustc_type_ir/src/upcast.ts"
       ],
+      "rustc_type_ir/@binder": [
+        "./rustc_type_ir/src/lib.binder.ts"
+      ],
       "rustc_type_ir/@goal": [
         "./rustc_type_ir/src/lib.goal.ts"
+      ],
+      "rustc_type_ir/@idx": [
+        "./rustc_type_ir/src/lib.idx.ts"
       ],
       "rustc_type_ir/@Variance": [
         "./rustc_type_ir/src/lib.Variance.ts"
@@ -3994,6 +4021,12 @@
       ],
       "rustc_type_ir/fold/@inputs": [
         "./rustc_type_ir/src/fold.inputs.ts"
+      ],
+      "rustc_type_ir/fold/@region": [
+        "./rustc_type_ir/src/fold.region.ts"
+      ],
+      "rustc_type_ir/fold/@regions": [
+        "./rustc_type_ir/src/fold.regions.ts"
       ],
       "rustc_type_ir/generic_arg": [
         "./rustc_type_ir/src/generic_arg.ts"
@@ -5569,6 +5602,7 @@
       "rustc_structures::CrateType": "./rustc_structures/src/lib.ts",
       "rustc_structures::NativeLibKind": "./rustc_structures/src/lib.ts",
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts",
+      "rustc_trait_selection::error_reporting::infer::nice_region_error::find_param_with_region": "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mod.ts",
       "rustc_type_ir::Alias": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::AliasConst": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::AliasTerm": "./rustc_type_ir/src/lib.ts",
@@ -8146,6 +8180,9 @@
         "type:rustc_errors::Level",
         "type:rustc_errors::codes::ErrCode",
         "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span"
+      ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts": [
         "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_trait_selection/src/traits/outlives_bounds.ts": [
@@ -21059,6 +21096,15 @@
           "local": "IsLint"
         }
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        }
+      ],
       "./rustc_ty_utils/src/diagnostics.ts": [
         {
           "module": "types/rustc_middle/ty",
@@ -22318,6 +22364,15 @@
         "rustc_error_messages/@labels",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api"
+      ],
+      "./rustc_builtin_macros/src/format_foreign/shell/mod.ts": [
+        "rustc_builtin_macros/format_foreign/@cursor",
+        "rustc_builtin_macros/format_foreign/@cursor_api",
+        "rustc_builtin_macros/format_foreign/shell/@api",
+        "rustc_span/@inner"
+      ],
+      "./rustc_builtin_macros/src/format_foreign/shell/tests.ts": [
+        "rustc_builtin_macros/format_foreign/shell/tests/@api"
       ],
       "./rustc_builtin_macros/src/global_allocator.ts": [
         "rustc_attr_ir/attr/@AttrPath",
@@ -25417,6 +25472,13 @@
         "rustc_trait_selection/diagnostics/@variants",
         "rustc_trait_selection/error_reporting/infer/nice_region_error/placeholder_relation/@api"
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts": [
+        "rustc_trait_selection/error_reporting/infer/nice_region_error/util/@api",
+        "rustc_type_ir/@binder",
+        "rustc_type_ir/@idx",
+        "rustc_type_ir/fold/@region",
+        "rustc_type_ir/fold/@regions"
+      ],
       "./rustc_trait_selection/src/traits/outlives_bounds.ts": [
         "rustc_middle/infer/canonical/@regions",
         "rustc_middle/traits/@cause",
@@ -25610,6 +25672,8 @@
       "./rustc_builtin_macros/src/deriving/partial_eq.ts",
       "./rustc_builtin_macros/src/deriving/partial_ord.ts",
       "./rustc_builtin_macros/src/diagnostics.ts",
+      "./rustc_builtin_macros/src/format_foreign/shell/mod.ts",
+      "./rustc_builtin_macros/src/format_foreign/shell/tests.ts",
       "./rustc_builtin_macros/src/global_allocator.ts",
       "./rustc_builtin_macros/src/offload.ts",
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts",
@@ -26208,6 +26272,7 @@
       "./rustc_target/src/spec/targets/xtensa_esp32s3_none_elf.ts",
       "./rustc_thread_pool/src/unwind.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/type_op/normalize.ts",
       "./rustc_trait_selection/src/traits/query/type_op/outlives.ts",
@@ -26226,6 +26291,7 @@
       "./rustc_windows_rc/src/lib.ts"
     ],
     "flowUsers": [
+      "./rustc_builtin_macros/src/format_foreign/shell/mod.ts",
       "./rustc_codegen_llvm/src/debuginfo/namespace.ts",
       "./rustc_codegen_llvm/src/debuginfo/utils.ts",
       "./rustc_const_eval/src/util/compare_types.ts",
@@ -26494,6 +26560,7 @@
       "./rustc_next_trait_solver/src/delegate.ts",
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",
       "./rustc_type_ir/src/data_structures/delayed_map.ts",
       "./rustc_type_ir/src/search_graph/global_cache.ts",
       "./rustc_type_ir/src/search_graph/stack.ts"
@@ -26639,6 +26706,7 @@
       "./rustc_passes/src/fake_doc_items.ts",
       "./rustc_public/src/tests.ts",
       "./rustc_public_bridge/src/bridge.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_ty_walk/src/lib.ts",
       "./rustc_type_ir/src/ir_print.ts",

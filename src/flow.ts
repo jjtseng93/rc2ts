@@ -165,3 +165,4 @@ export declare namespace std.fmt {
 }
 export * from "./host-byte-lanes";
 export {matches} from "./nested-match";
+export {Utf8View,ScalarChar,writeSlices,matchBool} from "./utf8-view";

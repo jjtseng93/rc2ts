@@ -8,8 +8,23 @@ function bounds(begin:number,end:number,length:number){
 
 // Reverse just the borrowed slice. Each inner sequence keeps its own
 // order, and a short-circuit in the consumer never evaluates later rows.
+// Fused take().enumerate().find_map(). No eager mapping, even when
+// the initial limit exceeds the borrowed slice length.
+class TakenRows<T>{
+  constructor(private data:readonly T[],private back:boolean,private limit:number){}
+  enumerate(){return this;}
+  find_map<U extends {}>(f:(index:number,item:T)=>U|null):U|null{
+    const {data,back,limit}=this;
+    for(let i=0;i<limit;i++){
+      const result=f(i,data[back?data.length-1-i:i]);
+      if(result!==null)return result;
+    }
+    return null;
+  }
+}
 class SliceIter<T>{
   constructor(private readonly data:readonly T[],private readonly back:boolean){}
+  take(n:number){return new TakenRows(this.data,this.back,Math.min(usize(n),this.data.length));}
   rev(){return new SliceIter(this.data,!this.back);}
   all(test:(item:T)=>boolean){
     const {data,back}=this;

@@ -1,3 +1,5 @@
+import {positionalTests} from "./positional-tests";
+import {positionalModule} from "./positional-module";
 import {opaqueBrands} from "./ffi-brands";
 import {ffiDisplay} from "./ffi-format";
 import {ffiBuffers} from "./ffi-buffers";
@@ -93,6 +95,7 @@ import {wordBlocks} from "./word-blocks";
 import {wordRecords} from "./word-records";
 import {tableCodec} from "./table-codec";
 import {regionReports} from "./region-reports";
+import {regionParameters} from "./region-params";
 import {wordPairs} from "./word-pairs";
 import {packedWords} from "./packed-words";
 import {indexedVariants} from "./indexed-variants";
@@ -387,6 +390,14 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   }
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
+  if(resolveUse.recordIndex&&resolveUse.cfg?.has("test")&&tokens.includes("and_then")&&tokens.includes("macro_rules")&&
+     tokens.includes("as_deref")&&tokens.includes("concat")&&tokens.includes("assert_eq")&&tokens.includes("test")){
+    return positionalTests(tokens,resolveUse.recordIndex());
+  }
+  if(resolveUse.recordIndex&&tokens.includes("is_ascii_alphabetic")&&tokens.includes("InnerSpan")&&
+     tokens.includes("ToString")&&tokens.includes("Iterator")&&tokens.includes("FnMut")&&tokens.includes("size_hint")){
+    return positionalModule(tokens,resolveUse.recordIndex());
+  }
   if(resolveUse.recordIndex&&tokens.includes("PhantomData")&&tokens.includes("NonNull")&&tokens.includes("to_rust")){
     const brands=opaqueBrands(tokens,resolveUse.recordIndex);
     if(brands)return brands;
@@ -428,6 +439,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(blockSuite)return blockSuite;
     const regionReport=regionReports(tokens,resolveUse.recordIndex);
     if(regionReport)return regionReport;
+    const paramsReport=regionParameters(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
+    if(paramsReport)return paramsReport;
     const codecTable=tableCodec(tokens,resolveUse.recordIndex);
     if(codecTable)return codecTable;
     const wordRecord=wordRecords(tokens,resolveUse);
