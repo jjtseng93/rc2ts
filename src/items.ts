@@ -1,7 +1,9 @@
+import {mutableVisitorPass} from "./mut-walk";
 import {cleanupPass} from "./cleanup-pass";
 import {styleWriter} from "./style-writer";
 import {lexerFunction,lexerMethod} from "./lexer-methods";
 import {attrExpansion} from "./attr-expansion";
+import {argumentFiles} from "./argument-files";
 import {terminalWriter} from "./terminal-writer";
 import {parserExpansion} from "./parser-expansion";
 import {editionExpansion} from "./edition-expansion";
@@ -61,6 +63,8 @@ import {indexFold} from "./index-fold";
 import {indexedVisitor} from "./visitor-indexed";
 import {selectingVisitor} from "./visitor-select";
 import {choicePairs} from "./choice-pairs";
+import {drawingFunctions} from "./drawing-functions";
+import {drawingWriters} from "./drawing-writers";
 import {scalarProduct} from "./receiver-product";
 import {receiverModule} from "./receiver-module";
 import {mappingModule} from "./trait-mapping";
@@ -293,6 +297,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     }
     const terminal=terminalWriter(tokens,resolveUse);
     if(terminal)return terminal;
+    const args=argumentFiles(tokens,resolveUse);if(args)return args;
     const writer=styleWriter(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(writer)return writer;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
@@ -344,6 +349,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(filtered)return filtered;
     const loweredCall=callFold(tokens,resolveUse.recordIndex);
     if(loweredCall)return loweredCall;
+    const mutWalk=mutableVisitorPass(tokens,resolveUse.recordIndex);
+    if(mutWalk)return mutWalk;
     const cleaned=cleanupPass(tokens,resolveUse.recordIndex);
     if(cleaned)return cleaned;
     const folded=indexFold(tokens,resolveUse.recordIndex);
@@ -368,6 +375,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(analysis)return analysis;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;
+    const writer=drawingWriters(tokens,resolveUse.recordIndex);
+    if(writer)return writer;
+    const drawing=drawingFunctions(tokens,resolveUse.recordIndex);
+    if(drawing)return drawing;
     const paired=choicePairs(tokens,resolveUse.recordIndex);
     if(paired)return paired;
     const factory=scalarProduct(tokens,resolveUse.recordIndex);

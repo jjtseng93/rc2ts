@@ -15,7 +15,13 @@ export class Diag{
     this.live=false;
   }
 }
+export class ErrorGuaranteed{
+  constructor(readonly message:string){}
+  raise_fatal():never{throw SyntaxError(this.message);}
+}
 export class EarlyDiagCtxt{
+  readonly errors:string[]=[];
+  early_err(message:string){this.errors.push(message);return new ErrorGuaranteed(message);}
   early_fatal(message:string):never { throw SyntaxError(message); }
   early_struct_fatal(message:string){return new Diag(message);}
 }

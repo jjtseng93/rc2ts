@@ -17,7 +17,7 @@ import {indexOrigin} from "./visitor-records";
 import {substitute} from "./visitor-walker";
 
 export function indexedMethod(b:RecordBinding,id:string){
-  const fn=availableMethods(b).get(id)?.fn;
+  const fn=availableMethods(b,id).get(id)?.fn;
   check(fn?.body&&fn.decl.vis==="pub","public indexed method "+id);
   return ["pub",...fn.decl.row.slice(fn.decl.start)];
 }

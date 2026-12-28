@@ -116,7 +116,7 @@ const input=new MethodSyntax(row);
     "    if ("+local+") {","        "+local+".value = "+value+";","    } else {","        "+target+" = "+replace+";","    }","}"].join("\n");
 }
 
-export function availableMethods(b:RecordBinding){
+export function availableMethods(b:RecordBinding,only?:string){
   const result=new Map<string,{fn:Method;head:string}>();
   for(const {row,open,trait} of implementations(b)){
     if(trait.length)continue;
@@ -124,6 +124,7 @@ export function availableMethods(b:RecordBinding){
       if(d.vis!=="pub"||d.attrs.some(a=>!metadataAttribute(a)))continue;
       const i=d.start+Number(d.row[d.start]==="const");
       if(d.row[i]!=="fn"||d.row[i+2]==="<")continue;
+      if(only&&d.row[i+1]!==only)continue;
       const fn=method(d);
       if(!fn||!fn.body||fn.generics.length||fn.predicates.length)continue;
       if(result.has(fn.name))throw SyntaxError("ambiguous inherent method "+fn.name);

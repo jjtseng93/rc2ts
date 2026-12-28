@@ -29,7 +29,7 @@ export function variantTypes(key:string,helper:string,choices:ReturnType<typeof 
   return lines;
 }
 
-type VariantReads={triples?:ReadonlySet<string>;values?:ReadonlyMap<string,ReadonlySet<string>>;tags?:ReadonlySet<string>;list?:RecordBinding;fields?:ReadonlySet<string>};
+type VariantReads={units?:boolean;triples?:ReadonlySet<string>;values?:ReadonlyMap<string,ReadonlySet<string>>;tags?:ReadonlySet<string>;list?:RecordBinding;fields?:ReadonlySet<string>};
 export function variantMap(ctx:RecordIndex,root:RecordBinding,reads:VariantReads={}) {
   if(root.kind!=="enum"||!root.owner.local)throw SyntaxError("expected a compiler data enum");
   const scope=root.owner,items=scope.source().items;
@@ -160,7 +160,13 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding,reads:VariantReads
       }
       const keys=[...choices.keys()].filter(k=>!read||read.has(k));
       if(read&&keys.length!==read.size)throw SyntaxError("unknown projected variant");
-      lines.push("export const "+name+" = {",...keys.map(k=>"    "+k+": "+JSON.stringify(k)+","),
+      lines.push("export const "+name+" = {",...keys.map(k=>{
+        const text=JSON.stringify(k);
+        if(!reads.units)return "    "+k+": "+text+",";
+        const arm=choices.get(k)!;
+        if(arm.fields||arm.tuple)throw SyntaxError("expected a unit value "+k);
+        return "    "+k+": { tag: "+text+" },";
+      }),
         ...b.name===root.name?[...constructors.values()].map(f=>f.ts):[],"} as const;");
     }
     defs.set(name,lines.join("\n"));

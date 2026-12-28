@@ -2,6 +2,7 @@
 export type { BindingMode } from "type:rustc_ast::ast::BindingMode";
 export type { CoroutineKind } from "type:rustc_hir::hir::CoroutineKind";
 export type { HirId } from "type:rustc_hir_id::HirId";
+export type { ImplicitSelfKind } from "enum:rustc_hir::hir::ImplicitSelfKind";
 export type { Lit } from "type:rustc_hir::hir::Lit";
 export type { MatchSource } from "type:rustc_hir::hir::MatchSource";
 export type { Movability } from "enum:rustc_ast_ir::Movability";

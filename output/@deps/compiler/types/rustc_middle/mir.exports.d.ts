@@ -11,6 +11,7 @@ export type { Local } from "type:rustc_middle::mir::Local";
 export type { LocalDecl } from "type:rustc_middle::mir::LocalDecl";
 export type { MirSource } from "type:rustc_middle::mir::MirSource";
 export type { Operand } from "type:rustc_middle::mir::syntax::Operand";
+export type { Place } from "type:rustc_middle::mir::syntax::Place";
 export type { PlaceElem } from "type:rustc_middle::mir::syntax::PlaceElem";
 export type { PlaceWrapperTy } from "enum:rustc_middle::mir::syntax::PlaceWrapperTy";
 export type { SourceInfo } from "type:rustc_middle::mir::SourceInfo";

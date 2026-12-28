@@ -115,8 +115,12 @@ export function walkingCollector(tokens:Row,index:()=>RecordIndex){
 
 export function publishWalker(ctx:RecordIndex,trait:RecordBinding,a:Capture){
   const w=setup(ctx,trait,a),c=new WalkBody(ctx,w);
-  const root=w.root;
   c.visit(a.entry);
+  return publishWalkBody(c);
+}
+
+export function publishWalkBody(c:WalkBody){
+  const {ctx,w:{root,trait}}=c;
   const {data:inputs,visit,spec}=render(c),visitor=moduleSpec(trait.owner)+"/walk";
   checkSimilarity(root.id+"::walk",inputs.source,inputs.ts);
   checkSimilarity(trait.owner.id+"::walk",visit.source,visit.ts);

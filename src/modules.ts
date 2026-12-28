@@ -63,6 +63,7 @@ const lexerSpecifier="@rc2ts/lexer";
 const expansionSpecifier="@rc2ts/expand";
 const radixSpecifier="@rc2ts/radix";
 const termSpecifier="@rc2ts/term";
+const argsSpecifier="@rc2ts/args";
 const hostSpecifier="@rc2ts/host";
 const atomicOrders=["Relaxed","Release","Acquire","AcqRel","SeqCst"];
 const compatBindings = new Map([
@@ -3249,6 +3250,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         continue;
       }
       const source=follow(scope,u.path,new Set(),u.extern,true);
+      // With no sysroot, the stable std::io::prelude still has a closed
+      // surface. It reexports only the four I/O traits.
+      if(source?.def.external?.join("::")==="std::io::prelude"&&visible(source,scope)&&
+        !["BufRead","Read","Seek","Write"].includes(id))continue;
       if(!source||source.def.external||source.variant||!visible(source,scope))return false;
       const target=source.def.module;
       if(target){
@@ -10029,6 +10034,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const expansionUsers=new Set<string>();
     const radixUsers=new Set<string>();
     const termUsers=new Set<string>();
+    const argsUsers=new Set<string>();
     const fallbackOwners=new Map<string,string>();
     // Older configs store one group per consumer as a single string.
     const traitGroupUsers=new Map<string,string|string[]>();
@@ -10074,6 +10080,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.termUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) termUsers.add(path);
       }
+      for (const path of old.rc2ts?.argsUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) argsUsers.add(path);
+      }
       for (const path of old.rc2ts?.hostUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) hostUsers.add(path);
       }
@@ -10095,7 +10104,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===termSpecifier) continue;
+        if (name===compatSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===termSpecifier||name===argsSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -10139,6 +10148,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         radixUsers.add(disk(file));
       if (dependencyPaths.imports(file,termSpecifier)||ts.includes(' from "'+termSpecifier+'";'))
         termUsers.add(disk(file));
+      if (dependencyPaths.imports(file,argsSpecifier)||ts.includes(' from "'+argsSpecifier+'";'))
+        argsUsers.add(disk(file));
       if (dependencyPaths.imports(file,hostSpecifier)||ts.includes(' from "'+hostSpecifier+'";'))
         hostUsers.add(disk(file));
       if (dependencyPaths.imports(file,linkedSpecifier)||ts.includes(' from "'+linkedSpecifier+'";'))
@@ -10309,6 +10320,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (radixUsers.size) paths.set(radixSpecifier,"./"+relative(out,join(import.meta.dir,"std-radix.ts")).split(sep).join("/"));
     if (termUsers.size) paths.set(termSpecifier,"./"+relative(out,join(import.meta.dir,"host-term.ts")).split(sep).join("/"));
+    if (argsUsers.size) paths.set(argsSpecifier,"./"+relative(out,join(import.meta.dir,"host-args.ts")).split(sep).join("/"));
     if (hostUsers.size) paths.set(hostSpecifier,"./"+relative(out,join(import.meta.dir,"host-api.ts")).split(sep).join("/"));
     if (linkedUsers.size) paths.set(linkedSpecifier,"./"+relative(out,join(import.meta.dir,"linked.ts")).split(sep).join("/"));
     if (collectionUsers.size) paths.set(collectionsSpecifier,"./"+relative(out,join(import.meta.dir,"collections.ts")).split(sep).join("/"));
@@ -10316,7 +10328,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || termUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || termUsers.size || argsUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
@@ -10327,6 +10339,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       expansionUsers:expansionUsers.size ? [...expansionUsers].sort() : undefined,
       radixUsers:radixUsers.size ? [...radixUsers].sort() : undefined,
       termUsers:termUsers.size ? [...termUsers].sort() : undefined,
+      argsUsers:argsUsers.size ? [...argsUsers].sort() : undefined,
       hostUsers:hostUsers.size ? [...hostUsers].sort() : undefined,
       linkedUsers:linkedUsers.size ? [...linkedUsers].sort() : undefined,
       collectionUsers:collectionUsers.size ? [...collectionUsers].sort() : undefined,

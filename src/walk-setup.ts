@@ -17,7 +17,7 @@ import {recordWalker} from "./visitor-walker";
 
 // Expand only the macros visible at the trait invocation, with inner
 // macro_rules declarations restricted to their defining block.
-function expand(body:Row,defs:Map<string,Row>,depth=0):Row{
+export function expand(body:Row,defs:Map<string,Row>,depth=0):Row{
   need(depth<32,"recursive traversal macro");
   const out:Row=[];
   for(let i=0;i<body.length;){
@@ -37,14 +37,14 @@ function expand(body:Row,defs:Map<string,Row>,depth=0):Row{
   }
   return out;
 }
-export function setup(ctx:RecordIndex,trait:RecordBinding,a:Capture){
+export function setup(ctx:RecordIndex,trait:RecordBinding,a:Capture,callbackScope=ctx.scope){
   const {items,head,life,visible}=visitorMethods(trait),body=binding(ctx.scope,a.bodyType,"struct"),root=body.owner;
   const start=items.get(a.entry),cb=items.get(a.local);
   need(start?.body&&start.params.length===1&&cb?.params.length===3,"unverified visitor entry");
   need(cb.receiver==="mut"&&!cb.generics.length&&!cb.predicates.length&&!cb.result.length,"invalid visitor callback");
   for(const [i,key] of ["index","context","location"].entries()){
     const t=cb.params[i].type;
-    need(t.length===1&&t[0]===a[key]&&sameBinding(trait.owner.find(t),binding(ctx.scope,a[key],i===1?"enum":"struct")),"unexpected callback input");
+    need(t.length===1&&t[0]===a[key]&&sameBinding(trait.owner.find(t),binding(callbackScope,a[key],i===1?"enum":"struct")),"unexpected callback input");
   }
   need(sameBinding(trait.owner.find([a.bodyType]),body),"shadowed traversal input");
   remember(a,"life",life);

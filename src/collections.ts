@@ -191,3 +191,5 @@ export type Payloads<F> = { [K in keyof F]: F[K] extends [infer T] ? {tag:K,payl
 export {Lists,successors} from "./collection-lists";
 export {SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
 export {str,Result,Err,assert_matches,assert_slice_eq} from "./collection-parse";
+export {Graph,Edge,Node,NodeStyle,FmtBuf,zip_labels,enumerated_rows} from "./collection-drawing";
+export {io,type Write,type GraphvizSettings,write,writeln,Ok,iterator} from "./collection-dot";

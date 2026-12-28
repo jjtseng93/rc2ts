@@ -11,7 +11,24 @@ import {visitorRecords} from "./visitor-records";
 import type {WalkBody} from "./walk-body";
 import {clean,enumChoices,keyed,unary,show,slots,ty,type Type} from "./walk-types";
 
-function records(c:WalkBody,imports:ProjectionImports){
+// Attach checked fields and constructors only to the borrowed mutable view.
+export type WalkExtension={
+  bases:Map<string,string>;
+  fields:Map<string,string[]>;
+  suffix:Map<string,string>;
+  wrappers:Map<string,string>;
+  source:Row;
+  code:Row;
+  imports:(imports:ProjectionImports)=>void;
+};
+
+export function mutableRecords(c:WalkBody,extension:WalkExtension){
+  const {w}=c;
+  return visitorRecords(c.ctx,w.root,w.a,w.schema,imports=>records(c,imports,extension));
+}
+
+function records(c:WalkBody,imports:ProjectionImports,extension?:WalkExtension){
+  extension?.imports(imports);
   const {w}=c,{a}=w,source:Row=[],code:Row=[],extra=new Set<string>();
   function field(t:Type){
     if(t.binding&&!c.roles.has(t.name)&&!w.schema.defs.has(t.name)&&!imports.has(t.name))extra.add(t.name);
@@ -32,8 +49,11 @@ function records(c:WalkBody,imports:ProjectionImports){
         return k+": "+type(f.type)+",";
       });
       need(rendered.length===c.used.get(name)?.size,"incomplete visitor record "+name);
+      rendered.push(...extension?.fields.get(name)??[]);
       source.push([...d.row.slice(0,end+1),...raw.flatMap(r=>[...r,","]),"}"].join(" "));
-      code.push("export interface "+id+" {\n"+indent(rendered.join("\n"))+"\n}");
+      const base=extension?.bases.get(name);
+      const properties="{\n"+indent(rendered.join("\n"))+"\n}";
+      code.push(base?"export type "+id+" = "+properties+" & "+base+";":"export interface "+id+" "+properties);
     }else if(kind==="enum"){
       const rows:Row=[];
       for(const [k,v] of enumChoices(b)){
@@ -44,16 +64,18 @@ function records(c:WalkBody,imports:ProjectionImports){
       const choices=enumChoices(b);
       const tag=keyed(choices)?imports.add("NamedCases",collections):unary(choices)?imports.add("Payloads",collections):imports.compat("Cases");
       source.push(d.row.join(" "));
-      code.push("export type "+id+" = "+tag+"<{\n"+indent(rows.join("\n"))+"\n}>;");
+      code.push("export type "+id+" = "+tag+"<{\n"+indent(rows.join("\n"))+"\n}>"+(extension?.suffix.get(name)??"")+";");
     }else if(kind==="type"){
       source.push(d.row.join(" "));
       code.push("export type "+id+" = "+type(body)+";");
     }else{
       const seq=c.sequence(t);
       source.push(d.row.join(" "));
-      code.push("export type "+id+" = "+field(seq)+";");
+      const get=extension?.wrappers.get(name);
+      code.push(get?"export interface "+id+" { "+get+"(): "+field(seq)+"; }":"export type "+id+" = "+field(seq)+";");
     }
   }
+  if(extension){source.push(...extension.source);code.push(...extension.code);}
   for(const x of c.extras){source.push(x.source);code.push(x.ts);}
   for(const k of c.calls)if(!c.roles.has(k)&&!w.schema.defs.has(k)&&!imports.has(k))extra.add(k);
   const more=[...c.calls].filter(k=>!c.roles.has(k)&&!w.schema.imports.has(k)&&!w.schema.defs.has(k));
@@ -106,7 +128,7 @@ function contexts(c:WalkBody){
       }
     }else{
       code.push(pre+"type "+name+" = Cases<{ "+cases.join(", ")+" }>;");
-      code.push("const "+name+" = { "+factory.join(", ")+" };");
+      code.push((name===w.a.tyContext?"export ":"")+"const "+name+" = { "+factory.join(", ")+" };");
     }
   }
   const ops=visitorPredicates(c.scope,w.a,w.base.used);

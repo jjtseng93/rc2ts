@@ -508,7 +508,7 @@ export class Visitor<$tcx> {
 
 type TyContext = Cases<{ LocalDecl: [{ local: Local, source_info: SourceInfo }], UserTy: [Span], ReturnTy: [SourceInfo], YieldTy: [SourceInfo], ResumeTy: [SourceInfo], Location: [Location] }>;
 
-const TyContext = { LocalDecl: variant("LocalDecl"), UserTy: variant("UserTy"), ReturnTy: variant("ReturnTy"), YieldTy: variant("YieldTy"), ResumeTy: variant("ResumeTy"), Location: variant("Location") };
+export const TyContext = { LocalDecl: variant("LocalDecl"), UserTy: variant("UserTy"), ReturnTy: variant("ReturnTy"), YieldTy: variant("YieldTy"), ResumeTy: variant("ResumeTy"), Location: variant("Location") };
 
 export type PlaceContext = Cases<{ NonMutatingUse: [NonMutatingUseContext], MutatingUse: [MutatingUseContext], NonUse: [NonUseContext] }>;
 

@@ -1729,3 +1729,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 驗證格式字串測試、終端輸出及型別分類
 
 執行 `bun test ./tests/{scalar-tests,scalar-scanner,terminal,pair-cast,records-variants}.test.ts`。這組測試會比對 Rust 原始測試、UTF-8 斷行與 ANSI 位元組順序、錯誤回傳、型別分類及變體欄位。執行 `bun tests/native-audit.ts output/rustc_parse_format/src/tests.ts tests/{terminal,pair-cast}-aot.ts` 可單獨檢查上游測試和兩個呼叫端。
+
+### 可變走訪與驅動輸入回歸
+
+以 `bun test tests/{mut-walk,argument-files,drawing,drawing-dot}.test.ts` 檢查修改兩處 CopyForDeref 後再次走訪的結果與 CFG 快取、引號、遺失的檔案、U+FFFD 和非法 UTF‑8，以及包含 emoji 的 DOT 圖。兩種配置各 723 份通過逐檔 Native AOT，171 個整合入口均為 0 causes。PRoot 嚴格檢查、30 項測試與 11 個範例 JIT／Native 的兩種輸出也通過。
