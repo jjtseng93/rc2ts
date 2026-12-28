@@ -31,7 +31,7 @@ export class EarlyDiagCtxt{
 // The session uses a local subset of options. Explicit namespace support
 // on a parsed option does not enable unstable switches in the CLI.
 export class UnstableOptions {
-  constructor(readonly namespaced_crates=false,readonly unstable_options=false){}
+  constructor(readonly namespaced_crates=false,readonly unstable_options=false,readonly verbose_internals=false){}
   readonly parse_crate_root_only=false;
   readonly crate_attr:string[]=[];
   readonly ub_checks:boolean|null=null;

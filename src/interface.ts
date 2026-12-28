@@ -29,7 +29,9 @@ class CrateSourceMap extends SourceMap {
   }
 }
 
+import {verbose_internals} from "../output/rustc_session/src/session.partial";
 export class Session {
+  verbose_internals(){return verbose_internals(this);}
   private readonly diagnostics=new Diagnostics();
   dcx(){return this.diagnostics;}
   readonly files=new CrateSourceMap();

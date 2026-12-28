@@ -36,6 +36,8 @@ class Local<T>{
   with<R>(f:(value:T)=>R){return f(this.slot.get_or_init(this.init));}
 }
 export function thread_local<T>(init:()=>T){return new Local(init);}
+export type {Session} from "./interface";
+export {scopedCell,sync,rustc_data_structures} from "./scoped-cell";
 
 export const Entry={Occupied:"Occupied",Vacant:"Vacant"} as const;
 class Slot<K,V>{

@@ -48,3 +48,46 @@ export class ReportSlice<T>{
     return {collect(){return new ReportRows(rows.slice());}};
   }
 }
+
+// An append-only IndexVec and its borrowed IndexSlice share storage.
+// iter_enumerated checks the exclusive end before yielding any row.
+export class ReportedRows<I extends number,T> extends ReportSlice<T>{
+  readonly raw:T[];
+  constructor(private from:(n:number)=>I){
+    const raw:T[]=[];
+    super(raw);
+    this.raw=raw;
+  }
+  push(value:T){
+    const id=this.from(this.raw.length);
+    this.raw.push(value);
+    return id;
+  }
+  len(){return this.raw.length;}
+  at(id:I){
+    if(!Number.isInteger(id)||id<0||id>=this.raw.length)throw RangeError("index out of bounds");
+    return this.raw[id >>> 0];
+  }
+  iter_enumerated(){
+    const {raw,from}=this,end=from(raw.length);
+    return {*rev(){
+      for(let i=end-1;i>=0;--i)yield {index:from(i),value:raw[i]};
+    }};
+  }
+}
+
+// Write each literal and argument in order. Don't invoke Debug on
+// later values if an earlier write has already failed.
+export function debugWrite(out:Write,pattern:string,count:number,read:(i:number)=>string){
+  const parts=pattern.split("{:?}");
+  if(parts.length!==count+1)throw Error("invalid debug format");
+  for(let i=0;i<count;i++){
+    if(parts[i]){
+      const result=out.write_str(parts[i]);
+      if(!result.ok)return result;
+    }
+    const result=out.write_str(read(i));
+    if(!result.ok)return result;
+  }
+  return out.write_str(parts[count]);
+}

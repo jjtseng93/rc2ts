@@ -899,6 +899,12 @@
       "rustc_attr_parsing/validate_attr/@imports": [
         "./rustc_attr_parsing/src/validate_attr.imports.ts"
       ],
+      "rustc_borrowck/constraints/@imports": [
+        "./rustc_borrowck/src/constraints/mod.imports.ts"
+      ],
+      "rustc_borrowck/constraints/@rustc_index": [
+        "./rustc_borrowck/src/constraints/mod.rustc_index.ts"
+      ],
       "rustc_borrowck/constraints/graph/@imports": [
         "./rustc_borrowck/src/constraints/graph.imports.ts"
       ],
@@ -1547,6 +1553,9 @@
       "rustc_hir/target_impls/@inputs": [
         "./rustc_hir/src/target_impls.inputs.ts"
       ],
+      "rustc_infer::infer::canonical::instantiate_value": [
+        "./rustc_infer/src/infer/canonical/instantiate.ts"
+      ],
       "rustc_infer::infer::resolve": [
         "./rustc_infer/src/infer/resolve.ts"
       ],
@@ -1555,6 +1564,9 @@
       ],
       "rustc_infer::infer::resolve::DeepResolverIgnoringRegions": [
         "./rustc_infer/src/infer/resolve.ts"
+      ],
+      "rustc_infer/infer/canonical/instantiate/@inputs": [
+        "./rustc_infer/src/infer/canonical/instantiate.inputs.ts"
       ],
       "rustc_infer/infer/free_regions/@inputs": [
         "./rustc_infer/src/infer/free_regions.inputs.ts"
@@ -1571,8 +1583,14 @@
       "rustc_infer/infer/resolve/@inputs": [
         "./rustc_infer/src/infer/resolve.inputs.ts"
       ],
+      "rustc_infer/traits/@fmt": [
+        "./rustc_infer/src/traits/mod.fmt.ts"
+      ],
       "rustc_infer/traits/@Obligation": [
         "./rustc_infer/src/traits/mod.Obligation.ts"
+      ],
+      "rustc_infer/traits/project/@fmt": [
+        "./rustc_infer/src/traits/project.fmt.ts"
       ],
       "rustc_interface::diagnostics": [
         "./rustc_interface/src/diagnostics.ts"
@@ -2474,6 +2492,12 @@
       "rustc_middle/ty/abstract_const/@ty": [
         "./rustc_middle/src/ty/abstract_const.ty.ts"
       ],
+      "rustc_middle/ty/context/tls": [
+        "./rustc_middle/src/ty/context/tls.ts"
+      ],
+      "rustc_middle/ty/context/tls/@inputs": [
+        "./rustc_middle/src/ty/context/tls.inputs.ts"
+      ],
       "rustc_middle/ty/erase_regions/@inputs": [
         "./rustc_middle/src/ty/erase_regions.inputs.ts"
       ],
@@ -2963,6 +2987,9 @@
       "rustc_target/spec/targets/x86_64_apple_watchos_sim": [
         "./rustc_target/src/spec/targets/x86_64_apple_watchos_sim.ts"
       ],
+      "rustc_thread_pool/tlv/@TLV": [
+        "./rustc_thread_pool/src/tlv.TLV.ts"
+      ],
       "rustc_trait_selection::traits::query::dropck_outlives::trivial_dropck_outlives": [
         "./rustc_trait_selection/src/traits/query/dropck_outlives.trivial_dropck_outlives.ts"
       ],
@@ -3112,6 +3139,9 @@
       ],
       "rustc_type_ir/binder/@Binder": [
         "./rustc_type_ir/src/binder.Binder.ts"
+      ],
+      "rustc_type_ir/data_structures/delayed_map": [
+        "./rustc_type_ir/src/data_structures/delayed_map.ts"
       ],
       "rustc_type_ir/error/@variants": [
         "./rustc_type_ir/src/error.variants.ts"
@@ -4476,6 +4506,7 @@
       "rustc_feature::find_gated_cfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
+      "rustc_infer::infer::canonical::instantiate_value": "./rustc_infer/src/infer/canonical/mod.ts",
       "rustc_lint::std_or_core": "./rustc_lint/src/lib.ts",
       "rustc_middle::mir::graphviz_safe_def_name": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::mir::write_mir_graphviz": "./rustc_middle/src/mir/mod.ts",
@@ -20123,6 +20154,10 @@
       "./rustc_borrowck/src/constraints/graph.ts": [
         "rustc_borrowck/constraints/graph/@imports"
       ],
+      "./rustc_borrowck/src/constraints/mod.ts": [
+        "rustc_borrowck/constraints/@imports",
+        "rustc_borrowck/constraints/@rustc_index"
+      ],
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts": [
         "@/rustc_middle/mir/visit/walk",
         "@/rustc_middle/mir/walk"
@@ -20332,6 +20367,15 @@
         "rustc_hir/target_impls/@ctors",
         "rustc_hir/target_impls/@inputs"
       ],
+      "./rustc_infer/src/infer/canonical/instantiate.ts": [
+        "rustc_ast_ir/visit/@unit",
+        "rustc_infer/infer/canonical/instantiate/@inputs",
+        "rustc_type_ir/flags/@bits.TypeFlags",
+        "rustc_type_ir/fold/@folder",
+        "rustc_type_ir/fold/@inputs",
+        "rustc_type_ir/visit/@inputs",
+        "rustc_type_ir/visit/@visitor"
+      ],
       "./rustc_infer/src/infer/free_regions.ts": [
         "rustc_infer/infer/free_regions/@inputs"
       ],
@@ -20349,6 +20393,10 @@
         "rustc_infer/infer/resolve/@inputs",
         "rustc_type_ir/fold/@folder",
         "rustc_type_ir/fold/@inputs"
+      ],
+      "./rustc_infer/src/traits/structural_impls.ts": [
+        "rustc_infer/traits/@fmt",
+        "rustc_infer/traits/project/@fmt"
       ],
       "./rustc_lint_defs/src/builtin.ts": [
         "rustc_lint_defs/@Lint.statics"
@@ -20548,6 +20596,10 @@
         "./cast.imports",
         "@/rustc_middle/mir/syntax/units/CastKind",
         "@/rustc_type_ir/ty_kind/TyKind.InferTy"
+      ],
+      "./rustc_middle/src/ty/context/tls.ts": [
+        "rustc_middle/ty/context/tls/@inputs",
+        "rustc_thread_pool/tlv/@TLV"
       ],
       "./rustc_middle/src/ty/erase_regions.ts": [
         "rustc_middle/ty/erase_regions/@inputs",
@@ -23104,6 +23156,7 @@
       "./rustc_attr_parsing/src/generated.ts",
       "./rustc_attr_parsing/src/synthetic.ts",
       "./rustc_borrowck/src/constraints/graph.ts",
+      "./rustc_borrowck/src/constraints/mod.ts",
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/diagnostics/find_use.ts",
@@ -23162,6 +23215,7 @@
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_incremental/src/diagnostics.ts",
+      "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_infer/src/infer/resolve.ts",
@@ -23212,6 +23266,7 @@
       "./rustc_middle/src/traits/select.ts",
       "./rustc_middle/src/ty/abstract_const.ts",
       "./rustc_middle/src/ty/cast.ts",
+      "./rustc_middle/src/ty/context/tls.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
       "./rustc_middle/src/ty/intrinsic.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
@@ -23698,6 +23753,7 @@
     "flowUsers": [
       "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
+      "./rustc_middle/src/ty/context/tls.ts",
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_mir_transform/src/cleanup_post_borrowck.ts",
@@ -23843,6 +23899,7 @@
     "linkedUsers": [
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
       "./rustc_attr_parsing/src/attributes/doc_comment.ts",
+      "./rustc_borrowck/src/constraints/mod.ts",
       "./rustc_borrowck/src/polonius/legacy/accesses.ts",
       "./rustc_borrowck/src/polonius/legacy/location.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
@@ -23852,6 +23909,7 @@
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
+      "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/free_regions.ts",
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
       "./rustc_middle/src/hir/place.ts",
@@ -23904,6 +23962,7 @@
       "./rustc_attr_parsing/src/generated.ts",
       "./rustc_attr_parsing/src/synthetic.ts",
       "./rustc_borrowck/src/constraints/graph.ts",
+      "./rustc_borrowck/src/constraints/mod.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/diagnostics/find_use.ts",
       "./rustc_borrowck/src/polonius/legacy/accesses.ts",
@@ -23932,8 +23991,10 @@
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_index/src/vec/tests.ts",
+      "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts",
       "./rustc_infer/src/infer/projection.ts",
+      "./rustc_infer/src/traits/structural_impls.ts",
       "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/noop_method_call.ts",
       "./rustc_lint/src/utils.ts",

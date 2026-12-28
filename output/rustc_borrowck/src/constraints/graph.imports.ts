@@ -6,7 +6,7 @@ export interface Iterator<T> { next(): T | null; }
 export type * as graph from "./@graph";
 export type RegionVid = Index<"RegionVid">;
 export const RegionVid = newtype_index<RegionVid>(0xFFFF_FF00);
-export type OutlivesConstraintIndex = Index<"OutlivesConstraintIndex">;
+export type OutlivesConstraintIndex = number & { private_use_as_methods_instead: "OutlivesConstraintIndex" };
 export interface OutlivesConstraint<tcx> { readonly sup: RegionVid; readonly sub: RegionVid }
 export interface OutlivesConstraintSet<tcx> {
     readonly outlives: {

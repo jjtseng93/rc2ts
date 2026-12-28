@@ -32,14 +32,14 @@ function list(f:debug_fmt.Formatter,v:ThinVec<debug_fmt.Debug>):debug_fmt.Result
   }
   return f.write_str("]");
 }
-// The translator accepts only {:?} and {name:?}, in evaluation order.
+// Debug placeholders and decimal usize values ({}) are checked in argument order.
 // Reject escaped braces and formatting flags before constructing the call.
-export function write_debug(f:debug_fmt.Formatter,s:string,...args:(debug_fmt.Debug|ThinVec<debug_fmt.Debug>)[]):debug_fmt.Result{
+export function write_debug(f:debug_fmt.Formatter,s:string,...args:(debug_fmt.Debug|number|bigint|ThinVec<debug_fmt.Debug>)[]):debug_fmt.Result{
   let i=0;
   for(const value of args){
     const start=s.indexOf("{",i);
     if(start>i){const r=f.write_str(s.slice(i,start));if(!r.ok)return r;}
-    const r=value instanceof ThinVec?list(f,value):value.debug(f);
+    const r=typeof value==="number"||typeof value==="bigint"?f.write_str(String(value)):value instanceof ThinVec?list(f,value):value.debug(f);
     if(!r.ok)return r;
     i=s.indexOf("}",start)+1;
   }

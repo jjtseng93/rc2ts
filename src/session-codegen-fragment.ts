@@ -81,7 +81,8 @@ export async function sessionChecksFragment(input?:string){
   const source=[select(t,"impl Session{").join(" ")];
   const out=['import { Session, bool } from "../../../src/interface";',""];
   const impl=implMethods(t,"Session","overflow_checks");
-  for(const [name,expected] of [["unstable_options","self.opts.unstable_opts.unstable_options"],
+  for(const [name,expected] of [["verbose_internals","self.opts.unstable_opts.verbose_internals"],
+    ["unstable_options","self.opts.unstable_opts.unstable_options"],
     ["overflow_checks","self.opts.cg.overflow_checks.unwrap_or(self.opts.debug_assertions)"],
     ["ub_checks","self.opts.unstable_opts.ub_checks.unwrap_or(self.opts.debug_assertions)"],
     ["contract_checks","self.opts.unstable_opts.contract_checks.unwrap_or(false)"]]){

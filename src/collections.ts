@@ -234,5 +234,5 @@ export {OptionalRows} from "./collection-rows";
 export {VecDeque,Coordinates,IndexFilter} from "./collection-pair-set";
 export {FxIndexSet,matchesPayload} from "./collection-buckets";
 export {type ExtendUnord,UnordSet} from "./collection-symbols";
-export {formatDebug,writeDebug,debugList,ReportSlice} from "./collection-reports";
+export {formatDebug,writeDebug,debugList,ReportSlice,ReportedRows,debugWrite} from "./collection-reports";
 export {CollectedIndexVec} from "./collection-project";

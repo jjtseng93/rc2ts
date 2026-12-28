@@ -1827,3 +1827,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### SSA 與集合驗證
 
 820 份版本在原生 Termux 的隔離副本跑完 381 份測試檔，1,890 項全部通過，累計 140,163 次斷言。823 份版本的 ARM64 和 x64 目標稽核都保留先前全數結果，256 個 Native AOT 入口均為 0 causes。主專案嚴格檢查通過 2,960 份檔案，原生及 PRoot 各通過 44 項回歸、2,135 次斷言。11 個範例的 JIT 和 Native TS、LLVM IR 產物逐一一致，UTF-8 範例經 Bun 與 clang 執行結果相同。
+
+### 約束與執行緒區域儲存的驗證
+
+先重新產生 session-codegen 片段，確認 `verbose_internals` 保留到 Session。ARM64 和 x64 兩種 Linux 目標設定均通過 827 / 2,277，先前的 823 份全數保留。260 個 Native AOT 入口均為 0 causes。主專案嚴格檢查通過 2,985 份檔案。原生 Termux 與 PRoot 分別通過 39 項回歸、1,640 次斷言。11 個範例分別用 JIT 和 Native 產生 TS 與 LLVM IR，兩組結果逐一一致。Bun 和 clang 路線都印出 `Hello, 測試🦀!`。

@@ -51,7 +51,7 @@ export interface Iterator<T> { next(): T | null; }
 export type * as ${typeName(a.module[0])} from ${JSON.stringify(graph.publish())};
 `+print(a,`export type @node = Index<"@node">;
 export const @node = newtype_index<@node>(${node.indexMax});
-export type @key = Index<"@key">;
+export type @key = number & { private_use_as_methods_instead: "@key" };
 export interface @edge<@lt> { readonly @source: @node; readonly @target: @node }
 export interface @store<@lt> {
     readonly @rows: {
