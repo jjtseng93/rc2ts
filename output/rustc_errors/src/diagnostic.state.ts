@@ -48,7 +48,7 @@ export const DiagInner = {
     }
 };
 export class Diag<$a> {
-    constructor(readonly dcx: DiagCtxtHandle<$a>, readonly diag: Option<Box<DiagInner>>) {}
+    constructor(readonly dcx: DiagCtxtHandle<$a>, public diag: Option<Box<DiagInner>>) {}
     static new<$a>(dcx: DiagCtxtHandle<$a>, level: Level, message: Into<DiagMessage>, at: Loc) {
         return Diag.new_diagnostic(dcx, DiagInner.new(level, message, at));
     }
@@ -101,6 +101,16 @@ export class Diag<$a> {
     }
     with_span_suggestion_verbose(sp: SuggestionSpan, msg: Into<DiagMessage>, suggestion: string, applicability: Applicability) {
         this.span_suggestion_verbose(sp, msg, suggestion, applicability);
+        return this;
+    }
+    cancel() { this.diag = None; }
+    primary_message(msg: Into<DiagMessage>) {
+        if (!this.deref_mut().messages.length) throw RangeError();
+        this.deref_mut().messages.splice(0, 1, [msg, Style.NoStyle]);
+        return this;
+    }
+    with_primary_message(msg: Into<DiagMessage>) {
+        this.primary_message(msg);
         return this;
     }
     span(sp: Into<MultiSpan>) {

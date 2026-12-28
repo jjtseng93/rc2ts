@@ -26,8 +26,9 @@ export function format_diag_messages(messages: readonly [DiagMessage, Style][], 
 
 /// Convert a `DiagMessage` to a string
 export function format_diag_message(message: DiagMessage, args: DiagArgMap): Cow<str> {
-    if (typeof message === "string") return Cow.Borrowed(message);
-    return format_fluent_str(message.inline, args);
+    if (typeof message === "string" || !("inline" in message)) return Cow.Borrowed(message);
+    let msg = message.inline;
+    return format_fluent_str(msg, args);
 }
 
 function format_fluent_str(message: str, args: DiagArgMap): Cow<str> {

@@ -32,7 +32,7 @@ export namespace u8{
 // A capacity of N includes the final NUL. Use one allocation for the
 // inline case and grow the buffer only after crossing that boundary.
 export class SmallVec<A extends [u8,usize]=[u8,usize]> {
-  constructor(private bytes:Uint8Array,private used:usize,private inline:usize){}
+  constructor(private bytes:Uint8Array,private used:usize,private inlineCapacity:usize){}
   static with_capacity(n:usize){return new SmallVec(new Uint8Array(n),0,0);}
   len(){return this.used;}
   view(){return Uint8Array.prototype.subarray.call(this.bytes,0,this.used);}
@@ -54,7 +54,7 @@ export class SmallVec<A extends [u8,usize]=[u8,usize]> {
     this.used=Number(this.used)+1;
   }
   toString(){return "["+Uint8Array.prototype.join.call(this.view(),", ")+"]";}
-  spilled(){return Number(this.bytes.length)>Number(this.inline);}
+  spilled(){return Number(this.bytes.length)>Number(this.inlineCapacity);}
   static from_buf_and_len(b:Uint8Array,len:number){
     if(len>b.length)panic("invalid length");
     return new SmallVec(b,len,b.length);

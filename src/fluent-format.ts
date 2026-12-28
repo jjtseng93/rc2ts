@@ -67,9 +67,10 @@ export function fluentFormat(tokens:Row,index:()=>RecordIndex){
       DiagMessage::Inline(@msg)=>@inline(@msg,@args),
     }
   }`,`export function @format(@message: DiagMessage, @args: DiagArgMap): Cow<str> {
-    if (typeof @message === "string") return Cow.Borrowed(@message);
-    return @inline(@message.inline, @args);
-}`,["message","args","inline"]);
+    if (typeof @message === "string" || !("inline" in @message)) return Cow.Borrowed(@message);
+    let @msg = @message.inline;
+    return @inline(@msg, @args);
+}`,["message","args","inline","msg"]);
   emit(8,`fn @inline(message:&str,@args:&DiagArgMap)->Cow<'static,str>{
     trace!(?message,?@args);
     const GENERATED_MSG_ID:&str=@@id;

@@ -116,6 +116,7 @@ import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
 import {enumCollector} from "./enum-collector";
+import {orderedIndexRecords} from "./ordered-index-records";
 import {dequeRecords} from "./deque-records";
 import {orderedPairs} from "./ordered-pairs";
 import {filteredRecords} from "./filtered-records";
@@ -181,6 +182,7 @@ import {indexJoin} from "./index-join";
 import {entryQuery} from "./entry-query";
 import {recordSpan} from "./record-span";
 import {spanCache} from "./span-cache";
+import {blockOrder} from "./block-order";
 import {functionPolicy} from "./function-policy";
 import {borrowedSlots} from "./borrowed-slots";
 import {latchRecords} from "./latch-records";
@@ -508,6 +510,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(entryProvider)return entryProvider;
     const recorder=recordSpan(tokens,resolveUse.recordIndex);
     if(recorder)return recorder;
+    const walkOrder=blockOrder(tokens,resolveUse.recordIndex);
+    if(walkOrder)return walkOrder;
     const cacheView=spanCache(tokens,resolveUse.recordIndex);
     if(cacheView)return cacheView;
     const policyFn=functionPolicy(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
@@ -560,7 +564,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(values)return values;
     const deferred=deferredDiagnostics(tokens,resolveUse.recordIndex);
     if(deferred)return deferred;
-    const diagnostic=diagnosticMethods(tokens,resolveUse.recordIndex,(rows,classes)=>
+    const diagnostic=diagnosticMethods(tokens,resolveUse.recordIndex,resolveUse.isDerive,(rows,classes)=>
       renderItems(rows,resolveUse.compatPath??compatPath,resolveUse,[],[],new Set(),source,undefined,undefined,undefined,undefined,classes));
     if(diagnostic)return diagnostic;
     const lists=linkedVisitor(tokens,resolveUse);
@@ -575,6 +579,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(collecting)return collecting;
     const collector=enumCollector(tokens,resolveUse.recordIndex);
     if(collector)return collector;
+    const orderedIndex=orderedIndexRecords(tokens,resolveUse.recordIndex);
+    if(orderedIndex)return orderedIndex;
     const deque=dequeRecords(tokens,resolveUse.recordIndex);
     if(deque)return deque;
     const orderedPair=orderedPairs(tokens,resolveUse.recordIndex);

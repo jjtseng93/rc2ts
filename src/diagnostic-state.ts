@@ -243,7 +243,7 @@ export function diagnosticState(ctx:RecordIndex){
     'import {'+bindings.join(",")+',SuggestionSpan,Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
     loc.ts,child.ts,inner.ts,
     'export class Diag<$a> {',
-    '    constructor(readonly dcx: DiagCtxtHandle<$a>, readonly diag: Option<Box<DiagInner>>) {}',
+    '    constructor(readonly dcx: DiagCtxtHandle<$a>, public diag: Option<Box<DiagInner>>) {}',
     '    static new<$a>(dcx: DiagCtxtHandle<$a>, level: Level, message: Into<DiagMessage>, at: Loc) {',
     '        return Diag.new_diagnostic(dcx, DiagInner.new(level, message, at));',
     '    }',
@@ -287,6 +287,12 @@ function extraOperations(s:RecordScope){
     lines.push("    "+name+"("+ts+") {","        "+operation+";","        return this;","    }",
       "    with_"+name+"("+ts+") {","        this."+name+"("+fields.join(", ")+");","        return this;","    }");
   }
+  const cancel=api(binding(s,"Diag","struct"),"cancel");
+  requireShape(cancel,"fn cancel(mut self){self.diag=None;drop(self);}",{});
+  source.push("pub",...cancel);
+  lines.push("    cancel() { this.diag = None; }");
+  forward("primary_message","msg:impl Into<DiagMessage>","self.messages[0]=(msg.into(),Style::NoStyle);",
+    "msg: Into<DiagMessage>", "if (!this.deref_mut().messages.length) throw RangeError();\n        this.deref_mut().messages.splice(0, 1, [msg, Style.NoStyle])");
   forward("span","sp:impl Into<MultiSpan>","self.span=sp.into();","sp: Into<MultiSpan>","this.diag!.span = into(sp)");
   forward("code","code:ErrCode","self.code=Some(code);","code: ErrCode","this.diag!.code = Some(code)");
   forward("arg","name:impl Into<DiagArgName>,arg:impl IntoDiagArg,","self.deref_mut().arg(name,arg);",

@@ -22,6 +22,7 @@ export class BytePath {
   readonly #bytes:Uint8Array;
   private constructor(bytes:Uint8Array){this.#bytes=bytes;}
   raw(){return new Uint8Array(this.#bytes);}
+  get display(){return Buffer.prototype.toString.call(Buffer.from(this.raw()),"utf8");}
   static from(bytes:Uint8Array|string){
     return new BytePath(new Uint8Array(typeof bytes==="string"?Buffer.from(checked(bytes)):bytes));
   }

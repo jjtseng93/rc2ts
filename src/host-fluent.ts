@@ -218,7 +218,7 @@ class Pattern{
   }
   private pattern(live:boolean,depth:number){
     const lines:string[]=[];
-    let indent=Infinity;
+    let indent=Infinity,tail=0;
     for(;;){
       const start=this.at;
       let line="";
@@ -227,6 +227,8 @@ class Pattern{
         else line+=this.text[this.at++];
       }
       if(this.at===start&&!lines.length)throw SyntaxError("empty Fluent pattern");
+      tail=0;
+      while(this.text[this.at-1-tail]===" ")tail++;
       lines.push(line);
       if(!this.take("\n"))break;
       const before=this.at;
@@ -243,7 +245,7 @@ class Pattern{
       const item=lines[i];
       if(typeof item!=="string")throw SyntaxError("invalid Fluent line");
       let part=i?item.slice(indent):item;
-      if(i===lines.length-1&&this.text[this.at-1]!=="}")part=part.replace(/ +$/,"");
+      if(i===lines.length-1&&tail)part=part.slice(0,-tail);
       if(i)result+="\n";
       result+=part;
     }

@@ -3,6 +3,8 @@
 export class Vector<T extends {}>{
   private data:T[]=[];
   static new<T extends {}>(){return new Vector<T>();}
+  static of<T extends {}>(value:T){const v=Vector.new<T>();v.push(value);return v;}
+  clone(this:Vector<number>){const v=Vector.new<number>();v.data=this.data.slice();return v;}
   static with_capacity<T extends {}>(n:number){
     if(!Number.isSafeInteger(n)||n<0)throw RangeError("invalid vector length");
     return new Vector<T>();
@@ -40,14 +42,17 @@ class Link<T extends {}>{
 }
 export class Lifo<T extends {}>{
   private top:Link<T>|null=null;
+  private count=0;
+  len(){return this.count;}
+  last_mut(){return this.top?.value;}
   static new<T extends {}>(){return new Lifo<T>();}
   pop(){
     const last=this.top;
     if(!last)return null;
-    this.top=last.prev;
+    this.top=last.prev;this.count--;
     return last.value;
   }
-  push(value:T){this.top=new Link(value,this.top);}
+  push(value:T){this.top=new Link(value,this.top);this.count++;}
 }
 
 export class IndexSlice<I extends number,T extends boolean>{
