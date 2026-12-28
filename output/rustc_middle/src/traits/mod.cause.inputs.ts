@@ -5,4 +5,4 @@ export type LocalDefId = { readonly local_def_index:number };
 export const CRATE_DEF_ID: LocalDefId = { local_def_index:0 };
 export type Span = bigint;
 export const DUMMY_SP = 0n;
-export type ObligationCauseCode<T> = never;
+export type ObligationCauseCode<T> = 0;

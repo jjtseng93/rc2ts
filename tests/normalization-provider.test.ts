@@ -43,7 +43,7 @@ test("the installed provider follows the declared query and all nested clause pa
       expect(emitted).toEndWith(projected.ts);
       expect(similarity(projected.rust,emitted)).toBeGreaterThanOrEqual(.6);
       const src=owner.source();
-      for(const key of ["dummy_with_span","CRATE_DEF_ID","default"]){
+      for(const key of ["dummy_with_span","CRATE_DEF_ID","default","new","misc","into","Misc","Arc"]){
         const implementations=src.implementations.map(d=>({...d,row:d.row.map(k=>k===key?"unknown":k)}));
         expect(()=>obligationCause(ctx,{...owner,source:()=>({...src,implementations})}),key).toThrow();
       }

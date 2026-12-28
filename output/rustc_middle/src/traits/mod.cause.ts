@@ -7,6 +7,12 @@ export interface ObligationCause<$tcx> {
     code: ObligationCauseCodeHandle<$tcx>;
 }
 export const ObligationCause = {
+    new<$tcx>(span: Span, body_def_id: LocalDefId, code: ObligationCauseCode<$tcx>): ObligationCause<$tcx> {
+        return { span, body_def_id, code: ObligationCauseCode.into(code) }
+    },
+    misc<$tcx>(span: Span, body_def_id: LocalDefId): ObligationCause<$tcx> {
+        return ObligationCause.new(span, body_def_id, ObligationCauseCode.Misc)
+    },
     dummy<$tcx>(): ObligationCause<$tcx> {
         return ObligationCause.dummy_with_span(DUMMY_SP)
     },
@@ -16,4 +22,10 @@ export const ObligationCause = {
 };
 export interface ObligationCauseCodeHandle<$tcx> {
     code: Option<Arc<ObligationCauseCode<$tcx>>>;
+}
+const ObligationCauseCode = {
+    Misc: 0 as const,
+    into<$tcx>(self: ObligationCauseCode<$tcx>): ObligationCauseCodeHandle<$tcx> {
+        return { code: self === ObligationCauseCode.Misc ? null : self }
+    }
 }

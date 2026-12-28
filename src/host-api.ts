@@ -68,9 +68,31 @@ export function format(pattern:str,...args:str[]){
   return pattern.replaceAll("{}",()=>args[i++]);
 }
 
-// The translator admits only pure adapters over finite input. Each split
-// owns its storage, so collect can transfer that array to the caller.
-class Iter<T>{
+// For lazy consumers use the IntoIterator adapter rather than eagerly
+// collecting the caller's input. The mapper yields owned Vec values.
+export interface IntoIter<T> {
+  into_iter():{flat_map<U extends {}>(fn:(item:T)=>readonly U[]):import("./host-gen").Iterator<U>};
+}
+class FlatMap<T,U extends {}>{
+  private at=0;
+  private current:readonly U[]=[];
+  private offset=0;
+  constructor(private items:readonly T[],private fn:(item:T)=>readonly U[]){}
+  next():U|null{
+    while(this.offset===this.current.length){
+      if(this.at===this.items.length)return null;
+      this.current=this.fn(this.items[this.at++]);
+      this.offset=0;
+    }
+    return this.current[this.offset++];
+  }
+}
+
+// Only pure adapters can use the eager map/filter operations below.
+// Each split owns its storage, so collect can transfer that array.
+class Iter<T> implements IntoIter<T>{
+  into_iter(){return this;}
+  flat_map<U extends {}>(fn:(item:T)=>readonly U[]){return new FlatMap(this.items,fn);}
   constructor(private readonly items:readonly T[],private readonly borrowed=false){}
   map<U>(fn:(item:T)=>U){return new Iter(Array.from(this.items,fn));}
   filter(fn:(item:T)=>boolean){
@@ -269,7 +291,7 @@ export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagn
 export type Into<T> = T;
 export {type fmt,write,AppendVec} from "./compat";
 export {type Variant,type Arms,type DebugPayload,variant,write_fields} from "./host-variants";
-export {span as instrument} from "./host-spans";
+export {span as instrument,instrument_ret} from "./host-spans";
 export {slice_index as index} from "./collection-pair-set";
 // A Rust Span is passed by value. Snapshot its UTF-8 byte range before the diagnostic escapes.
 export function span_bug(span:{lo:number; hi?:number},message:string):never{

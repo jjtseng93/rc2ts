@@ -34,21 +34,30 @@ export function obligationCause(ctx:RecordIndex,owner:RecordScope){
   const impls=owner.source().implementations.filter(i=>shape(i.row.slice(0,i.row.indexOf("{")),"impl<'tcx> ObligationCause<'tcx>"));
   need(impls.length===1,"cause methods");
   const impl=impls[0].row,open=impl.indexOf("{");
-  const methods=[...members(impl,open)].filter(m=>["dummy","dummy_with_span"].includes(m.row[m.start+1]));
-  need(methods.length===2,"cause constructors");
-  requireShape(methods[0].row,"#[inline(always)] pub fn dummy()->ObligationCause<'tcx>{ObligationCause::dummy_with_span(DUMMY_SP)}",{});
-  requireShape(methods[1].row,`#[inline(always)] pub fn dummy_with_span(span:Span)->ObligationCause<'tcx>{
+  const methods=[...members(impl,open)].filter(m=>["new","misc","dummy","dummy_with_span"].includes(m.row[m.start+1]));
+  need(methods.length===4,"cause constructors");
+  requireShape(methods[0].row,`#[inline] pub fn new(span:Span,body_def_id:LocalDefId,code:ObligationCauseCode<'tcx>,)->ObligationCause<'tcx>{
+    ObligationCause{span,body_def_id,code:code.into()}}`,{});
+  requireShape(methods[1].row,`pub fn misc(span:Span,body_def_id:LocalDefId)->ObligationCause<'tcx>{
+    ObligationCause::new(span,body_def_id,ObligationCauseCode::Misc)}`,{});
+  need(variants.row[variants.row.indexOf("{")+2]===","&&owner.prelude("None")&&owner.prelude("Some"),"unit Misc");
+  const into=owner.source().implementations.find(i=>shape(i.row,`impl<'tcx> ObligationCauseCode<'tcx>{
+    #[inline(always)] fn into(self)->ObligationCauseCodeHandle<'tcx>{ObligationCauseCodeHandle{
+      code:if let ObligationCauseCode::Misc=self{None}else{Some(Arc::new(self))},}}}`));
+  need(into,"cause storage conversion");
+  requireShape(methods[2].row,"#[inline(always)] pub fn dummy()->ObligationCause<'tcx>{ObligationCause::dummy_with_span(DUMMY_SP)}",{});
+  requireShape(methods[3].row,`#[inline(always)] pub fn dummy_with_span(span:Span)->ObligationCause<'tcx>{
     ObligationCause{span,body_def_id:CRATE_DEF_ID,code:Default::default()}
   }`,{});
   const rust=["use std::sync::Arc;use rustc_span::def_id::{CRATE_DEF_ID,LocalDefId};use rustc_span::{DUMMY_SP,Span};",
-    ...cause.row,...impl.slice(0,open+1),...methods.flatMap(m=>m.row),"}",...code.row].join(" ");
+    ...cause.row,...impl.slice(0,open+1),...methods.flatMap(m=>m.row),"}",...code.row,...into.row].join(" ");
   ctx.provide(owner,"cause.inputs",`export type Arc<T> = Readonly<T>;
 export type {Option} from "@rc2ts/compat";
 export type LocalDefId = { readonly local_def_index:number };
 export const CRATE_DEF_ID: LocalDefId = { local_def_index:0 };
 export type Span = bigint;
 export const DUMMY_SP = 0n;
-export type ObligationCauseCode<T> = never;
+export type ObligationCauseCode<T> = 0;
 `);
   const ts=`import { Arc, CRATE_DEF_ID, LocalDefId, DUMMY_SP, Span, Option, ObligationCauseCode } from "./${basename(owner.file,".rs")}.cause.inputs";
 
@@ -58,6 +67,12 @@ export interface ObligationCause<$tcx> {
     code: ObligationCauseCodeHandle<$tcx>;
 }
 export const ObligationCause = {
+    new<$tcx>(span: Span, body_def_id: LocalDefId, code: ObligationCauseCode<$tcx>): ObligationCause<$tcx> {
+        return { span, body_def_id, code: ObligationCauseCode.into(code) }
+    },
+    misc<$tcx>(span: Span, body_def_id: LocalDefId): ObligationCause<$tcx> {
+        return ObligationCause.new(span, body_def_id, ObligationCauseCode.Misc)
+    },
     dummy<$tcx>(): ObligationCause<$tcx> {
         return ObligationCause.dummy_with_span(DUMMY_SP)
     },
@@ -67,6 +82,12 @@ export const ObligationCause = {
 };
 export interface ObligationCauseCodeHandle<$tcx> {
     code: Option<Arc<ObligationCauseCode<$tcx>>>;
+}
+const ObligationCauseCode = {
+    Misc: 0 as const,
+    into<$tcx>(self: ObligationCauseCode<$tcx>): ObligationCauseCodeHandle<$tcx> {
+        return { code: self === ObligationCauseCode.Misc ? null : self }
+    }
 }
 `;
   const report=checkSimilarity(owner.id+"::ObligationCause",rust,ts);

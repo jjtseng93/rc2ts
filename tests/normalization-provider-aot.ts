@@ -76,3 +76,7 @@ for(const n of [PredicateKind.Ambiguous,PredicateKind.Clause(ClauseKind.Trait),P
 }
 done();
 console.log(p.version,c.calls,c.erased,traces,ObligationCause.dummy_with_span(99n).span.toString());
+const local={local_def_index:321};
+const misc=ObligationCause.misc(0xffff_ffff_ffff_ffffn,local);
+if(misc.body_def_id!==local||misc.span!==0xffff_ffff_ffff_ffffn||misc.code.code!==null)
+  throw Error("lost miscellaneous obligation metadata");

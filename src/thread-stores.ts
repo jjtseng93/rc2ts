@@ -15,7 +15,7 @@ import {groupEnd} from "./rust";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
-function modeApi(ctx:RecordIndex,s:RecordScope){
+export function modeApi(ctx:RecordIndex,s:RecordScope){
   const {tokens}=s.source();
   const at=tokens.findIndex((t,i)=>t==="mod"&&tokens[i+1]==="mode"&&tokens[i+2]==="{");
   need(at>=0&&s.primitive("u8")&&s.primitive("bool")&&["assert","panic","Err"].every(k=>s.prelude(k)),

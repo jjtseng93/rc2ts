@@ -13,7 +13,7 @@ import type {RecordIndex,RecordScope} from "./record-index";
 import {need} from "./traversal-model";
 import {readDirective,type Directives} from "./use";
 
-function extension(s:RecordScope,id:string){
+export function extension(s:RecordScope,id:string){
   const macro=s.macro([id]);
   need(macro?.owner.id==="rustc_macros"&&macro.name==="extension","unsupported extension attribute");
   signature(macro.owner,"#[proc_macro_attribute]pub fn extension(attr:TokenStream,input:TokenStream)->TokenStream{extension::extension(attr,input)}");

@@ -88,3 +88,5 @@ export function panicDebug(message:string,node:{debug():string},text?:string):ne
   const tail=message.slice(end+1);
   throw Error(message.slice(0,open)+node.debug()+(text===undefined?tail:tail.replace("{}",()=>text)));
 }
+export {Tuple,type FnMut,OnceCell,type Deref,ptr,CountMutex,thread_local,type OwnedBox,Values,range,type Default,drop} from "./shared-slots";
+export {LocalCell as Cell} from "./shared-slots";

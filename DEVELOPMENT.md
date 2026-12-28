@@ -1869,3 +1869,9 @@ ARM64、x64 兩種 Linux 目標設定各通過 838 / 2,277，沒有失去原有�
 `debug-scope` 核對借用關係、外部參數、trace 巨集與上游型別。呼叫測試用同一個編譯單元驗證快取、跨 crate、含膚色及零寬連接符的名稱、MSVC 名稱、空陣列與錯誤路徑。`type-folder-diverges` 同時驗證樣式綁定及可變儲存格的更新。
 
 ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的 Native AOT 全為 0 causes。PRoot 嚴格檢查 3,138 個 TS 檔，49 項測試共 1,881 個斷言通過。11 份範例的 TS、LLVM IR 都在 JIT 和獨立 AOT 入口間逐位元組一致。兩種入口用 Bun、Clang 實跑 Hello World，皆印出 `Hello, 測試🦀!`。
+
+### Worker 與型別推論的驗證
+
+`shared-slots` 以主執行緒及三個 Bun Worker 共用登記狀態，限制總數為三個。測試重複登記、超額拒絕與釋放登記鎖，確認三個初始值各只建立一次，主端依序讀回 `[10, 11, 12]`。`type-folder-expectation` 和 `outlives-bounds` 覆蓋推論、非空條件、篩選、錯誤及追蹤回傳。
+
+在 850 個完整模組的獨立副本，Termux 原生 Bun 跑完 409 個測試檔，共通過 1,970 項、142,514 個斷言。這批兩個 Linux 設定各通過 856 個完整檔，287 個入口的 Native AOT 全為 0 causes。PRoot 嚴格檢查 3,158 個 TS 檔，39 項回歸測試共 1,689 個斷言通過。11 個範例的兩種輸出在 JIT、獨立 AOT 間逐位元組相同，兩種入口經 Bun 和 Clang 驗證 Hello World 皆印出 `Hello, 測試🦀!`。

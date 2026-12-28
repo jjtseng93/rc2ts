@@ -42,3 +42,14 @@ export function span(name:string,fields:Record<string,unknown>){
   if(transitions)for(const sink of transitions)sink(name,"enter");
   return ()=>{if(transitions)for(const sink of transitions)sink(name,"exit");};
 }
+
+// The return field is recorded before exit, including for early returns.
+export function instrument_ret<T>(name:string,fields:Record<string,unknown>,run:()=>T):T{
+  if(!spans?.size&&!transitions?.size)return run();
+  const exit=span(name,fields);
+  try{
+    const value=run();
+    if(spans)for(const sink of spans)sink({name,field:"return",value});
+    return value;
+  }finally{exit();}
+}
