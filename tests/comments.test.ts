@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {Cursor,DocStyle,FrontmatterAllowed,TokenKind as K,strip_shebang,tokenize} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,DocStyle,FrontmatterAllowed,TokenKind as K,strip_shebang,tokenize} from "../output/rustc_lexer/src/lib";
 import {parse} from "../output/rustc_interface/src/passes.partial";
 import {CompilerInput,Session} from "../src/interface";
 import {CompilerQueries} from "../src/rustc";

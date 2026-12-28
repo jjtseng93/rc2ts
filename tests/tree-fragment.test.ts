@@ -1,7 +1,7 @@
 import {expect,test} from "bun:test";
 import {treeFragment} from "../src/tree-fragment";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
-import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {TokenKind as K,Delimiter,InvisibleOrigin} from "../output/rustc_ast/src/token.partial";
 import {Spacing,TokenStream,TokenCursor,TokenTree,DelimSpacing,DelimSpan} from "../output/rustc_ast/src/tokenstream.partial";
 import {ParseSess} from "../src/parse-compat";
@@ -152,7 +152,7 @@ test("ordinary b and c identifiers survive token cursor traversal",()=>{
 });
 
 import {StripTokens} from "../output/rustc_parse/src/lexer/mod.partial";
-import {strip_shebang} from "../output/rustc_lexer/src/lib.partial";
+import {strip_shebang} from "../output/rustc_lexer/src/lib";
 import {lexerEntry} from "../src/lexer-entry";
 import {rustTokens} from "../src/rust";
 

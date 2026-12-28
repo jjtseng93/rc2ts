@@ -2,7 +2,7 @@ import {test,expect} from "bun:test";
 import {genericsFragment} from "../src/generics-fragment";
 import {Parser} from "../output/rustc_parse/src/parser/generics.partial";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
-import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {ParseSess} from "../src/parse-compat";
 import {exp} from "../output/rustc_parse/src/parser/token_type.partial";
 

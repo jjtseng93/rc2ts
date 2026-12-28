@@ -1,3 +1,4 @@
+import {lexerFunction,lexerMethod} from "./lexer-methods";
 import {attrExpansion} from "./attr-expansion";
 import {parserExpansion} from "./parser-expansion";
 import {editionExpansion} from "./edition-expansion";
@@ -521,6 +522,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const prelude = new Set<string>();
   // Give nested tagged payloads a stable class for instanceof narrowing.
   // Keep flat variants as ordinary tagged objects.
+  let nominalPayloads=Boolean(partialMethods);
   const nestedPayloads=new Set<string>();
   const payloadOrder=new Map<string,string[]>();
   const iterators = new Set<string>();
@@ -1406,7 +1408,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("|");
       // One closure body per shorthand payload field keeps a single native
       // call target when two variants are passed to the same fn parameter.
-      if (partialMethods && tokens[pos+1]==="{" && tokens[pos+2]===arg && tokens[pos+3]==="}") {
+      if (nominalPayloads && tokens[pos+1]==="{" && tokens[pos+2]===arg && tokens[pos+3]==="}") {
         const tag=path();
         sequence("{",arg,"}");
         if (arg==="tag") throw new SyntaxError("變體欄位與 tag 衝突");
@@ -3289,7 +3291,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         break;
       }
     }
-    if(partialMethods&&returned&&keys.length===2&&nestedPayloads.has(tag)){
+    if(nominalPayloads&&returned&&keys.length===2&&nestedPayloads.has(tag)){
       const name="$"+tag.replaceAll(".","_");
       const order=payloadOrder.get(tag)??keys;
       payloadOrder.set(tag,order);
@@ -3764,6 +3766,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect("Cursor");
     lifetime();
     expect("{");
+    // An implementation taking fn(...) callbacks needs a shared call
+    // target and stable payload classes for the returned nested variants.
+    const impl=tokens.slice(pos,groupEnd(tokens,pos-1)-1);
+    nominalPayloads ||= impl.some((t,i)=>t==="fn"&&impl[i-1]===":"&&impl[i+1]==="(");
     lines.push("}", "", `const ${constant}: ${ty} = ${literal};`, "", "export class Cursor {", "    private constructor() {}");
     visibility();
     sequence("fn", "new");
@@ -3775,6 +3781,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("fn");
       const method = ident();
       const declaration = partialMethods?.has(method) ?? false;
+      if(!declaration){
+        const start=pos-2,head=functionHeader(tokens,start);
+        if(head&&tokens[head.body]==="{"){
+          const end=groupEnd(tokens,head.body);
+          const code=lexerMethod(tokens.slice(start,end),access,imports);
+          if(code){lines.push(code);pos=end;continue;}
+        }
+      }
       partialSignature = true;
       const params = parameters(true);
       const result = take("->") ? ": " + type() : "";
@@ -4029,6 +4043,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (tokens.slice(pos+2,pos+5).join(" ")===": & mut" && tokens[pos+9]==="Option") return enumSlot(name);
     if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
     const header=functionHeader(tokens,startFn);
+    if(header&&tokens[header.body]==="{"&&tokens.slice(pos+2,pos+5).join("")===":&str"){
+      const end=groupEnd(tokens,header.body);
+      const code=lexerFunction(tokens.slice(startFn,end),imports);
+      if(code){pos=end;return code;}
+    }
     if(header&&(peek()==="<"||header.params.some(row=>row.includes("&")&&row.includes("mut"))||
         positionalRecords.size&&tokens.slice(pos,groupEnd(tokens,header.body)).some(t=>positionalRecords.has(t))))
       return parameterizedFunction(name,header.body);

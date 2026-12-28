@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {astFragment} from "../src/ast-fragment";
 import {DUMMY_NODE_ID,Ident} from "../src/ast";
 import {ParseSess} from "../src/parse-compat";
-import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Parser} from "../output/rustc_parse/src/parser/mod.partial";
 import {exp,TokenType} from "../output/rustc_parse/src/parser/token_type.partial";

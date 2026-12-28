@@ -1,4 +1,4 @@
-import { tokenize, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
+import { tokenize, FrontmatterAllowed } from "../output/rustc_lexer/src/lib";
 
 const source = await new Response(Bun.stdin).text();
 const tokens = tokenize(source, FrontmatterAllowed.Yes);

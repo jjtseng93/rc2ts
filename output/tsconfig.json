@@ -1205,6 +1205,60 @@
       "rustc_interface::diagnostics": [
         "./rustc_interface/src/diagnostics.ts"
       ],
+      "rustc_lexer": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::Base": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::Cursor": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::DocStyle": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::FrontmatterAllowed": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::GuardedStr": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::is_horizontal_whitespace": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::is_id_continue": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::is_id_start": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::is_ident": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::is_whitespace": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::LiteralKind": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::RawStrError": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::strip_shebang": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::Token": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::tokenize": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::TokenKind": [
+        "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lexer::validate_raw_str": [
+        "./rustc_lexer/src/lib.ts"
+      ],
       "rustc_lexer/@char": [
         "./rustc_lexer/src/lib.char.ts"
       ],
@@ -16965,6 +17019,7 @@
       "./rustc_hir_analysis/src/outlives/dump.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_interface/src/diagnostics.ts",
+      "./rustc_lexer/src/lib.ts",
       "./rustc_lint/src/async_closures.ts",
       "./rustc_lint/src/c_void_returns.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",

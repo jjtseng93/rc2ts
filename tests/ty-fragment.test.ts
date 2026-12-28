@@ -3,7 +3,7 @@ import {test,expect} from "bun:test";
 import {tyFragment} from "../src/ty-fragment";
 import {Parser,AllowPlus,RecoverQPath,RecoverReturnSign,can_recover} from "../output/rustc_parse/src/parser/ty.partial";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
-import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {TokenKind as K} from "../output/rustc_ast/src/token.partial";
 import {ParseSess} from "../src/parse-compat";
 import {DUMMY_NODE_ID} from "../src/ast";

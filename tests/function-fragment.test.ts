@@ -3,7 +3,7 @@ import {test,expect} from "bun:test";
 import {functionFragment} from "../src/function-fragment";
 import {Parser,FnContext} from "../output/rustc_parse/src/parser/function.partial";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
-import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {Const,Extern,Safety,VisibilityKind} from "../output/rustc_ast/src/ast.partial";
 import {Case,ParseSess,Span} from "../src/parse-compat";
 import {exp} from "../output/rustc_parse/src/parser/token_type.partial";

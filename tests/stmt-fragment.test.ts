@@ -4,7 +4,7 @@ import {AttemptLocalParseRecovery} from "../output/rustc_parse/src/parser/diagno
 import {diagnosticsFragment,stmtFragment} from "../src/stmt-fragment";
 import {DUMMY_NODE_ID} from "../src/ast";
 import {ParseSess} from "../src/parse-compat";
-import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Parser} from "../output/rustc_parse/src/parser/stmt.partial";
 import {exp} from "../output/rustc_parse/src/parser/token_type.partial";

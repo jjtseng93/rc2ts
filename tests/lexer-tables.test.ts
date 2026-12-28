@@ -17,7 +17,7 @@ const root=join(import.meta.dir,"..");
 const client=`
 import {Lexer} from ${JSON.stringify(join(root,"output/rustc_parse/src/lexer/mod.partial"))};
 import {ParseSess} from ${JSON.stringify(join(root,"src/parse-compat"))};
-import {Cursor,FrontmatterAllowed} from ${JSON.stringify(join(root,"output/rustc_lexer/src/lib.partial"))};
+import {Cursor,FrontmatterAllowed} from ${JSON.stringify(join(root,"output/rustc_lexer/src/lib"))};
 import {check_for_substitution,UNICODE_ARRAY} from "./rustc_parse/src/lexer/unicode_chars";
 function run(src:string,ch:string,count:number){
     const text="🎁"+src;

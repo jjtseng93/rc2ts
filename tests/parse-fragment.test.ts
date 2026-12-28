@@ -4,7 +4,7 @@ import { renderCursor } from "../src/cursor-methods";
 import { rustTokens } from "../src/rust";
 import {ParseSess,Triple,token_eq,utf8,Utf8,type Span} from "../src/parse-compat";
 import { Lexer } from "../output/rustc_parse/src/lexer/mod.partial";
-import { Cursor,FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
+import { Cursor,FrontmatterAllowed } from "../output/rustc_lexer/src/lib";
 import { TokenKind as K,Token,IdentKind,LitKind,CommentKind,type TokenKindValue } from "../output/rustc_ast/src/token.partial";
 import { AttrStyle } from "../output/rustc_ast/src/ast.partial";
 

@@ -310,7 +310,7 @@ Phase 4 先處理大小已知、留在函式內的資料。兩條路徑共用 [R
 
 | 類別 | 實作與驗證 |
 |---|---|
-| A · 忠實翻譯 | [lexer](output/rustc_lexer/src/lib.partial.ts) 辨認生命週期與字元。[rustc_ty_utils](output/rustc_ty_utils/src/layout.partial.ts) 查詢型別布局，[rustc_middle](output/rustc_middle/src/ty/layout.partial.ts) 選擇 enum 標籤，[rustc_abi](output/rustc_abi/src/layout.partial.ts) 計算欄位、對齊與步長。[MIR scope](output/rustc_mir_build/src/builder/scope.partial.ts) 排除已搬移值，按反序安排析構。按上游選取範圍計算相似度。 |
+| A · 忠實翻譯 | [lexer](output/rustc_lexer/src/lib.ts) 辨認生命週期與字元。[rustc_ty_utils](output/rustc_ty_utils/src/layout.partial.ts) 查詢型別布局，[rustc_middle](output/rustc_middle/src/ty/layout.partial.ts) 選擇 enum 標籤，[rustc_abi](output/rustc_abi/src/layout.partial.ts) 計算欄位、對齊與步長。[MIR scope](output/rustc_mir_build/src/builder/scope.partial.ts) 排除已搬移值，按反序安排析構。按上游選取範圍計算相似度。 |
 | B · 相容層 | [layout.ts](src/layout.ts) 提供 Size、LayoutData、查詢介面及目前直接標籤所需的布局組合。後端與指標布局共用 [pointer_width](src/scalar.ts)。用行為測試與 AOT 檢查，不列為整檔翻譯。 |
 | C · 主機端 | Map 儲存布局快取與區域物件身分，陣列與 Map 對上游決定的排序鍵做穩定分桶。Buffer.byteLength 計算 UTF-8 長度，字串切片另外檢查碼點邊界。主機索引與目標位元組偏移分開處理。 |
 
@@ -510,7 +510,7 @@ bun tests/mir-aot.ts examples/hello.rs
 
 ### 單獨檢查詞法解析
 
-執行第一行會從 `compiler/` 的上游原始碼重新產生三個 `.partial.ts` 模組。第二行透過翻譯後的 rustc_lexer 和 rustc_parse 讀取標準輸入，印出識別字、字串內容、其他 token 的數字編號、UTF-8 位元組範圍和前置空白標記。測試將來源起點設為 8，以核對非零位移。
+執行第一行會從 `compiler/` 的上游原始碼重新產生完整的 `rustc_lexer/src/lib.ts` 及兩個詞元與解析器片段。第二行透過翻譯後的 rustc_lexer 和 rustc_parse 讀取標準輸入，印出識別字、字串內容、其他 token 的數字編號、UTF-8 位元組範圍和前置空白標記。測試將來源起點設為 8，以核對非零位移。
 
 ```sh
 bun src/parse-fragment.ts
@@ -562,7 +562,7 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 | `//!`、`/*! … */` | 檔案開頭的 crate、函式本體開頭的所屬函式 |
 | `///`、`/** … */` | 後面的函式或巨集陳述式 |
 
-[rustc_lexer](output/rustc_lexer/src/lib.partial.ts) 先辨識種類和巢狀深度。[Lexer](output/rustc_parse/src/lexer/mod.partial.ts) 依 UTF-8 位元組範圍取出本文。[屬性解析器](output/rustc_parse/src/parser/attr.partial.ts) 再呼叫 [mk_doc_comment](output/rustc_ast/src/attr/mod.partial.ts)，把文件註解連同位置和工作階段內的唯一 ID 放入 AST。文字保留原始 Unicode 序列，包括組合字元、膚色修飾符和零寬連接符。原始碼載入時沿用 Rust 的 BOM 和 CRLF 處理。
+[rustc_lexer](output/rustc_lexer/src/lib.ts) 先辨識種類和巢狀深度。[Lexer](output/rustc_parse/src/lexer/mod.partial.ts) 依 UTF-8 位元組範圍取出本文。[屬性解析器](output/rustc_parse/src/parser/attr.partial.ts) 再呼叫 [mk_doc_comment](output/rustc_ast/src/attr/mod.partial.ts)，把文件註解連同位置和工作階段內的唯一 ID 放入 AST。文字保留原始 Unicode 序列，包括組合字元、膚色修飾符和零寬連接符。原始碼載入時沿用 Rust 的 BOM 和 CRLF 處理。
 
 未結束的區塊註解會回報 `E0758`。錯置的內層文件註解與沒有對應陳述式的外層文件註解會在相應位置回報 `E0753` 或 `E0585`。一般 `#[...]` 屬性、完整診斷建議、未使用文件註解的 lint 及 rustdoc 尚未實作。
 
@@ -1713,3 +1713,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 驗證位置投影、泛型實例與型別大小統計
 
 執行 `bun test ./tests/{query-instances,query-tables,query-chain,derived-maps,record-sequences,stats,clock-records,local-effects}.test.ts`。檢查反向索引、父項目參數順序、重複符號的診斷、集合等值比較、排序與鎖的釋放。再執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,query-instances,query-tables,record-sequences,stats,clock-records,local-effects,derived-maps}-aot.ts`。
+
+### 驗證完整 lexer
+
+執行 `bun src/parse-fragment.ts` 會先透過共用翻譯器重建完整 lexer，再更新詞元與解析器片段。執行 `bun test ./tests/{lexer,lexer-raw,lexer-tables,parse-fragment,parser-fragment,fragment,tree-fragment,comments}.test.ts`，檢查字串邊界、雜湊數量、錯誤恢復和 UTF‑8 位元組偏移。原生檢查須涵蓋 `tests/lexer-raw-aot.ts`、`tests/lexer-aot.ts`、`tests/parser-aot.ts` 及 `src/rustc.ts`。

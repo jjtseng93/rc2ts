@@ -1094,3 +1094,4 @@ export function matchesVariant(value:number|{tag:number;v0:unknown},pattern:{tag
   const {tag,v0}=value;
   return tag===pattern.tag&&v0===pattern.v0;
 }
+export {CheckedResult} from "./checked-result";

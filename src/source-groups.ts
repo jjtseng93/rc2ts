@@ -1,4 +1,4 @@
-import {tokenize,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {tokenize,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {LayoutCx,LayoutTy,ReprOptions,IntRepr,Integer,Size} from "./layout";
 // Keep balanced groups as opaque handles in the parent list. Rust's lexer
 // gives byte lengths, so indexing the JavaScript string would split Unicode.

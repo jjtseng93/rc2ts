@@ -4026,7 +4026,7 @@ Linux arm64、x64 各有 48 處樣板指令、68 個匯入名稱。兩份逐位�
 
 ### 2026-12-18 · Hello World 的可執行詞法片段
 
-`bun src/lexer-fragment.ts` 從原始 rustc_lexer 產生 output/rustc_lexer/src/lib.partial.ts。保留 7 個尚未實作方法的上游簽名，遇到這些分支直接拋出含方法名稱的錯誤。未引用的另外 8 個函式不輸出。片段含簽名對產物含錯誤分支為 61.50%。只保留成功路徑、不保留簽名卻另外補完整方法的初稿為 58.51%，未採用。這是獨立的片段建置，完整檔案計數不變。一般翻譯不接受這些缺少方法本體的 impl。
+此處記錄早期的片段實驗。現行 `bun src/lexer-fragment.ts` 產生 [完整的 lexer](output/rustc_lexer/src/lib.ts)。當時從原始 rustc_lexer 只產生 `lib.partial.ts`。保留 7 個尚未實作方法的上游簽名，遇到這些分支直接拋出含方法名稱的錯誤。未引用的另外 8 個函式不輸出。片段含簽名對產物含錯誤分支為 61.50%。只保留成功路徑、不保留簽名卻另外補完整方法的初稿為 58.51%，未採用。這是獨立的片段建置，完整檔案計數不變。一般翻譯不接受這些缺少方法本體的 impl。
 
 `bun tests/lexer-aot.ts < examples/hello.rs` 從標準輸入讀取實際檔案。ARM64 Bun 1.4.6 的直接 Bun.stdin.text() 在測試入口產生動態查找。以 new Response(Bun.stdin).text() 讀入，使用 `bun compile --no-script --explain=json tests/lexer-aot.ts --outfile /tmp/rc2ts-lexer` 實測 causes 0、unknown 0。ARM64 原生程式和 QEMU x64 Bun 1.4.5 均得到 17 個 token、45 bytes。另傳入含「中👩🏽‍💻」的緊湊範例，均得到 14 個 token、43 bytes。未測 x64 原生 AOT。
 
@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 710／2,277 檔通過，其中 709 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 711／2,277 檔通過，其中 710 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 710 份（31.18%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 660 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 26 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 18 份、`rustc_lint` 16 份、`rustc_middle` 14 份、`rustc_mir_transform` 9 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_passes` 5 份、`rustc_codegen_ssa` 5 份、`rustc_builtin_macros` 5 份、`rustc_attr_ir` 4 份、`rustc_ast` 4 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_structures` 3 份、`rustc_macros` 3 份、`rustc_serialize` 3 份、`rustc_parse` 2 份、`rustc_abi` 2 份、`rustc_hir` 2 份、`rustc_errors` 2 份、`rustc_windows_rc` 1 份、`rustc_thread_pool` 1 份、`rustc_mir_build` 1 份、`rustc_ast_passes` 1 份、`rustc_driver` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_lowering` 1 份、`rustc_index` 1 份、`rustc_pattern_analysis` 1 份、`rustc` 1 份、`rustc_driver_impl` 1 份、`rustc_resolve` 1 份、`rustc_hir_analysis` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_codegen_llvm` 1 份、`rustc_expand` 1 份、`rustc_error_codes` 1 份、`rustc_metadata` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 711 份（31.23%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 661 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 26 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 18 份、`rustc_lint` 16 份、`rustc_middle` 14 份、`rustc_mir_transform` 9 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_codegen_ssa` 5 份、`rustc_passes` 5 份、`rustc_builtin_macros` 5 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_attr_ir` 4 份、`rustc_ast` 4 份、`rustc_macros` 3 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_parse` 2 份、`rustc_abi` 2 份、`rustc_hir` 2 份、`rustc_errors` 2 份、`rustc_expand` 1 份、`rustc_next_trait_solver` 1 份、`rustc_error_codes` 1 份、`rustc_interface` 1 份、`rustc_incremental` 1 份、`rustc_resolve` 1 份、`rustc_windows_rc` 1 份、`rustc_codegen_llvm` 1 份、`rustc_thread_pool` 1 份、`rustc_driver` 1 份、`rustc_lint_defs` 1 份、`rustc_mir_build` 1 份、`rustc_index` 1 份、`rustc_pattern_analysis` 1 份、`rustc_metadata` 1 份、`rustc_driver_impl` 1 份、`rustc` 1 份、`rustc_ast_passes` 1 份、`rustc_lexer` 1 份、`rustc_hir_analysis` 1 份、`rustc_ast_lowering` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4729,6 +4729,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 延後診斷、原生函式庫修飾詞和診斷名稱索引 | 4 | 705 |
 | 屬性列舉的可變借用、資料流借用與符號表 | 2 | 707 |
 | HIR 的位置投影、符號實例與型別大小統計 | 3 | 710 |
+| 完整詞法分析與原始字串、文件前言 | 1 | 711 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6852,3 +6853,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [符號實例查詢](output/rustc_passes/src/canonical_symbols.ts) 76.74%。沿父項目組合泛型參數、查詢跨 crate 的符號，保留兩個斷言與重複診斷。泛型參數與實例的投影各為 60.56%、60.49%。目前上游呼叫者 Native 0 causes。額外從另一個函式位置傳入不同的 FnMut 給同一個 `for_item`，仍會出現 1 個 many-functions。
 - [型別大小統計](output/rustc_session/src/code_stats.ts) 60.50%。沿用實際的 Size 與 Align，將 u64 保留為 bigint，集合中的記錄按值比對，文字依 UTF‑8 位元組排序。相同排序鍵保留本機迭代順序，沒有承諾重現 FxHashSet 的內部排列。單一執行緒的鎖拒絕重入。
 - 兩種配置各通過 710／2,277。舊檔全部保留，剩餘 1,556 份待支援、7 份相似度不足、4 份未啟用。
+
+### 完整的 rustc_lexer 詞法分析
+
+- [詞法分析器](output/rustc_lexer/src/lib.ts) 63.77%，取代早期的 `lib.partial.ts`。游標處理原始字串、受保護字串、前言、雜湊符號、字尾與錯誤恢復。以原文的 UTF‑8 位元組計算長度，包含多位元字元與 emoji。
+- 兩組配置各通過 711／2,277，舊檔分數不變。161 個整合入口的 Native AOT causes 均為 0。用既有產物移除舊 lexer 後可重建，完全空白的 output 仍需解除翻譯器載入符號表的啟動依賴。
+- 這次增加的是詞法辨識。後續的 rustc_parse、語意分析及程式碼產生仍各自有支援範圍。

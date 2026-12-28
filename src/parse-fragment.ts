@@ -143,15 +143,16 @@ export async function parseFragment() {
   const index=moduleIndex(root,output);
   const tokens=rustTokens(await Bun.file(file).text());
   const source=parseSource(tokens);
-  const path=(name:string)=>{
+  const path=(name:string,partial=true)=>{
     const def=index.resolvePath(file,[name]);
     if (!def?.file) throw new SyntaxError("無法定位 "+name);
-    return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
+    const dep=index.target(def.file);
+    return modulePath(target,partial?dep.replace(/\.ts$/,".partial.ts"):dep);
   };
   const astFile=index.resolvePath(file,["Token"])?.file;
   const entry=lexerEntry(tokens);
   const cursor=renderCursor(source,{
-    ast:path("Token"),astTypes:path("AttrStyle"),lexer:path("Cursor"),compat:modulePath(target,resolve(import.meta.dir,"parse-compat")),
+    ast:path("Token"),astTypes:path("AttrStyle"),lexer:path("Cursor",false),compat:modulePath(target,resolve(import.meta.dir,"parse-compat")),
     variant:segments=>{
       const def=index.resolvePath(file,segments);
       if (!def?.variant || def.file!==astFile)

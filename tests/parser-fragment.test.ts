@@ -4,7 +4,7 @@ import {Const,Safety,CoroutineKind,Extern} from "../output/rustc_ast/src/ast.par
 import {expect,test} from "bun:test";
 import {parserFragment} from "../src/parser-fragment";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
-import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {ParseSess} from "../src/parse-compat";
 import {TokenKind as K,Token,IdentKind,LitKind,Lit} from "../output/rustc_ast/src/token.partial";
 import {Spacing,TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";

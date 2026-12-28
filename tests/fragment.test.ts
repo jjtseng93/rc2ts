@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { functionFragment } from "../src/fragment";
 import { lexerFragment } from "../src/lexer-fragment";
-import { FrontmatterAllowed, TokenKind, LiteralKind, tokenize } from "../output/rustc_lexer/src/lib.partial";
+import { FrontmatterAllowed, TokenKind, LiteralKind, tokenize } from "../output/rustc_lexer/src/lib";
 
 test("fragment selection follows named definitions and retains method signatures", () => {
   const source = `#[inline]
@@ -19,14 +19,11 @@ impl T {
   expect(() => functionFragment(source + source, [], ["pending"])).toThrow("不唯一");
 });
 
-test("the checked-in partial lexer regenerates from compiler and rejects missing branches", async () => {
+test("the complete lexer regenerates from the compiler without partial stubs", async () => {
   const { target, ts } = await lexerFragment();
   expect(await Bun.file(target).text()).toBe(ts);
   const scan = (s: string) => [...tokenize(s, FrontmatterAllowed.Yes)];
-  for (const [input, method] of [["---", "frontmatter"],
-    ['br""', "raw_double_quoted_string"], ['r""', "raw_double_quoted_string"]]) {
-    expect(() => scan(input)).toThrow("untranslated: " + method);
-  }
+  expect(ts).not.toContain("untranslated:");
   const input = await Bun.file(import.meta.dir + "/../tests/fixtures/hello.rs").text();
   const source = input.replace("Hello, world!", "你好👩🏽‍💻");
   const tokens = scan(source);

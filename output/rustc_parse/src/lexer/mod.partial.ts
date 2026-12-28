@@ -1,8 +1,8 @@
 // Partial translation by rc2ts. Identifiers, comments, punctuation, numbers and quoted strings.
 import { AttrStyle } from "../../../rustc_ast/src/ast.partial";
 import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "../../../rustc_ast/src/token.partial";
-import * as rustc_lexer from "../../../rustc_lexer/src/lib.partial";
-import { Base, DocStyle } from "../../../rustc_lexer/src/lib.partial";
+import * as rustc_lexer from "../../../rustc_lexer/src/lib";
+import { Base, DocStyle } from "../../../rustc_lexer/src/lib";
 import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, TokenPair, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
 
 export enum StripTokens { ShebangAndFrontmatter, Shebang, Nothing }
