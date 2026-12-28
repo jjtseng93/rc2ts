@@ -77,3 +77,14 @@ export {Ordering} from "./atomics";
 export {type u8,type u64,type bool,type usize,assert,panic,Err,Box,NonZero,Option,Vec,Some,None} from "./compat";
 export {type Typed,type MappedReadGuard,MappedWriteGuard,ReadGuard,WriteGuard,RwLock,panicDisplay} from "./host-borrow";
 export {LocalMap,RecordMap,cloneField,type Hash as ScalarHash,type Clone as OwnedClone} from "./collection-borrow";
+import {env,Option as optional} from "./compat";
+export {OnceLock} from "./once-lock";
+export const std={env:{var_os(name:string){return optional(env.var(name)??null);}}};
+
+// Format the debug argument after evaluating the other arguments. Its
+// implementation is allowed to trigger further queries.
+export function panicDebug(message:string,node:{debug():string},text?:string):never{
+  const open=message.indexOf("{"),end=message.indexOf("}",open);
+  const tail=message.slice(end+1);
+  throw Error(message.slice(0,open)+node.debug()+(text===undefined?tail:tail.replace("{}",()=>text)));
+}

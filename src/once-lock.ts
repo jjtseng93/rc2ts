@@ -1,6 +1,7 @@
 // Synchronous single-agent initialization. A failed initializer may be
 // retried, and a reentrant initializer cannot observe a partial result.
 export class OnceLock<T>{
+  static new<T>(){return new OnceLock<T>();}
   private slot?:Map<number,T>;
   private busy=false;
   get(){return this.slot?.get(0)??null;}

@@ -1851,3 +1851,9 @@ ARM64、x64 兩種 Linux 目標設定各通過 838 / 2,277，沒有失去原有�
 ### 查詢、型別與同步機制的回歸驗證
 
 兩種 Linux 目標各通過 843 / 2,277，保留既有的 838 份。Termux 原生 276 個 Native AOT 入口均為 0 causes，包含之前受共用匯出影響的 `assignment-visitor`、`find-use`、`mut-walk`。PRoot 嚴格檢查 3,085 份檔案，63 項測試與 2,156 次斷言通過。11 個範例在 JIT、單一執行檔的 TypeScript 和 LLVM IR 輸出均逐位元組一致。由 Bun 及 LLVM 工具執行的測試皆印出 `Hello, 測試🦀!`。
+
+### 除錯資訊、查詢及求解器的回歸驗證
+
+`foreign-builder` 用有呼叫紀錄的 LLVM 介面，測試 UTF-8、內含 NUL 的名稱、位元對齊、空指標與釋放順序。這裡沒有連結 LLVM 的除錯資訊函式庫。`verify-callbacks` 經由 QueryVTable 測試正常、環境變數快取及遞迴失敗。`free-alias` 和 `type-folder-print` 覆蓋型別、常數求值、格式化失敗與診斷字串。
+
+兩個 Linux 目標設定各 847 個完整檔通過，無退步。280 個 AOT 入口全部 0 causes。PRoot 嚴格檢查 3,107 個 TS 檔，51 項測試共 1,750 個斷言通過。11 個範例的 JIT 和獨立 AOT 入口產生的 TS 與 LLVM IR 分別逐位元組相同。兩種入口各自的 Hello World 都經 Bun 與 Clang 實跑，印出 `Hello, 測試🦀!`。

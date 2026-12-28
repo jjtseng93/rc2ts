@@ -5,7 +5,7 @@ export type String = string;
 declare const record: unique symbol;
 export interface QueryKey { as_local_key(): ReturnType<typeof Option<unknown>>; }
 export interface QueryCache { readonly Key: QueryKey; readonly Value: unknown; }
-export type Fingerprint = { readonly [record]: readonly ["rustc_data_structures::fingerprint::Fingerprint"] };
+export type Fingerprint = readonly [bigint, bigint];
 export type FxHashMap<T0, T1> = { readonly [record]: readonly ["rustc_hash::FxHashMap", T0, T1] };
 export type FxIndexMap<T0, T1> = { readonly [record]: readonly ["rustc_data_structures::fx::FxIndexMap", T0, T1] };
 export type AtomicU64 = { readonly [record]: readonly ["core::sync::atomic::AtomicU64"] };
@@ -19,7 +19,7 @@ export type DepKindVTable<T0> = { readonly [record]: readonly ["rustc_middle::de
 export type DepNodeIndex = import("@rc2ts/collections").Index<"DepNodeIndex">;
 export type QuerySideEffect = { readonly [record]: readonly ["rustc_middle::dep_graph::graph::QuerySideEffect"] };
 export type SerializedDepNodeIndex = import("@rc2ts/collections").Index<"SerializedDepNodeIndex">;
-export type StableHashState<T0> = { readonly [record]: readonly ["rustc_middle::ich::StableHashState", T0] };
+export interface StableHashState<L> { stable_hash_controls(): { hash_spans: boolean }; }
 export type ExternProviders = { readonly [record]: readonly ["rustc_middle::queries::ExternProviders"] };
 export type Providers = { readonly [record]: readonly ["rustc_middle::queries::Providers"] };
 export type QueryArenas<T0> = { readonly [record]: readonly ["rustc_middle::queries::QueryArenas", T0] };

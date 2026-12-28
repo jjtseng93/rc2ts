@@ -13,6 +13,7 @@ import {memberName,recordFields,typeName,variants} from "./record-fields";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {groupEnd} from "./rust";
 import {latchProtocol} from "./thread-stores";
+import {fingerprintType} from "./verify-inputs";
 import {need} from "./traversal-model";
 import type {Use} from "./use";
 
@@ -63,6 +64,8 @@ export interface @cache { readonly @keyType: @keyTrait; readonly @valueType: unk
     if(name===key.name||name===cache.name)continue;
     const count=externalParams(b),vars=Array.from({length:count},(_,i)=>"T"+i);
     arities.set(name,count);
+    const hash=fingerprintType(b);
+    if(hash){ts+=hash;continue;}
     if(b.owner.local&&b.kind==="struct"&&b.owner.source().tokens.includes("Condvar")){
       const group=latchProtocol(b.owner.source().tokens);
       if(group&&[group.cycle[0],group.state[0]].includes(name)){
