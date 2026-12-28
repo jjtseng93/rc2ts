@@ -49,3 +49,24 @@ impl_bits!(u32,i32,);
     }
   }
 }`;
+
+import {join} from "node:path";
+export async function solverRegistry(dir:string){
+  const libs:string[]=[];
+  for(const [name,version,body] of [
+    ["bitflags","2.13.2",bits],
+    ["rustc-hash","2.1.4",`use std::collections::{HashMap,HashSet};
+      pub struct FxBuildHasher;
+      pub type FxHashMap<K,V>=HashMap<K,V,FxBuildHasher>;
+      pub type FxHashSet<V>=HashSet<V,FxBuildHasher>;`],
+    ["derive-where","1.7.0",`#[proc_macro_attribute] pub fn derive_where(args:TokenStream,input:TokenStream)->TokenStream{input}
+      #[proc_macro_derive(DeriveWhere,attributes(derive_where))] pub fn expand(input:TokenStream)->TokenStream{input}`]
+  ]){
+    const dep=join(dir,name+"-"+version);
+    await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="'+name+'"\nversion="'+version+'"\nedition="2021"\n'+
+      (name==="derive-where"?'[lib]\nproc-macro=true\n':''));
+    await Bun.write(join(dep,"src/lib.rs"),body);
+    libs.push(dep);
+  }
+  return libs;
+}

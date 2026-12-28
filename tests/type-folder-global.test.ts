@@ -8,7 +8,7 @@ import {translate} from "../src/translate";
 import {similarity} from "../src/similarity";
 import {cacheModels} from "../src/solver-cache";
 import {auditProbe,buildProbe} from "./native-audit";
-import {bits} from "./type-folder-fixture";
+import {solverRegistry} from "./type-folder-fixture";
 import {HashMap} from "../src/linked";
 import {GlobalCache} from "../output/rustc_type_ir/src/search_graph/global_cache";
 import {AvailableDepth,CycleHeads} from "../output/rustc_type_ir/src/search_graph/mod.cache";
@@ -16,30 +16,10 @@ import {AvailableDepth,CycleHeads} from "../output/rustc_type_ir/src/search_grap
 const root=join(import.meta.dir,"../compiler"),out=join(import.meta.dir,"../output");
 const base="rustc_type_ir/src/search_graph",rel=base+"/global_cache";
 
-async function registry(dir:string){
-  const libs:string[]=[];
-  for(const [name,version,body] of [
-    ["bitflags","2.13.2",bits],
-    ["rustc-hash","2.1.4",`use std::collections::{HashMap,HashSet};
-      pub struct FxBuildHasher;
-      pub type FxHashMap<K,V>=HashMap<K,V,FxBuildHasher>;
-      pub type FxHashSet<V>=HashSet<V,FxBuildHasher>;`],
-    ["derive-where","1.7.0",`#[proc_macro_attribute] pub fn derive_where(args:TokenStream,input:TokenStream)->TokenStream{input}
-      #[proc_macro_derive(DeriveWhere,attributes(derive_where))] pub fn expand(input:TokenStream)->TokenStream{input}`]
-  ]){
-    const dep=join(dir,name+"-"+version);
-    await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="'+name+'"\nversion="'+version+'"\nedition="2021"\n'+
-      (name==="derive-where"?'[lib]\nproc-macro=true\n':''));
-    await Bun.write(join(dep,"src/lib.rs"),body);
-    libs.push(dep);
-  }
-  return libs;
-}
-
 test("tracked cache validates active types, the original depth comparison and closure arguments",async()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-global-"));
   try{
-    const index=moduleIndex(root,dir,hostCfg(),new Map(),"../rust/library",await registry(dir));
+    const index=moduleIndex(root,dir,hostCfg(),new Map(),"../rust/library",await solverRegistry(dir));
     const file=join(root,rel+".rs"),source=readFileSync(file,"utf8");
     const dest=index.target(file),resolver=index.resolver(file,dest,()=>undefined,true);
     const run=(s:string)=>translate(s,dest,resolver),ts=run(source);

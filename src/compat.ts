@@ -382,6 +382,10 @@ export function assert(condition:boolean,message="assertion failed",...debug:[]|
   }
   throw new RangeError(message);
 }
+
+export function panic_pair(message:string,value:object,context:object){
+  assert(false,message,value,context);
+}
 export function u32(value:number):u32 {
   assert(Number.isInteger(value) && value>=0 && value<=0xffff_ffff);
   return value;
