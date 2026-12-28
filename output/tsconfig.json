@@ -158,6 +158,9 @@
       "derive:rustc_macros::StableHash": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
+      "enum:rustc_abi::AbiFromStrErr": [
+        "./rustc_abi/src/lib.AbiFromStrErr.enum.ts"
+      ],
       "enum:rustc_abi::Float": [
         "./rustc_abi/src/lib.Float.enum.ts"
       ],
@@ -370,6 +373,9 @@
       ],
       "rustc_abi/extern_abi/@ExternAbi.as_str": [
         "./rustc_abi/src/extern_abi.ExternAbi.as_str.ts"
+      ],
+      "rustc_abi/extern_abi/@lookup": [
+        "./rustc_abi/src/extern_abi.lookup.ts"
       ],
       "rustc_arena": [
         "./@deps/compiler/rustc_arena.exports.d.ts"
@@ -889,6 +895,12 @@
       ],
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
+      ],
+      "rustc_data_structures::range_set": [
+        "./rustc_data_structures/src/range_set.ts"
+      ],
+      "rustc_data_structures::range_set::RangeSet": [
+        "./rustc_data_structures/src/range_set.ts"
       ],
       "rustc_data_structures::small_c_str": [
         "./rustc_data_structures/src/small_c_str.ts"
@@ -1654,6 +1666,12 @@
       ],
       "rustc_macros::Diagnostic": [
         "./rustc_macros/src/lib.derive.d.ts"
+      ],
+      "rustc_macros/diagnostics/error/@span_err": [
+        "./rustc_macros/src/diagnostics/error.span_err.ts"
+      ],
+      "rustc_macros/diagnostics/message/@Message": [
+        "./rustc_macros/src/diagnostics/message.Message.ts"
       ],
       "rustc_middle::dep_graph::IncrCompSession": [
         "./rustc_middle/src/dep_graph/mod.types.d.ts"
@@ -12295,6 +12313,9 @@
       ]
     },
     "macroEnumUsers": {
+      "./rustc_abi/src/extern_abi/tests.ts": [
+        "enum:rustc_abi::AbiFromStrErr"
+      ],
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
         "enum:rustc_ast::ast::AttrStyle",
         "enum:rustc_attr_ir::data_structures::CoverageAttrKind",
@@ -12532,6 +12553,9 @@
     "dependencyUsers": {
       "./rustc_abi/src/canon_abi.ts": [
         "rustc_abi/extern_abi/@ExternAbi.as_str"
+      ],
+      "./rustc_abi/src/extern_abi/tests.ts": [
+        "rustc_abi/extern_abi/@lookup"
       ],
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
@@ -12930,6 +12954,10 @@
       "./rustc_lint/src/unqualified_local_imports.ts": [
         "rustc_lint/unqualified_local_imports/@imports",
         "rustc_lint_defs/@Lint.pass"
+      ],
+      "./rustc_macros/src/diagnostics/msg_macro.ts": [
+        "rustc_macros/diagnostics/error/@span_err",
+        "rustc_macros/diagnostics/message/@Message"
       ],
       "./rustc_middle/src/middle/lang_items.ts": [
         "rustc_abi/@records.Target",
@@ -15926,6 +15954,7 @@
       "./rustc_codegen_ssa/src/back/rpath/tests.ts",
       "./rustc_driver/build.ts",
       "./rustc_feature/src/tests.ts",
+      "./rustc_macros/src/diagnostics/msg_macro.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_passes/src/delegation.ts",
       "./rustc_passes/src/diagnostics.ts",
@@ -15946,6 +15975,7 @@
       "./rustc_passes/src/diagnostics.ts"
     ],
     "collectionUsers": [
+      "./rustc_abi/src/extern_abi/tests.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
@@ -15981,6 +16011,7 @@
       "./rustc_data_structures/src/graph/tests.ts",
       "./rustc_data_structures/src/graph/vec_graph/mod.ts",
       "./rustc_data_structures/src/graph/vec_graph/tests.ts",
+      "./rustc_data_structures/src/range_set.ts",
       "./rustc_data_structures/src/union_find.ts",
       "./rustc_data_structures/src/union_find/tests.ts",
       "./rustc_hir/src/stable_hash_impls.ts",

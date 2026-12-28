@@ -9,6 +9,8 @@ declare const indexType:unique symbol;
 export type IndexVec<I,T> = T[] & {readonly [indexType]?:(index:I)=>I};
 export type SmallVec<A extends [unknown,number]> = A[0][];
 export type Vec<T> = T[];
+export {Pairs,type Metric} from "./collection-pairs";
+export {MetricFamily} from "./collection-metric";
 
 // Vec, ThinVec and the optional buffer use separate retain loops.
 // A single generic loop mixes all three element types in Bun AOT,
@@ -192,3 +194,4 @@ export function variant<K extends string>(tag:K){
 export type Payloads<F> = { [K in keyof F]: F[K] extends [infer T] ? {tag:K,payload:T} : never }[keyof F];
 export {Lists,successors} from "./collection-lists";
 export {SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
+export {str,Result,Err,assert_matches,assert_slice_eq} from "./collection-parse";

@@ -262,3 +262,6 @@ export {FxHashSet} from "./compat";
 export {diff_paths,parent,absolute,io} from "./host-paths";
 
 export {DirEntry,TreeFs,AtomicBool,Ordering,not_found,join_path} from "./host-tree";
+export * as proc_macro from "./host-token-stream";
+export {TokenStream,quote,Span,Level,Diagnostic,type MultiSpan} from "./host-token-stream";
+export {LitStr,parse_macro_input} from "./host-macro-input";

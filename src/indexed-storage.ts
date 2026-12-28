@@ -7,6 +7,7 @@ export type Idx=number;
 export const Ordering = { Less:-1, Equal:0, Greater:1 } as const;
 export type Ordering = typeof Ordering[keyof typeof Ordering];
 export const Ord={
+  max<T extends {max(b:T):T}>(a:T,b:T):T {return a.max(b);},
   cmp(a:number,b:number){return a<b?Ordering.Less:a>b?Ordering.Greater:Ordering.Equal;},
 };
 export const mem={

@@ -31,7 +31,7 @@ function conversion(expansion:Row,name:string,method:string){
   }
 }
 
-export function enumStringTable(binding:RecordBinding,method:string){
+export function enumStringRows(binding:RecordBinding,method:string){
   const {owner,name}=binding,d=owner.source().items.get(name);
   ensure(d&&binding.kind==="enum"&&metadata(d.attrs)&&d.vis==="pub"&&
     shape(d.row.slice(d.start,d.start+3),"enum @name {",{name})&&owner.primitive("str")&&owner.primitive("bool"),
@@ -62,6 +62,11 @@ export function enumStringTable(binding:RecordBinding,method:string){
     data.set(v.name,entries);
   }
   ensure(data.size===cases.size&&field&&name!=="Fields","incomplete enum string table");
+  return {arms,data,field,cases,row,rules};
+}
+
+export function enumStringTable(binding:RecordBinding,method:string){
+  const {owner,name}=binding,{data,field,cases,row}=enumStringRows(binding,method);
   const lines=["type Fields = { "+field+": boolean };","export const "+name+" = {"];
   for(const [key,entries] of data){
     const unit=entries.get("");

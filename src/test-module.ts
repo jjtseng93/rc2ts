@@ -1,3 +1,4 @@
+import {enumParseTests} from "./enum-parse-tests";
 import {internTests} from "./intern-tests";
 import {streamTests} from "./stream-tests";
 import {pathVectorTests} from "./path-vector-tests";
@@ -202,6 +203,8 @@ class TestExpressions {
 
 export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  if(tokens.includes("FromStr")&&tokens.includes("sort_unstable")&&tokens.includes("assert_matches"))
+    return enumParseTests(tokens,resolver.recordIndex());
   const pathCases=pathVectorTests(tokens,resolver);
   if(pathCases)return pathCases;
   const nums=radixTests(tokens,resolver);

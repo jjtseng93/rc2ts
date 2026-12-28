@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 684／2,277 檔通過，其中 683 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 687／2,277 檔通過，其中 686 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 684 份（30.04%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 634 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 17 份、`rustc_lint` 15 份、`rustc_middle` 13 份、`rustc_mir_transform` 8 份、`rustc_mir_dataflow` 7 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_feature` 4 份、`rustc_session` 4 份、`rustc_borrowck` 4 份、`rustc_ast` 4 份、`rustc_attr_ir` 4 份、`rustc_codegen_ssa` 4 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_macros` 2 份、`rustc_parse` 2 份、`rustc_passes` 2 份、`rustc_builtin_macros` 1 份、`rustc` 1 份、`rustc_hir` 1 份、`rustc_metadata` 1 份、`rustc_abi` 1 份、`rustc_driver_impl` 1 份、`rustc_codegen_llvm` 1 份、`rustc_pattern_analysis` 1 份、`rustc_next_trait_solver` 1 份、`rustc_thread_pool` 1 份、`rustc_expand` 1 份、`rustc_lint_defs` 1 份、`rustc_incremental` 1 份、`rustc_driver` 1 份、`rustc_mir_build` 1 份、`rustc_ast_lowering` 1 份、`rustc_error_codes` 1 份、`rustc_interface` 1 份、`rustc_windows_rc` 1 份、`rustc_index` 1 份、`rustc_ast_passes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 687 份（30.17%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 637 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 17 份、`rustc_lint` 15 份、`rustc_middle` 13 份、`rustc_mir_transform` 8 份、`rustc_mir_dataflow` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_codegen_ssa` 4 份、`rustc_attr_ir` 4 份、`rustc_session` 4 份、`rustc_borrowck` 4 份、`rustc_ast` 4 份、`rustc_feature` 4 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_macros` 3 份、`rustc_abi` 2 份、`rustc_passes` 2 份、`rustc_parse` 2 份、`rustc_error_codes` 1 份、`rustc_driver_impl` 1 份、`rustc_index` 1 份、`rustc_ast_passes` 1 份、`rustc_builtin_macros` 1 份、`rustc_ast_lowering` 1 份、`rustc_metadata` 1 份、`rustc_expand` 1 份、`rustc_interface` 1 份、`rustc_codegen_llvm` 1 份、`rustc_driver` 1 份、`rustc_incremental` 1 份、`rustc_thread_pool` 1 份、`rustc_pattern_analysis` 1 份、`rustc_mir_build` 1 份、`rustc_hir` 1 份、`rustc_next_trait_solver` 1 份、`rustc_windows_rc` 1 份、`rustc` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4722,6 +4722,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 診斷建構、詞法預期集合與 MIR 投影鏈 | 3 | 678 |
 | 呼叫慣例名稱、詞元流測試和 parser 的 Native AOT | 2 | 680 |
 | 跨 crate 的測試委派、語言項目查詢和 MIR 終止區塊及切片長度改寫 | 4 | 684 |
+| ABI 名稱剖析、泛型區間集合與字串程序巨集 | 3 | 687 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6792,3 +6793,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [語言項目查詢](output/rustc_middle/src/middle/lang_items.ts) 60.49%。從原始列舉和查詢方法取得同步、非同步閉包對應的 trait。測試涵蓋缺項、反向查詢、panic 策略與發出致命診斷。
 - [合併 return 終止區塊](output/rustc_mir_transform/src/multiple_return_terminators.ts) 60.55%。沿用真正的 DFS 走訪和移除死區塊的投影，對映舊索引並更新快取。[切片長度](output/rustc_mir_transform/src/lower_slice_len.ts) 60.23%。只有符合條件的呼叫才會改成一元運算。直接讀取混合 payload 時，Bun 曾無法判定節點型別。區分二元組與帶標記的列舉後，呼叫端讀取 tag 和資料都能達到 0 causes。
 - 原生 Termux 重跑上一批完整測試，1,571 項全過，共 132,323 次斷言。這批 Linux arm64、x64 設定各 684／2,277 份通過，原有 680 份的分數不變。1,582 份待支援，7 份相似度不足，4 份 cfg 未啟用。測試函式、區塊簡化和 MIR 型別投影均不另計。
+
+### ABI 字串、區間合併與字串程序巨集
+
+- [ABI 名稱測試](output/rustc_abi/src/extern_abi/tests.ts) 原始 61.61%。沿用上游列舉展開和字串表，檢查 40 個變體、反向解析失敗及 UTF-8 位元組順序。查表方法的投影另查相似度。
+- [區間集合](output/rustc_data_structures/src/range_set.ts) 60.45%。保留端點、延遲走訪、二分搜尋和合併順序。直接把不同 JS 類別混入同一個泛型呼叫端，Bun 曾報 28 個原因。交錯使用 Size 和帶位寬整數時，由 MetricFamily.of 提供同一組強型別操作，兩種端點無法互換。直接混入任意新類別尚無通用保證。
+- [單字串程序巨集](output/rustc_macros/src/diagnostics/msg_macro.ts) 62.84%。核對鎖定的 syn 解析分支、引號巨集、原始字串和訊息驗證方法。保留允許大寫的詞彙、診斷順序與欄位資訊。完整翻譯器的詞法器在這個呼叫端原有 30 個原因。限制輸入為 syn 的單一字串、明確使用 Span 且在兩個回傳路徑都保留 TokenStream 轉換後達到 0。這個介面只提供字串詞元、來源欄和診斷，不含完整程序巨集衛生。
+- 雙 cfg 各通過 687／2,277 份，前批 684 份皆保留原分。其餘 1,579 份待支援、7 份未過相似度、4 份未啟用。部分訊息方法、字串查表和其他投影未計入整檔。

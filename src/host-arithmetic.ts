@@ -13,6 +13,20 @@ export function assert_int_eq(type:Word,value:IntResult,expected:IntResult){
 }
 export class Integer{
   constructor(readonly type:Word,readonly n:bigint){type.check(n);}
+  default(){return new Integer(this.type,0n);}
+  private operand(other:Integer){
+    if(this.type!==other.type)throw TypeError("integer types differ");
+    return other.n;
+  }
+  eq(other:Integer){return this.n===this.operand(other);}
+  lt(other:Integer){return this.n<this.operand(other);}
+  gt(other:Integer){return this.n>this.operand(other);}
+  ge(other:Integer){return this.n>=this.operand(other);}
+  le(other:Integer){return this.n<=this.operand(other);}
+  min(other:Integer){return this.le(other)?this:other;}
+  max(other:Integer){return this.gt(other)?this:other;}
+  add(other:Integer){return new Integer(this.type,this.n+this.operand(other));}
+  sub(other:Integer){return new Integer(this.type,this.n-this.operand(other));}
   private checked(n:bigint){return n<this.type.MIN||n>this.type.MAX?null:n;}
   private saturating(n:bigint){return n<this.type.MIN?this.type.MIN:n>this.type.MAX?this.type.MAX:n;}
   private overflowing(n:bigint):[bigint,boolean]{

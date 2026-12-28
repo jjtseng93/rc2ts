@@ -1,4 +1,5 @@
 import {tableLookup} from "./table-lookup";
+import {pairModule} from "./pair-module";
 import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
 import {lookupMethods} from "./lookup-methods";
@@ -73,6 +74,7 @@ import {optionRecords} from "./option-record";
 import {numericComponents} from "./component-record";
 import {testModule} from "./test-module";
 import {forwardTests} from "./test-forward";
+import {literalMacro} from "./literal-macro";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
 import {instantiateFields,parameterBlock,type RecordInstance} from "./generic-functions";
@@ -237,12 +239,18 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(resolveUse.recordIndex&&resolveUse.cRuntimePath&&tokens.includes("SmallVec")&&tokens.includes("from_bytes_with_nul_unchecked")&&tokens.includes("Deref"))
     return byteWrapper(tokens,resolveUse.recordIndex().scope,resolveUse.cRuntimePath).ts;
   if(!inactive){
+    if(resolveUse.recordIndex){
+      const proc=literalMacro(tokens,resolveUse.recordIndex);
+      if(proc)return proc;
+    }
     const callbacks=callbackMacros(tokens);
     if(callbacks)return callbacks;
     const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
     const expectations=expectationTable(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(expectations)return expectations;
+    const pairs=pairModule(tokens,resolveUse.recordIndex);
+    if(pairs)return pairs;
     const table=tableLookup(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(table)return table;
     const strings=stringMatches(tokens,resolveUse.compatPath??compatPath);
