@@ -57,6 +57,7 @@ import {callFold} from "./call-fold";
 import {indexFold} from "./index-fold";
 import {indexedVisitor} from "./visitor-indexed";
 import {selectingVisitor} from "./visitor-select";
+import {scalarProduct} from "./receiver-product";
 import {receiverModule} from "./receiver-module";
 import {mappingModule} from "./trait-mapping";
 import {traitValuesModule} from "./trait-values";
@@ -357,6 +358,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(analysis)return analysis;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;
+    const factory=scalarProduct(tokens,resolveUse.recordIndex);
+    if(factory)return factory;
     const methods=receiverModule(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions"));
     if(methods)return methods;
     const matches=payloadMatches(tokens,resolveUse.recordIndex);

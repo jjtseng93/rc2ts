@@ -25,7 +25,7 @@ const derives=new Map([
 // These derives add independent trait impls. Accept only the compiler's
 // own derives on the supported record layouts. None of the methods below
 // invoke a derived operation, and none are exported on their behalf.
-function sequenceDerives(s:RecordScope,attrs:Row[],used:Set<string>){
+export function sequenceDerives(s:RecordScope,attrs:Row[],used:Set<string>){
   for(const attr of attrs){
     if(metadataAttribute(attr))continue;
     need(attr[0]==="derive"&&attr[1]==="("&&groupEnd(attr,1)===attr.length,"sequence attribute");

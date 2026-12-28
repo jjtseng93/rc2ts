@@ -5,7 +5,6 @@ import {typeName} from "./record-fields";
 import {shape,requireShape} from "./record-repetitions";
 import type {RecordIndex} from "./record-index";
 import {readDirective,type Directives} from "./use";
-import {kw} from "../output/rustc_span/src/symbol.partial";
 
 function check(test:unknown,what:string):asserts test{
   if(!test)throw SyntaxError("unverified expansion "+what);
@@ -40,6 +39,8 @@ export function expansionMatch(tokens:string[],index:(()=>RecordIndex)|undefined
   const arms=matchArms(tokens.slice(next+1,end-1)),fallback=arms.pop();
   check(arms.length&&fallback?.pattern.join("")==="_","keyword match");
   requireShape(fallback.value,"{ @err = true; @default }",p);
+  // Resolve the checked table only when expanding a matching macro.
+  const {kw}:typeof import("../output/rustc_span/src/symbol.partial")=require("../output/rustc_span/src/symbol.partial");
   const choices=arms.map(({pattern,value})=>{
     const arm=shape(pattern,"Some(TokenTree::Token(@bind,_)) if @bind.is_keyword(kw::@keyword)");
     const key=arm?.keyword;

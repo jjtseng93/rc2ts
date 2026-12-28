@@ -108,7 +108,7 @@ function localRule(d:Declaration,model:Model,impl:Row){
 export class Factories{
   models=new Map<string,Model>();
   enums:ValueEnums;
-  constructor(readonly graph:ReceiverGraph){this.enums=new ValueEnums(graph);}
+  constructor(readonly graph:ReceiverGraph,readonly standalone=false){this.enums=new ValueEnums(graph);}
   prepare(b:RecordBinding){
     const d=decl(b),data=structure(d);
     if(!data||!data.size||!copied(b)||d.vis!=="pub")throw SyntaxError("expected a Copy product type");
@@ -147,6 +147,16 @@ macro(p:Portion,m:Model,name:string,rule:Rule):Macro{
     args[0].type="string";
     if(args.some(a=>!a.type||p.imports.has(a.name)||p.compat.has(a.name)||a.name===m.b.name||a.name==="namedFn"))
       throw SyntaxError("unbound factory capture");
+    // A second family of callbacks to namedFn would conflate the
+    // constructor closures of the whole module and of its projection.
+    // A standalone factory can give its returned closure the macro's
+    // identifier directly using the same name descriptor.
+    if(this.standalone){
+      if(args.some(a=>a.name==="Object")||p.imports.has("Object")||m.b.name==="Object"||name==="Object")
+        throw SyntaxError("shadowed Object");
+      return {name,args,rule,ts:"function "+name+"("+args.map(x=>x.name+": "+x.type).join(", ")+") {\n"+
+        '    return Object.defineProperty((): '+m.b.name+' => ('+body+'), "name", { value: '+args[0].name+' });\n}'};
+    }
     p.compat.add("namedFn");
     return {name,args,rule,ts:"function "+name+"("+args.map(x=>x.name+": "+x.type).join(", ")+") {\n"+
       "    return namedFn("+args[0].name+", (): "+m.b.name+" => ("+body+"));\n}"};

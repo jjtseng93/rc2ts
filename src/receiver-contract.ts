@@ -6,6 +6,8 @@ import {payloadLayouts} from "./payload-layout";
 import {checkedMethods} from "./record-checked";
 import {RecordFunctions} from "./record-functions";
 import {RecordSchema} from "./record-schema";
+import {Factories} from "./receiver-factory";
+import {type Directives,readDirective} from "./use";
 import {collectFactories} from "./receiver-into";
 import {provider,providerItems,providerInput,type Provider} from "./receiver-provider";
 import {scalarClasses} from "./receiver-scalar";
@@ -93,45 +95,72 @@ export class Portion{
     this.imports.set(name,{spec,binding:b});
     return name;
   }
-  header(order:string[]){
+  header(order:string[],compat=this.compat){
     const groups=new Map<string,string[]>();
     for(const name of new Set([...order,...this.imports.keys()])){
       const entry=this.imports.get(name);
-      if(!entry)continue;
+      if(!entry){
+        const spec=this.typeExports.get(name);
+        if(this.shared&&spec&&[...this.imports.values()].some(x=>x.spec===spec)){
+          const names=groups.get(spec)??[];
+          names.push(name);
+          groups.set(spec,names);
+        }
+        continue;
+      }
       const names=groups.get(entry.spec)??[];
       names.push(entry.binding.name+(entry.binding.name===name?"":" as "+name));
       groups.set(entry.spec,names);
     }
-    if(this.compat.size)groups.set("@rc2ts/compat",[...this.compat].map(name=>{
+    if(compat.size)groups.set("@rc2ts/compat",[...compat].map(name=>{
       if(this.imports.has(name)||this.items.has(name))throw SyntaxError("shadowed runtime import "+name);
       const id=this.aliases.get(name);
       return id?id+" as "+name:name;
     }));
-    const lines=[...groups].map(([spec,values])=>"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";");
+    const lines=[...groups].map(([spec,values])=>({names:spec==="@rc2ts/compat"?[...compat]:values,
+      ts:"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";"}));
     const forwards=new Map<string,{spec:string;prefix:string;names:Row}>();
     for(const name of order){
       const spec=this.typeExports.get(name);
       if(!spec)continue;
       const prefix=this.valueExports.has(name)?"export ":"export type ";
       const key=prefix+spec;
-      const local=this.imports.get(name)?.spec===spec;
+      const local=this.imports.get(name)?.spec===spec||this.shared&&groups.get(spec)?.includes(name);
       const group=forwards.get(key+Number(local))??{spec:local?"":spec,prefix,names:[]};
       group.names.push(name);
       forwards.set(key+Number(local),group);
     }
     for(const {spec,prefix,names} of forwards.values())
-      lines.push(prefix+"{ "+names.join(", ")+" }"+(spec?" from "+JSON.stringify(spec):"")+";");
-    if(this.forward.size)lines.push("export { "+[...this.forward].join(", ")+" };");
-    return lines;
+      lines.push({names,ts:prefix+"{ "+names.join(", ")+" }"+(spec?" from "+JSON.stringify(spec):"")+";"});
+    if(this.forward.size)lines.push({names:[...this.forward],ts:"export { "+[...this.forward].join(", ")+" };"});
+    if(this.shared){
+      const index=(names:Row)=>order.findIndex(k=>names.includes(k));
+      lines.sort((a,b)=>index(a.names)-index(b.names));
+    }
+    return lines.map(v=>v.ts);
   }
+  shared?:Portion;
   output(){
+    const keys=[...this.scope.source().items.keys()],shared=this.shared;
+    const body=keys.flatMap(key=>shared?.items.has(key)?[]:this.items.get(key)??[]);
+    const extra:string[]=[];
+    const compat=new Set(this.compat),native=new Set(this.nativeUses.keys());
+    if(shared){
+      const ids=new Set(body.flatMap(v=>v.ts.match(/[\p{ID_Start}_][\p{ID_Continue}_]*/gu)??[]));
+      for(const name of compat)if(!ids.has(name))compat.delete(name);
+      for(const name of shared.nativeUses.keys())native.delete(name);
+      for(const name of shared.items.keys())if(this.typeExports.has(name)||this.imports.has(name)||this.forward.has(name))
+        throw SyntaxError("duplicate shared export "+name);
+      const names=keys.filter(k=>shared.items.has(k)&&ids.has(k));
+      if(names.length)extra.push("import { "+names.join(", ")+" } from "+JSON.stringify(shared.spec)+";");
+      extra.push("export * from "+JSON.stringify(shared.spec)+";");
+    }
     const imports:Imports=new Map([...this.imports].map(([k,v])=>[k,{id:v.binding.name,value:false}]));
-    for(const name of [...this.compat,...this.typeExports.keys(),...this.nativeUses.keys()])imports.set(name,{id:name,value:false});
+    for(const name of [...compat,...this.typeExports.keys(),...native])imports.set(name,{id:name,value:false});
     const {lines,order}=projectionUses(this.scope,imports);
     if([...this.imports.keys()].some(name=>!order.includes(name)&&this.imports.get(name)!.binding.owner!==this.scope))throw SyntaxError("missing projected import");
-    const body=[...this.scope.source().items.keys()].flatMap(key=>this.items.get(key)??[]);
     const source=[...lines,...body.map(v=>v.rs)].join("\n");
-    const ts=[...this.header(order),"",...body.map(v=>v.ts+"\n")].join("\n");
+    const ts=[...this.header(order,compat),...extra,"",...body.map(v=>v.ts+"\n")].join("\n");
     return {source,ts};
   }
 }
@@ -154,7 +183,48 @@ export class ReceiverGraph{
   factories:ReturnType<typeof collectFactories>;
   payloads:ReturnType<typeof payloadLayouts>;
   accessors:ReturnType<typeof contextAccessors>=new Map();
-  constructor(readonly ctx:RecordIndex,readonly api:Contract){
+  private readonly contract?:Contract;
+  get api(){
+    if(!this.contract)throw SyntaxError("missing receiver contract");
+    return this.contract;
+  }
+  constructor(readonly ctx:RecordIndex,api:Contract|RecordBinding){
+    if(!("methods" in api)){
+      this.base=this.section(api.owner);
+      this.caller=new Portion(api.owner,"","");
+      const uses:Directives={uses:[],modules:[]};
+      for(const row of api.owner.source().uses)
+        if(readDirective(row,0,uses)!==row.length)throw SyntaxError("unsupported product import");
+      for(const use of uses.uses){
+        const dep=api.owner.find(use.path);
+        if(!dep)continue;
+        if(dep.name!==use.local||use.glob||dep.owner===api.owner)throw SyntaxError("expected shared factory input");
+        if(dep.kind==="struct"){
+          this.inputs.visit(dep);
+          this.roots.set(id(dep),dep);
+        }
+      }
+      this.classes=scalarClasses(this.inputs.shapes.values());
+      this.factories=new Factories(this,true);
+      const model=this.factories.prepare(api);
+      for(const dep of this.inputs.shapes.values())this.section(dep.b.owner);
+      for(const use of uses.uses){
+        const dep=api.owner.find(use.path)!;
+        if(dep?.kind!=="enum")continue;
+        for(const arm of variants(decl(dep).row.slice(formals(dep).end+1,-1)).values())
+          for(const row of arm.tuple??[]){
+            const item=dep.owner.find(row);
+            if(item?.kind==="struct")this.publicTuple(item);
+          }
+      }
+      this.factories.project(model);
+      this.projectProviders();
+      this.conversions=enumConversions(this);
+      this.payloads={tables:new Map(),inputs:new Map(),aliases:new Map(),keyed:new Set()};
+      for(const input of this.inputs.shapes.values())this.projectInput(input);
+      return;
+    }
+    this.contract=api;
     this.caller=new Portion(ctx.scope,"","");
     this.base=this.section(api.b.owner);
     this.roots.set(id(api.b),api.b);
@@ -176,6 +246,37 @@ export class ReceiverGraph{
     for(const bound of api.bounds.values())this.projectBound(bound.binding!);
     this.classes=scalarClasses(this.inputs.shapes.values());
     this.factories=collectFactories(this);
+    this.projectProviders();
+    this.conversions=enumConversions(this);
+    this.payloads=payloadLayouts(this);
+    for(const input of this.inputs.shapes.values())this.projectInput(input);
+    for(const [key,input] of this.payloads.inputs)this.inputs.shapes.set(key,input);
+    for(const [key,input] of this.fieldInputs)this.inputs.shapes.set(key,input);
+    for(const context of this.providers.values()){
+      const name=id(context.record);
+      if(this.inputs.shapes.has(name))throw SyntaxError("conflicting context provider");
+      this.inputs.shapes.set(name,providerInput(context));
+    }
+    this.projectTrait();
+    // Each standalone constructor family can discover its own borrowed
+    // scalars without depending on which trait consumer translated first.
+    for(const {b} of this.factories.models.values()){
+      if(b.owner===api.b.owner||!b.owner.source().macros.size)continue;
+      const standalone=new ReceiverGraph({...ctx,scope:b.owner},b);
+      for(const [scope,p] of standalone.sections){
+        if(p===standalone.base)continue;
+        const parent=this.sections.get(scope);
+        if(!parent||parent.shared)throw SyntaxError("ambiguous shared scalar provider");
+        for(const [name,item] of p.items){
+          const other=parent.items.get(name);
+          if(other?.ts!==item.ts||other.rs!==item.rs)throw SyntaxError("incompatible shared scalar "+name);
+        }
+        parent.shared=p;
+      }
+    }
+  }
+
+  private projectProviders(){
     for(const [owner,group] of this.classes){
       const p=this.section(owner);
       for(const cls of group.values())for(const context of cls.providers.values()){
@@ -199,19 +300,7 @@ export class ReceiverGraph{
         }
       }
     }
-    this.conversions=enumConversions(this);
-    this.payloads=payloadLayouts(this);
-    for(const input of this.inputs.shapes.values())this.projectInput(input);
-    for(const [key,input] of this.payloads.inputs)this.inputs.shapes.set(key,input);
-    for(const [key,input] of this.fieldInputs)this.inputs.shapes.set(key,input);
-    for(const context of this.providers.values()){
-      const name=id(context.record);
-      if(this.inputs.shapes.has(name))throw SyntaxError("conflicting context provider");
-      this.inputs.shapes.set(name,providerInput(context));
-    }
-    this.projectTrait();
   }
-
   publicTuple(b:RecordBinding){
     if(this.roots.has(id(b))||!this.sections.has(b.owner))return;
     const {row}=decl(b),{end}=formals(b);
@@ -245,7 +334,8 @@ export class ReceiverGraph{
   section(s:RecordScope,visiblePath?:string){
     const item=this.sections.get(s);
     if(item)return item;
-    const key=s===this.api.b.owner?this.api.b.name:"receivers";
+    const key=s===this.contract?.b.owner?this.api.b.name:this.contract||s===this.ctx.scope?"receivers":"scalars";
+    if(key==="scalars")visiblePath="@/"+s.id.replaceAll("::","/")+"/scalars";
     const part=new Portion(s,visiblePath??"@/"+s.id.replaceAll("::","/"),key);
     this.sections.set(s,part);
     return part;
@@ -424,7 +514,7 @@ export class ReceiverGraph{
     p.add(b,rs.join(" "),lines.join("\n"));
   }
   publish(){
-    const plan=[...this.sections.values()].map(p=>({p,...p.output()}));
+    const plan=[...this.sections.values()].flatMap(p=>p.shared?[p,p.shared]:[p]).map(p=>({p,...p.output()}));
     for(const {p,source,ts} of plan)checkSimilarity(p.spec,source,ts);
     for(const {p,ts} of plan)this.ctx.provide(p.scope,p.key,ts,p.spec,p===this.base&&this.directory());
   }

@@ -1,6 +1,6 @@
 // Numeric components borrowed from a string split. Rust splitn leaves
 // separators in the last field, unlike JS String.split(pattern, limit).
-import {OnceLock} from "./collections";
+import {OnceLock} from "./once-lock";
 import {unsignedDecimal} from "./host-numbers";
 import type {fmt} from "./compat";
 

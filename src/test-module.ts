@@ -30,6 +30,7 @@ import {argumentTests} from "./argument-tests";
 import {sequenceTests} from "./sequence-tests";
 import {lineTests} from "./line-tests";
 import {optionTests} from "./option-tests";
+import {snapshotTests} from "./snapshot-tests";
 import {environmentTests} from "./environment-tests";
 
 type Assertion={name:string;binding?:string;args:Row[];comments:Row};
@@ -220,6 +221,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(sequence)return sequence;
   const lineSuite=lineTests(tokens,resolver,compat);
   if(lineSuite)return lineSuite;
+  const snapshots=snapshotTests(tokens,resolver,compat);
+  if(snapshots)return snapshots;
   const options=optionTests(tokens,resolver);
   if(options)return options;
   const environment=environmentTests(tokens,resolver);

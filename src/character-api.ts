@@ -60,5 +60,13 @@ export function characterApi(ctx:RecordIndex,path:string,names:Set<string>,trans
   for(const name of names)if(!api.has(name))throw SyntaxError("unexpected predicate signature "+name);
   const source=commented(scope,api),ts=translate(source);
   checkSimilarity(scope.id+"::fn(char) -> bool",source,ts);
+  // Prefer the full module. Compare each generated function, including
+  // the body, before publishing the original source path to the caller.
+  if(ctx.load(scope)!==undefined){
+    const functions=[...ts.matchAll(/^export function (\w+)\([\s\S]*?^}/gm)];
+    if(functions.length!==api.size||functions.some(([code,id])=>!api.has(id)||
+        !ctx.recordExport?.(scope!,id,code)))throw SyntaxError("incompatible character predicate provider");
+    return ctx.link(scope);
+  }
   return ctx.provide(scope,"char",ts);
 }

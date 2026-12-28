@@ -372,7 +372,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         if (pos<=body) return -1;
       }
       else if ((kind === "ident" || kind === "ty") && identifierToken(args[pos])) pos++;
-      else if (kind === "literal" && /^(?:["'0-9]|true$|false$)/.test(args[pos] ?? "")) pos++;
+      else if (kind === "literal" && /^(?:["'0-9]|true$|false$|r(#{0,255})"[\s\S]*"\1$)/.test(args[pos] ?? "")) pos++;
       else if (kind === "tt" && pos < args.length) {
         // The shared lexer represents ..= as two parts. In macro_rules
         // an inclusive range operator is a single token tree.

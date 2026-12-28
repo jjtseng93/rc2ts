@@ -20,6 +20,9 @@
       "@/rustc_abi/Reg": [
         "./rustc_abi/src/callconv/reg.receivers.ts"
       ],
+      "@/rustc_abi/scalars": [
+        "./rustc_abi/src/lib.scalars.ts"
+      ],
       "@/rustc_data_structures/graph/dominators": [
         "./rustc_data_structures/src/graph/dominators/mod.ts"
       ],
@@ -361,6 +364,9 @@
       ],
       "rustc_abi::InterruptKind": [
         "./rustc_abi/src/canon_abi.ts"
+      ],
+      "rustc_abi::Reg": [
+        "./rustc_abi/src/callconv/reg.ts"
       ],
       "rustc_abi::Size": [
         "./rustc_abi/src/lib.types.d.ts"
@@ -1258,9 +1264,6 @@
       ],
       "rustc_lexer::validate_raw_str": [
         "./rustc_lexer/src/lib.ts"
-      ],
-      "rustc_lexer/@char": [
-        "./rustc_lexer/src/lib.char.ts"
       ],
       "rustc_lint_defs::{LintName}": [
         "./rustc_lint_defs/src/lint_name.types.d.ts"
@@ -2486,6 +2489,9 @@
       "traits/std/prelude/rust_2024": [
         "./@deps/sysroot-std/traits/std/prelude/rust_2024.exports.ts"
       ],
+      "type:rustc_abi": [
+        "./rustc_abi/src/lib.types.d.ts"
+      ],
       "type:rustc_abi::AddressSpace": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
@@ -2503,9 +2509,6 @@
       ],
       "type:rustc_abi::callconv::HomogeneousAggregate": [
         "./rustc_abi/src/callconv.types.d.ts"
-      ],
-      "type:rustc_abi::callconv::reg::Reg": [
-        "./rustc_abi/src/callconv/reg.types.d.ts"
       ],
       "type:rustc_abi::extern_abi::ExternAbi::@input": [
         "./rustc_abi/src/extern_abi.ExternAbi.input.d.ts"
@@ -3630,6 +3633,7 @@
       "rustc_abi::ArmCall": "./rustc_abi/src/lib.ts",
       "rustc_abi::CanonAbi": "./rustc_abi/src/lib.ts",
       "rustc_abi::InterruptKind": "./rustc_abi/src/lib.ts",
+      "rustc_abi::Reg": "./rustc_abi/src/lib.ts",
       "rustc_abi::X86Call": "./rustc_abi/src/lib.ts",
       "rustc_attr_ir::CanonicalSymbol": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::CanonicalSymbols": "./rustc_attr_ir/src/lib.ts",
@@ -4580,12 +4584,12 @@
       "./rustc_codegen_ssa/src/traits/type_.ts": [
         "rustc_codegen_ssa::mir::place::PlaceRef",
         "rustc_middle::ty::Ty",
+        "type:rustc_abi",
         "type:rustc_abi::AddressSpace",
         "type:rustc_abi::HasDataLayout",
         "type:rustc_abi::Primitive::@tuple",
         "type:rustc_abi::Scalar",
         "type:rustc_abi::TargetDataLayout",
-        "type:rustc_abi::callconv::reg::Reg",
         "type:rustc_codegen_ssa::traits::backend::BackendTypes",
         "type:rustc_codegen_ssa::traits::type_::@ScalarMethods",
         "type:rustc_codegen_ssa::traits::type_::@use",
@@ -9819,13 +9823,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::callconv::reg::Reg",
-          "name": "Reg",
-          "local": "Reg"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Scalar",
           "name": "Scalar",
           "local": "Scalar"
@@ -14105,6 +14102,9 @@
       ]
     },
     "dependencyUsers": {
+      "./rustc_abi/src/callconv/reg.ts": [
+        "@/rustc_abi/scalars"
+      ],
       "./rustc_abi/src/canon_abi.ts": [
         "rustc_abi/extern_abi/@ExternAbi.as_str"
       ],
@@ -14444,9 +14444,6 @@
         "rustc_errors/decorate_diag/@imports",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api"
-      ],
-      "./rustc_expand/src/diagnostics.ts": [
-        "rustc_lexer/@char"
       ],
       "./rustc_feature/src/accepted.ts": [
         "rustc_feature/@Feature.to_nonzero"
@@ -14826,6 +14823,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/arm.ts": [
@@ -14833,6 +14831,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv",
         "@/rustc_target/spec"
       ],
@@ -14841,6 +14840,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/bpf.ts": [
@@ -14848,6 +14848,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/csky.ts": [
@@ -14855,6 +14856,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/hexagon.ts": [
@@ -14862,6 +14864,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/m68k.ts": [
@@ -14869,6 +14872,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/mips.ts": [
@@ -14876,6 +14880,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/msp430.ts": [
@@ -14883,6 +14888,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/nvptx64.ts": [
@@ -14890,6 +14896,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/powerpc.ts": [
@@ -14897,6 +14904,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv",
         "@/rustc_target/spec"
       ],
@@ -14905,6 +14913,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv",
         "@/rustc_target/spec"
       ],
@@ -14913,6 +14922,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/wasm.ts": [
@@ -14920,6 +14930,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/x86_win64.ts": [
@@ -14927,6 +14938,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv",
         "@/rustc_target/spec"
       ],
@@ -14935,6 +14947,7 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
         "@/rustc_target/callconv",
         "@/rustc_target/spec"
       ],
@@ -16945,6 +16958,7 @@
       ]
     },
     "compatUsers": [
+      "./rustc_abi/src/callconv/reg.ts",
       "./rustc_abi/src/canon_abi.ts",
       "./rustc_ast/src/attr/version.ts",
       "./rustc_ast/src/expand/allocator.ts",
@@ -17020,6 +17034,7 @@
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_interface/src/diagnostics.ts",
       "./rustc_lexer/src/lib.ts",
+      "./rustc_lexer/src/tests.ts",
       "./rustc_lint/src/async_closures.ts",
       "./rustc_lint/src/c_void_returns.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",

@@ -1,5 +1,5 @@
 import {InvalidIdentReason as Reason} from "../output/rustc_expand/src/diagnostics";
-import * as lexer from "../output/rustc_lexer/src/lib.char";
+import * as lexer from "../output/rustc_lexer/src/lib";
 
 for(const input of ["","🚀發射","1a","藍天🦀",".","Δ_9😀"]){
   const result=Reason.new(input);

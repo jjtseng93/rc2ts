@@ -44,14 +44,19 @@ test("a private forwarding module resolves symbol input and character predicates
       "    }",
       "}",
     ].join("\n");
-    async function build(source=rs,api=predicates,intern=symbol){
+    async function build(source=rs,api=predicates,intern=symbol,full=false){
       await Bun.write(join(src,"rustc_span/src/symbol.rs"),intern);
       await Bun.write(join(src,"letters/src/lib.rs"),api);
       await Bun.write(file,source);
       const index=moduleIndex(src,out),target=index.target(file);
-      return translate(source,target,index.resolver(file,target,()=>undefined,true));
+      const provider=join(src,"letters/src/lib.rs");
+      const load=(file:string)=>full&&file===provider?translate(predicates,index.target(provider)):undefined;
+      return translate(source,target,index.resolver(file,target,load,true));
     }
     const ts=await build();
+    expect(ts).toContain('"letters/@char"');
+    expect(await build(rs,predicates,symbol,true)).toContain('from "letters";');
+    await expect(build(rs,predicates.replace("'a'","'茶'"),symbol,true)).rejects.toThrow();
     expect(ts).toContain("/// 判斷第一個錯誤字元 🦀");
     expect(ts).toContain("inspect(name: Symbol): ErrorKindValue");
     expect(ts).toContain("letters.valid_next(bad)");
@@ -74,11 +79,11 @@ test("UTF-8 diagnostics preserve empty, malformed, and unexpectedly valid identi
   const root=resolve(import.meta.dir,".."),dir=mkdtempSync(join(tmpdir(),"rc2ts-char-"));
   try{
     const read=(path:string)=>readFileSync(join(root,path),"utf8");
-    const diagnostics="output/rustc_expand/src/diagnostics.ts",api="output/rustc_lexer/src/lib.char.ts";
+    const diagnostics="output/rustc_expand/src/diagnostics.ts",api="output/rustc_lexer/src/lib.ts";
     const rs=read("compiler/rustc_lexer/src/lib.rs");
-    const predicates=rs.slice(rs.indexOf("pub fn is_whitespace("),rs.lastIndexOf("\n}",rs.indexOf("pub fn is_ident("))+2);
     expect(similarity(read("compiler/rustc_expand/src/diagnostics.rs"),read(diagnostics))).toBeGreaterThanOrEqual(.6);
-    expect(similarity(predicates,read(api))).toBeGreaterThanOrEqual(.6);
+    expect(read(diagnostics)).toContain('import * as rustc_lexer from "rustc_lexer";');
+    expect(similarity(rs,read(api))).toBeGreaterThanOrEqual(.6);
     for(const input of ["valid","_1","世界","a\u0301"])
       expect(()=>InvalidIdentReason.new(input)).toThrow("InvalidIdentReason: cannot find invalid ident reason");
     for(const path of [diagnostics,api]){

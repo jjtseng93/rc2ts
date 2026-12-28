@@ -8,7 +8,6 @@ import {definition,distinct,sections} from "./expansion-bridge";
 import {signature} from "./lint-handler";
 import {requireShape,type Capture} from "./record-repetitions";
 import {need} from "./traversal-model";
-import {ItemKind} from "../output/rustc_ast/src/ast.partial";
 
 function namedDiagnostic(s:RecordScope,span:RecordScope,fields:Capture){
   const d=s.find(["diagnostics",fields.diagnostic]);
@@ -55,6 +54,7 @@ export function itemExpansion(ctx:RecordIndex,r:ReturnType<typeof sections>,
     "ExpandResult::Ready(Box::new(MacEager{expr:None,items:Some(SmallVec::from_buf([@item])),ty:None,}))}",a);
   const {cx,tt,p,guar,kind,item,parse}=a;
   distinct(["ExtCtxt","Span","ItemKind","MacroExpanderResult","DummyResult","ExpandResult","MacEager","TokenStream","token",a.entry,"span","diagnostics","named","result","Some","None","SmallVec","Box","AttrVec",cx,tt,p,a.name,item,guar]);
+  const {ItemKind}:typeof import("../output/rustc_ast/src/ast.partial")=require("../output/rustc_ast/src/ast.partial");
   need(name!==undefined&&s.prelude("None")&&Object.hasOwn(ItemKind,kind),"item result");
   signature(ast,kind+"(Box<"+kind+">),");
   signature(parser.child("item"),"pub fn "+parse+"(&mut self)->PResult<'a,Box<"+kind+">>");

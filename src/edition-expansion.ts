@@ -1,7 +1,6 @@
 // Expansion wrappers that choose the target macro from the call-site
 // edition. The context supplies hygiene and the original AST builders.
 import type {RecordIndex} from "./record-index";
-import {sym} from "../output/rustc_span/src/symbol.partial";
 import type {Row} from "./item-syntax";
 import {shape,requireShape,type Capture} from "./record-repetitions";
 import {signature} from "./lint-handler";
@@ -65,6 +64,8 @@ export function editionExpansion(input:Row,index:(()=>RecordIndex)|undefined){
     "use rustc_span::edition::Edition; use rustc_span::{Span,sym};")||items.length<3)return;
   const ctx=index(),s=ctx.scope;
   function symbol(key:string){
+    // Resolve the checked table only when expanding a matching macro.
+    const {sym}:typeof import("../output/rustc_span/src/symbol.partial")=require("../output/rustc_span/src/symbol.partial");
     const b=s.find(["sym",key]);
     need(b?.kind==="const"&&b.name===key&&b.owner.id==="rustc_span::symbol::sym_generated"&&
       Object.hasOwn(sym,key)&&b.symbolValue===sym[key as keyof typeof sym],"expansion symbol "+key);

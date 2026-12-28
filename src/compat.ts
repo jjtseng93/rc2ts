@@ -224,8 +224,10 @@ export const usize={
   },
 };
 export function panic(message:string):never;
+export function panic(message:string,value:object):never;
 export function panic(message:string,left:u64,right:u64):never;
-export function panic(message:string,left?:u64,right?:u64):never{
+export function panic(message:string,left?:u64|object,right?:u64):never{
+  if(typeof left==="object")throw Error(message.replace("{self:?}",payloadField(left)));
   if(left===undefined||right===undefined)throw Error(message);
   const parts=message.split("{}");
   if(parts.length!==3)throw Error("invalid panic arguments");
@@ -1067,6 +1069,16 @@ export function debugPayload(labels:Readonly<Record<number,string>>,value:{tag:n
     if(k!=="tag"&&typeof x!=="function")fields.push(k+": "+payloadField(x));
   }
   return debugUnit(labels,value.tag)+" { "+fields.join(", ")+" }";
+}
+
+// Closed integer intervals and literals. The translator restricts the
+// values to immutable scalar constants or fields, with a lazy fallback.
+export function matchInt<T>(value:bigint,...arms:([number,T]|[number,number,T])[]):T|undefined{
+  for(const arm of arms){
+    if(arm.length===2){
+      if(value===BigInt(arm[0]))return arm[1];
+    }else if(value>=BigInt(arm[0])&&value<=BigInt(arm[1]))return arm[2];
+  }
 }
 
 // Patterns are either a list of unit/tuple constructors or a single
