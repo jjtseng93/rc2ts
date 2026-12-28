@@ -2951,6 +2951,21 @@
       "rustc_session::SizeKind": [
         "./rustc_session/src/code_stats.ts"
       ],
+      "rustc_session::utils": [
+        "./rustc_session/src/utils.ts"
+      ],
+      "rustc_session::utils::CanonicalizedPath": [
+        "./rustc_session/src/utils.ts"
+      ],
+      "rustc_session::utils::extra_compiler_flags": [
+        "./rustc_session/src/utils.ts"
+      ],
+      "rustc_session::utils::NativeLib": [
+        "./rustc_session/src/utils.ts"
+      ],
+      "rustc_session::utils::was_invoked_from_cargo": [
+        "./rustc_session/src/utils.ts"
+      ],
       "rustc_session::VariantInfo": [
         "./rustc_session/src/code_stats.ts"
       ],
@@ -2960,8 +2975,11 @@
       "rustc_session/filesearch/@paths": [
         "./rustc_session/src/filesearch.paths.ts"
       ],
-      "rustc_session/utils/@was_invoked_from_cargo": [
-        "./rustc_session/src/utils.was_invoked_from_cargo.ts"
+      "rustc_session/utils": [
+        "./rustc_session/src/utils.ts"
+      ],
+      "rustc_session/utils/@imports": [
+        "./rustc_session/src/utils.imports.ts"
       ],
       "rustc_span": [
         "./@deps/compiler/rustc_span.exports.d.ts"
@@ -3296,6 +3314,18 @@
       "rustc_type_ir::solve::inspect::State": [
         "./rustc_type_ir/src/solve/inspect.ts"
       ],
+      "rustc_type_ir::transmute": [
+        "./rustc_type_ir/src/transmute.ts"
+      ],
+      "rustc_type_ir::transmute::Answer": [
+        "./rustc_type_ir/src/transmute.ts"
+      ],
+      "rustc_type_ir::transmute::Condition": [
+        "./rustc_type_ir/src/transmute.ts"
+      ],
+      "rustc_type_ir::transmute::Reason": [
+        "./rustc_type_ir/src/transmute.ts"
+      ],
       "rustc_type_ir::Upcast": [
         "./rustc_type_ir/src/upcast.ts"
       ],
@@ -3373,6 +3403,12 @@
       ],
       "rustc_type_ir/sty/consts/@inputs": [
         "./rustc_type_ir/src/sty/consts.inputs.ts"
+      ],
+      "rustc_type_ir/term_kind/@alias": [
+        "./rustc_type_ir/src/term_kind.alias.ts"
+      ],
+      "rustc_type_ir/transmute/@types": [
+        "./rustc_type_ir/src/transmute.types.ts"
       ],
       "rustc_type_ir/unnormalized/@constructors": [
         "./rustc_type_ir/src/unnormalized.constructors.ts"
@@ -4283,6 +4319,9 @@
       "type:rustc_next_trait_solver::solve::project_goals::free_alias::@inputs": [
         "./rustc_next_trait_solver/src/solve/project_goals/@free_alias.d.ts"
       ],
+      "type:rustc_next_trait_solver::solve::project_goals::inherent::@inputs": [
+        "./rustc_next_trait_solver/src/solve/project_goals/@inherent.d.ts"
+      ],
       "type:rustc_passes::canonical_symbols::@inputs": [
         "./rustc_passes/src/@canonical_symbols.d.ts"
       ],
@@ -4330,9 +4369,6 @@
       ],
       "type:rustc_session::session::Session": [
         "./rustc_session/src/session.types.d.ts"
-      ],
-      "type:rustc_session::utils::NativeLib::@input": [
-        "./rustc_session/src/utils.NativeLib.input.d.ts"
       ],
       "type:rustc_span::BytePos": [
         "./rustc_span/src/lib.types.d.ts"
@@ -4468,6 +4504,9 @@
       ],
       "type:rustc_type_ir::sty::Region": [
         "./rustc_type_ir/src/sty/mod.types.d.ts"
+      ],
+      "type:rustc_type_ir::term_kind::@inputs": [
+        "./rustc_type_ir/src/@term_kind.d.ts"
       ],
       "type:rustc_type_ir::term_kind::AliasTermKind": [
         "./rustc_type_ir/src/term_kind.types.d.ts"
@@ -6881,6 +6920,10 @@
       "./rustc_next_trait_solver/src/solve/project_goals/free_alias.ts": [
         "type:rustc_next_trait_solver::solve::project_goals::free_alias::@inputs"
       ],
+      "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts": [
+        "type:rustc_next_trait_solver::solve::project_goals::inherent::@inputs",
+        "type:rustc_type_ir::term_kind::@inputs"
+      ],
       "./rustc_passes/src/canonical_symbols.ts": [
         "type:rustc_middle::ty::generic_args::@inputs",
         "type:rustc_middle::ty::instance::@inputs",
@@ -6977,8 +7020,7 @@
       ],
       "./rustc_session/src/config/native_libs.ts": [
         "type:rustc_feature::UnstableFeatures::@input",
-        "type:rustc_session::session::EarlyDiagCtxt::@input",
-        "type:rustc_session::utils::NativeLib::@input"
+        "type:rustc_session::session::EarlyDiagCtxt::@input"
       ],
       "./rustc_session/src/search_paths.ts": [
         "type:rustc_session::session::EarlyDiagCtxt::@input",
@@ -19877,6 +19919,9 @@
       "./rustc_next_trait_solver/src/solve/project_goals/free_alias.ts": [
         "enum:rustc_type_ir::solve::GoalSource"
       ],
+      "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts": [
+        "enum:rustc_type_ir::solve::GoalSource"
+      ],
       "./rustc_passes/src/diagnostics.ts": [
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel",
@@ -20899,8 +20944,7 @@
         "rustc_type_ir/fold/@inputs"
       ],
       "./rustc_middle/src/verify_ich.ts": [
-        "rustc_middle/verify_ich/@imports",
-        "rustc_session/utils/@was_invoked_from_cargo"
+        "rustc_middle/verify_ich/@imports"
       ],
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "@/rustc_middle/thir/ExprKind"
@@ -21053,6 +21097,10 @@
       "./rustc_next_trait_solver/src/solve/project_goals/free_alias.ts": [
         "rustc_type_ir/unnormalized/@constructors"
       ],
+      "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts": [
+        "rustc_type_ir/term_kind/@alias",
+        "rustc_type_ir/unnormalized/@constructors"
+      ],
       "./rustc_parse/src/lexer/unicode_chars.ts": [
         "rustc_parse/diagnostics/@data.TokenSubstitution"
       ],
@@ -21097,6 +21145,10 @@
       "./rustc_session/src/search_paths.ts": [
         "rustc_session/filesearch/@paths",
         "rustc_target"
+      ],
+      "./rustc_session/src/utils.ts": [
+        "rustc_fs_util/@try_canonicalize",
+        "rustc_session/utils/@imports"
       ],
       "./rustc_span/src/analyze_source_file.ts": [
         "rustc_span/analyze_source_file/@features"
@@ -23421,6 +23473,9 @@
         "rustc_type_ir/search_graph/@solver",
         "rustc_type_ir/search_graph/stack/@inputs"
       ],
+      "./rustc_type_ir/src/transmute.ts": [
+        "rustc_type_ir/transmute/@types"
+      ],
       "./rustc_windows_rc/src/lib.ts": [
         "dep:text:rustc_windows_rc/rustc.rc.in"
       ],
@@ -24220,6 +24275,7 @@
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/free_alias.ts",
+      "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts",
       "./rustc_passes/src/delegation.ts",
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_serialize/src/int_overflow.ts",
@@ -24232,6 +24288,7 @@
       "./rustc_session/src/config/native_libs/tests.ts",
       "./rustc_session/src/macros.ts",
       "./rustc_session/src/search_paths.ts",
+      "./rustc_session/src/utils.ts",
       "./rustc_structures/src/crate_type.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_traits/src/normalize_erasing_regions.ts",
@@ -24246,7 +24303,8 @@
       "./rustc_data_structures/src/steal.ts",
       "./rustc_middle/src/query/job.ts",
       "./rustc_middle/src/traits/cache.ts",
-      "./rustc_middle/src/verify_ich.ts"
+      "./rustc_middle/src/verify_ich.ts",
+      "./rustc_session/src/utils.ts"
     ],
     "linkedUsers": [
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
@@ -24393,7 +24451,8 @@
       "./rustc_public_bridge/src/bridge.ts",
       "./rustc_type_ir/src/ir_print.ts",
       "./rustc_type_ir/src/search_graph/global_cache.ts",
-      "./rustc_type_ir/src/search_graph/stack.ts"
+      "./rustc_type_ir/src/search_graph/stack.ts",
+      "./rustc_type_ir/src/transmute.ts"
     ],
     "bitSetUsers": [
       "./rustc_mir_dataflow/src/debuginfo.ts"

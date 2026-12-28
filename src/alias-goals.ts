@@ -1,5 +1,6 @@
 // Translate fallible alias normalization in source order. In particular a
 // missing const body forces the pending goals before evaluating that const.
+import {inherentAlias} from "./alias-inherent";
 import {aliasInputs,getter} from "./alias-inputs";
 import {implementationItems} from "./associated-impl-syntax";
 import {bind,print,read,type Captures} from "./choice-head";
@@ -104,32 +105,35 @@ function freeAlias(header:Captures,api:Inputs,notes:(pos:number)=>Row,at:number)
   ];
 }
 
-export function aliasGoals(tokens:Row,index:()=>RecordIndex){
-  if(!["EvalCtxt","ProjectionClause","FreeTy","add_goals","AliasTermKind"].every(x=>tokens.includes(x)))return;
+export function aliasGoals(tokens:Row,index:()=>RecordIndex,debug:boolean){
+  if(!["EvalCtxt","ProjectionClause","const_of_item","add_goals","AliasTermKind"].every(x=>tokens.includes(x)))return;
   const plan=implementationItems(tokens,["impl"]);
   if(!plan||plan.items.length!==1)return;
   const [{d,at}]=plan.items;
   const a=bind(d.row,`impl<@D,@I>EvalCtxt<'_,@D> where @D:SolverDelegate<Interner=@I>,@I:Interner,@@block`);
   if(!a)return;
   const methods=[...members(d.row,d.row.indexOf("{"))];
-  if(methods.length!==1)return;
+  const convert=methods.length===2&&tokens.includes("InherentConstImpl")?methods[1].row:undefined;
+  if(!convert&&methods.length!==1)return;
   const method=methods[0].row;
   const h=bind(method,`pub(super)fn @name(&mut self,@goal:Goal<@I,ty::ProjectionClause<@I>>,)->QueryResultOrRerunNonErased<@I>@@body`,a);
   if(!h)return;
   const ctx=index(),s=ctx.scope,uses=plan.groups.flat();
   const names=["QueryResultOrRerunNonErased","ty","Interner","Unnormalized","SolverDelegate","Certainty","EvalCtxt","Goal","GoalSource"];
+  if(convert)names.unshift("NoSolutionOrRerunNonErased");
   need(uses.map(u=>u.local).join()===names.join()&&uses.every(u=>!u.glob&&
     (u.local==="ty"?u.path.join("::")==="rustc_type_ir":sameBinding(s.find(u.path),s.find([u.local])!))),"alias imports");
   distinct([...names,h.name[0],h.D[0],h.I[0]]);
-  const api=aliasInputs(ctx);
+  const api=aliasInputs(ctx,convert?debug:undefined);
   const start=at+d.row.indexOf("{")+1+method.indexOf("{");
   return [...plan.notes(at),
-    'import type { QueryResultOrRerunNonErased, ty, Interner, SolverDelegate, EvalCtxt, Goal } from "'+api.inputs+'";',
-    'import { GoalSource } from "'+api.source+'";',"",...plan.notes(start),
+    'import type { '+(convert?'NoSolutionOrRerunNonErased, ':'')+'QueryResultOrRerunNonErased, ty, Interner, SolverDelegate, EvalCtxt, Goal'+(convert?', Result':'')+' } from "'+api.inputs+'";',
+    'import { GoalSource } from "'+api.source+'";',
+    ...api.ctor?['import { new_from_args, debug } from "'+api.ctor.spec+'";']:[],"",...plan.notes(start),
     print(h,`export function @name<@D extends SolverDelegate<@I>, @I extends Interner<@I>>(
-    self: EvalCtxt<@D, @I>,
+    self: EvalCtxt<${convert?"@I, @D":"@D, @I"}>,
     @goal: Goal<@I, ty.ProjectionClause<@I>>,
 ): QueryResultOrRerunNonErased<@I> {`),
-    ...freeAlias(h,api,plan.notes,start),"}",...plan.notes(Infinity),"",
+    ...convert?inherentAlias(h,convert,api,plan.notes,start,obligations):freeAlias(h,api,plan.notes,start),"}",...plan.notes(Infinity),"",
   ].join("\n");
 }

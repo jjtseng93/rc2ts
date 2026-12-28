@@ -1,5 +1,6 @@
 // Borrowed associated types and method surfaces of the goal solver. These
 // are input contracts, not stand-ins for running the solver by itself.
+import {inherentInputs,termConstructor} from "./alias-terms";
 import {bind,read} from "./choice-head";
 import {definition} from "./expansion-bridge";
 import {parts} from "./item-syntax";
@@ -36,7 +37,7 @@ function aliasKinds(owner:RecordScope,name:string,ids:Set<string>){
   }).join("\n");
 }
 
-export function aliasInputs(ctx:RecordIndex){
+export function aliasInputs(ctx:RecordIndex,debug?:boolean){
   const s=ctx.scope,ir="rustc_type_ir",solve=ir+"::solve";
   need(s.find(["ty"])?.owner.id===ir,"type IR");
   const cx=definition(s,"Interner","trait",ir+"::interner");
@@ -87,24 +88,35 @@ export function aliasInputs(ctx:RecordIndex){
   signature(select,"pub fn push_const_arg_has_type_goal(&mut self,param_env:I::ParamEnv,alias:ty::AliasTerm<I>,term:I::Term,)->Result<(),NoSolutionOrRerunNonErased>");
   signature(evalCtx,"pub(super)fn eq<T:Relate<I>>(&mut self,param_env:I::ParamEnv,lhs:T,rhs:T,)->Result<(),NoSolutionOrRerunNonErased>");
   signature(evalCtx,"pub(in crate::solve)fn evaluate_added_goals_and_make_canonical_response(&mut self,shallow_certainty:Certainty,)->QueryResultOrRerunNonErased<I>");
-  const ids=new Set<string>(["FreeTermAliasId"]);
+  const ids=new Set<string>();
   const terms=aliasKinds(term,"AliasTermKind",ids),consts=aliasKinds(con,"AliasConstKind",ids);
+  const ctor=debug===undefined?undefined:termConstructor(ctx,term,terms,ids,debug);
+  if(ctor){
+    inherentInputs(s,cx,evalCtx,term,con);
+    ids.add("ImplId");
+    ids.add("InherentAssocTermId");
+  }else ids.add("FreeTermAliasId");
   const inherent=definition(cx,"SpecificDefId","trait",ir+"::inherent");
   signature(inherent,"pub trait SpecificDefId<I:Interner,Local=<I as Interner>::LocalDefId>:DefId<I,Local>+Into<I::DefId>");
   signature(inherent,"pub trait DefId<I:Interner,Local=<I as Interner>::LocalDefId>:Copy+Debug");
   for(const id of ids)signature(cx,"type "+id+":SpecificDefId<Self");
   const m=markedValues(marker,"new_wip"),spec=ctx.provide(marker,"constructors",m.ts);
-  return {source,marker,inputs:ctx.inputs(s,`import type { Ctx, Interner as Base, Result } from "${inputs}";
+  return {source,marker,ctor,inputs:ctx.inputs(s,`import type { Ctx, Interner as Base, Result as BaseResult } from "${inputs}";
 import type { Unnormalized } from "${spec}";
 import type { GoalSource } from "${source}";
 
-export type SolverDelegate<I> = Ctx & { readonly Interner:I };
+${ctor?`// Private conversion result. Keep each tuple slot in a stable property
+// on both arms. e is the error result, k is the kind and a is the argument list.
+export type Result<T extends [unknown,unknown], E> =
+    | {e:null;k:T[0];a:T[1]}
+    | {e:{ok:false;error:E};k:null;a:null};
+`:""}export type SolverDelegate<I> = Ctx & { readonly Interner:I };
 export type Certainty = {tag:"Yes"} | {tag:"Maybe";data:unknown};
 declare const privateField: unique symbol;
 export type NoSolutionOrRerunNonErased =
     | {tag:"NoSolution";data:{tag:"NoSolution"}}
     | {tag:"RerunNonErased";data:{readonly [privateField]:void}};
-export type Fallible<T> = Result<T,NoSolutionOrRerunNonErased>;
+export type Fallible<T> = BaseResult<T,NoSolutionOrRerunNonErased>;
 export type QueryResultOrRerunNonErased<I extends Interner<I>> = Fallible<{
     value:{certainty:Certainty;var_values:I["GenericArgs"];var_values_is_identity:"No"|"ModuloRegions"|"Yes";external_constraints:unknown};
     max_universe:number;
@@ -121,20 +133,23 @@ export interface Interner<I extends Interner<I>> extends Base {
     readonly Ty:Into<I["Term"]>;
     readonly Const:Into<I["Term"]>;
 ${[...ids].map(k=>'    readonly '+k+':Into<I["DefId"]> & {debug():string};').join("\n")}
-    clauses_of(id:I["DefId"]):{iter_instantiated(cx:I,args:I["GenericArgs"]):Iter<Unnormalized<I,I["Clause"]>>};
+${ctor?`    inherent_alias_term_parent(def_id:I["InherentAssocTermId"]):I["ImplId"];
+    debug_assert_alias_term_args_compatible(kind:ty.AliasTermKind<I>,args:I["GenericArgs"]):void;
+`:""}    clauses_of(id:I["DefId"]):{iter_instantiated(cx:I,args:I["GenericArgs"]):Iter<Unnormalized<I,I["Clause"]>>};
     type_of(id:I["DefId"]):EarlyBinder<I,I["Ty"]>;
     const_of_item(alias:ty.AliasConstKind<I>):EarlyBinder<I,I["Const"]>|null;
 }
 export namespace ty {
-    type AliasTermKind<I extends Interner<I>> =
-${terms};
+    type AliasTermKind<I extends Interner<I>> =${ctor?' import("'+ctor.spec+'").AliasTermKind<I>':"\n"+terms};
     type AliasConstKind<I extends Interner<I>> =
 ${consts};
     interface AliasConst<I extends Interner<I>> { kind:AliasConstKind<I>;args:I["GenericArgs"] }
-    interface AliasTerm<I extends Interner<I>> {
-        kind:AliasTermKind<I>;args:I["GenericArgs"];
-        expect_free_def_id():I["FreeTermAliasId"];
-        expect_ct():AliasConst<I>;
+    interface Term<I extends Interner<I>> { kind:AliasTermKind<I>;args:I["GenericArgs"] }
+    interface AliasTerm<I extends Interner<I>> extends Term<I> {
+${ctor?`        expect_inherent_def_id():I["InherentAssocTermId"];
+        self_ty():I["Ty"];
+        rebase_inherent_args_onto_impl(args:I["GenericArgs"],cx:I):I["GenericArgs"];`:`        expect_free_def_id():I["FreeTermAliasId"];
+        expect_ct():AliasConst<I>;`}
     }
     interface ProjectionClause<I extends Interner<I>> { projection_term:AliasTerm<I>;term:I["Term"] }
 }
@@ -143,15 +158,17 @@ export interface Goal<I extends Interner<I>,P> {
     predicate:P;
     with(cx:I,clause:I["Clause"]):Goal<I,I["Predicate"]>;
 }
-export interface EvalCtxt<D extends SolverDelegate<I>,I extends Interner<I>> {
+export interface EvalCtxt<${ctor?"I extends Interner<I>,D extends SolverDelegate<I> = SolverDelegate<I>":"D extends SolverDelegate<I>,I extends Interner<I>"}> {
     readonly delegate:D;
     cx():I;
     add_goals(source:GoalSource,goals:Iterable<Goal<I,I["Predicate"]>>):Fallible<void>;
     normalize<T extends I["Ty"]|I["Const"]>(env:I["ParamEnv"],value:Unnormalized<I,T>):Fallible<T>;
     try_evaluate_added_goals():Fallible<Certainty>;
-    evaluate_const(env:I["ParamEnv"],alias:ty.AliasTerm<I>,expected:I["Term"],ct:ty.AliasConst<I>):QueryResultOrRerunNonErased<I>;
-    push_const_arg_has_type_goal(env:I["ParamEnv"],alias:ty.AliasTerm<I>,term:I["Term"]):Fallible<void>;
-    eq(env:I["ParamEnv"],lhs:I["Term"],rhs:I["Term"]):Fallible<void>;
+    evaluate_const(env:I["ParamEnv"],alias:ty.${ctor?"Term":"AliasTerm"}<I>,expected:I["Term"],ct:ty.AliasConst<I>):QueryResultOrRerunNonErased<I>;
+    push_const_arg_has_type_goal(env:I["ParamEnv"],alias:ty.${ctor?"Term":"AliasTerm"}<I>,term:I["Term"]):Fallible<void>;
+${ctor?`    fresh_args_for_item(id:I["DefId"]):I["GenericArgs"];
+    eq(env:I["ParamEnv"],lhs:I["Ty"],rhs:I["Ty"]):Fallible<void>;
+`:""}    eq(env:I["ParamEnv"],lhs:I["Term"],rhs:I["Term"]):Fallible<void>;
     evaluate_added_goals_and_make_canonical_response(certainty:Certainty):QueryResultOrRerunNonErased<I>;
 }
 `)};

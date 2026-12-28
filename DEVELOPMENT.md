@@ -1857,3 +1857,9 @@ ARM64、x64 兩種 Linux 目標設定各通過 838 / 2,277，沒有失去原有�
 `foreign-builder` 用有呼叫紀錄的 LLVM 介面，測試 UTF-8、內含 NUL 的名稱、位元對齊、空指標與釋放順序。這裡沒有連結 LLVM 的除錯資訊函式庫。`verify-callbacks` 經由 QueryVTable 測試正常、環境變數快取及遞迴失敗。`free-alias` 和 `type-folder-print` 覆蓋型別、常數求值、格式化失敗與診斷字串。
 
 兩個 Linux 目標設定各 847 個完整檔通過，無退步。280 個 AOT 入口全部 0 causes。PRoot 嚴格檢查 3,107 個 TS 檔，51 項測試共 1,750 個斷言通過。11 個範例的 JIT 和獨立 AOT 入口產生的 TS 與 LLVM IR 分別逐位元組相同。兩種入口各自的 Hello World 都經 Bun 與 Clang 實跑，印出 `Hello, 測試🦀!`。
+
+### 路徑與型別條件的驗證
+
+`session-tools` 和 `libmod` 檢查符號連結、路徑回退、參數與函式庫名稱。`free-alias` 測試兩類別名目標的正常與錯誤路徑。`type-folder-transmute` 交叉比對 72 個條件組合及改名、修改變體和欄位的情形。
+
+兩個 Linux 設定各通過 850 個完整檔，前一批無退步，282 個入口的 Native AOT 都是 0 causes。PRoot 嚴格檢查 3,123 個 TS 檔，41 項測試共 1,748 個斷言通過。11 個範例分別經 JIT 和獨立 AOT 產生相同的 TS 和 LLVM IR，兩種入口產生的 Hello World 以 Bun 和 Clang 執行都印出 `Hello, 測試🦀!`。

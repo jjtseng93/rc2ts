@@ -3,7 +3,7 @@ import type { UnstableFeatures } from "type:rustc_feature::UnstableFeatures::@in
 import { NativeLibKind, NativeLibKindValue } from "rustc_structures/native_lib_kind";
 import type { EarlyDiagCtxt } from "type:rustc_session::session::EarlyDiagCtxt::@input";
 import { UnstableOptions, type getopts, Option, str, Some, None, match, Vec, bool } from "@rc2ts/host";
-import type { NativeLib } from "type:rustc_session::utils::NativeLib::@input";
+import { NativeLib } from "rustc_session/utils";
 
 //! Parser for the `-l` command-line option, which links the generated crate to
 //! a native library.
@@ -57,7 +57,7 @@ function parse_native_lib(cx: ParseNativeLibCx, value: str): NativeLib {
     } else {
         $kind = new NativeLibKindValue({ tag: NativeLibKind.Unspecified });
     }
-    const native_lib: NativeLib = { name, new_name, kind: $kind, verbatim: None };
+    const native_lib = NativeLib(name, new_name, $kind, None);
     if (typeof modifiers === "string") {
         for (const modifier of modifiers.split(',')) {
             parse_and_apply_modifier(cx, modifier, native_lib);

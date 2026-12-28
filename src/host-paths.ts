@@ -8,12 +8,14 @@ export namespace io{
   export class Result<T>{
     constructor(private readonly result:Promise<T>){}
     unwrap(){return this.result;}
+    async ok(){try{return await this.result;}catch{return null;}}
     or_else(f:(reason:unknown)=>Result<T>){return new Result(this.recover(f));}
     private async recover(f:(reason:unknown)=>Result<T>){try{return await this.result;}catch(e){return f(e).unwrap();}}
   }
 }
 const realpath:(path:string)=>string=realpathSync;
 export function canonicalize(path:Path):io.Result<PathBuf>{
+  if(!path)return new io.Result<string>(Promise.reject(Error("cannot canonicalize an empty path")));
   return new io.Result(Promise.try(realpath,path));
 }
 

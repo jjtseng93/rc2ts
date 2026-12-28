@@ -291,3 +291,4 @@ export {TokenStream,quote,Span,Level,Diagnostic,type MultiSpan} from "./host-tok
 export {LitStr,parse_macro_input} from "./host-macro-input";
 export * as result from "./host-result";
 export {ValueDef,Opcode,Imm64,InstructionData,type FunctionBuilder,type Value} from "./host-clif";
+export {ArgSlice,os} from "./os-slice";

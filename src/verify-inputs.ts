@@ -29,7 +29,7 @@ export function @test(): bool {
     const @key: OnceLock<bool> = cache ??= OnceLock.new();
     return @key.get_or_init(() => std.env.var_os(`)+q(variable)+").is_some());\n}\n";
   const report=checkSimilarity(s.id+"::"+b.name,rust,ts);
-  return {rust,ts,report,spec:ctx.provide(s,b.name,ts)};
+  return {rust,ts,report,body:ts.slice(ts.indexOf("\n")+1)};
 }
 
 // The type used by the producer of a query result and by its verifier
@@ -119,14 +119,15 @@ export function verifyInputs(ctx:RecordIndex,a:Captures){
   signature(cx.owner.find(["crate","queries"])?.owner.child("queries"),"query crate_name(_:CrateNum)->Symbol");
   const from=binding(scope,a.from[0],"fn");
   same(scope,"rustc_session::utils::"+from.name,from);
-  const api=oncePredicate(ctx,from),first=diagnostic(ctx,typeName(a.first[0]),new Set());
+  oncePredicate(ctx,from);
+  const first=diagnostic(ctx,typeName(a.first[0]),new Set());
   const last=diagnostic(ctx,typeName(a.last[0]),new Set([a.cmd[0],a.node[0]]));
   need(first.owner===last.owner&&a.first[0]!==a.last[0],"diagnostic source");
   const inputs=`import * as errors from ${q(ctx.link(first.owner))};
 import type { Option } from "@rc2ts/compat";
 export { Option, record_ne, Cell, span as instrument, type bool } from "@rc2ts/compat";
 export { panicDebug as panic } from "@rc2ts/sync";
-export { ${from.name} } from ${q(api.spec)};
+export { ${from.name} } from ${q(ctx.link(from.owner))};
 export type String = string;
 export const LOCAL_CRATE = 0;
 

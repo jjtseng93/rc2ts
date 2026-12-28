@@ -9,3 +9,4 @@ const libs=parse_native_libs(new EarlyDiagCtxt(),new UnstableOptions(false,true)
   },
 });
 for(const lib of libs)console.log(lib.name,lib.kind.value.tag,lib.verbatim,lib.kind.has_modifiers());
+for(const lib of libs)if(lib.has_modifiers()!==(lib.verbatim!==null||lib.kind.has_modifiers()))throw Error("record modifier");

@@ -98,6 +98,8 @@ test("a modification keeps the other enum fields, order, repeated names and empt
   expect(libs[4].kind.value).toEqual({tag:NativeLibKind.Dylib,as_needed:false});
   expect(libs[5].kind.value).toEqual({tag:NativeLibKind.LinkArg});
   expect(libs.map(x=>x.kind.has_modifiers())).toEqual([false,true,false,true,true,false]);
+  expect(libs.map(x=>x.has_modifiers())).toEqual([false,true,false,true,true,false]);
+  expect(parse(["link-arg:-verbatim=x"],true)[0].has_modifiers()).toBe(true);
   libs[2].kind=new NativeLibKindValue({tag:NativeLibKind.RawDylib,as_needed:null});
   expect(libs[2].kind.is_dllimport()).toBe(true);
   expect(libs[0].kind.value.tag).toBe(NativeLibKind.Unspecified);

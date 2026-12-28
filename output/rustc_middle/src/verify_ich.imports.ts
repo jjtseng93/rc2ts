@@ -3,7 +3,7 @@ import * as errors from "rustc_middle/diagnostics";
 import type { Option } from "@rc2ts/compat";
 export { Option, record_ne, Cell, span as instrument, type bool } from "@rc2ts/compat";
 export { panicDebug as panic } from "@rc2ts/sync";
-export { was_invoked_from_cargo } from "rustc_session/utils/@was_invoked_from_cargo";
+export { was_invoked_from_cargo } from "rustc_session/utils";
 export type String = string;
 export const LOCAL_CRATE = 0;
 

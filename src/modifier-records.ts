@@ -72,7 +72,8 @@ function parser(row:Row,n:Capture){
       "    let $"+kind+": "+n.enum+"Value;",
       '    if (typeof '+kind+' === "string") {',"        switch ("+kind+") {",indent(indent(indent(lines.join("\n")))),
       "        }","    } else {","        $"+kind+" = "+fallback+";","    }",
-      "    const "+lib+": "+record+" = { "+name+", "+alias+", "+kind+": $"+kind+", "+flag+": None };",
+      deps.factory?"    const "+lib+" = "+record+"("+name+", "+alias+", $"+kind+", None);":
+        "    const "+lib+": "+record+" = { "+name+", "+alias+", "+kind+": $"+kind+", "+flag+": None };",
       '    if (typeof '+list+' === "string") {',
       "        for (const "+modifier+" of "+list+".split("+separator+")) {",
       "            "+apply+"("+cx+", "+modifier+", "+lib+");","        }","    }",

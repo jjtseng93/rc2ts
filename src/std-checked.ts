@@ -66,6 +66,7 @@ class OptionMethods<T> {
   map<U extends {}>(fn:(value:T)=>U):OptionMethods<U> {
     return new OptionMethods(this.value===null?null:fn(this.value));
   }
+  unwrap_or(other:T):T {return this.value===null?other:this.value;}
   unwrap_or_default(this:OptionMethods<string>):string {return this.value??"";}
 }
 export function Option<T>(value:Option<T>){return new OptionMethods(value);}

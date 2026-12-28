@@ -80,17 +80,22 @@ export function modifierInputs(ctx:RecordIndex,n:Capture){
     pub @name:String,pub @alias:Option<String>,pub @kind:@tag,pub @flag:Option<bool>,
   }`,{...n,tag})&&result.owner.prelude("Option")&&result.owner.prelude("String")&&result.owner.primitive("bool")&&
     sameBinding(result.owner.find([tag]),k),"unverified modifier result fields");
-  // Only the four public fields, with the actual generated enum type. This
-  // contract does not implement any methods on the enclosing Rust module.
-  const rs=ctx.contractType(result,'import type { '+value+' } from "'+spec+'";\nexport interface '+record+' { '+
+  // A declaration-only input uses the structural shape. If methods are
+  // present the factory must attach them, with this exact argument order.
+  const factory=result.owner.source().implementations.some(d=>shape(
+    d.row.slice(d.start,d.row.indexOf("{",d.start)),"impl @record",{record}));
+  if(factory)ensure(ctx.recordExport?.(result.owner,record,"export const "+record+" = ("+
+    n.name+": String, "+n.alias+": Option<String>, "+n.kind+": "+tag+", "+n.flag+": Option<bool>) => ({"),
+    "unverified modifier record constructor");
+  const rs=factory?ctx.link(result.owner):ctx.contractType(result,'import type { '+value+' } from "'+spec+'";\nexport interface '+record+' { '+
     n.name+': string; '+n.alias+': string | null; '+n.kind+': '+value+'; '+n.flag+': boolean | null; }\n');
   const imports=[
     'import type { '+features+' } from "'+fs+'";',
     'import { '+tag+', '+value+' } from "'+spec+'";',
     'import type { '+diag+' } from "'+ds+'";',
     'import { UnstableOptions, type getopts, Option, str, Some, None, match, Vec, bool } from "@rc2ts/host";',
-    'import type { '+record+' } from "'+rs+'";',
+    'import '+(factory?'':'type ')+'{ '+record+' } from "'+rs+'";',
   ];
   binding(value);
-  return {tags,imports};
+  return {tags,imports,factory};
 }

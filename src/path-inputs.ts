@@ -17,7 +17,7 @@ export function pathName(s:string){
   ensure(typeName(s)===s&&!reserved.has(s),"invalid path binding "+s);
   return s;
 }
-function verifyInputs(s:RecordScope,id:string){
+export function verifyInputs(s:RecordScope,id:string){
   const d=s.source().items.get(id);
   ensure(d&&d.vis==="pub"&&d.attrs.every(a=>a.join("")==="inline")&&s.prelude("AsRef"),"unverified path helper");
   const n=shape(d.row.slice(d.start),
