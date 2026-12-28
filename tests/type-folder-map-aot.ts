@@ -1,0 +1,17 @@
+import {SnapshotMap,implMap,implSnapshotMap,implIndex,type UndoLog} from "../output/rustc_data_structures/src/snapshot_map/mod";
+import {FxHashMap,VecLog} from "../src/linked";
+type K=number;
+type V=string;
+const s=SnapshotMap.default<K,V,FxHashMap<K,V>,VecLog<UndoLog<K,V>>>(FxHashMap,VecLog);
+const m=implMap(s),t=implSnapshotMap(s),idx=implIndex(s);
+console.log(m.insert(22,"twenty-two"),idx.index(22));
+const outer=t.snapshot(),inner=t.snapshot();
+console.log(m.insert(22,"thirty-three"),idx.index(22));
+t.commit(inner);
+console.log(m.insert(42,"🦀"),m.remove(22),m.get(22));
+t.rollback_to(outer);
+console.log(idx.index(22),m.get(42),s.undo_log.num_open_snapshots());
+import {basic,out_of_order,nested_commit_then_rollback} from "../output/rustc_data_structures/src/snapshot_map/tests";
+basic();
+out_of_order();
+nested_commit_then_rollback();

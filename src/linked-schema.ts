@@ -19,7 +19,11 @@ export function verifyEvent(scope:RecordScope,key:string,args:Row){
   const expanded=scope.expand([key],args);
   need(expanded&&/^\$crate:tracing-/.test(expanded[0]),"missing debug expansion");
   const crate=expanded[0],c=new MethodSyntax(expanded);
-  c.need(crate,"::","event","!","(","target",":","module_path","!","(",")",",",crate,"::","Level","::","DEBUG",",",...args,")");
+  c.need(crate,"::","event","!","(","target",":","module_path","!","(",")",",",crate,"::","Level","::","DEBUG",",");
+  const fields=args[0]==="?"&&c.accept("{");
+  c.need(...args);
+  if(fields)c.need("}");
+  c.need(")");
   c.done();
 }
 export function api(b:RecordBinding,name:string){

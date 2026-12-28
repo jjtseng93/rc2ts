@@ -1,3 +1,4 @@
+import {byteRecords} from "./byte-records";
 import {ssaClassification} from "./ssa-classification";
 import {clifPatterns} from "./clif-patterns";
 import {sliceProgram} from "./slice-pattern";
@@ -100,6 +101,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   if(resolveUse?.recordIndex&&["IndexVec","clif_type","Assign","Ref","RawPtr"].every(t=>tokens.includes(t))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)try{return ssaClassification(ready.tokens,resolveUse.recordIndex());}
+    catch(e){if(!(e instanceof SyntaxError))throw e;}
+  }
+  if(resolveUse?.recordIndex&&["struct","impl","u32","lookup_line","relative_position","Option"].every(t=>tokens.includes(t))){
+    const cfg=resolveUse.cfg??hostCfg(),ready=configuredItems(rustTokens(source,true),cfg);
+    if(!ready.inactive)try{return byteRecords(ready.tokens,resolveUse.recordIndex(),cfg.has("debug_assertions"));}
     catch(e){if(!(e instanceof SyntaxError))throw e;}
   }
   if(resolveUse?.recordIndex&&["InstructionData","FunctionBuilder","value_def","bits","UnaryImm"].every(t=>tokens.includes(t))){

@@ -10,7 +10,7 @@ declare const indexType:unique symbol;
 export type IndexVec<I,T> = T[] & {readonly [indexType]?:(index:I)=>I};
 export type SmallVec<A extends [unknown,number]> = A[0][];
 export type Vec<T> = T[];
-export {Pairs,type Metric} from "./collection-pairs";
+export {Pairs,type Metric,checked_partition_point} from "./collection-pairs";
 export {MetricFamily} from "./collection-metric";
 
 import {IntoIter} from "./collection-chain";

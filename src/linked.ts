@@ -6,6 +6,8 @@ export type PartialEq=number|string|bigint|boolean;
 export {type bool,type Option,Some,None,debug_assert,assert,assert_eq} from "./compat";
 export {DenseBitSet} from "./bit_set";
 export {HashMap,HashSet} from "./hash-storage";
+export {should_panic} from "./c-bytes";
+export {type Borrow,type BorrowMut,PhantomData,type Default,clone,FxHashMap,Snapshot,type Rollback,type UndoLogs,VecLog} from "./undo-log";
 export {u32} from "./compat";
 
 // An optional structured sink keeps the original pattern and arguments.
@@ -48,7 +50,7 @@ export class IndexVec<K extends Idx,T>{
   static new<K extends Idx,T>(){return new IndexVec<K,T>();}
   static with_capacity<K extends Idx,T>(n:number){checked(n);return new IndexVec<K,T>();}
   len(){return this.rows.length;}
-  at(k:K){const n=checked(k.index());if(n>=this.len())throw RangeError("index");return this.rows[n];}
+  at(k:K){const n=checked(k.index());if(n>=this.len())throw RangeError("index");return this.rows[n>>>0];}
   ensure_contains_elem(k:K,fill:()=>T){const n=checked(k.index());while(this.len()<=n)this.rows.push(fill());return this.at(k);}
   iter(){return new IndexItems(this.rows);}
 }
@@ -136,7 +138,23 @@ export function at<T>(a:T[],idx:number|bigint){
 // Keep enumerate/map lazy even when all() stops at the first false.
 // IndexVec and Vec use separate callback sites so Bun can infer both
 // argument types and the callback target through the collection.
+class NestedSequence<T,U extends {},V extends {}>{
+  constructor(private source:SequenceMap<T,U>,private fn:(item:U)=>V){}
+  next(){const item=this.source.next();return item===null?null:this.fn(item);}
+  collect():V[]{
+    const values:V[]=[];
+    for(let value=this.next();value!==null;value=this.next())values.push(value);
+    return values;
+  }
+}
+class SequenceMap<T,U extends {}>{
+  map<V extends {}>(fn:(item:U)=>V){return new NestedSequence(this,fn);}
+  private i=0;
+  constructor(private data:T[],private project:(item:T)=>U){}
+  next(){return this.i<this.data.length?this.project(this.data[this.i++]):null;}
+}
 class Items<T>{
+  map<const U extends {}>(fn:(item:T)=>U){return new SequenceMap(this.data,fn);}
   constructor(private data:T[]){}
   enumerate(){return new Enumerate(this.data);}
   *[Symbol.iterator](){for(const v of this.data)yield v;}
@@ -179,7 +197,25 @@ class EnumeratedMap<T,U extends {}> extends Iter<U>{
   }
 }
 
+class Present<T,U extends {}>{
+  collect():U[]{
+    const values:U[]=[];
+    for(let value=this.next();value!==null;value=this.next())values.push(value);
+    return values;
+  }
+
+  private i=0;
+  constructor(private data:T[],private project:(item:T)=>Slot<U>){}
+  next(){
+    while(this.i<this.data.length){
+      const slot=this.project(this.data[this.i++]);
+      if(!slot.is_none())return slot.unwrap();
+    }
+    return null;
+  }
+}
 class IndexItems<T>{
+  filter_map<U extends {}>(fn:(item:T)=>Slot<U>){return new Present(this.data,fn);}
   constructor(private data:T[]){}
   enumerate(){return new IndexEnumerate(this.data);}
   *[Symbol.iterator](){for(const v of this.data)yield v;}
@@ -204,13 +240,23 @@ export class ArrayVec<T>{
   static with_capacity<T>(n:number){checked(n);return new ArrayVec<T>();}
   static of<T>(value:T){const v=new ArrayVec<T>();v.push(value);return v;}
   len(){return this.data.length;}
-  at(i:usize|bigint){const n=checked(Number(i));if(n>=this.len())throw RangeError("index");return this.data[n];}
+  at(i:usize|bigint){const n=checked(Number(i));if(n>=this.len())throw RangeError("index");return this.data[n>>>0];}
   push(x:T){this.data.push(x);}
   pop(){return this.data.pop()??null;}
   iter(){return new Items(this.data);}
 }
 
+class ExactMap<T extends {},U extends {}> extends Iter<U>{
+  constructor(private source:ExactSizeIterator<T>,private fn:(item:T)=>U){super();}
+  next(){const item=this.source.next();return item===null?null:this.fn(item);}
+  collect():U[]{
+    const values:U[]=[];
+    for(let value=this.next();value!==null;value=this.next())values.push(value);
+    return values;
+  }
+}
 export abstract class ExactSizeIterator<T extends {}> extends Iter<T>{
+  map<U extends {}>(fn:(item:T)=>U):ExactMap<T,U>{return new ExactMap(this,fn);}
   abstract size_hint():[number,number|null];
   len(){
     const [n,m]=this.size_hint();
@@ -225,3 +271,26 @@ class NestedMap<T,U extends {},V extends {}> extends Iter<V>{
   constructor(private base:IndexEnumeratedMap<T,U>,private fn:(item:U)=>V){super();}
   next(){const v=this.base.next();return v===null?null:this.fn(v);}
 }
+
+// An Eq key with a unit enum tag and two unsigned 64-bit components.
+// The tag and both words participate, independent of JS object identity.
+export interface Fingerprinted {
+  readonly kind:number;
+  readonly key_fingerprint:readonly [bigint,bigint];
+}
+function keyOf(key:Fingerprinted){
+  const [a,b]=key.key_fingerprint;
+  return String(key.kind)+":"+String(a)+":"+String(b);
+}
+export class FingerprintMap<K extends Fingerprinted,V>{
+  private entries=new Map<string,V>();
+  static default<K extends Fingerprinted,V>(){return new FingerprintMap<K,V>();}
+  insert(key:K,value:V){
+    const id=keyOf(key),old=this.entries.get(id);
+    this.entries.set(id,value);
+    return old;
+  }
+  get(key:K){return this.entries.get(keyOf(key));}
+}
+export const unit=Object.freeze({debug(){return "()";}});
+export type Unit=typeof unit;

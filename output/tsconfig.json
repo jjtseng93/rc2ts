@@ -986,6 +986,9 @@
       "rustc_codegen_llvm/back/owned_target_machine/@ffi": [
         "./rustc_codegen_llvm/src/back/owned_target_machine.ffi.ts"
       ],
+      "rustc_codegen_llvm/coverageinfo/mapgen/spans/@imports": [
+        "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.imports.ts"
+      ],
       "rustc_codegen_llvm/llvm/@build_string.Type": [
         "./rustc_codegen_llvm/src/llvm/mod.build_string.Type.ts"
       ],
@@ -1243,6 +1246,21 @@
       ],
       "rustc_data_structures::small_c_str::SmallCStr": [
         "./rustc_data_structures/src/small_c_str.ts"
+      ],
+      "rustc_data_structures::snapshot_map": [
+        "./rustc_data_structures/src/snapshot_map/mod.ts"
+      ],
+      "rustc_data_structures::snapshot_map::SnapshotMap": [
+        "./rustc_data_structures/src/snapshot_map/mod.ts"
+      ],
+      "rustc_data_structures::snapshot_map::SnapshotMapRef": [
+        "./rustc_data_structures/src/snapshot_map/mod.ts"
+      ],
+      "rustc_data_structures::snapshot_map::SnapshotMapStorage": [
+        "./rustc_data_structures/src/snapshot_map/mod.ts"
+      ],
+      "rustc_data_structures::snapshot_map::UndoLog": [
+        "./rustc_data_structures/src/snapshot_map/mod.ts"
       ],
       "rustc_data_structures::thousands": [
         "./rustc_data_structures/src/thousands/mod.ts"
@@ -2246,6 +2264,9 @@
       "rustc_middle::dep_graph::IncrCompSession": [
         "./rustc_middle/src/dep_graph/mod.types.d.ts"
       ],
+      "rustc_middle::dep_graph::RetainedDepGraph": [
+        "./rustc_middle/src/dep_graph/retained.ts"
+      ],
       "rustc_middle::diagnostics": [
         "./rustc_middle/src/diagnostics.ts"
       ],
@@ -2428,6 +2449,9 @@
       ],
       "rustc_middle::util::Providers": [
         "./rustc_middle/src/util/mod.ts"
+      ],
+      "rustc_middle/dep_graph/retained/@imports": [
+        "./rustc_middle/src/dep_graph/retained.imports.ts"
       ],
       "rustc_middle/hir/place/@imports": [
         "./rustc_middle/src/hir/place.imports.ts"
@@ -4508,6 +4532,7 @@
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_infer::infer::canonical::instantiate_value": "./rustc_infer/src/infer/canonical/mod.ts",
       "rustc_lint::std_or_core": "./rustc_lint/src/lib.ts",
+      "rustc_middle::dep_graph::RetainedDepGraph": "./rustc_middle/src/dep_graph/mod.ts",
       "rustc_middle::mir::graphviz_safe_def_name": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::mir::write_mir_graphviz": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::query::IntoQueryKey": "./rustc_middle/src/query/mod.ts",
@@ -20281,6 +20306,9 @@
       "./rustc_codegen_llvm/src/back/owned_target_machine.ts": [
         "rustc_codegen_llvm/back/owned_target_machine/@ffi"
       ],
+      "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.ts": [
+        "rustc_codegen_llvm/coverageinfo/mapgen/spans/@imports"
+      ],
       "./rustc_codegen_llvm/src/llvm/ffi/branded.ts": [
         "rustc_codegen_llvm/llvm/@build_string.Type",
         "rustc_codegen_llvm/llvm/ffi/@TypeKind.raw",
@@ -20562,6 +20590,9 @@
       "./rustc_macros/src/diagnostics/msg_macro.ts": [
         "rustc_macros/diagnostics/error/@span_err",
         "rustc_macros/diagnostics/message/@Message"
+      ],
+      "./rustc_middle/src/dep_graph/retained.ts": [
+        "rustc_middle/dep_graph/retained/@imports"
       ],
       "./rustc_middle/src/hir/place.ts": [
         "rustc_middle/hir/place/@imports"
@@ -23852,6 +23883,7 @@
       "./rustc_codegen_gcc/tests/run/saturating_i128_underaligned.ts",
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
+      "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.ts",
       "./rustc_codegen_ssa/src/back/apple/tests.ts",
       "./rustc_codegen_ssa/src/back/linker/tests.ts",
       "./rustc_codegen_ssa/src/back/rpath.ts",
@@ -23906,12 +23938,15 @@
       "./rustc_borrowck/src/used_muts.ts",
       "./rustc_data_structures/src/graph/linked_graph/mod.ts",
       "./rustc_data_structures/src/graph/linked_graph/tests.ts",
+      "./rustc_data_structures/src/snapshot_map/mod.ts",
+      "./rustc_data_structures/src/snapshot_map/tests.ts",
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/free_regions.ts",
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
+      "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
       "./rustc_passes/src/diagnostics.ts",
@@ -23973,6 +24008,7 @@
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_borrowck/src/used_muts.ts",
       "./rustc_codegen_cranelift/src/analyze.ts",
+      "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.ts",
       "./rustc_data_structures/src/graph/dominators/mod.ts",
       "./rustc_data_structures/src/graph/dominators/tests.ts",
       "./rustc_data_structures/src/graph/iterate/mod.ts",
@@ -23998,6 +24034,7 @@
       "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/noop_method_call.ts",
       "./rustc_lint/src/utils.ts",
+      "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/middle/dead_code.ts",
       "./rustc_middle/src/mir/generic_graph.ts",
       "./rustc_middle/src/mir/graphviz.ts",

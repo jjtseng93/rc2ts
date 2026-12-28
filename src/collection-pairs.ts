@@ -65,3 +65,16 @@ export class Pairs<T extends [object,object]>{
   iter(start=0){return new Scan(this.values,start);}
   partition_point(test:(x:T)=>boolean){return partition_point(this.values,test);}
 }
+
+// Keep the checked integer operation on the return value of partition_point.
+// In particular, a line at index zero is Some(0), an empty table gives None.
+class PartitionIndex {
+  constructor(private readonly value:number){}
+  checked_sub(n:number){
+    if(!Number.isSafeInteger(n)||n<0)throw RangeError("invalid usize");
+    return this.value<n?null:this.value-n;
+  }
+}
+export function checked_partition_point<T>(values:readonly T[],test:(x:T)=>boolean){
+  return new PartitionIndex(partition_point(values,test));
+}
