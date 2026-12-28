@@ -1,6 +1,7 @@
 // A mapping can store callbacks that borrow the parser instance. Keep the
 // higher-ranked borrow in the input contract and specialize the context
 // only to operations actually observed at the callback's call sites.
+import {directiveFlag} from "./directive-flag";
 import {directiveMapping} from "./directive-mapping";
 import {ensure} from "./body-inputs";
 import {sameBinding,inputType,parameters} from "./input-shapes";
@@ -115,12 +116,13 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   const start=visibility(tokens,attributes(tokens,i).end).end;
   if(tokens[start]!=="struct"||tokens[start+2]!=="{")return;
   const end=itemEnd(tokens,start),globs=dirs.uses.filter(u=>u.glob);
+  const flag=!globs.length&&tokens.includes("gate_diagnostic_attr");
   const directives=globs.length===2&&tokens.includes("parse_directive_items");
   const base=directives&&tokens[end]==="impl"&&tokens[end+1]===tokens[start+1]&&tokens[end+2]==="{"?itemEnd(tokens,end):end;
   if(tokens[base]!=="impl"||tokens[base+2]!=="for"||tokens[base+3]!==tokens[start+1]||
-     !directives&&globs.length!==1||dirs.uses.some(u=>u.vis||u.selfImport||u.extern))return;
+     !directives&&!flag&&globs.length!==1||dirs.uses.some(u=>u.vis||u.selfImport||u.extern))return;
   const stop=itemEnd(tokens,base);
-  if(stop!==tokens.length&&(!directives||tokens[stop]!=="fn"||itemEnd(tokens,stop)!==tokens.length))return;
+  if(stop!==tokens.length&&(!(directives&&tokens[stop]==="fn"||flag&&tokens[stop]==="impl")||itemEnd(tokens,stop)!==tokens.length))return;
   const ctx=get(),{scope}=ctx;
   const raw=tokens.slice(i,end);
   if(scope.source().items.get(tokens[start+1])?.row.join(" ")!==raw.join(" "))return;
@@ -129,6 +131,7 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   const plan=constantImplementation(scope,declaration(tokens.slice(base,stop)),true);
   if(!plan||plan.trait.binding.owner===scope||plan.values.size!==2)return;
   const graph=new TraitProjections(ctx),m=mappingFamily(graph,plan.trait);
+  if(flag)return directiveFlag(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")),tokens.slice(stop));
   if(directives)return directiveMapping(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")),tokens.slice(end,base),tokens.slice(stop));
   const path=globs[0].path,alias=path.at(-1)?.[0];
   ensure(alias&&/^[a-zA-Z]$/.test(alias)&&!tokens.includes(alias),"conflicting glob alias");

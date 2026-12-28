@@ -1,3 +1,5 @@
+import {split_once} from "./host-numbers";
+export {is_ascii_alphabetic} from "./host-diagnostics";
 export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
 export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_crate_attr,record_ne,find_data_attr,has_list_attr,find_list_attr,find_value_attr,$freeze} from "./lint-runtime";
@@ -643,6 +645,18 @@ export class Chars {
     return {collect(){return out;}};
   }
 
+  take_while(predicate:(c:char)=>bool){
+    // Peek no further than the first mismatching Unicode scalar. Rust
+    // consumes that scalar but excludes it from the collected string.
+    const cursor=this;
+    return {collect(){
+      const start=cursor.offset;
+      let end=start;
+      for(let c=cursor.next();c!==null&&predicate(c);c=cursor.next())end=cursor.offset;
+      return cursor.text.slice(start,end);
+    }};
+  }
+
   all(predicate: (c: char) => bool): bool {
     // Stop at the first failure, leaving any remaining scalars available.
     for (let c = this.next(); c !== null; c = this.next()) {
@@ -656,6 +670,7 @@ export {str as as_str};
 class Str {
   constructor(private readonly text: str, private readonly bytes?:number) {}
 
+  split_once(pattern:string){return split_once(this.text,pattern);}
   strip_prefix(prefix:string){return Option(this.text.startsWith(prefix)?this.text.slice(prefix.length):null);}
   contains(pattern:string){return this.text.includes(pattern);}
   is_empty(): bool { return this.text.length === 0; }

@@ -76,7 +76,7 @@ function closure(v:Values,state:State,row:Row,impl=false){
 ${indent(finish)}
 }`);
 }
-function table(v:Values,m:Mapping,state:State,row:Row){
+export function table(v:Values,m:Mapping,state:Pick<State,"named"|"unstable">&{word?:string},row:Row,render:(row:Row)=>string){
   need(row[0]==="&","static mapping slice");
   const entries=parts(inside(row.slice(1),"[")).map(raw=>{
     const t=inside(raw,"("),args:Row=[];
@@ -85,19 +85,23 @@ function table(v:Values,m:Mapping,state:State,row:Row){
       const end=top(t,",",pos);need(end<t.length,"missing callback");
       const raw=t.slice(pos,end);
       let expression=v.expression(raw,ty);
+      if(ty===m.template&&state.named.has("template")&&bind(raw,"template!(Word)")){
+        need(!state.word||state.word===expression,"inconsistent word expansion");
+        state.word=expression;expression="template.Word()";
+      }
       const unstable=ty===m.stability&&bind(raw,"unstable!(@gate,@@message)");
       if(unstable){
         const gate=unstable.gate[0],message=stringToken(unstable.message[0]);
         // Retain the macro call only when the actual expansion confirmed
         // exactly this constructor, symbol and single message.
         need(message!==undefined&&expression==="AttributeStability.Unstable("+q(gate)+", ["+q(message)+"])","invalid stability");
-        expression="p.unstable("+q(gate)+", "+q(message)+")";
+        expression=(state.named.has("unstable")?"":"p.")+"unstable("+q(gate)+", "+q(message)+")";
         state.unstable=true;
       }
       args.push(ty===m.template&&state.named.has("template")&&expression.startsWith("p.template(")?expression.slice(2):expression);
       pos=end+1;
     }
-    args.push(closure(v,state,t.slice(pos,t.at(-1)===","?-1:undefined)));
+    args.push(render(t.slice(pos,t.at(-1)===","?-1:undefined)));
     return "[\n"+indent(args.join(",\n")+",")+"\n]";
   });
   need(entries.length,"missing mapping");
@@ -179,7 +183,7 @@ export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,pl
   if(impl.length)constants.push(closure(v,state,impl,true));
   for(const c of plan.values.values()){
     need(c.value,"missing mapping value");
-    if(c.name===m.table.name)constants.push("readonly "+c.name+": p.AcceptMapping<this> = "+table(v,m,state,c.value)+";");
+    if(c.name===m.table.name)constants.push("readonly "+c.name+": p.AcceptMapping<this> = "+table(v,m,state,c.value,row=>closure(v,state,row))+";");
     else{
       need(c.name===m.targets.name,"unknown callback constant");
       constants.push("readonly "+c.name+": "+v.type(c.type)+" = "+v.expression(c.value,c.type)+";");

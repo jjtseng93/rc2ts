@@ -12,12 +12,21 @@ import type {ResolveUse} from "./use";
 
 const api=new Map([
   ["quote","quote::quote"],["parse_quote","syn::parse_quote"],["ToTokens","quote::ToTokens"],
-  ["BindingInfo","synstructure::BindingInfo"]
+  ["BindingInfo","synstructure::BindingInfo"],["TokenStream","proc_macro2::TokenStream"],["Ident","syn::Ident"],
+  ["Fields","syn::Fields"],["Data","syn::Data"],["Structure","synstructure::Structure"],
+  ["format_ident","quote::format_ident"],["quote_spanned","quote::quote_spanned"],["Spanned","syn::spanned::Spanned"]
 ]);
 const versions=new Map([["syn","syn-3."],["quote","quote-1."],["synstructure","synstructure-0.14."],
   ["proc_macro2","proc-macro2-1."]]);
 function external(s:RecordScope,route:string,kind:string){
-  const [pkg,name]=route.split("::"),item=s.find([pkg,name]);
+  const parts=route.split("::"),pkg=parts[0],name=parts.at(-1)!,item=s.find(parts);
+  // syn reexports the proc_macro2 type and defines a lookahead function
+  // with the same name. Check the type origin even in the latter case.
+  if(route==="syn::Ident"&&item?.kind==="fn"){
+    const source=item.owner.packageTokens?.();
+    need(source?.join(" ").includes("pub use proc_macro2 :: Ident ;"),"missing Ident type reexport");
+    external(s,"proc_macro2::Ident","struct");
+  }
   need(item&&item.name===name&&item.kind===kind&&!item.owner.local&&
       item.owner.registry?.startsWith(versions.get(pkg)!)&&item.owner.id.split("::")[0]===pkg,
     "unverified syntax dependency "+route);
@@ -32,7 +41,8 @@ export function syntaxDerives(tokens:Row,resolver:ResolveUse){
   for(const u of plan.groups.flat()){
     const path=u.path.join("::"),id=u.local;
     need(!u.glob&&!u.selfImport&&api.get(id)===path&&!provided.has(id),"unavailable syntax import "+path);
-    const kind=id==="ToTokens"?"trait":id==="BindingInfo"?"struct":"macro";
+    const kind=id==="ToTokens"||id==="Spanned"?"trait":id==="Ident"?"fn":
+      ["Structure","TokenStream","BindingInfo"].includes(id)?"struct":["Fields","Data"].includes(id)?"enum":"macro";
     const b=external(scope,path,kind);
     if(kind==="macro"){
       const m=scope.macro([id]);
@@ -77,6 +87,7 @@ export function syntaxDerives(tokens:Row,resolver:ResolveUse){
     });
     const pre=plan.notes(start);
     const rendered=compiler.body(body,vars,result.type);
+    if(body.includes("quote_spanned"))result.code="Spanned";
     return [...pre,(fn.decl.vis?"export ":"")+"function "+name+"("+args.join(", ")+"): "+result.code+" "+rendered].join("\n");
   });
   for(const id of provided)need(names.has(id),"unused syntax import "+id);

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 736／2,277 檔通過，其中 735 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 740／2,277 檔通過，其中 739 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 736 份（32.32%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 686 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 32 份、`rustc_data_structures` 20 份、`rustc_lint` 18 份、`rustc_codegen_cranelift` 18 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_macros` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_passes` 5 份、`rustc_codegen_ssa` 5 份、`rustc_builtin_macros` 5 份、`rustc_ast` 4 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_attr_ir` 4 份、`rustc_driver_impl` 3 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_hir` 2 份、`rustc_parse` 2 份、`rustc_lexer` 2 份、`rustc_parse_format` 2 份、`rustc_mir_build` 1 份、`rustc_metadata` 1 份、`rustc_codegen_llvm` 1 份、`rustc_error_codes` 1 份、`rustc_interface` 1 份、`rustc_resolve` 1 份、`rustc_lint_defs` 1 份、`rustc_pattern_analysis` 1 份、`rustc_windows_rc` 1 份、`rustc_ast_lowering` 1 份、`rustc_next_trait_solver` 1 份、`rustc` 1 份、`rustc_thread_pool` 1 份、`rustc_ast_passes` 1 份、`rustc_driver` 1 份、`rustc_infer` 1 份、`rustc_expand` 1 份、`rustc_incremental` 1 份、`rustc_index` 1 份、`rustc_hir_analysis` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 740 份（32.50%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 690 份包含 `rustc_target` 429 份、`rustc_attr_parsing` 33 份、`rustc_codegen_gcc` 33 份、`rustc_data_structures` 20 份、`rustc_lint` 19 份、`rustc_codegen_cranelift` 18 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_macros` 8 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_builtin_macros` 5 份、`rustc_passes` 5 份、`rustc_codegen_ssa` 5 份、`rustc_borrowck` 4 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_ast` 4 份、`rustc_serialize` 3 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_structures` 3 份、`rustc_driver_impl` 3 份、`rustc_mir_build` 2 份、`rustc_lexer` 2 份、`rustc_parse_format` 2 份、`rustc_hir` 2 份、`rustc_parse` 2 份、`rustc_thread_pool` 1 份、`rustc_resolve` 1 份、`rustc_codegen_llvm` 1 份、`rustc_index` 1 份、`rustc_metadata` 1 份、`rustc_pattern_analysis` 1 份、`rustc_ast_lowering` 1 份、`rustc_ast_passes` 1 份、`rustc_expand` 1 份、`rustc_lint_defs` 1 份、`rustc_interface` 1 份、`rustc_hir_analysis` 1 份、`rustc_windows_rc` 1 份、`rustc_incremental` 1 份、`rustc_error_codes` 1 份、`rustc_driver` 1 份、`rustc` 1 份、`rustc_next_trait_solver` 1 份、`rustc_infer` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4736,6 +4736,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 可變 MIR 走訪、參數檔案與控制流程圖 | 4 | 723 |
 | 診斷屬性、型別推導與 lint 取值 | 6 | 729 |
 | 衍生巨集、診斷設定與指標轉型 | 7 | 736 |
+| 屬性列印、查詢與 lint 名稱 | 4 | 740 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6907,3 +6908,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 從 Rust 的具名欄位、位置欄位、變體與泛型建立 synstructure 輸入，保留 filter、bind_with、bound_impl 與 gen_impl 的呼叫，依套件身分解析 quote 插值。type_visitable、type_foldable、lift、visitable 四份完整檔案皆通過。這裡產出 Rust token 文字，完整的巨集衛生與任意程序巨集仍未涵蓋。
 - 診斷註冊共用六個回呼，驗證 unstable! 與泛型計數，新增 on_type_error、on_unimplemented。implicit_provenance_casts 共用 std_or_core 和 ExprPrecedence 的來源宣告，建議修正保留延遲的 span 查詢。
 - 兩組 Linux cfg 皆通過 736 份，零 build 失敗、零 AOT causes。沒有新對照例外。
+
+### 屬性列印、THIR 查詢與 lint 名稱（736 → 740）
+
+- quote! 的重複展開與兩種泛型限制支援 print_attribute 的具名、位置與單元欄位。遇到 union 依原文回報錯誤，來源可用時保留 UTF-8 byte span。opaque 加入既有診斷回呼，保留狀態與註冊物件身分。
+- 查詢傳回 Option 後的 tuple 變體比對與單欄更新支援 thir/util。從 Rust derive 驗證 Copy 後才複製欄位，避免誤改輸入。實際 TyCtxt、TypeckResults 與 HIR 仍由呼叫端提供。lint 測試透過 session、工具名稱與 Hexagon 暫存器檢查連回原函式。
+- 兩組 Linux cfg 均為 740 份，無回退。查詢輸出的多餘結尾空行已在產生器消除，重新驗證兩平台輸出與 AOT。

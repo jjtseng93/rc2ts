@@ -1,3 +1,4 @@
+import {optionFunctions} from "./option-body";
 import {concreteFields,concreteCall,derivedVisit,fromValue,visitable} from "./inherent-bindings";
 import {castConstructor} from "./inherent-cast";
 import {storageKind} from "./collection-types";
@@ -174,6 +175,7 @@ function functionItem(d:Declaration,view:Inputs,model?:ReturnType<typeof impleme
 export function inherentModule(tokens:Row,ctx:RecordIndex,debug=true){
   const m=bodyItems(tokens),view=new Inputs(ctx,m.uses),keys=new Set(m.uses.map(u=>u.local)),out:Row=[];
   view.debug=debug;
+  if(tokens.includes("?")&&tokens.includes("match")&&tokens.includes("Option")&&m.items.every(d=>d.row[d.start]==="fn"))return optionFunctions(m,ctx);
   for(const d of m.items){
     const model=d.row[d.start]==="impl"?implementation(ctx.scope,d):undefined;
     if(model)ensure(model.b.owner!==ctx.scope,"local implementation");

@@ -728,6 +728,9 @@
       "rustc_attr_parsing/attributes/diagnostic/on_unmatched_args/@imports": [
         "./rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args.imports.ts"
       ],
+      "rustc_attr_parsing/attributes/diagnostic/opaque/@imports": [
+        "./rustc_attr_parsing/src/attributes/diagnostic/opaque.imports.ts"
+      ],
       "rustc_attr_parsing/attributes/dummy/@imports": [
         "./rustc_attr_parsing/src/attributes/dummy.imports.ts"
       ],
@@ -1283,6 +1286,9 @@
       "rustc_hir/def": [
         "./@deps/compiler/rustc_hir/def.exports.d.ts"
       ],
+      "rustc_hir/def/@DefKind": [
+        "./rustc_hir/src/def.DefKind.ts"
+      ],
       "rustc_hir/hir/@Borrow": [
         "./rustc_hir/src/hir.Borrow.ts"
       ],
@@ -1835,11 +1841,20 @@
       "rustc_lint_defs/builtin": [
         "./rustc_lint_defs/src/builtin.ts"
       ],
+      "rustc_lint_defs/lint_name/@LintName.from_str": [
+        "./rustc_lint_defs/src/lint_name.LintName.from_str.ts"
+      ],
+      "rustc_lint_defs/lint_name/@str": [
+        "./rustc_lint_defs/src/lint_name.str.ts"
+      ],
       "rustc_lint::std_or_core": [
         "./rustc_lint/src/utils.ts"
       ],
       "rustc_lint/async_closures/@imports": [
         "./rustc_lint/src/async_closures.imports.ts"
+      ],
+      "rustc_lint/builtin/@is_hexagon_register_span": [
+        "./rustc_lint/src/builtin.is_hexagon_register_span.ts"
       ],
       "rustc_lint/c_void_returns/@imports": [
         "./rustc_lint/src/c_void_returns.imports.ts"
@@ -3425,6 +3440,9 @@
       "type:rustc_middle::util::bug::@providers": [
         "./rustc_middle/src/util/@bug.d.ts"
       ],
+      "type:rustc_mir_build::thir::util::@inputs": [
+        "./rustc_mir_build/src/thir/@util.d.ts"
+      ],
       "type:rustc_mir_dataflow::framework::cursor::@inputs": [
         "./rustc_mir_dataflow/src/framework/@cursor.d.ts"
       ],
@@ -4300,6 +4318,21 @@
         "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "rustc_attr_parsing::context::FinalizeContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts": [
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "rustc_attr_parsing::context::FinalizeContext",
         "type:rustc_abi::Align",
@@ -5217,6 +5250,9 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
+      ],
+      "./rustc_mir_build/src/thir/util.ts": [
+        "type:rustc_mir_build::thir::util::@inputs"
       ],
       "./rustc_mir_dataflow/src/debuginfo.ts": [
         "type:rustc_abi::layout::FieldIdx",
@@ -7242,6 +7278,92 @@
         }
       ],
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts": [
         {
           "module": "types/rustc_span",
           "pkg": "compiler",
@@ -15419,6 +15541,9 @@
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
+      "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts": [
+        "enum:rustc_span::hygiene::Transparency"
+      ],
       "./rustc_attr_parsing/src/attributes/dummy.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
@@ -15876,6 +16001,20 @@
         "rustc_attr_parsing::attributes::@traits.CombineAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
+      "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/diagnostic",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/@callbacks",
+        "rustc_attr_parsing/attributes/diagnostic/@arguments",
+        "rustc_attr_parsing/attributes/diagnostic/@directives",
+        "rustc_attr_parsing/attributes/diagnostic/@messages",
+        "rustc_attr_parsing/attributes/diagnostic/opaque/@imports",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::@traits.CombineAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
       "./rustc_attr_parsing/src/attributes/dummy.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/diagnostic",
@@ -16236,6 +16375,12 @@
         "rustc_lint_defs/@Lint.pass",
         "rustc_lint_defs/@declare_lint"
       ],
+      "./rustc_lint/src/tests.ts": [
+        "rustc_lint/builtin/@is_hexagon_register_span",
+        "rustc_lint_defs/lint_name/@LintName.from_str",
+        "rustc_lint_defs/lint_name/@str",
+        "rustc_span/@session-scope"
+      ],
       "./rustc_lint/src/traits.ts": [
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_lint/traits/@imports",
@@ -16286,6 +16431,9 @@
       ],
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "@/rustc_middle/thir/ExprKind"
+      ],
+      "./rustc_mir_build/src/thir/util.ts": [
+        "rustc_hir/def/@DefKind"
       ],
       "./rustc_mir_dataflow/src/debuginfo.ts": [
         "@/rustc_middle/mir/view",
@@ -18732,6 +18880,7 @@
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unimplemented.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unknown.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args.ts",
+      "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",
       "./rustc_attr_parsing/src/attributes/instruction_set.ts",
       "./rustc_attr_parsing/src/attributes/lint_helpers.ts",
@@ -18806,6 +18955,7 @@
       "./rustc_lint/src/precedence.ts",
       "./rustc_lint/src/raw_borrows_via_references.ts",
       "./rustc_lint/src/redundant_semicolon.ts",
+      "./rustc_lint/src/tests.ts",
       "./rustc_lint/src/traits.ts",
       "./rustc_lint/src/unit_bindings.ts",
       "./rustc_lint/src/unmarked_unchecked_type_aliases.ts",
@@ -19335,6 +19485,7 @@
     ],
     "synUsers": [
       "./rustc_macros/src/lift.ts",
+      "./rustc_macros/src/print_attribute.ts",
       "./rustc_macros/src/type_foldable.ts",
       "./rustc_macros/src/type_visitable.ts",
       "./rustc_macros/src/visitable.ts"
@@ -19380,6 +19531,7 @@
       "./rustc_hir/src/lints.ts",
       "./rustc_macros/src/diagnostics/msg_macro.ts",
       "./rustc_metadata/src/foreign_modules.ts",
+      "./rustc_mir_build/src/thir/util.ts",
       "./rustc_passes/src/delegation.ts",
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_serialize/src/int_overflow.ts",
@@ -19419,6 +19571,7 @@
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unimplemented.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unknown.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args.ts",
+      "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",
       "./rustc_attr_parsing/src/attributes/instruction_set.ts",
       "./rustc_attr_parsing/src/attributes/lint_helpers.ts",

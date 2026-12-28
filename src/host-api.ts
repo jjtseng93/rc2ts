@@ -262,6 +262,8 @@ export {type Result,Ok,Err} from "./compat";
 export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";
 export type Into<T> = T;
 export {trace as debug} from "./flow";
+export {assert_matches,copy} from "./host-copy";
+export {bug} from "./compat";
 export {FxHashSet} from "./compat";
 export {diff_paths,parent,absolute,io} from "./host-paths";
 

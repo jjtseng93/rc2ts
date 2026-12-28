@@ -1,5 +1,5 @@
 import { Mode,gate_diagnostic_attr,parse_list,parse_directive_items,merge_directives } from "../output/rustc_attr_parsing/src/attributes/diagnostic/mod.directives";
-import {type AcceptContext,type ArgParser,type Ident,type MetaItemOrLitParser,type MetaItemParser,MetaItemListParser,NameValueParser,type Span,Slot} from "../output/rustc_attr_parsing/src/attributes/diagnostic/mod.arguments";
+import {type ArgParser,type Ident,type MetaItemOrLitParser,type MetaItemParser,MetaItemListParser,NameValueParser,type Span,Slot} from "../output/rustc_attr_parsing/src/attributes/diagnostic/mod.arguments";
 import type {Directive} from "../output/rustc_attr_ir/src/diagnostic.Directive.records";
 import type {FinalizeContext} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_unknown.imports";
 import {OnUnknownParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_unknown";
@@ -9,6 +9,8 @@ import {OnUnmatchedArgsParser} from "../output/rustc_attr_parsing/src/attributes
 import {OnTypeErrorParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_type_error";
 import type {FinalizeContext as CheckContext} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_type_error.imports";
 import {OnUnimplementedParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/on_unimplemented";
+import {OpaqueParser} from "../output/rustc_attr_parsing/src/attributes/diagnostic/opaque";
+import type {AcceptContext as OpaqueContext} from "../output/rustc_attr_parsing/src/attributes/diagnostic/opaque.imports";
 
 class SourceSpan {
     constructor(readonly start:number,readonly end:number,readonly snippet:string|null=null){}
@@ -19,7 +21,7 @@ class SourceSpan {
 function source(lo:number,hi:number,text:string|null=null){
     return new SourceSpan(lo,hi,text) as SourceSpan & Span;
 }
-const span=source(10,2048);
+const span=source(10,2048),second=source(101,205);
 class Path {
     span(){return span;}
     get_attribute_path(){return {span,to_string:()=>"path::name"};}
@@ -64,9 +66,13 @@ class Item implements MetaItemOrLitParser,MetaItemParser{
 }
 const events:string[]=[];
 let enabled=false;
-const session:Pick<AcceptContext,"attr_span"|"attr_path"|"ast_target"|"sess"|"emit_lint"|"features_option">={
+const session:Pick<OpaqueContext,"warn_unused_duplicate"|"attr_span"|"attr_path"|"ast_target"|"sess"|"emit_lint"|"features_option">={
     attr_span:span,
-    attr_path:{span,to_string:()=>"path"},
+    warn_unused_duplicate(used,unused,path,future){
+        if(used!==span||unused!==second||future)throw Error("duplicate spans or level changed");
+        console.log("duplicate",path);
+    },
+    attr_path:{span,to_string:()=>"註解::🥺"},
     ast_target:{tag:"Struct",generics:{span,params:[{kind:"Type",ident:{name:"T",span}}]}},
     sess:{is_nightly_build:()=>true,source_map:()=>({span_to_snippet:(s:Span)=>({ok:()=>s instanceof SourceSpan?s.snippet:null})})},
     emit_lint(lint,event,where){
@@ -75,9 +81,9 @@ const session:Pick<AcceptContext,"attr_span"|"attr_path"|"ast_target"|"sess"|"em
             console.log("placeholder",where.start,where.end);
         }
     },
-    features_option(){return enabled?null:{diagnostic_on_move:()=>true,diagnostic_on_const:()=>true,diagnostic_on_unknown:()=>false,diagnostic_on_unmatched_args:()=>false,diagnostic_on_type_error:()=>true,diagnostic_opaque:()=>true}}
+    features_option(){return enabled?null:{diagnostic_on_move:()=>true,diagnostic_on_const:()=>true,diagnostic_on_unknown:()=>false,diagnostic_on_unmatched_args:()=>false,diagnostic_on_type_error:()=>true,diagnostic_opaque:()=>false}}
 };
-const cx=session as AcceptContext;
+const cx=session as OpaqueContext;
 const message=new Item("message",kv("🐮{x} {this:resolved} {T} {0} {unresolved} {expected}"));
 const note=new Item("note",kv("朋友 🥺"));
 const label=new Item("label",kv("bad {"));
@@ -146,3 +152,15 @@ legacy.ATTRIBUTES[1][3](legacy,cx,list(filtered));
 const legacyResult=legacy.finalize(done);
 if(!legacyResult||typeof legacyResult==="number"||legacyResult.tag!==72)throw Error("on_unimplemented");
 console.log("merged",legacyResult.v0.directive?.is_rustc_attr,legacyResult.v0.directive?.filters.as_slice().length);
+
+const op=new OpaqueParser();
+enabled=false;
+const before=ignored;
+op.ATTRIBUTES[0][3](op,cx,items);
+if(ignored!==before+1||op.finalize(done)!==null)throw Error("disabled gate changed parser state");
+enabled=true;
+op.ATTRIBUTES[0][3](op,cx,none());
+session.attr_span=second;
+enabled=false;
+op.ATTRIBUTES[1][3](op,cx,items);
+console.log("flag",op.finalize(done),events.at(-1));

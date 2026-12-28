@@ -10,11 +10,12 @@ import {translate} from "../src/translate";
 import {type_visitable_derive} from "../output/rustc_macros/src/type_visitable";
 import {type_foldable_derive} from "../output/rustc_macros/src/type_foldable";
 import {lift_derive} from "../output/rustc_macros/src/lift";
+import {print_attribute} from "../output/rustc_macros/src/print_attribute";
 import {visitable_derive} from "../output/rustc_macros/src/visitable";
 import {buildProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,"..");
-const modules=["type_visitable","type_foldable","lift","visitable"];
+const modules=["type_visitable","type_foldable","lift","visitable","print_attribute"];
 const text=(id:string,suffix="rs")=>readFileSync(join(root,suffix==="rs"?"compiler":"output","rustc_macros/src",id+"."+suffix),"utf8");
 
 test("Rust imports, callback signatures and interpolated bindings are checked before emission",async()=>{
@@ -23,9 +24,9 @@ test("Rust imports, callback signatures and interpolated bindings are checked be
     const src=join(dir,"compiler"),out=join(dir,"output"),lib=join(src,"handler"),file=join(lib,"src/actions.rs");
     const declarations=[
       ["synstructure","0.14.0","pub struct Structure<'s>(&'s str);pub struct BindingInfo<'s>(&'s str);pub enum AddBounds{Generics} pub enum BindStyle{Ref,RefMut,Move,MoveMut}"],
-      ["syn","3.0.10","pub enum Data{Union,Struct,Enum} pub struct Attribute; #[macro_export] macro_rules! parse_quote { ($tt:tt)=>{$tt}; }"],
-      ["quote","1.0.47","pub trait ToTokens {} #[macro_export] macro_rules! quote { ($tt:tt)=>{$tt}; }"],
-      ["proc-macro2","1.0.107","pub struct TokenStream;"]
+      ["syn","3.0.10","pub enum Data{Union,Struct,Enum} pub struct Attribute; pub mod spanned {pub trait Spanned {}} pub enum Fields{Named,Unnamed,Unit} pub use proc_macro2::Ident;pub fn Ident(_:u8)->Ident{panic!()} #[macro_export] macro_rules! parse_quote { ($tt:tt)=>{$tt}; }"],
+      ["quote","1.0.47","pub trait ToTokens {} #[macro_export] macro_rules! format_ident { ($tt:tt)=>{$tt}; } #[macro_export] macro_rules! quote_spanned { ($tt:tt)=>{$tt}; } #[macro_export] macro_rules! quote { ($tt:tt)=>{$tt}; }"],
+      ["proc-macro2","1.0.107","pub struct TokenStream; pub struct Ident;"]
     ];
     const deps:string[]=[];
     for(const [name,version,source] of declarations){
@@ -58,7 +59,10 @@ test("Rust imports, callback signatures and interpolated bindings are checked be
       original.replace("quote::quote","syn::quote"),
       original.replace("synstructure::AddBounds::Generics","synstructure::AddBounds::Both"),
       original.replace("!ignored","ignored + 1"),
-      text("type_foldable").replace("bind.to_token_stream()","bind.missing()")
+      text("type_foldable").replace("bind.to_token_stream()","bind.missing()"),
+      text("print_attribute").replace("#(#disps)*","#(#disps)+"),
+      text("print_attribute").replace("field.ident.as_ref()","field.missing.as_ref()"),
+      text("print_attribute").replace("Fields::Unnamed","Fields::Named")
     ])await expect(emit(input)).rejects.toThrow();
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120_000);
@@ -131,3 +135,34 @@ test("real MIR data skips coverage while visiting and keeps the same field when 
   expect(fold.match(/TypeFoldable::try_fold_with/g)).toHaveLength(17);
   expect(fold.match(/TypeFoldable::fold_with/g)).toHaveLength(17);
 });
+
+test("nested quote repetitions and union diagnostics retain Rust identifiers and UTF-8 byte spans",()=>{
+  const input="enum Attr<T>{Record{類別:Box<T>,count:usize},Value(u8,u16),End}";
+  const successful=print_attribute(deriveStructure(input));
+  expect(successful.span).toBeNull();
+  const text=compact(successful.toString());
+  expect(text).toContain("whereBox<T>:PrintAttribute,T:PrintAttribute");
+  expect(text).toContain("Self::Record{類別,count}=>");
+  expect(text).toContain('word("類別")');
+  expect(text).toContain("iftrue&&!類別.should_render()&&!count.should_render()");
+  expect(text).toContain("Self::Value(f0,f1)=>");
+  expect(text).toContain('Self::End=>{__p.word("End")}');
+  const record=print_attribute(deriveStructure("struct Record<T>{類別:Box<T>,count:usize}"));
+  expect(compact(record.toString())).toContain("letSelf{類別,count}=self;");
+  const error=print_attribute(deriveStructure("//🦀\nunion Bad{a:u8}"));
+  expect(error.span?.start).toBe(7);
+  expect(error.span?.end).toBe(12);
+  expect(error.toString()).toContain("can't derive PrintAttribute on unions");
+  const want=[successful,record,error].flatMap(t=>rustTokens(t.toString()));
+  const dir=mkdtempSync(join(tmpdir(),"quoted-print-"));
+  try{
+    const entry=join(import.meta.dir,"syn-print-aot.ts");
+    const {causes,log,probe}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,entry],[probe]]){
+      const run=Bun.spawnSync(cmd,{cwd:root});
+      expect(run.exitCode,run.stderr.toString()).toBe(0);
+      expect(rustTokens(run.stdout.toString())).toEqual(want);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120_000);

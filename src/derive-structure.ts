@@ -1,6 +1,6 @@
 // Read one configured Rust data declaration into synstructure's field
 // order. The Rust lexer keeps comments out of generic and attribute lists.
-import {Attribute,Attributes,Data,DeriveInput,Field,GenericParam,Generics,NestedMeta,Structure,Variant} from "./host-syn";
+import {Attribute,Attributes,Data,DeriveInput,Field,GenericParam,Generics,NestedMeta,Span,Structure,Variant} from "./host-syn";
 import {parametersAt,parts,type Row} from "./item-syntax";
 import {attributes} from "./record-index";
 import {groupEnd,identifierToken,rustTokens} from "./rust";
@@ -44,7 +44,7 @@ function param(row:Row){
   return new GenericParam(kind,kind==="Lifetime"?"'"+id:id,text(row));
 }
 export function deriveStructure(source:string){
-  const row=rustTokens(source),start=afterPub(row,attributes(row,0).end);
+  const offsets:number[]=[],row=rustTokens(source,false,offsets),start=afterPub(row,attributes(row,0).end);
   need(["struct","enum","union"].includes(row[start]),"expected a single data declaration");
   const kind=row[start]==="enum"?Data.Enum:row[start]==="union"?Data.Union:Data.Struct;
   const name=word(row[start+1]),g=parametersAt(row,start+2);
@@ -58,7 +58,7 @@ export function deriveStructure(source:string){
     // A macro may expand to any type parameter. Otherwise use path heads,
     // excluding lifetime names and associated items after a separator.
     const refs=types.filter(t=>ty.includes("!")||ty.some((x,j)=>x===t&&ty[j-1]!=="'"&&ty[j-1]!=="::"));
-    return new Field(id,refs,attrs(a.attrs));
+    return new Field(id,refs,attrs(a.attrs),text(ty));
   };
   const variant=(ident:string,t:Row)=>{
     if(!t.length||t[0]==="=")return new Variant(ident,"Unit");
@@ -85,5 +85,6 @@ export function deriveStructure(source:string){
     const {end}=attributes(r,0);
     return variant(word(r[end]),r.slice(end+1));
   }):[variant(name,body)];
-  return new Structure(new DeriveInput(name,kind,variants,new Generics(params,predicates)));
+  const lo=Buffer.byteLength(source.slice(0,offsets[start]));
+  return new Structure(new DeriveInput(name,kind,variants,new Generics(params,predicates),new Span(lo,lo+row[start].length)));
 }

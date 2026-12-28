@@ -28,6 +28,7 @@ import {SetCalls} from "./payload-set-calls";
 import {splitRecordTests} from "./split-record";
 import {argumentTests} from "./argument-tests";
 import {sequenceTests} from "./sequence-tests";
+import {symbolRecordTests} from "./symbol-record-tests";
 import {lineTests} from "./line-tests";
 import {optionTests} from "./option-tests";
 import {snapshotTests} from "./snapshot-tests";
@@ -219,6 +220,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(interns)return interns;
   const sequence=sequenceTests(tokens,resolver,compat);
   if(sequence)return sequence;
+  const symbols=symbolRecordTests(tokens,resolver,compat);
+  if(symbols)return symbols;
   const lineSuite=lineTests(tokens,resolver,compat);
   if(lineSuite)return lineSuite;
   const snapshots=snapshotTests(tokens,resolver,compat);

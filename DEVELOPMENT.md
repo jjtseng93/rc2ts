@@ -1741,3 +1741,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 衍生巨集與稽核速度
 
 `tests/syn-derive.test.ts` 以含 18 欄的 MIR Body 等實際宣告驗證選取欄位、忽略標記、生命週期與 UTF-8，對照 JIT 與 Native AOT。加入 `tests/query-peel-suggestions.test.ts` 等回歸共 25 項測試。稽核只需讀取報告時，若 Bun 支援 `--no-compile-runtime` 就省去附帶 runtime，否則保留原指令。以已知有 causes 與無 causes 的入口比對 explain 結果，執行測試與交付的可執行檔仍包含 runtime。
+
+### 屬性列印與查詢回歸
+
+`tests/syn-print-aot.ts` 覆蓋欄位與錯誤路徑。`tests/lookup.test.ts` 以來源名稱替換、多函式、錯誤變體與實際查詢結果檢查複製行為。`tests/symbol-record.test.ts` 驗證工具名稱與 Unicode。此批嚴格檢查通過，27 項測試共 584 個斷言，12 個原生入口皆為 0 causes。

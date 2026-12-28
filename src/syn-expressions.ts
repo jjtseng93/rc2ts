@@ -27,14 +27,23 @@ const rules=new Map<string,Signature>(Object.entries({
   "Nested.value":fn("ValueResult"),"MetaValue.parse":fn("TokenResult"),
   "Generics.lifetimes":fn("Lifetimes"),"Lifetimes.any":fn("bool",fn("bool","LifetimeParam")),
   "Generics.split_for_impl":fn("Split"),"Option.unwrap_or":fn("Tokens","Tokens"),
-  "Arguments.iter_mut":fn("Args")
+  "Arguments.iter_mut":fn("Args"),"Ident.to_string":fn("str"),
+  "Identifiers.push":fn("unit","Ident"),"Fragments.push":fn("unit","Tokens"),
+  "Variants.map":fn("Fragments",fn("Tokens","Variant")),
+  "Variants.iter":fn("Variants"),"Span.span":fn("Span")
 }));
 const fields=new Map(Object.entries({
+  "FieldsNamed.named":"FieldsList","FieldsUnnamed.unnamed":"FieldsList",
+  "EnumData.variants":"Variants","StructData.fields":"Fields","UnionData.union_token":"Span",
+  "Field.ident":"FieldIdent","Variant.ident":"Ident",
   "Input.data":"Data","Input.generics":"Generics","Input.ident":"Ident",
   "Field.attrs":"Attributes","Nested.path":"Path","LifetimeParam.lifetime":"LifetimeField",
   "LifetimeField.ident":"str","Arguments.args":"Arguments"
 }));
 const types=new Map<string,[string,string]>([
+  ["TokenStream",["Tokens","TokenStream"]],["Structure<'_>",["Structure","Structure"]],
+  ["(TokenStream,TokenStream)",["Pair","[TokenStream, TokenStream]"]],
+  ["&Ident",["Ident","Ident"]],["&Fields",["Fields","Fields"]],
   ["synstructure::Structure<'_>",["Structure","synstructure.Structure"]],
   ["proc_macro2::TokenStream",["Tokens","proc_macro2.TokenStream"]],
   ["&[syn::Attribute]",["Attributes","syn.Attributes"]],
@@ -54,32 +63,37 @@ export class SynCompiler {
     const id=t.join(""),info=types.get(id);
     need(info,"unavailable syntax type "+id);
     const base=info[1].split(".")[0];
-    if(base!=="string"&&base!=="boolean")this.use(base);
+    if(info[0]==="Pair")this.use("TokenStream");
+    else if(base!=="string"&&base!=="boolean")this.use(base);
     return {type:info[0],code:info[1]};
   }
   template(t:Row,locals:Map<string,Value>,gen=false):Value{
     this.use("quote");
-    const lookup=(name:string)=>{
+    const lookup=(name:string,list=false)=>{
       const arg=locals.get(name);
       need(arg,"unbound interpolation "+name);
+      if(list){need(["Fragments","Identifiers"].includes(arg.type),"noniterable repetition");return arg.code;}
+      if(arg.type==="str")return "JSON.stringify("+arg.code+")";
       if(arg.type==="Binding"||arg.type==="Arguments")return arg.code+".to_token_stream()";
       need(["Tokens","Ident","Lifetime"].includes(arg.type),"unsupported quote value "+arg.type);
       return arg.code;
     };
     if(gen){
-      this.use("Impl");this.use("GenericParam");
-      return val("Impls",generator(t,lookup));
+      this.use("Impl");
+      return val("Impls",generator(t,lookup,this.use));
     }
-    return val("Tokens",quoted(t,lookup));
+    const rendered=quoted(t,lookup);
+    if(rendered.includes("mapTokens("))this.use("mapTokens");
+    return val("Tokens",rendered);
   }
   body(row:Row,params:Map<string,Value>,result:string){
-    return this.block(new BodyReader(row).read(),params,result).code;
+    return this.block(new BodyReader(row).read(),params,result,undefined,row.includes("quote_spanned")).code;
   }
   private checked(v:Value,type:string){
     need(v.type===type||v.type==="never","expected "+type+" got "+v.type);
     return v.code;
   }
-  private block(items:Statement[],outer:Map<string,Value>,want?:string):Value{
+  private block(items:Statement[],outer:Map<string,Value>,want?:string,into?:string,spanned=false):Value{
     const env=new Map(outer),seen=new Set<string>(),out:Row=[];
     let result="unit";
     for(const [i,s] of items.entries()){
@@ -87,10 +101,32 @@ export class SynCompiler {
       need(!s.attrs.length&&s.kind!=="item","unsupported derive item");
       if(s.kind==="let"){
         need(s.value&&!s.otherwise,"missing derive assignment");
+        if(s.value.kind==="match"){
+          need(s.pattern.length===1&&!s.annotation,"unexpected match result pattern");
+          const id=typeName(s.pattern[0]);
+          need(!env.has(id),"shadowed match result");
+          out.push("let "+id+": TokenStream;");
+          out.push(this.variantMatch(s.value,env,id));
+          seen.add(id);env.set(id,val("Tokens",id));continue;
+        }
         const annotation=s.annotation&&this.type(s.annotation);
         const x=this.expr(s.value,env,annotation?.type);
         if(annotation)this.checked(x,annotation.type);
         if(s.pattern.join("")==="_"){out.push(x.code+";");continue;}
+        const pair=shape(s.pattern,"(@one,@two)");
+        if(pair){
+          this.checked(x,"Pair");
+          const slots=[pair.one,pair.two].map(id=>{
+            const key=typeName(id);
+            need(!env.has(key)&&!seen.has(key),"duplicate pair binding");
+            const slot=key===into?key+"_":key;
+            need(!env.has(slot),"conflicting match output");
+            seen.add(key);env.set(key,val("Tokens",slot));
+            return slot;
+          });
+          out.push("let ["+slots.join(", ")+"] = "+x.code+";");
+          continue;
+        }
         const tuple=shape(s.pattern,"(_, @params, _)");
         if(tuple){
           this.checked(x,"Split");
@@ -102,22 +138,27 @@ export class SynCompiler {
         const mut=s.pattern[0]==="mut",id=s.pattern[+mut];
         need(s.pattern.length===1+Number(mut)&&identifierToken(id),"unsupported derive binding");
         const name=typeName(id);
-        const repeated=seen.has(name);
+        const repeated=env.has(name);
         let code=name;
         if(repeated){
           const prior=env.get(name)!;
           need(prior.type!=="closure","shadowed callable");
           code=prior.code+"_";
           need(!env.has(code),"ambiguous local shadow");
-        }else need(!env.has(name),"conflicting local name "+name);
+        }
         seen.add(name);
         env.set(name,{...x,code,mutable:mut});
-        out.push("let "+code+(annotation?": "+annotation.code:"")+" = "+x.code+";");
+        out.push("let "+code+(annotation?": "+annotation.code:x.type==="Identifiers"?": Ident[]":"")+" = "+x.code+";");
         continue;
       }
       const tail=i===items.length-1&&!s.semi;
       const {value:e}=s;
       if(e.kind==="jump"){
+        if(e.value&&into&&e.op==="return"&&!e.label){
+          const early=this.expr(e.value,env);
+          need(early.type==="Spanned","unsupported early match result");
+          result="never";out.push("return "+early.code+";");continue;
+        }
         need(e.op==="return"&&!e.value&&!e.label&&want==="unit","unsupported early return");
         result="never";out.push("return;");continue;
       }
@@ -127,13 +168,17 @@ export class SynCompiler {
         out.push("if ("+test+") "+yes.code);
         continue;
       }
+      if(e.kind==="match"&&tail&&want==="Pair"){
+        result=want;out.push(this.variantMatch(e,env));continue;
+      }
       if(e.kind==="loop"||e.kind==="match"){
         out.push(this.control(e,env));continue;
       }
       const v=this.expr(e,env,tail?want:undefined);
       const returns=tail&&v.type!=="never"&&v.type!=="unit";
       result=tail?v.type:"unit";
-      out.push((returns?"return ":"")+v.code+";");
+      const code=spanned&&returns&&v.type==="Tokens"?"new Spanned(null, "+v.code+")":v.code;
+      out.push((returns?(into?into+" = ":"return "):"")+code+";");
     }
     const x=val(result,braces(out));
     if(want)this.checked(x,want);
@@ -152,9 +197,12 @@ export class SynCompiler {
       const declared=p.length>1&&p[1]===":"?this.type(p.slice(2)):undefined;
       const expected=signature?.args[i];
       need(identifierToken(id)&&(p.length===1||declared)&&!inner.has(id),"ambiguous closure parameter");
-      const type=declared?.type??expected??"str";
+      const typedSpan=e.body.kind==="block"&&e.body.statements.some(s=>s.kind==="expr"&&
+        s.value.kind==="macro"&&s.value.path.segments.join("::")==="quote_spanned"&&s.value.input[0]===name);
+      const type=declared?.type??expected??(typedSpan?"Span":"str");
       need(typeof type==="string"&&(!expected||type===expected),"invalid closure parameter");
-      const annotation=declared?.code??primitive.get(type);
+      const annotation=declared?.code??primitive.get(type)??(type==="Span"?"Span":undefined);
+      if(type==="Span")this.use("Span");
       need(signature||annotation,"missing closure annotation");
       if(id!=="_")inner.set(id,val(type,name));
       args.push(type);
@@ -176,8 +224,20 @@ export class SynCompiler {
   private call(e:Extract<Expr,{kind:"call"}>,env:Map<string,Value>):Value{
     const callee=e.callee;
     if(callee.kind==="field"){
-      need(!callee.types.length,"unexpected derive method parameters");
+
       const self=this.expr(callee.base,env),key=self.type+"."+callee.key;
+      if(key==="Fragments.collect"){
+        need(callee.types.length===1&&callee.types[0].join("")==="Vec<_>"&&!e.args.length,"invalid syntax collect");return self;
+      }
+      need(!callee.types.length,"unexpected derive method parameters");
+      if(key==="Variants.iter"||key==="FieldIdent.as_ref"||key==="FieldIdent.unwrap"||key==="FieldsList.len"||key==="Ident.to_string"){
+        need(!e.args.length,"expected unary operation");
+        if(key==="FieldIdent.unwrap")return val("Ident",self.code);
+        if(key==="FieldsList.len")return val("usize",self.code+".length");
+        if(key==="Ident.to_string")return val("str",self.code+".toString()");
+        return self;
+      }
+      if(key==="Span.span")this.use("Spanned");
       if(key==="Structure.gen_impl"){
         const [arg]=e.args;
         need(e.args.length===1&&arg.kind==="macro"&&arg.path.segments.join("::")==="quote","unquoted generator");
@@ -185,6 +245,10 @@ export class SynCompiler {
       }
       const sig=rules.get(key);
       need(sig,"unknown syntax operation "+key);
+      if(key==="Variants.map"){
+        this.use("mapVariants");
+        return val(sig.result,"mapVariants("+self.code+", "+this.invoke(sig,e.args,env).slice(1));
+      }
       if(key==="Binding.to_token_stream")this.use("ToTokens");
       if(self.type==="Structure"&&["bind_with","add_bounds","add_impl_generic","filter"].includes(callee.key))
         need(self.mutable,"immutable structure");
@@ -193,6 +257,10 @@ export class SynCompiler {
         return val(sig.result,self.code);
       }
       return val(sig.result,self.code+"."+callee.key+this.invoke(sig,e.args,env));
+    }
+    if(callee.kind==="path"&&callee.path.segments.join("::")==="Vec::new"){
+      need(!e.args.length&&callee.path.args.every(g=>!g.length),"invalid vector constructor");
+      return val("Identifiers","[]");
     }
     const target=this.expr(callee,env);
     need(target.call,"unknown syntax call "+target.code);
@@ -221,10 +289,15 @@ export class SynCompiler {
         const s=stringToken(e.token);need(s!==undefined,"non-string literal");
         return val("str",JSON.stringify(s));
       }
-      case "tuple":need(!e.items.length,"non-unit tuple");return val("unit","undefined");
+      case "tuple":
+        if(!e.items.length)return val("unit","undefined");
+        need(e.items.length===2,"unexpected syntax tuple");
+        return val("Pair","["+e.items.map(x=>this.checked(read(x),"Tokens")).join(", ")+"]");
       case "call":return this.call(e,env);
       case "field":{
         const b=read(e.base),key=b.type+"."+e.key,t=fields.get(key);
+        if(key==="Variant.fields"&&!e.types.length)return val("Fields",b.code);
+        if(t==="FieldsList"&&!e.types.length)return val(t,b.code+".fields");
         need(!e.types.length&&t,"unknown field "+key);
         return {...val(t,b.code+"."+e.key),mutable:b.mutable};
       }
@@ -247,6 +320,25 @@ export class SynCompiler {
       }
       case "macro":{
         const k=e.path.segments.join("::");
+        if(k==="vec"){
+          const items=new BodyReader(e.input).read(),first=items[0];
+          need(items.length===1&&first.kind==="expr"&&!first.semi&&!first.attrs.length,"unsupported initial vector");
+          return val("Fragments","["+this.checked(this.expr(first.value,env),"Tokens")+"]");
+        }
+        if(k==="format_ident"){
+          this.use("format_ident");
+          const literal=e.input.length===1&&stringToken(e.input[0]);
+          const fmt=literal&&/^([a-zA-Z_][a-zA-Z0-9_]*)\{([a-zA-Z_]\w*)\}$/.exec(literal);
+          const counter=fmt?env.get(fmt[2]):undefined;
+          need(fmt&&counter?.type==="usize","unverified identifier format");
+          return val("Ident","format_ident("+JSON.stringify(fmt[1])+" + "+counter.code+")");
+        }
+        if(k==="quote_spanned"){
+          this.use("quote_spanned");
+          const span=env.get(e.input[0]);
+          need(span?.type==="Span"&&e.input[1]==="=>","unsupported span");
+          return val("Spanned","quote_spanned("+span.code+", "+this.template(e.input.slice(2),env).code+")");
+        }
         if(k==="panic"){
           need(e.input.length===1&&stringToken(e.input[0])!==undefined,"unsupported derive panic");
           return val("never","throw Error("+JSON.stringify(stringToken(e.input[0]))+")");
@@ -287,13 +379,51 @@ export class SynCompiler {
       default:throw SyntaxError("unsupported syntax expression "+e.kind);
     }
   }
+  private variantMatch(e:Extract<Expr,{kind:"match"}>,env:Map<string,Value>,into?:string){
+    const input=this.expr(e.value,env),data=input.type==="Data";
+    need((data||input.type==="Fields")&&data===!!into,"unexpected syntax match");
+    const id=input.type,remaining=new Set(data?["Struct","Enum","Union"]:["Named","Unnamed","Unit"]);
+    this.use(id);
+    const clauses=e.arms.map(arm=>{
+      const p=shape(arm.pattern,"@set::@item(@name)")??shape(arm.pattern,"@set::@item");
+      need(p&&p.set===id&&remaining.delete(p.item)&&!arm.guard&&!arm.attrs.length&&
+        !!p.name===(p.item!=="Unit"),"unsupported derive arm");
+      const inner=new Map(env);
+      const prefix:Row=[];
+      if(p.name){
+        const name=typeName(p.name);
+        need(!inner.has(name),"duplicate match binding");
+        prefix.push("const "+name+" = "+input.code+";");
+        inner.set(name,val(data?p.item+"Data":"Fields"+p.item,name));
+      }
+      const items:Statement[]=arm.body.kind==="block"?arm.body.statements:
+        [{kind:"expr",attrs:[],at:arm.body.at,end:arm.body.end,value:arm.body,semi:false}];
+      const block=this.block(items,inner,into?"Tokens":"Pair",into);
+      const finish=into&&block.type!=="never"?["break;"]:[];
+      return "case "+id+"."+p.item+": "+braces([...prefix,block.code.slice(2,-2).replace(/^    /gm,""),...finish]);
+    });
+    need(!remaining.size,"incomplete match");
+    return "switch ("+input.code+".kind) "+braces(clauses);
+  }
   private control(e:Expr,env:Map<string,Value>):string{
     if(e.kind==="loop"){
       need(e.op==="for"&&e.pattern?.length===1&&e.input&&!e.label,"unexpected generic loop");
       const name=typeName(e.pattern[0]),inner=new Map(env);
       need(!inner.has(name),"shadowed generic");
+      if(e.input.kind==="range"){
+        const r=e.input;
+        need(r.op===".."&&r.start?.kind==="literal"&&r.start.token==="0"&&r.stop,"expected field indices");
+        const limit=this.checked(this.expr(r.stop,env),"usize");
+        inner.set(name,val("usize",name));
+        return "for (let "+name+" = 0; "+name+" < "+limit+"; "+name+"++) "+this.branch(e.body,inner,"unit").code;
+      }
+      const iterable=this.expr(e.input,env);
+      if(iterable.type==="FieldsList"){
+        inner.set(name,val("Field",name));
+        return "for (let "+name+" of "+iterable.code+") "+this.branch(e.body,inner,"unit").code;
+      }
       inner.set(name,{...val("Arg",name),mutable:true});
-      const seq=this.checked(this.expr(e.input,env),"Args");
+      const seq=this.checked(iterable,"Args");
       return "for (let "+name+" of "+seq+") "+this.branch(e.body,inner,"unit").code;
     }
     need(e.kind==="match","expected match");

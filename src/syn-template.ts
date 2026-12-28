@@ -1,11 +1,25 @@
-// Turn literal quote! syntax into inert Rust token streams. Reject every
-// unsupported interpolation before any generated source is written.
 import {close,parts,type Row} from "./item-syntax";
 import {typeName} from "./record-fields";
 import {groupEnd,identifierToken} from "./rust";
 import {need} from "./traversal-model";
 
-export type Lookup=(name:string)=>string;
+// A quoted interpolation can only refer to a lexical Rust binding. Lists
+// require an explicit repetition, with the separator outside its group.
+export type Lookup=(name:string,list?:boolean)=>string;
+function repeat(row:Row,i:number,lookup:Lookup){
+  const end=groupEnd(row,i),body=row.slice(i+1,end-1);
+  const comma=row[end]===",";
+  need(row[end+Number(comma)]==="*","invalid quote repetition");
+  const hashes=body.filter(t=>t==="#");
+  const id=body[body.indexOf("#")+1];
+  need(hashes.length===1&&identifierToken(id),"expected one repeated binding");
+  let expr=lookup(typeName(id),true);
+  if(body.length>2){
+    const sub=quoted(body,()=>"item");
+    expr="mapTokens("+expr+", item => "+sub+")";
+  }
+  return {expr:expr+".join("+JSON.stringify(comma?",":" ")+")",end:end+Number(comma)};
+}
 export function quoted(row:Row,lookup:Lookup){
   let code="quote`",line="",depth=0;
   const newline=()=>{
@@ -17,41 +31,59 @@ export function quoted(row:Row,lookup:Lookup){
     need(!/[\\`$]/.test(token),"unsupported quote escape");
     if(token==="}"){newline();depth--;}
     const prev=row[i-1];
-    if(line&&(token==="::"&&["match",":",",","return","as","=","=>"].includes(prev)||![",",";",")","]",".","::",">","?","!"].includes(token)&&
+    const absolute=token==="::"&&["match",":",",","return","as","=","=>"].includes(prev);
+    if(line&&(absolute||![",",";",")","]",".","::",">","?","!"].includes(token)&&
         !["(","[","::","<",".","'","&","!"].includes(prev)))line+=" ";
     if(token==="#"){
-      need(identifierToken(row[i+1]),"expected quote binding");
-      line+="$"+"{"+lookup(typeName(row[++i]))+"}";
+      if(row[i+1]==="("){
+        const x=repeat(row,i+1,lookup);
+        line+="$"+"{"+x.expr+"}";i=x.end;
+      }else{
+        need(identifierToken(row[i+1]),"expected quote binding");
+        line+="$"+"{"+lookup(typeName(row[++i]))+"}";
+      }
     }else line+=token;
     if(token==="{"){newline();depth++;}
     if(token===";"||token==="}"&&row[i+1]!==",")newline();
   }
   need(!depth,"unbalanced quotation");
-  return code+(line&&code==="quote`"?line:line?"\n    "+line+"\n":code==="quote`"?"":"\n")+"`";
+  if(code==="quote`")return code+line+"`";
+  newline();
+  return code+"\n`";
 }
 
 // gen_impl accepts a sequence of impls with @Self. Keep the Rust body
 // quoted, but pass structural generic parameters to the runtime for merging.
-export function generator(row:Row,lookup:Lookup){
+export function generator(row:Row,lookup:Lookup,use:(name:string)=>void){
   const out:Row=[];
   let i=0;
   while(i<row.length){
-    need(row[i++]==="gen"&&row[i++]==="impl"&&row[i]==="<","unsupported generic implementation");
-    const end=close(row,i)+1,params=parts(row.slice(i+1,end-1)).map(p=>{
-      need((p.length===1||p.length===2&&p[0]==="'")&&identifierToken(p.at(-1)),"invalid generic in derive");
-      return 'new GenericParam("'+(p.length===1?"Type":"Lifetime")+'", '+JSON.stringify(p.join(""))+')';
-    });
-    i=end;
+    const first=i;
+    while(row[i]==="#"&&row[i+1]==="[")i=groupEnd(row,i+1);
+    const attrs=row.slice(first,i);
+    need(!attrs.includes("$")&&!attrs.slice(1).includes("#"),"unexpected generated attributes");
+    need(row[i++]==="gen"&&row[i++]==="impl","unsupported generic implementation");
+    const params:Row=[];
+    if(row[i]==="<"){
+      const end=close(row,i)+1;
+      for(const p of parts(row.slice(i+1,end-1))){
+        need((p.length===1||p.length===2&&p[0]==="'")&&identifierToken(p.at(-1)),"invalid generic in derive");
+        use("GenericParam");
+        params.push('new GenericParam("'+(p.length===1?"Type":"Lifetime")+'", '+JSON.stringify(p.join(""))+')');
+      }
+      i=end;
+    }
     const boundary=row.indexOf("for",i);
     need(boundary>i&&row[boundary+1]==="@"&&row[boundary+2]==="Self","missing derive target");
     const trait=quoted(row.slice(i,boundary),lookup);
     i=boundary+3;
     const open=row.indexOf("{",i);
-    need(open>=i&&row[i]==="where","unsupported derive constraint");
+    need(open>=i&&(open===i||row[i]==="where"),"unsupported derive constraint");
     const predicates=parts(row.slice(i+1,open)).map(t=>quoted(t,lookup));
     i=groupEnd(row,open);
     const body=quoted(row.slice(open+1,i-1),lookup);
-    out.push("new Impl(["+params.join(", ")+"], "+trait+", ["+predicates.join(", ")+"], "+body+")");
+    const prefix=attrs.length?", "+JSON.stringify(attrs.join(" ")):"";
+    out.push("new Impl(["+params.join(", ")+"], "+trait+", ["+predicates.join(", ")+"], "+body+prefix+")");
   }
   need(out.length,"empty impl generation");
   return "["+out.join(",\n")+"]";

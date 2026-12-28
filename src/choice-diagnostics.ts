@@ -27,7 +27,18 @@ function template(src:string,types:Map<string,string>){
   if(tail)pieces.push(JSON.stringify(tail));
   return pieces.join(" + ")||'""';
 }
-function build(id:string,attrs:Row[],body:Row|undefined){
+// A single materialized layout prevents a mixed diagnostic sink from
+// crossing the native compiler's union-of-object-shapes limit. Keep the
+// discriminant and payload type for each individual constructor.
+const layout=`class Notice<K extends string,T> {
+    constructor(
+        readonly kind: K, readonly diag: string, readonly payload: T,
+        readonly help?: string | null, readonly note?: string | null,
+        readonly primary_span?: Span, readonly labels?: readonly { span: Span; label: string }[]
+    ) {}
+}`;
+
+function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean){
   const types=new Map<string,string>(),metadata=attrs.map(a=>({a,field:""}));
   if(body)for(const row of parts(body)){
     const {attrs,end}=attributes(row),pos=visibility(row,end).end,name=typeName(row[pos]);
@@ -36,12 +47,12 @@ function build(id:string,attrs:Row[],body:Row|undefined){
     types.set(name,ty==="&'staticstr"||ty==="String"||ty==="Symbol"?"string":ty);
     for(const a of attrs)metadata.push({a,field:name});
   }
-  const fields:Row=["kind: "+JSON.stringify(id)],labels:Row=[],used=new Set<string>();
+  const fields=new Map<string,string>([["kind",JSON.stringify(id)]]),labels:Row=[];
   for(const {a,field} of metadata){
     const key=a[0],ty=field?types.get(field):undefined;
     if(key==="primary_span"){
-      need(a.length===1&&ty==="Span"&&!used.has(key),"duplicate primary span");
-      fields.push(key+": payload."+field);used.add(key);continue;
+      need(a.length===1&&ty==="Span"&&!fields.has(key),"duplicate primary span");
+      fields.set(key,"payload."+field);continue;
     }
     const s=stringToken(a[2]??"");
     need(a.length===4&&a[1]==="("&&a[3]===")"&&s!==undefined,"unsupported diagnostic annotation");
@@ -50,34 +61,37 @@ function build(id:string,attrs:Row[],body:Row|undefined){
       need(ty==="Span","label requires a span");
       labels.push("{ span: payload."+field+", label: "+expr+" }");continue;
     }
-    need(["diag","help","note"].includes(key)&&!used.has(key)&&(!field||ty==="bool"&&key!=="diag"),"unsupported diagnostic field modifier");
-    fields.push(key+": "+(field?"payload."+field+" ? "+expr+" : null":expr));used.add(key);
+    need(["diag","help","note"].includes(key)&&!fields.has(key)&&(!field||ty==="bool"&&key!=="diag"),"unsupported diagnostic field modifier");
+    fields.set(key,field?"payload."+field+" ? "+expr+" : null":expr);
   }
-  need(used.has("diag"),"missing diagnostic annotation");
-  if(labels.length)fields.push("labels: ["+labels.join(", ")+"]");
-  if(body)fields.push("payload");
-  const expression="{\n"+indent(fields.join(",\n"))+"\n} as const";
+  need(fields.has("diag"),"missing diagnostic annotation");
+  if(labels.length)fields.set("labels","["+labels.join(", ")+"]");
+  if(body)fields.set("payload","payload");
+  const params=["kind","diag","payload","help","note","primary_span","labels"];
+  while(!fields.has(params.at(-1)!)&&params.length>3)params.pop();
+  const expression=shared?"new Notice("+params.map(id=>fields.get(id)??"undefined").join(", ")+")":
+    "{\n"+indent([...fields].map(([k,v])=>k===v?k:k+": "+v).join(",\n"))+"\n} as const";
   if(!body)return expression;
   const fieldsType=[...types].map(([name,t])=>name+": "+t).join("; ");
   return "(payload: { "+fieldsType+" }) => ("+expression+")";
 }
 
 export function choiceDiagnostics(items:Map<string,Declaration>,names:Row){
-  const lines:Row=[],events:Row=[];
+  const shared=names.length>1,lines:Row=shared?[layout]:[],events:Row=[];
   for(const name of names){
     const d=items.get(typeName(name));
     need(d?.attrs[0]&&(shape(d.attrs[0],"derive(Diagnostic)")||shape(d.attrs[0],"derive(Diagnostic,Clone,Copy)")),"invalid diagnostic derive "+name);
     const r=d.row.slice(d.start),unit=r[2]===";"&&r.length===3;
     need(r[1]===name&&(unit||r[2]==="{"&&groupEnd(r,2)===r.length),"unsupported diagnostic layout");
     if(r[0]==="struct"){
-      lines.push("export const "+name+" = "+build(name,d.attrs.slice(1),unit?undefined:r.slice(3,-1))+";");
+      lines.push("export const "+name+" = "+build(name,d.attrs.slice(1),unit?undefined:r.slice(3,-1),shared)+";");
       events.push(unit?"typeof "+name:"ReturnType<typeof "+name+">");
     }else{
       need(r[0]==="enum"&&!unit&&d.attrs.length===1,"expected enum diagnostic");
       const cases=parts(r.slice(3,-1)).map(entry=>{
         const {attrs,end}=attributes(entry),key=typeName(entry[end]);
         need(entry[end+1]==="{"&&groupEnd(entry,end+1)===entry.length,"expected record case");
-        return key+": "+build(name+"::"+key,attrs,entry.slice(end+2,-1));
+        return key+": "+build(name+"::"+key,attrs,entry.slice(end+2,-1),shared);
       });
       lines.push("export const "+name+" = {\n"+indent(cases.join(",\n"))+"\n} as const;\nexport type "+name+
         " = ReturnType<typeof "+name+"[keyof typeof "+name+"]>;");

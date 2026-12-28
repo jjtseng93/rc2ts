@@ -1,8 +1,36 @@
 // Bun-side adapters for the subset of syn, quote and synstructure used by
 // compiler derives. TokenStream holds Rust source tokens, never JS to eval.
 export type TokenStream=string;
+export type Fields=Variant;
+export const Fields={Named:"Named",Unnamed:"Unnamed",Unit:"Unit"} as const;
+export type Ident=string;
+export class Span {
+  constructor(readonly start:number,readonly end:number){}
+  span(){return this;}
+}
+export class Spanned {
+  constructor(readonly span:Span|null,private tokens:TokenStream){}
+  toString(){return this.tokens;}
+}
+export function quote_spanned(span:Span,tokens:string){return new Spanned(span,tokens);}
+export function format_ident(id:string){
+  if(!/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(id))throw SyntaxError("expected Rust identifier");
+  return id;
+}
 export declare namespace proc_macro2 { type TokenStream=string; }
 export const quote=String.raw;
+// Keep the iterator for variants separate from that for quoted names.
+// The latter holds strings, the former carries a structured Rust field list.
+export function mapVariants(values:readonly Variant[],f:(value:Variant)=>string){
+  const tokens:string[]=[];
+  for(const value of values)tokens.push(f(value));
+  return tokens;
+}
+export function mapTokens<T>(values:readonly T[],f:(value:T)=>string){
+  const tokens:string[]=[];
+  for(const value of values)tokens.push(f(value));
+  return tokens;
+}
 export function parse_quote(token:string){
   if(!/^'[\p{ID_Start}_]\p{ID_Continue}*$/u.test(token))throw SyntaxError("expected a lifetime");
   return token;
@@ -113,7 +141,7 @@ export class Attributes {
 }
 export class Field {
   // referenced contains only type parameters reached through this field.
-  constructor(readonly ident:string,readonly referenced:readonly string[]=[],readonly attrs=new Attributes()){}
+  constructor(readonly ident:string,readonly referenced:readonly string[]=[],readonly attrs=new Attributes(),readonly ty=""){}
 }
 export class Variant {
   constructor(readonly ident:string,readonly kind:"Named"|"Unnamed"|"Unit",readonly fields:readonly Field[]=[]){
@@ -121,9 +149,9 @@ export class Variant {
   }
 }
 export class DeriveInput {
-  readonly data:{kind:Data};
-  constructor(readonly ident:string,kind:Data,readonly variants:readonly Variant[],readonly generics=new Generics()){
-    this.data={kind};
+  readonly data:{kind:Data;variants:readonly Variant[];fields:Variant;union_token:Span};
+  constructor(readonly ident:string,kind:Data,readonly variants:readonly Variant[],readonly generics=new Generics(),span=new Span(0,0)){
+    this.data={kind,variants,fields:variants[0],union_token:span};
     if(kind===Data.Struct&&(variants.length!==1||variants[0].ident!==ident))throw SyntaxError("invalid struct");
   }
 }
@@ -179,7 +207,7 @@ export class VariantInfo {
   }
 }
 export class Impl {
-  constructor(readonly params:GenericParam[],readonly trait:string,readonly predicates:string[],readonly body:string){}
+  constructor(readonly params:GenericParam[],readonly trait:string,readonly predicates:string[],readonly body:string,readonly prefix=""){}
 }
 
 export class Structure {
@@ -219,7 +247,6 @@ export class Structure {
     return result;
   }
   private emit(spec:Impl,gen:boolean){
-    if(!this.bounds)throw SyntaxError("derive requires explicit generic bounds");
     const g=this.input.generics;
     const params:GenericParam[]=[];
     if(gen)for(const p of spec.params)params.push(p);
@@ -236,11 +263,18 @@ export class Structure {
     for(const p of spec.predicates)predicate.push(p);
     for(const p of g.predicates)predicate.push(p);
     for(const v of this.variants)for(const b of v.bindings()){
-      for(const name of b.ast().referenced){
+      const field=b.ast();
+      if(!this.bounds&&field.referenced.length){
+        if(!field.ty)throw SyntaxError("missing field type");
+        if(!seen.has(field.ty)){
+          seen.add(field.ty);predicate.push(field.ty+": "+spec.trait);
+        }
+      }
+      for(const name of field.referenced){
         if(!seen.has(name)){seen.add(name);predicate.push(name+": "+spec.trait);}
       }
     }
-    let result="";
+    let result=spec.prefix;
     if(!gen&&!spec.trait.startsWith("::"))result+="extern crate "+spec.trait.split("::")[0]+";";
     result+="impl"+(generic?"<"+generic+">":"")+" "+spec.trait+" for "+this.input.ident;
     result+=new GenericArguments(g.params).to_token_stream();
