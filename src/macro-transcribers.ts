@@ -9,8 +9,8 @@ import {matchCaptures} from "./macro-imports";
 import {MethodSyntax} from "./method-syntax";
 import type {Row} from "./item-syntax";
 
-type Capture={name:string;many:boolean;nonempty?:boolean};
-type Pattern={args:Capture[];derive:boolean};
+type Capture={name:string;many:boolean;nonempty?:boolean;kind?:"expr"|"ident"};
+type Pattern={args:Capture[];derive:boolean;exported?:boolean};
 function requireSyntax(condition:unknown):asserts condition{
   if(!condition)throw SyntaxError("unsupported macro transcriber");
 }
@@ -68,7 +68,7 @@ function quote(source:string){
 function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p:Pattern){
   const used=new Set<string>();
   const steps:string[]=[],remarks:string[]=[];
-  const declaration=p.args.map(a=>"$"+a.name+(a.many?"s":""));
+  const declaration=p.args.map(a=>"$"+a.name+(a.many&&!a.kind?"s":""));
   requireSyntax(new Set(declaration).size===declaration.length);
   function literal(pos:number,end:number){
     // Line comments in a transcriber are not part of the resulting token
@@ -95,6 +95,13 @@ function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p
         requireSyntax(!inside&&repeat);
         const stop=groupEnd(t,i+1);
         requireSyntax(stop<end);
+        if(p.exported){
+          // Optional comma followed by zero or more trailing expressions.
+          // The distinction between absent and present but empty is visible.
+          requireSyntax(t.slice(i,stop+1).join(" ")==="$ ( , $ ( $ "+repeat.name+" , ) * ) ?");
+          text+="${extra($"+repeat.name+")}";used.add(repeat.name);
+          i=stop;pos=offsets[i]+1;continue;
+        }
         const sep=["*","+"].includes(t[stop])?"":t[stop];
         const op=stop+Number(!!sep);
         requireSyntax(op<end&&(t[op]==="*"||t[op]==="+"&&repeat.nonempty));
@@ -117,12 +124,13 @@ function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p
         if(name==="crate"){
           // Local rules in this module are bound to their defining crate.
           requireSyntax(t[i+1]==="::");
-          text+="crate";
+          text+=p.exported?"${$crate}":"crate";
         }else{
           const arg=p.args.find(v=>v.name===name);
           requireSyntax(arg&&(!arg.many||inside));
           used.add(name);
-          text+="${$"+name+"}";
+          const expr="${$"+name+"}";
+          text+=arg.kind==="expr"&&t[i+1]==="."?"("+expr+")":expr;
         }
       }
       pos=offsets[i]+t[i].length;
@@ -132,7 +140,10 @@ function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p
   }
   const body=span(from,to);
   requireSyntax((steps.length||body.trim())&&p.args.every(a=>used.has(a.name)));
-  const params=p.args.map((a,i)=>declaration[i]+": "+(!a.many?"string":a.nonempty?"readonly [string, ...string[]]":"string[]"));
+  const params=p.args.map((a,i)=>a.kind
+    ?declaration[i]+(a.many?"?: expr[]":": "+a.kind)
+    :declaration[i]+": "+(!a.many?"string":a.nonempty?"readonly [string, ...string[]]":"string[]"));
+  if(p.exported)params.unshift("$crate: ident");
   const signature="("+params.join(", ")+")";
   if(!steps.length&&!p.derive)return {signature,remarks,code:" => `"+body+"`"};
   steps.push(steps.length&&!body.trim()?"return out;":"return "+(steps.length?"out + ":"")+"`"+body+"`;");
@@ -263,4 +274,41 @@ export function applyEnumDerive(rule:{derive:string;expand:(name:string,variants
     requireSyntax(Array.isArray(id)&&id.length===1);
     return id[0];
   }));
+}
+
+// Exported expr/ident rules take the defining crate as a separate input,
+// plus already parsed fragments, just like the local type transcribers.
+// Keep the matcher entirely at translation time.
+export function expressionTranscribers(source:string,rows:Row[]){
+  const offsets:number[]=[],t=rustTokens(source,false,offsets),names=new Set<string>();
+  let start=t.length-rows.reduce((n,r)=>n+r.length,0);
+  return rows.map(row=>{
+    const at=start;start+=row.length;
+    requireSyntax(at>=0&&row.every((x,i)=>t[at+i]===x));
+    const a=attributes(row),i=at+a.end;
+    requireSyntax(a.attrs.length===1&&a.attrs[0].join("")==="macro_export"&&
+      t[i]==="macro_rules"&&t[i+1]==="!"&&t[i+3]==="{"&&t[i+4]==="(");
+    const key=typeName(t[i+2]),arrow=groupEnd(t,i+4);
+    requireSyntax(!names.has(key)&&t[arrow]==="=>"&&t[arrow+1]==="{");
+    names.add(key);
+    const stop=groupEnd(t,arrow+1);
+    requireSyntax(stop+Number(t[stop]===";")===start-1&&t[start-1]==="}");
+    const args:Capture[]=[],c=new MethodSyntax(t.slice(i+5,arrow-1)),seen=new Set(["crate"]);
+    while(c.rest().length){
+      const many=c.rest()[1]==="(";
+      if(many)c.need("$","(",",");
+      else if(args.length)c.need(",");
+      if(many)c.need("$","(");
+      c.need("$");
+      const name=c.take();c.need(":");
+      const kind=c.take();
+      requireSyntax(identifierToken(name)&&!seen.has(name)&&name!=="_"&&!name.startsWith("r#")&&
+        (kind==="expr"||kind==="ident"&&!many));
+      seen.add(name);args.push({name,many,kind});
+      if(many){c.need(")",",","*",")","?");c.done();}
+    }
+    const v=transcribe(source,t,offsets,arrow+2,stop-1,{derive:false,exported:true,args});
+    requireSyntax(v.code.startsWith(" =>"));
+    return {key,code:"export const "+key+" = "+v.signature+v.code+";"};
+  });
 }

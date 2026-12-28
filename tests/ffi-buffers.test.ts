@@ -90,7 +90,7 @@ test("component selection is independent of host arch and invokes selected metho
 
 test("split UTF-8, BOM, non-text bytes, copy semantics and invalid pointer lifetimes",()=>{
   expect(exercise()).toBe("0,13,255,7|\uFEFF中文🦀\0|240,159");
-  expect(build_string(()=>{})).toEqual({ok:true,value:""});
+  expect(build_string(()=>{}).expect("valid empty string")).toBe("");
   const text="🦀中文🌈".repeat(64);
   const data=new TextEncoder().encode(text);
   expect(build_string(b=>{
@@ -98,7 +98,7 @@ test("split UTF-8, BOM, non-text bytes, copy semantics and invalid pointer lifet
       const part=data.subarray(i,i+3);
       write(b,part,part.length);
     }
-  })).toEqual({ok:true,value:text});
+  }).expect("Unicode stream")).toBe(text);
   const invalid=build_string(b=>write(b,Uint8Array.of(0xc0,0x80),2));
   expect(invalid.ok).toBe(false);
   if(!invalid.ok)expect([...invalid.error.into_bytes()]).toEqual([0xc0,0x80]);

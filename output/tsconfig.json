@@ -428,6 +428,12 @@
       "rustc_arena": [
         "./@deps/compiler/rustc_arena.exports.d.ts"
       ],
+      "rustc_ast_ir::visit": [
+        "./rustc_ast_ir/src/visit.ts"
+      ],
+      "rustc_ast_ir::visit::VisitorResult": [
+        "./rustc_ast_ir/src/visit.ts"
+      ],
       "rustc_ast_ir/visit/@unit": [
         "./rustc_ast_ir/src/visit.unit.ts"
       ],
@@ -932,11 +938,35 @@
       "rustc_codegen_llvm/back/owned_target_machine/@ffi": [
         "./rustc_codegen_llvm/src/back/owned_target_machine.ffi.ts"
       ],
+      "rustc_codegen_llvm/llvm/@build_string.Type": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.Type.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_string.Value": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.Value.ts"
+      ],
       "rustc_codegen_llvm/llvm/ffi": [
         "./rustc_codegen_llvm/src/llvm/ffi.enums.ts"
       ],
+      "rustc_codegen_llvm/llvm/ffi/@TypeKind.raw": [
+        "./rustc_codegen_llvm/src/llvm/ffi.TypeKind.raw.ts"
+      ],
+      "rustc_codegen_llvm/llvm/ffi/branded": [
+        "./rustc_codegen_llvm/src/llvm/ffi/branded.ts"
+      ],
+      "rustc_codegen_llvm/llvm/ffi/branded/@imports": [
+        "./rustc_codegen_llvm/src/llvm/ffi/branded.imports.ts"
+      ],
       "rustc_codegen_llvm/llvm/ffi/debuginfo": [
         "./rustc_codegen_llvm/src/llvm/ffi.debuginfo.enums.ts"
+      ],
+      "rustc_codegen_llvm/type_/@Debug": [
+        "./rustc_codegen_llvm/src/type_.Debug.ts"
+      ],
+      "rustc_codegen_llvm/type_/@llvm": [
+        "./rustc_codegen_llvm/src/type_.llvm.ts"
+      ],
+      "rustc_codegen_llvm/value/@llvm": [
+        "./rustc_codegen_llvm/src/value.llvm.ts"
       ],
       "rustc_codegen_ssa::back::lto::ThinModule": [
         "./rustc_codegen_ssa/src/back/lto.types.d.ts"
@@ -1468,6 +1498,15 @@
       ],
       "rustc_infer/infer/free_regions/@inputs": [
         "./rustc_infer/src/infer/free_regions.inputs.ts"
+      ],
+      "rustc_infer/infer/lexical_region_resolve/indexed_edges/@inputs": [
+        "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.inputs.ts"
+      ],
+      "rustc_infer/infer/region_constraints/@outlives": [
+        "./rustc_infer/src/infer/region_constraints/mod.outlives.ts"
+      ],
+      "rustc_infer/infer/region_constraints/@outlives.inputs": [
+        "./rustc_infer/src/infer/region_constraints/mod.outlives.inputs.ts"
       ],
       "rustc_infer/traits/@Obligation": [
         "./rustc_infer/src/traits/mod.Obligation.ts"
@@ -3298,6 +3337,9 @@
       ],
       "type:rustc_borrowck::diagnostics::region_name::RegionName": [
         "./rustc_borrowck/src/diagnostics/region_name.crate.types.d.ts"
+      ],
+      "type:rustc_borrowck::region_infer::reverse_sccs::@inputs": [
+        "./rustc_borrowck/src/region_infer/@reverse_sccs.d.ts"
       ],
       "type:rustc_builtin_macros::edition_panic::@inputs": [
         "./rustc_builtin_macros/src/@edition_panic.d.ts"
@@ -5351,6 +5393,9 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
+      ],
+      "./rustc_borrowck/src/region_infer/reverse_sccs.ts": [
+        "type:rustc_borrowck::region_infer::reverse_sccs::@inputs"
       ],
       "./rustc_borrowck/src/session_diagnostics.ts": [
         "rustc_errors::MultiSpan",
@@ -18898,6 +18943,9 @@
       "./rustc_borrowck/src/prefixes.ts": [
         "rustc_borrowck/prefixes/@imports"
       ],
+      "./rustc_borrowck/src/region_infer/reverse_sccs.ts": [
+        "rustc_data_structures/graph/@traversal"
+      ],
       "./rustc_borrowck/src/session_diagnostics.ts": [
         "rustc_borrowck/session_diagnostics/@imports",
         "rustc_error_messages/@labels",
@@ -18977,6 +19025,17 @@
       "./rustc_codegen_llvm/src/back/owned_target_machine.ts": [
         "rustc_codegen_llvm/back/owned_target_machine/@ffi"
       ],
+      "./rustc_codegen_llvm/src/llvm/ffi/branded.ts": [
+        "rustc_codegen_llvm/llvm/@build_string.Type",
+        "rustc_codegen_llvm/llvm/ffi/@TypeKind.raw",
+        "rustc_codegen_llvm/llvm/ffi/branded/@imports",
+        "rustc_codegen_llvm/type_/@Debug",
+        "rustc_codegen_llvm/type_/@llvm"
+      ],
+      "./rustc_codegen_llvm/src/value.ts": [
+        "rustc_codegen_llvm/llvm/@build_string.Value",
+        "rustc_codegen_llvm/value/@llvm"
+      ],
       "./rustc_codegen_ssa/src/back/apple/tests.ts": [
         "rustc_codegen_ssa/back/apple/@command",
         "rustc_codegen_ssa/diagnostics/@command"
@@ -19042,6 +19101,11 @@
       ],
       "./rustc_infer/src/infer/free_regions.ts": [
         "rustc_infer/infer/free_regions/@inputs"
+      ],
+      "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts": [
+        "rustc_infer/infer/lexical_region_resolve/indexed_edges/@inputs",
+        "rustc_infer/infer/region_constraints/@outlives",
+        "rustc_infer/infer/region_constraints/@outlives.inputs"
       ],
       "./rustc_infer/src/infer/projection.ts": [
         "rustc_infer/traits/@Obligation",
@@ -21833,6 +21897,7 @@
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_incremental/src/diagnostics.ts",
+      "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_interface/src/diagnostics.ts",
       "./rustc_lexer/src/lib.ts",
@@ -22423,6 +22488,7 @@
     ],
     "hostUsers": [
       "./rustc/build.ts",
+      "./rustc_ast_ir/src/visit.ts",
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts",
       "./rustc_attr_parsing/src/attributes/autodiff.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
@@ -22520,6 +22586,7 @@
     ],
     "collectionUsers": [
       "./rustc_abi/src/extern_abi/tests.ts",
+      "./rustc_ast_ir/src/visit.ts",
       "./rustc_attr_ir/src/diagnostic_items.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts",
@@ -22565,6 +22632,7 @@
       "./rustc_borrowck/src/constraints/graph.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/polonius/legacy/location.ts",
+      "./rustc_borrowck/src/region_infer/reverse_sccs.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_data_structures/src/graph/dominators/mod.ts",
       "./rustc_data_structures/src/graph/dominators/tests.ts",
@@ -22583,6 +22651,7 @@
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
       "./rustc_index/src/vec/tests.ts",
+      "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts",
       "./rustc_infer/src/infer/projection.ts",
       "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/noop_method_call.ts",
@@ -22621,6 +22690,8 @@
       "./rustc_mir_dataflow/src/debuginfo.ts"
     ],
     "ffiUsers": [
+      "./rustc_codegen_llvm/src/llvm/ffi/branded.ts",
+      "./rustc_codegen_llvm/src/value.ts",
       "./rustc_llvm/src/lib.ts",
       "./rustc_sanitizers/src/ignorelist/ffi.ts"
     ],

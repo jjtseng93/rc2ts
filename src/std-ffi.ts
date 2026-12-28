@@ -1,11 +1,33 @@
 // The ABI shim passes borrowed byte views, never JS numbers as addresses.
 // The native owner of a foreign handle is responsible for dereferencing it.
-import type {$Result} from "./std-checked";
+export type {fmt} from "./compat";
 export type {u8,u32,bool,usize as size_t} from "./compat";
 export type c_char=number;
 export type FnOnce<T>=(value:T)=>void;
 export type String=string;
-export type Result<T,E>=$Result<T,E>;
+export class Result<T,E>{
+  constructor(readonly state:import("./std-checked").$Result<T,E>){}
+  get ok(){return this.state.ok;}
+  get value(){return this.expect("not Ok");}
+  get error(){
+    const r=this.state;
+    if(r.ok)throw Error("not Err");
+    return r.error;
+  }
+  expect(message:string):T{
+    const r=this.state;
+    if(!r.ok)throw Error(message);
+    return r.value;
+  }
+}
+export function Ok<T>(value:T){return new Result<T,never>({ok:true,value});}
+export function Err<E>(error:E){return new Result<never,E>({ok:false,error});}
+export interface TryFrom<U,T>{try_from(value:U):Result<T,U>}
+export type PhantomData<T>={readonly marker?:T};
+export const PhantomData={};
+export type Option<T>=T|null;
+export function Some<T>(t:T):T{return t;}
+export const None=null;
 export type Vec<T extends number>=Uint8Array;
 export type $const<T>=T extends number?Uint8Array:
   T extends Uint8Array?readonly T[]:T extends ptr.Opaque?T|null:ptr.Ref<T>;
@@ -76,10 +98,10 @@ export class FromUtf8Error{
 const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 export const String={
   from_utf8(bytes:Uint8Array):Result<string,FromUtf8Error>{
-    try{return {ok:true,value:TextDecoder.prototype.decode.call(decoder,bytes)};}
+    try{return Ok(TextDecoder.prototype.decode.call(decoder,bytes));}
     catch(error){
       if(!(error instanceof TypeError))throw error;
-      return {ok:false,error:new FromUtf8Error(bytes)};
+      return Err(new FromUtf8Error(bytes));
     }
   }
 };

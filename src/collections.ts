@@ -222,10 +222,11 @@ export interface TypeVisitable<I extends Interner> { has_escaping_bound_vars(): 
 const emptyBoundVars=Object.freeze([] as const);
 export const Default={default(){return emptyBoundVars;}};
 
-export {SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
+export {slice_iter,SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
 export {str,Result,Err,assert_matches,assert_slice_eq} from "./collection-parse";
 export {Graph,Edge,Node,NodeStyle,FmtBuf,zip_labels,enumerated_rows} from "./collection-drawing";
 export {io,type Write,type GraphvizSettings,write,writeln,Ok,iterator} from "./collection-dot";
 // DFS only relies on these cursor operations. Implementations own their storage.
 export {slotAt,bounds} from "./collection-rows";
 export type Nodes<T extends number>=Pick<import("./collection-map").Iterator<T>,"next"|"filter"|typeof Symbol.iterator> & {by_ref():Iterable<T>};
+export {Lookup,Unique,IndexStream} from "./collection-chunks";

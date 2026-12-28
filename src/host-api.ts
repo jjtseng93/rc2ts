@@ -262,6 +262,7 @@ export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmet
 export {fs,RowVec,pair,eprintln} from "./host-lines";
 export {Script} from "./host-script";
 export {match_env,panic_env} from "./host-exec";
+export {type ident,type expr,extra} from "./host-fragments";
 export {type Result,Ok,Err} from "./compat";
 export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";
 export type Into<T> = T;

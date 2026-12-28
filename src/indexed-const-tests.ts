@@ -1,20 +1,17 @@
 // Rust's type and value namespaces are separate. Import the parent module
 // under its own JS name so a let binding can shadow the Rust module name.
-import {implementationItems} from "./associated-impl-syntax";
 import {collections} from "./collection-types";
 import {indexedConstModel} from "./indexed-const";
 import {sameBinding} from "./input-shapes";
 import {functionHeader,outside,parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
-import {method} from "./receiver-types";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
-import {attributes,testProviderTokens,type RecordIndex,type RecordScope} from "./record-index";
+import {attributes,testProviderTokens} from "./record-index";
 import {shape} from "./record-repetitions";
 import {groupEnd} from "./rust";
-import {traversalContract} from "./traversal-contract";
-import {forwardTraversal} from "./traversal-forward";
-import {model,need} from "./traversal-model";
+import {traversalAdapter as adapter} from "./traversal-forward";
+import {need} from "./traversal-model";
 import {readDirective,type Directives,type ResolveUse} from "./use";
 
 function literal(t:string,scalar="usize"){
@@ -46,20 +43,6 @@ function partition(tokens:Row){
   return {glob,named,helpers,tests,header,comments,names};
 }
 
-function adapter(ctx:RecordIndex,owner:RecordScope,name:string){
-  const decl=owner.source().items.get(name),f=decl&&method(decl);
-  need(f&&f.predicates.length===1&&f.result[1]==="::"&&shape(f.predicates[0],"@g:@bound"),"unexpected adapter");
-  const child=owner.child(f.result[0]);
-  need(child,"missing traversal module");
-  const tokens=testProviderTokens(child),plan=implementationItems(tokens,["fn","struct","impl","trait","enum"]);
-  need(plan,"missing traversal implementation");
-  const context=model(traversalContract({...ctx,scope:child},plan.groups.flat()),plan.items);
-  const actual=ctx.load(child);
-  need(actual?.includes("export type { "+[...context.contract.traits].join(", ")+" };"),"unavailable traversal types");
-  const forward=forwardTraversal(ctx,context,owner);
-  need(forward.names.has(name),"unavailable traversal adapter");
-  return {forward,bound:f.predicates[0][2]};
-}
 function emit(tokens:Row,resolver:ResolveUse){
   const plan=partition(tokens);
   if(!plan||!resolver.recordIndex||!resolver.standardPrelude?.([],["assert_eq","vec","test","Vec","usize","u32"],[plan.glob]))return;

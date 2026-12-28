@@ -1,15 +1,17 @@
 // Publish only public generic adapters that delegate directly to the same
 // traversal module. Keep each original call chain and both static and
 // by-value receivers, including the construction of unit visitors.
+import {implementationItems} from "./associated-impl-syntax";
+import {traversalContract} from "./traversal-contract";
 import {dirname,relative,sep} from "node:path";
 import {sameBinding} from "./input-shapes";
 import type {Row} from "./item-syntax";
 import {method,type Method} from "./receiver-types";
 import {typeName} from "./record-fields";
-import type {RecordIndex,RecordScope} from "./record-index";
+import {testProviderTokens,type RecordIndex,type RecordScope} from "./record-index";
 import {shape} from "./record-repetitions";
 import {checkSimilarity} from "./similarity";
-import {need,type Context} from "./traversal-model";
+import {model,need,type Context} from "./traversal-model";
 
 function forwarded(m:Method,module:string,c:Context,owner:RecordScope){
   const [k]=m.generics,[param,arg]=m.params,[where]=m.predicates;
@@ -80,4 +82,19 @@ export function forwardTraversal(ctx:RecordIndex,c:Context,owner:RecordScope){
   return {names,path:ctx.relative(owner,"traversal"),publish(){
     ctx.provide(owner,"traversal",ts);
   }};
+}
+
+export function traversalAdapter(ctx:RecordIndex,owner:RecordScope,name:string){
+  const decl=owner.source().items.get(name),f=decl&&method(decl);
+  need(f&&f.predicates.length===1&&f.result[1]==="::"&&shape(f.predicates[0],"@g:@bound"),"unexpected adapter");
+  const child=owner.child(f.result[0]);
+  need(child,"missing traversal module");
+  const tokens=testProviderTokens(child),plan=implementationItems(tokens,["fn","struct","impl","trait","enum"]);
+  need(plan,"missing traversal implementation");
+  const context=model(traversalContract({...ctx,scope:child},plan.groups.flat()),plan.items);
+  const actual=ctx.load(child);
+  need(actual?.includes("export type { "+[...context.contract.traits].join(", ")+" };"),"unavailable traversal types");
+  const forward=forwardTraversal(ctx,context,owner);
+  need(forward.names.has(name),"unavailable traversal adapter");
+  return {forward,bound:f.predicates[0][2]};
 }

@@ -6,10 +6,16 @@ import {parts,type Row} from "./item-syntax";
 import {MethodSyntax} from "./method-syntax";
 import {stringToken} from "./record-code";
 import {typeName} from "./record-fields";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordScope} from "./record-index";
 import {requireShape,shape,type Capture} from "./record-repetitions";
 import {identifierToken} from "./rust";
 import {substitute} from "./visitor-walker";
+
+function builderPattern(record:boolean){
+  return `impl @outer{${record?"pub(crate)":"pub"} fn @build(@closure:impl FnOnce(&Self))->Vec<u8>{
+    let @buf=@inner::default();@closure(@buf.as_opaque());@buf.into_inner()
+  }}`;
+}
 
 function model(tokens:Row,get:()=>RecordIndex,flags:ReadonlySet<string>){
   const p=implementationItems(tokens,["unsafe","impl","struct","fn"]);
@@ -29,9 +35,7 @@ function model(tokens:Row,get:()=>RecordIndex,flags:ReadonlySet<string>){
     ensure(a.index!==a.line&&new Set([a.none,a.is_none,a.is_some]).size===3,"duplicate record member");
   }
   const extern=items.shift()!,outer=writer?items.shift()!:items.splice(2,1)[0];
-  requireShape(outer,`impl @outer{${record?"pub(crate)":"pub"} fn @build(@closure:impl FnOnce(&Self))->Vec<u8>{
-    let @buf=@inner::default();@closure(@buf.as_opaque());@buf.into_inner()
-  }}`,a);
+  requireShape(outer,builderPattern(record),a);
   const declarations=foreign(extern,a,record);
   requireShape(items.shift()!,"#[derive(Default)] struct @inner{@bytes:RefCell<Vec<u8>>,}",a);
   requireShape(items.shift()!,`impl @inner{
@@ -181,6 +185,28 @@ function initializers(row:Row,flags:ReadonlySet<string>,a:Capture){
   return {contract,body};
 }
 
+// A Rust impl FnOnce argument is monomorphized at each distinct closure type.
+// Reuse the same validated body for the public function and its specializations.
+export function builderBody(a:Capture,expose=true){
+  const emit=(s:string)=>substitute(s,a);
+  return [
+    emit((expose?"export ":"")+"const @outer = {"),
+    emit("    @build(@closure: FnOnce<@outer>): Vec<u8> {"),
+    emit("        using @buf = @inner.default();"),
+    emit("        @closure(@buf.as_opaque());"),
+    emit("        return @buf.into_inner();"),
+    "    }","};",
+  ];
+}
+
+export function bufferParameter(rust:RecordScope,outer:string,build:string){
+  for(const item of rust.source().implementations){
+    const found=shape(item.row,builderPattern(false),{outer,build});
+    if(found)return found;
+  }
+  throw SyntaxError("missing Rust string builder");
+}
+
 export function ffiBuffers(tokens:Row,get:()=>RecordIndex,flags:ReadonlySet<string>,strict=false){
   try{
     const m=model(tokens,get,flags);
@@ -191,14 +217,7 @@ export function ffiBuffers(tokens:Row,get:()=>RecordIndex,flags:ReadonlySet<stri
       ...record?["u32","bool"]:[],
       "Vec","Owner","u8",...record?["String","Result"]:[],"FnOnce"];
     const notes=(i:number)=>p.notes(p.items[i]?.at??Infinity);
-    const builder=[
-      emit("export const @outer = {"),
-      emit("    @build(@closure: FnOnce<@outer>): Vec<u8> {"),
-      emit("        using @buf = @inner.default();"),
-      emit("        @closure(@buf.as_opaque());"),
-      emit("        return @buf.into_inner();"),
-      "    }","};",
-    ];
+    const builder=builderBody(a);
     const lines=[
       ...notes(0),'import { '+imports.join(", ")+' } from "@rc2ts/ffi";',
       ...target?['import type { Targets } from "' +ctx.inputs(ctx.scope,target.contract)+'";']:[],"",
@@ -212,7 +231,7 @@ export function ffiBuffers(tokens:Row,get:()=>RecordIndex,flags:ReadonlySet<stri
       ]:[],
       ...notes(writer?1:3),...declarations,"",
       ...writer?[...builder,"",...notes(2)]:[],
-      emit("class @inner extends Owner {"),
+      emit((writer?"export ":"")+"class @inner extends Owner {"),
       emit("    @bytes = new RefCell<Vec<u8>>();"),"",
       ...notes(writer?4:5).map(l=>"    "+l),
       emit("    as_opaque(): @outer {"),

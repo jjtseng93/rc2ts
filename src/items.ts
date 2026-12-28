@@ -1,3 +1,5 @@
+import {opaqueBrands} from "./ffi-brands";
+import {ffiDisplay} from "./ffi-format";
 import {ffiBuffers} from "./ffi-buffers";
 import {ownedForeign} from "./owned-foreign";
 import {inlineLint} from "./inline-lint";
@@ -15,6 +17,7 @@ import {editionExpansion} from "./edition-expansion";
 import {tableLookup} from "./table-lookup";
 import {pairModule} from "./pair-module";
 import {expectationTable} from "./expectation-table";
+import {constraintEdges} from "./constraint-edges";
 import {regionRelations} from "./region-relations";
 import {normalizationProvider} from "./normalization-provider";
 import {queryAggregate} from "./query-aggregate";
@@ -26,6 +29,7 @@ import {fieldDelegates} from "./field-delegates";
 import {symbolEnums} from "./symbol-enums";
 import {trivialImpls} from "./trivial-impls";
 import {visitImpls} from "./visit-impls";
+import {visitResults} from "./visit-results";
 import {termQuery} from "./query-terms";
 import {varianceQuery} from "./query-variance";
 import {queryNotes} from "./query-notes";
@@ -91,6 +95,7 @@ import {docTarget} from "./doc-target";
 import {enumPredicateModule} from "./enum-predicate-module";
 import {mappingModule} from "./trait-mapping";
 import {queryOperation} from "./query-type-op";
+import {adjacencyMap} from "./adjacency-map";
 import {adjacencyIterators} from "./adjacency-iterators";
 import {iteratorState} from "./iterator-state";
 import {placeExtension} from "./place-extension";
@@ -286,6 +291,14 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   }
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
+  if(resolveUse.recordIndex&&tokens.includes("PhantomData")&&tokens.includes("NonNull")&&tokens.includes("to_rust")){
+    const brands=opaqueBrands(tokens,resolveUse.recordIndex);
+    if(brands)return brands;
+  }
+  if(resolveUse.recordIndex&&tokens.includes("Debug")&&tokens.includes("expect")&&tokens.includes("write_str")){
+    const display=ffiDisplay(tokens,resolveUse.recordIndex);
+    if(display)return display;
+  }
   if(resolveUse.recordIndex&&tokens.includes("RefCell")&&tokens.includes("as_opaque")&&tokens.includes("FnOnce")){
     const module=ffiBuffers(tokens,resolveUse.recordIndex,resolveUse.cfg??hostCfg());
     if(module)return module;
@@ -363,6 +376,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(check)return check;
     const queryOp=queryOperation(tokens,resolveUse.recordIndex);
     if(queryOp)return queryOp;
+    const chunks=adjacencyMap(tokens,resolveUse.recordIndex);
+    if(chunks)return chunks;
     const adjacency=adjacencyIterators(tokens,resolveUse.recordIndex);
     if(adjacency)return adjacency;
     const iteratorResult=iteratorState(tokens,resolveUse.recordIndex);
@@ -456,6 +471,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(queries)return queries;
     const checks=lookupChecks(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(checks)return checks;
+    const edges=constraintEdges(tokens,resolveUse.recordIndex);
+    if(edges)return edges;
     const relations=regionRelations(tokens,resolveUse.recordIndex);
     if(relations)return relations;
     const normalize=normalizationProvider(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
@@ -486,6 +503,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(trivial)return trivial;
     const visitAdapters=visitImpls(tokens,resolveUse.recordIndex);
     if(visitAdapters)return visitAdapters;
+    const results=visitResults(source,tokens,resolveUse.recordIndex);
+    if(results)return results;
     const terms=termQuery(tokens,resolveUse.recordIndex);
     if(terms)return terms;
     const dump=varianceQuery(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

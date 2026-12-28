@@ -8,6 +8,7 @@ export function usize(n:number){
 }
 export function max(a:usize,b:usize):usize{return Math.max(usize(a),usize(b));}
 export abstract class Iter<T extends number>{
+  flat_map<U extends number>(read:(item:T)=>readonly U[]){return new NumberSlices(this,read);}
   abstract next():T|null;
   by_ref(){return this;}
   *filter(test:(value:T)=>boolean){
@@ -63,5 +64,28 @@ export class FxHashMap<K extends number,V extends number[]>{
     const value=this.table.get(key);
     if(!value)throw RangeError("no entry found for key");
     return value;
+  }
+}
+
+class NumberSlices<T extends number,U extends number>{
+  constructor(private input:Iter<T>,private read:(value:T)=>readonly U[]){}
+  copied(){return this;}
+  filter(test:(value:U)=>boolean){
+    const {input,read}=this;
+    let row:readonly U[]=[],pos=0;
+    return {
+      next():U|null{
+        for(;;){
+          if(pos>=row.length){
+            const value=input.next();
+            if(value===null)return null;
+            row=read(value);pos=0;continue;
+          }
+          const item=row.at(pos++)!;
+          if(test(item))return item;
+        }
+      },
+      *[Symbol.iterator](){for(let n=this.next();n!==null;n=this.next())yield n;}
+    };
   }
 }

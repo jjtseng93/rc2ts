@@ -6,6 +6,20 @@ function bounds(begin:number,end:number,length:number){
   if(usize(begin)>usize(end)||end>length)throw RangeError("slice out of range");
 }
 
+// Reverse just the borrowed slice. Each inner sequence keeps its own
+// order, and a short-circuit in the consumer never evaluates later rows.
+class SliceIter<T>{
+  constructor(private readonly data:readonly T[],private readonly back:boolean){}
+  rev(){return new SliceIter(this.data,!this.back);}
+  *flat_map<U>(f:(item:T)=>Iterable<U>){
+    const {data,back}=this;
+    for(let i=0;i<data.length;i++){
+      for(const value of f(data[back?data.length-1-i:i]))yield value;
+    }
+  }
+}
+export function slice_iter<T>(data:readonly T[]){return new SliceIter(data,false);}
+
 export class SharedSlice<T>{
   constructor(private readonly data:readonly T[]=[],private readonly begin=0,private readonly end=data.length){
     bounds(begin,end,data.length);

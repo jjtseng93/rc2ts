@@ -17,7 +17,7 @@ export const RustString = {
     }
 };
 
-class RustStringInner extends Owner {
+export class RustStringInner extends Owner {
     bytes = new RefCell<Vec<u8>>();
 
     /// Underlying implementation of [`RustString`].
