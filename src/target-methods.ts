@@ -18,12 +18,15 @@ function variants(b:RecordBinding){
   const d=b.owner.source().items.get(b.name)!;
   return new Map(parts(d.row.slice(d.row.indexOf("{")+1,-1)).map(t=>[t[0],t.slice(1)]));
 }
+export function targetTags(ctx:RecordIndex,b:RecordBinding){
+  const tags=[...variants(b).keys()].map(k=>k+": "+q(k));
+  return ctx.provide(b.owner,b.name+".tags","export const "+b.name+" = { "+tags.join(", ")+" } as const;\n",b.owner.id+"::"+b.name);
+}
 function ast(ctx:RecordIndex,b:RecordBinding,row:Row,spec:string){
   const scope=b.owner;
   const a=read(row,"fn @method(@arg:&AstTarget<'_>)->Self { match @arg @@arms }");
   const fields=variants(binding(scope,"AstTarget","enum")),targets=variants(b);
-  const tags=[...fields.keys()].map(k=>k+": "+q(k));
-  const tagSpec=ctx.provide(scope,"AstTarget.tags","export const AstTarget = { "+tags.join(", ")+" } as const;\n",scope.id+"::AstTarget");
+  const tagSpec=targetTags(ctx,binding(scope,"AstTarget","enum"));
   const kinds=binding(scope,"GenericParamKind","enum"),expr=binding(scope,"Expr","struct").owner;
   signature(binding(scope,"Impl","struct").owner,"pub of_trait:Option<Box<TraitImplHeader>>,");
   signature(binding(scope,"GenericParam","struct").owner,"pub kind:GenericParamKind,");

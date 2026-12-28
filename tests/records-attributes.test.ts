@@ -39,7 +39,14 @@ test("constructor tags use original declaration indices across skipped variants"
     "UsedBy","Linkage","WindowsSubsystemKind","RustcAssertVarianceKind","Transparency","UnrollAttr"]);
   const vectors=new Set(["Symbol","DebugVisualizer","RustcDumpLayoutKind","RustcShowSpansKind","UnstableRemovedFeature"]);
   const records=new Set(["Align","Path","Ident","DefaultBodyStability","PartialConstStability","Stability","Span"]);
+  const optionalBoxes=new Set(["Directive","RustcAutodiff"]);
+  const optionalPairs=new Set(["MirDialect","MirPhase"]);
   function supported(name:string){
+    const boxed=/^Option<Box<(\w+)>>$/.exec(name);
+    if(boxed)return optionalBoxes.has(boxed[1]);
+    const pair=/^Option<\((\w+),Span\)>$/.exec(name);
+    if(pair)return optionalPairs.has(pair[1]);
+    if(name==="ThinVec<(Symbol,Span)>")return true;
     const inner=name.replace(/^Option<(\w+)>$/,"$1");
     const element=/^ThinVec<(\w+)>$/.exec(inner);
     if(element)return vectors.has(element[1]);

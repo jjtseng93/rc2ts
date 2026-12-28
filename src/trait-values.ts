@@ -1,3 +1,4 @@
+import {PairedOptions} from "./trait-paired";
 import {KeyedOptions} from "./trait-keyed-options";
 import {TupleHelper} from "./trait-tuple-helper";
 import {ensure} from "./body-inputs";
@@ -71,6 +72,7 @@ function units(tokens:Row,extra?:{constants:Row[];helpers:Row[]}){
 export class Values{
   constants=new Map<string,AssociatedType>();
   tupleHelper?:TupleHelper|KeyedOptions;
+  paired?:PairedOptions;
   bodyNotes=new Map<number,Row>();
   factories?:Map<string,string>;
   conversionImports?:{names:Row;ts:string};
@@ -114,6 +116,7 @@ export class Values{
   }
   type(t:AssociatedType):string{
     if(t.binding)return this.use(t.binding,false,t.name);
+    if(t.name==="tuple"&&t.args.length===2)return "["+t.args.map(a=>this.type(a)).join(", ")+"]";
     if(t.name==="&[]")return "readonly "+this.type(t.args[0])+"[]";
     if(t.name==="bool")return "boolean";
     if(t.name==="&str")return "string";
@@ -320,16 +323,24 @@ export class Values{
       let value:string;
       if(conversion){
         const r=c.value!;
-        if(r[0]!=="|"||r[2]!==","||r[3]!=="_"||r[4]!=="|"||r[6]!=="::"||r[8]!=="("||r[9]!==r[1]||r[10]!==")"||r.length!==11)
+        const paired=r[3]!=="_",span=paired?typeName(r[3]):"_";
+        if(r[0]!=="|"||r[2]!==","||r[4]!=="|"||r[6]!=="::"||r[8]!=="("||r[9]!==r[1]||
+          (paired?r.length!==13||r[10]!==","||r[11]!==r[3]||r[12]!==")"||r[3]===r[1]||r[3]===r[5]:r[10]!==")"||r.length!==11))
           throw SyntaxError("invalid conversion closure");
         const b=this.ctx.scope.find([r[5]]),id=typeName(r[1]);
         const output=c.type.binding&&this.graph.lookup(c.type.binding).conversion;
         if(!b||b.kind!=="enum"||r[5]===id||id==="_"||!output||!sameAssociatedType(output,{name:r[5],binding:b,args:[]}))
           throw SyntaxError("invalid conversion type");
         const {c:variant}=this.variant([r[5],r[7]],{name:r[5],binding:b,args:[]});
-        if(variant.fields||variant.args.length!==1||variant.args[0].name!=="ThinVec"||!sameAssociatedType(variant.args[0].args[0],element))
+        if(paired){
+          const def=c.type.binding!,d=def.owner.source().items.get(def.name)!;
+          const params=parts(d.row.slice(d.row.indexOf("(")+1,d.row.indexOf(")")));
+          if(params.length!==2||variant.args.length!==2||!sameAssociatedType(variant.args[1],associatedType(def.owner,params[1])))
+            throw SyntaxError("conversion span mismatch");
+        }
+        if(variant.fields||variant.args.length!==(paired?2:1)||variant.args[0].name!=="ThinVec"||!sameAssociatedType(variant.args[0].args[0],element))
           throw SyntaxError("conversion element mismatch");
-        value="("+id+", _) => "+this.use(b,true)+"."+variant.name+"("+id+")";
+        value="("+id+", "+span+") => "+this.use(b,true)+"."+variant.name+"("+id+(paired?", "+span:"")+")";
       }else value=this.expression(keep?raw:c.value!,c.type);
       pos=end+1;
       let annotation=": "+type;
@@ -436,8 +447,9 @@ function sharedContracts(ctx:RecordIndex,impls:Implementation[]){
 
 export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string){
   if(!tokens.includes("impl")||!tokens.includes("const")||!tokens.includes("for"))return;
+  const paired=["zip","repeat","into_iter","mixed"].every(k=>tokens.includes(k));
   const keyed=["expect_name_value","expect_string_literal","mixed"].every(k=>tokens.includes(k));
-  const extra:{constants:Row[];helpers:Row[]}|undefined=keyed||["as_list","as_no_args","mixed","ThinVec"].every(k=>tokens.includes(k))
+  const extra:{constants:Row[];helpers:Row[]}|undefined=paired||keyed||["as_list","as_no_args","mixed","ThinVec"].every(k=>tokens.includes(k))
     ?{constants:[],helpers:[]}:undefined;
   const module=units(tokens,extra);
   if(extra?.constants.length&&!extra.helpers.length)return;
@@ -453,7 +465,10 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   const lines:string[]=[];
   for(const trait of sharedContracts(ctx,impls))graph.trait(trait);
   mappedAdapters(graph,impls[0].trait.binding.owner);
-  if(extra?.helpers.length&&keyed){
+  if(extra?.helpers.length&&paired){
+    ensure(!extra.constants.length&&extra.helpers.length===1,"shared vector helper");
+    values.paired=new PairedOptions(values,extra.helpers[0],module.uses);
+  }else if(extra?.helpers.length&&keyed){
     ensure(!extra.constants.length&&impls.length===1,"named option parser");
     values.tupleHelper=new KeyedOptions(values,extra.helpers,module.uses);
   }else if(extra?.helpers.length){
@@ -469,6 +484,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   for(const plan of impls){
     lines.push(...values.implementation(plan,module.values.get(plan.name)!));
   }
+  if(values.paired)lines.push(...values.paired.emit());
   if(values.tupleHelper)lines.push(...values.tupleHelper.emit());
   const order:string[]=[];
   for(const u of module.uses){
@@ -478,7 +494,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   }
   if(values.conversionImports){
     const {names,ts}=values.conversionImports;
-    ensure((values.tupleHelper||impls.length===1&&module.uses.every(u=>!u.glob))&&!values.optional&&!values.hooks,"borrowed conversion");
+    ensure((values.tupleHelper||values.paired||impls.length===1&&module.uses.every(u=>!u.glob))&&!values.optional&&!values.hooks,"borrowed conversion");
     const ordered=module.uses.map(u=>u.local).filter(name=>names.includes(name));
     const selected=[...new Set([...ordered,...names])];
     graph.publish();

@@ -13,6 +13,7 @@ export type Vec<T> = T[];
 export {Pairs,type Metric} from "./collection-pairs";
 export {MetricFamily} from "./collection-metric";
 
+import {IntoIter} from "./collection-chain";
 export {iter,CopySlice,Chainable,CRATE_OWNER_ID,type RawOwnerId,type HirId} from "./collection-chain";
 export {PairSet,ClonePairs,slice_index} from "./collection-pair-set";
 export {type DefId,DefIdMap,SymbolIdMap,LocalDefIdMap} from "./collection-symbols";
@@ -26,6 +27,8 @@ export {ArgVec,assert_index_eq,assert_debug,type DebugValue} from "./collection-
 export class OwnedVec<T>{
   private readonly items:T[]=[];
   static new<T>(){return new OwnedVec<T>();}
+  [Symbol.iterator](){return this.items.values();}
+  into_iter<U extends {}>(this:OwnedVec<U>){return new IntoIter(this.items);}
   push(value:T){this.items.push(value);}
   iter():readonly T[]{return this.items;}
   // The translator uses this operation only for immutable Copy values.

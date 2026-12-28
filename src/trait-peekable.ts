@@ -29,10 +29,10 @@ function words(v:Values,a:Captures,role:string,method:string){
   return b;
 }
 
-export function conversionExports(v:Values){
+export function conversionExports(v:Values,omit:Row=[]){
   const lines:Row=[],names:Row=[];
   for(const [name,dep] of v.imports){
-    if(name==="AcceptContext"||name==="ArgParser")continue;
+    if(name==="AcceptContext"||name==="ArgParser"||omit.includes(name))continue;
     const prefix=dep.value?"":"type ";
     if(!dep.value)lines.push("export type "+name+" = import("+q(dep.spec)+")."+dep.id+";");
     else lines.push("import "+prefix+"{ "+dep.id+(name===dep.id?"":" as "+name)+" } from "+q(dep.spec)+";",

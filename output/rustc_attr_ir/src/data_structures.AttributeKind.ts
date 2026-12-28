@@ -114,6 +114,7 @@ export interface UnstableRemovedFeature {
 
 export const AttributeKind = {
     AllowInternalUnsafe: tag(0)<Span>,
+    AllowInternalUnstable: taggedPair(1)<ThinVec<[Symbol, Span]>, Span>,
     AlwaysGca: 2,
     AutomaticallyDerived: 3,
     CfiEncoding: tag(6)<{ encoding: Symbol }>,
@@ -270,6 +271,7 @@ export const AttributeKind = {
     TrackCaller: tag(189)<Span>,
     UncheckedTypeAlias: 191,
     Unroll: tag(192)<UnrollAttr>,
+    UnstableFeatureBound: fields(193)<ThinVec<[Symbol, Span]>>,
     UnstableRemoved: fields(194)<ThinVec<UnstableRemovedFeature>>,
     Used: tag(195)<{ used_by: UsedBy }>,
     WindowsSubsystem: tag(196)<WindowsSubsystemKind>,

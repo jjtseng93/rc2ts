@@ -189,7 +189,7 @@ export class TraitProjections{
     }
     if(t.name==="ThinVec"&&t.args.length===1){
       const item=t.args[0],b=item.binding,d=g.owner.source().items.get(item.name);
-      if(b?.symbolType||b?.kind==="enum"&&b.owner===g.owner){
+      if(b?.symbolType||b?.kind==="enum"&&b.owner===g.owner||item.name==="tuple"&&item.args.length===2){
         g.imports.set("ThinVec","@rc2ts/collections");
         return "ThinVec<"+this.type(g,item)+">";
       }

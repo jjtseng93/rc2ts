@@ -1,3 +1,5 @@
+import {callLint} from "./lint-call";
+import {typeLint} from "./lint-tool";
 import {traitItemLint} from "./lint-trait-item";
 import {tokenWalker} from "./lint-token-walker";
 import {patternLint,symbolTable} from "./lint-pattern";
@@ -83,7 +85,11 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   }
   function lintDeclaration(){
     const {owner,row:declaration}=invoke("{");
-    const pub=declaration[0]==="pub",row=pub?declaration.slice(1):declaration,origin=row[4];
+    const pub=declaration[0]==="pub",row=declaration.slice(pub?1:0),origin=row[4];
+    // A direct borrowed literal requires no local import block.
+    if(row[8]==="&"&&row[9]===origin&&row[10]==="::"&&row[11]===row[6]&&row[12]==="{"&&groupEnd(row,12)===row.length-1){
+      row.splice(8,0,"{");row.splice(row.length-1,0,"}");
+    }
     requireMatch(origin?.startsWith("$crate:")&&row[0]==="static"&&row[2]===":"&&
       row[3]==="&"&&row[5]==="::"&&row[7]==="="&&row[8]==="{"&&
       groupEnd(row,8)===row.length-1&&row.at(-1)===";","static");
@@ -150,8 +156,8 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   c.need("for",name);
   const method=new MethodSyntax(c.group("{"));
   const generic=c.peek()==="fn"&&c.rest()[2]==="<";
-  const after=generic?[]:helpers(c);
   if(!early&&!qualified&&method.rest().filter(t=>t==="fn").length>1){
+    const after=generic?[]:helpers(c);
     c.done();
     requireMatch(!symbols&&!functions.length&&table.used.size===2&&!native.size&&!table.freezes,"simple visitor");
     const methods=callbacks(binding.owner,owner,false);
@@ -163,6 +169,16 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   const header=method.group("(");
   const ix=header.indexOf("crate"),rooted=ix>0&&header[ix-1]==="&"&&header[ix+1]==="::";
   if(rooted)header.splice(ix,2);
+  const ambiguous=!early&&shape(header,"&mut self,@cx:&@context<'_>,@arg:&'@lt @module::Ty<'@lt,@marker>",{lt:lifetime});
+  if(ambiguous){
+    requireMatch(!rooted&&!qualified&&!symbols&&!functions.length&&!generic&&keys.length===1&&
+      table.used.size===2&&!native.size&&!table.freezes,"type visitor");
+    requireMatch(has(callbacks(binding.owner,owner,false),"fn "+fn+"(&mut self,_:&LateContext<'tcx>,_:&'tcx rustc_hir::Ty<'tcx,rustc_hir::AmbigArg>){}"),fn);
+    const body=method.group("{");method.done();
+    return typeLint(index,compat,owner,binding.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params:ambiguous,docs,notes,def,body},d.uses,c.rest());
+  }
+  const after=generic?[]:helpers(c);
   const explicit=shape(header,early?"&mut self,@cx:&@context<'_>,@arg:&@expr":"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @module::@expr<'@lt>",{lt:lifetime});
   const params=explicit??(!early&&(shape(header,"&mut self,@cx:&@context<'_>,@arg:&@module::@expr<'_>")??
     shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&@expr<'_>",{lt:lifetime})??
@@ -213,6 +229,8 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     const body=method.group("{");method.done();c.done();
     if(statics.length>1)return literalLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
       {key,name,fn,trait,params,docs,notes,def,body},d.uses,statics,keys);
+    if(body.includes("expr_adjustments"))return callLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses);
     return borrowLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
       {key,name,fn,trait,params,docs,notes,def,body},d.uses);
   }

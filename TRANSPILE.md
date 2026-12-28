@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 770／2,277 檔通過，其中 769 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 773／2,277 檔通過，其中 772 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 770 份（33.82%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 720 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 38 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 22 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 20 份、`rustc_middle` 17 份、`rustc_builtin_macros` 11 份、`rustc_mir_transform` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_passes` 5 份、`rustc_ast` 5 份、`rustc_codegen_ssa` 5 份、`rustc_hir_analysis` 5 份、`rustc_borrowck` 4 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_structures` 3 份、`rustc_abi` 3 份、`rustc_errors` 3 份、`rustc_driver_impl` 3 份、`rustc_serialize` 3 份、`rustc_parse_format` 2 份、`rustc_hir` 2 份、`rustc_parse` 2 份、`rustc_mir_build` 2 份、`rustc_lexer` 2 份、`rustc_pattern_analysis` 1 份、`rustc_incremental` 1 份、`rustc_expand` 1 份、`rustc_metadata` 1 份、`rustc_error_codes` 1 份、`rustc_ast_passes` 1 份、`rustc_index` 1 份、`rustc_codegen_llvm` 1 份、`rustc_resolve` 1 份、`rustc_thread_pool` 1 份、`rustc_const_eval` 1 份、`rustc` 1 份、`rustc_infer` 1 份、`rustc_ast_lowering` 1 份、`rustc_windows_rc` 1 份、`rustc_next_trait_solver` 1 份、`rustc_interface` 1 份、`rustc_driver` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 773 份（33.95%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 723 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 39 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 24 份、`rustc_codegen_cranelift` 20 份、`rustc_data_structures` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_ast` 5 份、`rustc_passes` 5 份、`rustc_hir_analysis` 5 份、`rustc_codegen_ssa` 5 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_driver_impl` 3 份、`rustc_lexer` 2 份、`rustc_parse_format` 2 份、`rustc_hir` 2 份、`rustc_parse` 2 份、`rustc_mir_build` 2 份、`rustc_next_trait_solver` 1 份、`rustc_windows_rc` 1 份、`rustc_error_codes` 1 份、`rustc_ast_passes` 1 份、`rustc_codegen_llvm` 1 份、`rustc_resolve` 1 份、`rustc` 1 份、`rustc_metadata` 1 份、`rustc_lint_defs` 1 份、`rustc_incremental` 1 份、`rustc_infer` 1 份、`rustc_index` 1 份、`rustc_driver` 1 份、`rustc_interface` 1 份、`rustc_thread_pool` 1 份、`rustc_const_eval` 1 份、`rustc_ast_lowering` 1 份、`rustc_pattern_analysis` 1 份、`rustc_expand` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4743,6 +4743,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 自動微分、巨集權杖和變異性查詢 | 4 | 764 |
 | PowerPC64、變異性運算及巨集屬性 | 3 | 767 |
 | 非同步 trait lint、屬性鍵值與變異性求解 | 3 | 770 |
+| 不穩定功能屬性、借用路徑和內部可變性 | 3 | 773 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6962,3 +6963,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - `attributes/prototype.rs` 62.03%。選用的列舉與 span 配對保留兩項，檢查重複鍵、拼字、標籤和錯誤後是否繼續。
 - `async_fn_in_trait.rs` 60.28%。跨模組的建議函式實際翻譯 61.77%，走訪 HIR、型別查詢與最後的 lint 接收端由呼叫者提供。未計入完整的建議模組或診斷後端。
 - ARM64 和 x64 各 770 份，無退回。擴大的全套測試發現既有的簡單轉送函式可能先進入外部接收者規則，導致原本可解析的具名匯入被本地型別遮蔽，另行追蹤修復。
+
+### 不穩定功能和工具 lint 的共用規則
+
+- `allow_unstable.rs` 63.47%。共用多個屬性解析器、成對資料和惰性的 `zip(repeat(...))`，保留三種輸入的順序及重複值。交叉呼叫的 `check_macro_only` 片段 61.96%。分離代表數字及物件的 getter，混合使用變體的 AOT 原因由 1 降為 0。
+- `disallowed_pass_by_ref.rs` 60.30%。支援具名工具 lint 靜態宣告、`concat!`、`stringify!` 和帶參數的型別路徑。解析結果共用欄位保留空值與索引零的差異。混合呼叫由 1 個原因降為 0。
+- `interior_mutable_consts.rs` 60.03%。檢查函式與方法呼叫的 HIR 接收者，`VecSlice` 的 `into_iter().any()` 在第一個符合條件的值停止。
+- 兩種目標各 773 份，無檔案回退。屬性建構式的索引測試依 Rust 原始宣告次序核對，補進 boxed 指令、自動微分和帶位置的配對。

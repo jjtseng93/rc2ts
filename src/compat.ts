@@ -422,9 +422,24 @@ export type mut<T,L = unknown> = { value:T; readonly [mutRegion]?: L };
 export type Vec<T> = T[];
 // Read the backing vector without copying. Option's nullable
 // representation is used only when the element type is non-nullable.
+class SliceIter<T extends {}> {
+  private index=0;
+  constructor(private readonly items:readonly T[]){}
+  any(test:(value:T)=>boolean){
+    while(this.index<this.items.length){
+      const value=this.items[this.index++];
+      if(value==null)throw TypeError("invalid slice element");
+      if(test(value))return true;
+    }
+    return false;
+  }
+}
+
 class VecSlice<T extends {}> {
   constructor(private readonly items:readonly T[]){}
   len():usize {return this.items.length;}
+  into_iter(){return new SliceIter(this.items);}
+  last(){return this.items.length?this.get(this.items.length-1):Option<T>(null);}
   get(index:usize){
     if(!Number.isSafeInteger(index)||index<0)throw RangeError("invalid vector index");
     if(index>=this.items.length)return Option<T>(null);

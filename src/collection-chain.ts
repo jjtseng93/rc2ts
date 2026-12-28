@@ -11,7 +11,32 @@ class Once<T>{
     return {done:false,value:this.value};
   }
 }
-export const iter={once<T>(item:T){return new Once(item);}};
+// Repeat borrows a copyable value. Zip cannot consult the right hand
+// iterator after exhaustion of its left hand input.
+export class Repeated<T extends {}>{
+  constructor(private value:T){}
+  next(){return this.value;}
+}
+export const iter={
+  once<T>(item:T){return new Once(item);},
+  repeat<T extends {}>(value:T){return new Repeated(value);},
+};
+export class IntoIter<T extends {}>{
+  private at=0;
+  constructor(private items:readonly T[]){}
+  zip<U extends {}>(other:Repeated<U>){return new ZipRepeat(this,other);}
+  next():T|null{return this.at<this.items.length?this.items[this.at++]:null;}
+}
+class ZipRepeat<A extends {},B extends {}>{
+  constructor(private left:IntoIter<A>,private right:Repeated<B>){}
+  next():[A,B]|null{
+    const value=this.left.next();
+    return value===null?null:[value,this.right.next()];
+  }
+  *[Symbol.iterator]():IterableIterator<[A,B]>{
+    for(let pair=this.next();pair!==null;pair=this.next())yield pair;
+  }
+}
 class Chain<T extends Copy>{
   private index=0;
   private readonly end:number;

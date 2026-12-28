@@ -1769,3 +1769,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 變異性求解與鍵值回歸
 
 `query-solve` 檢查非空限制、多輪解、父層常數與未用的函式泛型。`trait-keyed` 驗證主要 span、標籤和重複鍵。`lint-trait-item` 覆蓋 trait 方法診斷和建議。原生與 PRoot 各 48 項測試和 1,245 個斷言通過，原生 205 個 AOT 入口均為 0 causes。
+
+### 組合屬性和工具 lint 回歸
+
+`trait-paired` 檢查重複屬性、符號格式與位置。`lint-tool`、`lint-call` 檢查別名路徑、混合變體與短路順序。`records-attributes` 仍從 Rust enum 讀取原始序號。原生 29 項測試通過，11 個相關 AOT 入口為 0 causes。PRoot 通過嚴格檢查、34 項測試、1,620 個斷言與 11 份範例的雙輸出。

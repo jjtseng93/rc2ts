@@ -31,6 +31,13 @@ export class Initializer {
     const scope=this.table.index.scope;
     if(!row.length)throw SyntaxError("empty initializer");
     if(staticText(expected)){
+      // Tool lints form their static name from two identifiers. Resolve
+      // only standard macros and keep the source's tool prefix verbatim.
+      const concat=shape(row,'&concat!(stringify!(@tool),"::",stringify!(@item))',{item:this.id});
+      if(concat){
+        standard(scope,"concat");standard(scope,"stringify");
+        return JSON.stringify(concat.tool+"::"+this.id);
+      }
       if(shape(row,"stringify!(@item)",{item:this.id})){
         standard(scope,"stringify");
         return JSON.stringify(this.id);
