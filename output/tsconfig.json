@@ -920,6 +920,9 @@
       "rustc_borrowck/prefixes/@imports": [
         "./rustc_borrowck/src/prefixes.imports.ts"
       ],
+      "rustc_borrowck/region_infer/dump_mir/@imports": [
+        "./rustc_borrowck/src/region_infer/dump_mir.imports.ts"
+      ],
       "rustc_borrowck/session_diagnostics/@imports": [
         "./rustc_borrowck/src/session_diagnostics.imports.ts"
       ],
@@ -958,6 +961,9 @@
       ],
       "rustc_codegen_cranelift::BackendConfig": [
         "./rustc_codegen_cranelift/src/config.ts"
+      ],
+      "rustc_codegen_cranelift/analyze/@imports": [
+        "./rustc_codegen_cranelift/src/analyze.imports.ts"
       ],
       "rustc_codegen_cranelift/linkage/@imports": [
         "./rustc_codegen_cranelift/src/linkage.imports.ts"
@@ -20144,6 +20150,9 @@
       "./rustc_borrowck/src/prefixes.ts": [
         "rustc_borrowck/prefixes/@imports"
       ],
+      "./rustc_borrowck/src/region_infer/dump_mir.ts": [
+        "rustc_borrowck/region_infer/dump_mir/@imports"
+      ],
       "./rustc_borrowck/src/region_infer/reverse_sccs.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
@@ -20199,6 +20208,9 @@
       ],
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts": [
         "rustc_builtin_macros/rustdoc_skip_body/@imports"
+      ],
+      "./rustc_codegen_cranelift/src/analyze.ts": [
+        "rustc_codegen_cranelift/analyze/@imports"
       ],
       "./rustc_codegen_cranelift/src/compiler_builtins.ts": [
         "cranelift_codegen/ir"
@@ -23099,6 +23111,7 @@
       "./rustc_borrowck/src/polonius/legacy/accesses.ts",
       "./rustc_borrowck/src/polonius/liveness.ts",
       "./rustc_borrowck/src/prefixes.ts",
+      "./rustc_borrowck/src/region_infer/dump_mir.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_borrowck/src/used_muts.ts",
@@ -23843,7 +23856,8 @@
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
-      "./rustc_passes/src/diagnostics.ts"
+      "./rustc_passes/src/diagnostics.ts",
+      "./rustc_type_ir/src/data_structures/delayed_map.ts"
     ],
     "collectionUsers": [
       "./rustc_abi/src/extern_abi/tests.ts",
@@ -23895,9 +23909,11 @@
       "./rustc_borrowck/src/polonius/legacy/accesses.ts",
       "./rustc_borrowck/src/polonius/legacy/location.ts",
       "./rustc_borrowck/src/polonius/liveness.ts",
+      "./rustc_borrowck/src/region_infer/dump_mir.ts",
       "./rustc_borrowck/src/region_infer/reverse_sccs.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_borrowck/src/used_muts.ts",
+      "./rustc_codegen_cranelift/src/analyze.ts",
       "./rustc_data_structures/src/graph/dominators/mod.ts",
       "./rustc_data_structures/src/graph/dominators/tests.ts",
       "./rustc_data_structures/src/graph/iterate/mod.ts",

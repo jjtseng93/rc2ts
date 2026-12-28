@@ -5,6 +5,8 @@ export type Debug=number|string|bigint|boolean|{debug():string};
 export type PartialEq=number|string|bigint|boolean;
 export {type bool,type Option,Some,None,debug_assert,assert,assert_eq} from "./compat";
 export {DenseBitSet} from "./bit_set";
+export {HashMap,HashSet} from "./hash-storage";
+export {u32} from "./compat";
 
 // An optional structured sink keeps the original pattern and arguments.
 // Optional calls skip payload evaluation completely with no sink.
