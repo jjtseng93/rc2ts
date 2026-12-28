@@ -14,15 +14,21 @@ function text(row:Row){
   // Join a lifetime to its identifier without touching a literal.
   return row.map((s,i)=>row[i-1]==="'"?s:" "+s).join("").trim();
 }
+function metadata(item:Row):NestedMeta{
+  let at=1,id=word(item[0]);
+  while(item[at]==="::"){id+="::"+word(item[at+1]);at+=2;}
+  if(at===item.length)return new NestedMeta(id);
+  if(item[at]==="("&&groupEnd(item,at)===item.length)
+    return new NestedMeta(id,undefined,parts(item.slice(at+1,-1)).map(metadata));
+  need(item[at]==="="&&at+1<item.length,"unsupported nested meta");
+  return new NestedMeta(id,text(item.slice(at+1)));
+}
 function attrs(rows:Row[]){
   return new Attributes(rows.map(a=>{
     const id=word(a[0]);
-    if(a[1]!=="("||!["visitable","type_visitable","type_foldable"].includes(id))return new Attribute(id);
+    if(a[1]!=="(")return new Attribute(id);
     need(groupEnd(a,1)===a.length,"invalid nested attribute");
-    const list=parts(a.slice(2,-1)).map(item=>{
-      need(item.length===1||item.length>=3&&item[1]==="=","unsupported nested meta");
-      return new NestedMeta(word(item[0]),item.length===1?undefined:text(item.slice(2)));
-    });
+    const list=parts(a.slice(2,-1)).map(metadata);
     return new Attribute(id,list);
   }));
 }
@@ -49,24 +55,32 @@ export function deriveStructure(source:string){
   const kind=row[start]==="enum"?Data.Enum:row[start]==="union"?Data.Union:Data.Struct;
   const name=word(row[start+1]),g=parametersAt(row,start+2);
   const params=g.params.map(param),types=params.filter(p=>p.kind==="Type").map(p=>p.name);
-  const field=(r:Row,named:boolean)=>{
+  const span=(start:number,end:number)=>new Span(Buffer.byteLength(source.slice(0,offsets[start])),
+    Buffer.byteLength(source.slice(0,offsets[end]+row[end].length)));
+  const field=(r:Row,named:boolean,base:number)=>{
     const a=attributes(r,0);
     const i=afterPub(r,a.end),id=named?word(r[i]):"";
     if(named)need(r[i+1]===":","expected field type");
     const ty=r.slice(i+(named?2:0));
     need(ty.length,"missing field type");
-    // A macro may expand to any type parameter. Otherwise use path heads,
-    // excluding lifetime names and associated items after a separator.
-    const refs=types.filter(t=>ty.includes("!")||ty.some((x,j)=>x===t&&ty[j-1]!=="'"&&ty[j-1]!=="::"));
-    return new Field(id,refs,attrs(a.attrs),text(ty));
+    // synstructure visits identifiers in each path segment. A type macro
+    // may expand to any generic parameter, unlike the never type by itself.
+    const macro=ty.some((x,j)=>x==="!"&&["(","[","{"].includes(ty[j+1]));
+    const refs=types.filter(t=>macro||ty.some((x,j)=>x===t&&ty[j-1]!=="'"));
+    return new Field(id,refs,attrs(a.attrs),text(ty),span(base+r.length-ty.length,base+r.length-1),
+      named?span(base+i,base+i):null);
   };
-  const variant=(ident:string,t:Row)=>{
+  const variant=(ident:string,t:Row,base:number)=>{
     if(!t.length||t[0]==="=")return new Variant(ident,"Unit");
     const named=t[0]==="{";
     need((named||t[0]==="(")&&groupEnd(t,0)===t.length,"unsupported variant syntax");
-    return new Variant(ident,named?"Named":"Unnamed",parts(t.slice(1,-1)).map(r=>field(r,named)));
+    let offset=base+1;
+    return new Variant(ident,named?"Named":"Unnamed",parts(t.slice(1,-1)).map(r=>{
+      const x=field(r,named,offset);offset+=r.length+1;
+      return x;
+    }));
   };
-  let body:Row=[],i=g.end;
+  let body:Row=[],i=g.end,base=i;
   if(row[i]==="("){
     const end=groupEnd(row,i);
     body=row.slice(i,end);i=end;
@@ -79,12 +93,14 @@ export function deriveStructure(source:string){
   }
   if(row[i]==="{"){
     need(!body.length&&groupEnd(row,i)===row.length,"multiple derive items");
-    body=row.slice(i);
+    base=i;body=row.slice(i);
   }else need(row[i]===";"&&i+1===row.length&&kind===Data.Struct,"unexpected data item suffix");
+  let offset=base+1;
   const variants=kind===Data.Enum?parts(body.slice(1,-1)).map(r=>{
     const {end}=attributes(r,0);
-    return variant(word(r[end]),r.slice(end+1));
-  }):[variant(name,body)];
+    const v=variant(word(r[end]),r.slice(end+1),offset+end+1);
+    offset+=r.length+1;return v;
+  }):[variant(name,body,base)];
   const lo=Buffer.byteLength(source.slice(0,offsets[start]));
   return new Structure(new DeriveInput(name,kind,variants,new Generics(params,predicates),new Span(lo,lo+row[start].length)));
 }

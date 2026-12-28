@@ -15,7 +15,7 @@ import {visitable_derive} from "../output/rustc_macros/src/visitable";
 import {buildProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,"..");
-const modules=["type_visitable","type_foldable","lift","visitable","print_attribute"];
+const modules=["type_visitable","type_foldable","lift","visitable","print_attribute","serialize","stable_hash"];
 const text=(id:string,suffix="rs")=>readFileSync(join(root,suffix==="rs"?"compiler":"output","rustc_macros/src",id+"."+suffix),"utf8");
 
 test("Rust imports, callback signatures and interpolated bindings are checked before emission",async()=>{
@@ -23,8 +23,8 @@ test("Rust imports, callback signatures and interpolated bindings are checked be
   try{
     const src=join(dir,"compiler"),out=join(dir,"output"),lib=join(src,"handler"),file=join(lib,"src/actions.rs");
     const declarations=[
-      ["synstructure","0.14.0","pub struct Structure<'s>(&'s str);pub struct BindingInfo<'s>(&'s str);pub enum AddBounds{Generics} pub enum BindStyle{Ref,RefMut,Move,MoveMut}"],
-      ["syn","3.0.10","pub enum Data{Union,Struct,Enum} pub struct Attribute; pub mod spanned {pub trait Spanned {}} pub enum Fields{Named,Unnamed,Unit} pub use proc_macro2::Ident;pub fn Ident(_:u8)->Ident{panic!()} #[macro_export] macro_rules! parse_quote { ($tt:tt)=>{$tt}; }"],
+      ["synstructure","0.14.0","pub struct Structure<'s>(&'s str);pub struct BindingInfo<'s>(&'s str);pub enum AddBounds{Generics,Fields} pub enum BindStyle{Ref,RefMut,Move,MoveMut}"],
+      ["syn","3.0.10","pub enum Data{Union,Struct,Enum} pub struct Attribute;pub struct Field;pub enum Type{Reference} pub mod spanned {pub trait Spanned {}} pub enum Fields{Named,Unnamed,Unit} pub use proc_macro2::Ident;pub fn Ident(_:u8)->Ident{panic!()} #[macro_export] macro_rules! parse_quote { ($tt:tt)=>{$tt}; }"],
       ["quote","1.0.47","pub trait ToTokens {} #[macro_export] macro_rules! format_ident { ($tt:tt)=>{$tt}; } #[macro_export] macro_rules! quote_spanned { ($tt:tt)=>{$tt}; } #[macro_export] macro_rules! quote { ($tt:tt)=>{$tt}; }"],
       ["proc-macro2","1.0.107","pub struct TokenStream; pub struct Ident;"]
     ];
@@ -62,7 +62,15 @@ test("Rust imports, callback signatures and interpolated bindings are checked be
       text("type_foldable").replace("bind.to_token_stream()","bind.missing()"),
       text("print_attribute").replace("#(#disps)*","#(#disps)+"),
       text("print_attribute").replace("field.ident.as_ref()","field.missing.as_ref()"),
-      text("print_attribute").replace("Fields::Unnamed","Fields::Named")
+      text("print_attribute").replace("Fields::Unnamed","Fields::Named"),
+      text("serialize").replace("field.ty.span()", "field.ident.span()"),
+      text("serialize").replace("syn::Type::Reference", "syn::Type::Array"),
+      text("serialize").replace("u8::MAX", "u16::MAX"),
+      text("serialize").replace("vi.bindings().is_empty()", "vi.fields().is_empty()"),
+      text("stable_hash").replace("1..=256", "1..=257"),
+      text("stable_hash").replace("0u16..", "0u8.."),
+      text("stable_hash").replace("Normal,", "Normal(u8),"),
+      text("stable_hash").replace("attr.meta", "attr.missing")
     ])await expect(emit(input)).rejects.toThrow();
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120_000);

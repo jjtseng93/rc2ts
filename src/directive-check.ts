@@ -30,14 +30,14 @@ export function cardinality(ctx:RecordIndex,t:Row){
   const diag=a.diag[0],source=binding(scope,diag,"struct").owner;
   need(source===binding(owner,"FormatWarning").owner,"mismatched diagnostic");
   const event=choiceDiagnostics(source.source().items,[diag]);
-  const tests=choices.map(id=>print(a,"@cx.ast_target.tag === d.AstTarget.")+id);
+  const tests=choices.map(id=>print(a,"@cx.ast_target.tag === AstTarget.")+id);
   return {name:a.fn[0],diag,event,code:print(a,`function @fn(@cx: p.FinalizeContext) {
     if (${tests.join(" || ")}) {
         let generics = @cx.ast_target.generics;
         let @count = 0;
-        for (const @param of generics.params) if (@param.kind !== d.GenericParamKind.Lifetime) @count++;
+        for (const @param of generics.params) if (@param.kind !== GenericParamKind.Lifetime) @count++;
         if (@count !== ${a.expected[0]}) {
-            @cx.emit_lint(d.MALFORMED_DIAGNOSTIC_ATTRIBUTES, @diag({ count: @count }), generics.span);
+            @cx.emit_lint(MALFORMED_DIAGNOSTIC_ATTRIBUTES, @diag({ count: @count }), generics.span);
         }
     }
 }`)};

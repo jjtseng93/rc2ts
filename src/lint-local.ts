@@ -125,22 +125,7 @@ export class LocalBody extends Diagnostics{
     return [...notes,body].join("\n");
   }
   publish(index:RecordIndex){
-    this.spec=index.provide(this.hir,"tuple",[
-      variantTags(this.hir,"ExprKind"),variantTags(this.hir,"PatKind"),
-      `export interface Span { from_expansion(): boolean }
-export interface Expr { readonly kind: Kind<ExprKind,ExprKind.Tup,Expr> }
-interface Pat { readonly kind: Kind<PatKind,PatKind.Tuple,Pat>; readonly span: Span }
-type Kind<E,T,S> = {readonly tag:T; readonly v0:readonly S[]} | {readonly tag:Exclude<E,T>; readonly v0?:unknown};
-export interface LetStmt {
-    readonly span: Span; readonly pat: Pat; readonly ty: object | null;
-    readonly init: Expr | null; readonly hir_id: object;
-}
-// An empty slice pattern checks only the first payload. Other tuple
-// fields matched by '..' are intentionally left unobserved.
-export function matches(kind:Expr["kind"]|Pat["kind"], tag:ExprKind.Tup|PatKind.Tuple, pattern:readonly []){
-    return kind.tag===tag && Array.isArray(kind.v0) && kind.v0.length===pattern.length;
-}
-`].join("\n"));
+    this.spec=tupleInputs(index,this.hir);
   }
   inputs(trait:string,fn:string,spec:string){
     const {context,module}=this.params;
@@ -161,4 +146,23 @@ export interface ${trait} {
 }
 `;
   }
+}
+
+export function tupleInputs(index:RecordIndex,hir:RecordScope){
+  return index.provide(hir,"tuple",[
+      variantTags(hir,"ExprKind"),variantTags(hir,"PatKind"),
+      `export interface Span { from_expansion(): boolean }
+export interface Expr { readonly kind: Kind<ExprKind,ExprKind.Tup,Expr> }
+interface Pat { readonly kind: Kind<PatKind,PatKind.Tuple,Pat>; readonly span: Span }
+type Kind<E,T,S> = {readonly tag:T; readonly v0:readonly S[]} | {readonly tag:Exclude<E,T>; readonly v0?:unknown};
+export interface LetStmt {
+    readonly span: Span; readonly pat: Pat; readonly ty: object | null;
+    readonly init: Expr | null; readonly hir_id: object;
+}
+// An empty slice pattern checks only the first payload. Other tuple
+// fields matched by '..' are intentionally left unobserved.
+export function matches(kind:Expr["kind"]|Pat["kind"], tag:ExprKind.Tup|PatKind.Tuple, pattern:readonly []){
+    return kind.tag===tag && Array.isArray(kind.v0) && kind.v0.length===pattern.length;
+}
+`].join("\n"));
 }

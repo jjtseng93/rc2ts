@@ -68,7 +68,7 @@ export function condition(e:ScanEnv,index:number){
         bind(fields[0],value);
       }
     }else if(kind?.glob&&kind.arity===1&&row.slice(1).join("")==="(_)"){
-      tests.push(value+(e.tuples.has(kind.type)?".data":"")+"[0] === "+JSON.stringify(key));
+      tests.push(value+(e.tuples.has(kind.type)?".tag":"[0]")+" === "+JSON.stringify(key));
     }else if(row[1]==="::"&&row.length===3&&e.variants.get(row[2])?.type===key){
       tests.push(value+" === "+key+"."+row[2]);
     }else tests.push(chars(value,row));

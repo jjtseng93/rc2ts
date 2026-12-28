@@ -20,7 +20,7 @@ export function record<T>(fields:T):T{return fields;}
 export function matchesSome<A,B>(value:{tag:string;v0:A;v1:B}|{tag:string}|null,tag:string){
   return value!==null&&value.tag===tag&&"v0" in value?value:null;
 }
-export function matchesTag(value:string|null,...names:string[]){return value!==null&&names.includes(value);}
+export function matchesTag(value:string|number|null,...names:(string|number)[]){return value!==null&&names.includes(value);}
 
 // A verified unit AttributeKind is represented by its numeric discriminant.
 // Only Attribute::Parsed carries it, tool and derive attributes are skipped.

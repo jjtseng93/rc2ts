@@ -6,6 +6,7 @@ import type {Row} from "./item-syntax";
 import {method} from "./receiver-types";
 import {typeName} from "./record-fields";
 import type {RecordScope} from "./record-index";
+import {SynData} from "./syn-data";
 import {SynCompiler,type Value} from "./syn-expressions";
 import {need} from "./traversal-model";
 import type {ResolveUse} from "./use";
@@ -35,13 +36,13 @@ function external(s:RecordScope,route:string,kind:string){
 export function syntaxDerives(tokens:Row,resolver:ResolveUse){
   if(!resolver.recordIndex||!tokens.includes("synstructure")||!tokens.includes("Structure")||
     !tokens.includes("quote")||!tokens.includes("TokenStream"))return;
-  const plan=implementationItems(tokens,["fn"],false);
+  const plan=implementationItems(tokens,["fn","struct","enum"],false);
   if(!plan?.items.length)return;
   const {scope}=resolver.recordIndex(),names=new Set<string>(),provided=new Set<string>();
   for(const u of plan.groups.flat()){
     const path=u.path.join("::"),id=u.local;
-    need(!u.glob&&!u.selfImport&&api.get(id)===path&&!provided.has(id),"unavailable syntax import "+path);
-    const kind=id==="ToTokens"||id==="Spanned"?"trait":id==="Ident"?"fn":
+    need(!u.glob&&!u.selfImport&&(api.get(id)===path||id==="Ident"&&path==="proc_macro2::Ident")&&!provided.has(id),"unavailable syntax import "+path);
+    const kind=id==="ToTokens"||id==="Spanned"?"trait":id==="Ident"?path.startsWith("syn::")?"fn":"struct":
       ["Structure","TokenStream","BindingInfo"].includes(id)?"struct":["Fields","Data"].includes(id)?"enum":"macro";
     const b=external(scope,path,kind);
     if(kind==="macro"){
@@ -57,32 +58,51 @@ export function syntaxDerives(tokens:Row,resolver:ResolveUse){
   if(tokens.includes("syn")){
     external(scope,"syn::Data","enum");
     if(tokens.includes("Attribute"))external(scope,"syn::Attribute","struct");
+    if(tokens.includes("Field"))external(scope,"syn::Field","struct");
+    if(tokens.includes("Type")&&tokens.includes("Reference"))external(scope,"syn::Type","enum");
   }
   let start=0;
-  const compiler=new SynCompiler(name=>{
+  const use=(name:string)=>{
     if(api.has(name))need(provided.has(name),"unbound derive name "+name);
     if(["Ok","None","Some"].includes(name))need(scope.prelude(name),"shadowed prelude "+name);
     names.add(name);
-  },at=>plan.notes(start+at));
+  };
+  const data=new SynData(plan.items,use);
+  const compiler=new SynCompiler(use,at=>plan.notes(start+at),data);
   const functions=new Map<string,Value>();
-  const decls=plan.items.map(({d,at})=>{
+  const decls=plan.items.filter(x=>x.kind==="fn").map(({d,at})=>{
     const fn=method(d,false,true);
     need(fn?.body&&!fn.receiver&&!fn.generics.length&&!fn.predicates.length&&d.row[d.start]==="fn"&&!d.attrs.length,
       "unsupported derive signature");
     const name=typeName(fn.name),params=fn.params.map(p=>({...p,ts:compiler.type(p.type)})),result=compiler.type(fn.result);
-    need(!functions.has(name)&&!api.has(name),"shadowed derive helper");
+    need(!functions.has(name)&&!data.has(name)&&!api.has(name),"shadowed derive helper");
     functions.set(name,{type:"function",code:name,call:{args:params.map(p=>p.ts.type),result:result.type}});
     return {fn,at,body:fn.body,name,params,result};
   });
   need(decls.some(d=>d.params.some(p=>p.ts.type==="Structure")&&d.result.type==="Tokens"),"expected a syntax handler");
   const lines=plan.notes(plan.items[0].at+1);
-  const bodies=decls.map(({fn,body,name,at,params,result})=>{
+  const bodies=plan.items.map(x=>{
+    const declaration=data.code.get(x.at);
+    if(declaration){
+      const lines=plan.notes(x.at+1);
+      if(x.kind==="enum"){
+        const name=x.d.row[1];
+        lines.push("enum "+name+" {");
+        let pos=x.at+3;
+        for(const key of data.enums.get(name)!){
+          lines.push(...plan.notes(pos+1).map(v=>"    "+v),"    "+key+",");pos+=2;
+        }
+        lines.push("}");
+      }else lines.push(declaration);
+      return lines.join("\n");
+    }
+    const {fn,body,name,at,params,result}=decls.find(v=>x.at===v.at)!;
     start=at+fn.decl.row.length-1-body.length;
     const vars=new Map(functions);
     const args=params.map(p=>{
       const k=typeName(p.name);
       need(!vars.has(k)&&!api.has(k),"conflicting derive parameter");
-      vars.set(k,{code:k,type:p.ts.type,mutable:p.mutable});
+      vars.set(k,{code:k,type:p.ts.type,mutable:p.mutable||p.type.slice(0,2).join("")==="&mut"});
       return k+": "+p.ts.code;
     });
     const pre=plan.notes(start);
@@ -91,6 +111,6 @@ export function syntaxDerives(tokens:Row,resolver:ResolveUse){
     return [...pre,(fn.decl.vis?"export ":"")+"function "+name+"("+args.join(", ")+"): "+result.code+" "+rendered].join("\n");
   });
   for(const id of provided)need(names.has(id),"unused syntax import "+id);
-  for(const k of names)need(!functions.has(k),"conflicting syntax export");
+  for(const k of names)need(!functions.has(k)&&!data.has(k),"conflicting syntax export");
   return [...lines,'import { '+[...names].join(", ")+' } from "@rc2ts/syn";',"",bodies.join("\n\n"),...plan.notes(Infinity),""].join("\n");
 }

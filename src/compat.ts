@@ -398,6 +398,7 @@ export const env = {
 // through Cow::to_mut requires a distinct adapter and is not emitted here.
 export type Cow<T> = T;
 export const Cow = {
+  Owned<T>(value:T):Cow<T> { return value; },
   Borrowed<T>(value:T):Cow<T> { return value; },
   from(value:str):Cow<str> { return value; },
 };

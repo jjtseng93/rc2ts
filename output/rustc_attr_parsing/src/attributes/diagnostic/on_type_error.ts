@@ -2,28 +2,28 @@
 // Unstable, stability checked manually below
 import { AttributeKind } from "rustc_attr_ir::AttributeKind";
 import { AttributeStability } from "rustc_feature::AttributeStability";
-import * as d from "./mod.directives";
+import { Directive, gate_diagnostic_attr, Mode, parse_list, parse_directive_items, merge_directives } from "./mod.directives";
 import * as p from "./on_type_error.imports";
 import { OnTypeErrorNotExactlyOneGeneric } from "./on_type_error.messages";
-import { sym, AllowedTargets, template } from "./on_type_error.imports";
+import { AstTarget, GenericParamKind, MALFORMED_DIAGNOSTIC_ATTRIBUTES, sym, AllowedTargets, template } from "./on_type_error.imports";
 
 export class OnTypeErrorParser extends p.AttributeParser {
     span: p.Option<p.Span> = p.None;
-    directive: p.Slot<[p.Span, d.Directive]> = new p.Slot();
+    directive: p.Slot<[p.Span, Directive]> = new p.Slot();
     readonly ATTRIBUTES: p.AcceptMapping<this> = [[
         [sym.diagnostic, sym.on_type_error],
         template({ list: ['note = "..."'] }),
         AttributeStability.Stable,
         (_this, cx, args) => {
-            if (!d.gate_diagnostic_attr(cx, args, sym.diagnostic_on_type_error)) return;
+            if (!gate_diagnostic_attr(cx, args, sym.diagnostic_on_type_error)) return;
             let span = cx.attr_span;
             _this.span = p.Some(span);
-            let mode = d.Mode.DiagnosticOnTypeError;
-            let items = d.parse_list(cx, args, mode);
+            let mode = Mode.DiagnosticOnTypeError;
+            let items = parse_list(cx, args, mode);
             if (items === p.None) return;
-            let directive = d.parse_directive_items(cx, mode, items.mixed(), true);
+            let directive = parse_directive_items(cx, mode, items.mixed(), true);
             if (directive) {
-                d.merge_directives(cx, _this.directive, [span, directive]);
+                merge_directives(cx, _this.directive, [span, directive]);
             }
         },
     ]];
@@ -45,12 +45,12 @@ export class OnTypeErrorParser extends p.AttributeParser {
 }
 
 function check_generic_count(cx: p.FinalizeContext) {
-    if (cx.ast_target.tag === d.AstTarget.Struct || cx.ast_target.tag === d.AstTarget.Enum || cx.ast_target.tag === d.AstTarget.Union) {
+    if (cx.ast_target.tag === AstTarget.Struct || cx.ast_target.tag === AstTarget.Enum || cx.ast_target.tag === AstTarget.Union) {
         let generics = cx.ast_target.generics;
         let generic_count = 0;
-        for (const param of generics.params) if (param.kind !== d.GenericParamKind.Lifetime) generic_count++;
+        for (const param of generics.params) if (param.kind !== GenericParamKind.Lifetime) generic_count++;
         if (generic_count !== 1) {
-            cx.emit_lint(d.MALFORMED_DIAGNOSTIC_ATTRIBUTES, OnTypeErrorNotExactlyOneGeneric({ count: generic_count }), generics.span);
+            cx.emit_lint(MALFORMED_DIAGNOSTIC_ATTRIBUTES, OnTypeErrorNotExactlyOneGeneric({ count: generic_count }), generics.span);
         }
     }
 }

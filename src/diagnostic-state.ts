@@ -27,7 +27,7 @@ function record(scope:RecordScope,id:string,expected:Record<string,string>){
   return {source:row.join(" "),ts:"export interface "+id+" {\n"+types.join("\n")+"\n}",fields};
 }
 
-function multispan(ctx:RecordIndex,s:RecordScope,span:string){
+export function multispan(ctx:RecordIndex,s:RecordScope,span:string){
   const b=binding(s,"MultiSpan","struct"),d=record(s,b.name,{
     primary_spans:"Vec<Span>",span_labels:"Vec<(Span,DiagMessage)>",span_context:"Vec<Span>"
   });
@@ -154,7 +154,7 @@ export function diagnosticState(ctx:RecordIndex){
   const message=start[event+3];
   need(/^"[^"\\]*"$/.test(message),"unsupported event");
   verifyEvent(s,"debug",[message]);
-  const diagnostic=extraOperations(s);
+  const diagnostic=extraOperations(s),suggestions=suggestionMethods(s);
   const forwarded=forwarding(s,"Diag","with_span_label",
     "pub fn span_label(&mut self,span:Span,label:impl Into<DiagMessage>)->&mut Self {self.span.push_span_label(span,label.into());self}");
   const child=record(s,"Subdiag",{level:"Sublevel",messages:"Vec<(DiagMessage,Style)>",span:"MultiSpan"});
@@ -173,8 +173,8 @@ export function diagnosticState(ctx:RecordIndex){
   const groups=new Map([
     ["std::borrow",["Cow"]],["std",["panic"]],["std::path",["PathBuf"]],
     ["rustc_error_messages",["DiagArgMap","DiagArgName","IntoDiagArg"]],
-    ["rustc_span",["Span"]],["tracing",["debug"]],
-    ["crate",["DiagCtxtHandle","DiagMessage","ErrCode","Level","MultiSpan","Style","Sublevel","Suggestions"]]
+    ["rustc_lint_defs",["Applicability"]],["rustc_span",["Span"]],["tracing",["debug"]],
+    ["crate",["CodeSuggestion","DiagCtxtHandle","DiagMessage","ErrCode","Level","MultiSpan","Style","Sublevel","Substitution","SubstitutionPart","SuggestionStyle","Suggestions"]]
   ]);
   const imports:Row=[],bindings:Row=[];
   for(const row of s.source().uses){
@@ -201,7 +201,7 @@ export function diagnosticState(ctx:RecordIndex){
     'export {Style} from '+quote(style)+';',
     'export type {Span} from '+quote(span)+';',
     'export {MultiSpan};',
-    'export {type Vec,type PathBuf,type Location as Loc,type DiagMessage,type DiagArgMap,Default,Suggestions} from "@rc2ts/host";',
+    'export {type Vec,type PathBuf,type Location as Loc,type DiagMessage,type DiagArgMap,Default} from "@rc2ts/host";',
     'export type * as panic from "@rc2ts/host";',
     'export {type u32,type str,Option,None,Some,Box} from "@rc2ts/compat";',
     'export {debug} from "@rc2ts/linked";',
@@ -212,14 +212,15 @@ export function diagnosticState(ctx:RecordIndex){
     'export function into(sp: Into<MultiSpan>): MultiSpan {',
     '    return typeof sp === "object" && sp !== null && "primary_spans" in sp ? sp : MultiSpan.from(sp);',
     '}',
+    ...suggestions.types,
     'export type DiagArgName = string;',
     'export type IntoDiagArg = string | boolean;',''
   ].join("\n"));
   const source=[...imports,loc.source,child.source,inner.source,diag.row.join(" "),"impl<'a> Diag<'a> { pub",...make,
-    ...funcs[0].row,forwarded,...diagnostic.source,"}"].join(" ");
+    ...funcs[0].row,forwarded,...suggestions.source,...diagnostic.source,"}"].join(" ");
   const leaf=s.file.split("/").at(-1)!.slice(0,-3);
   const ts=[
-    'import {'+bindings.join(",")+',Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
+    'import {'+bindings.join(",")+',SuggestionSpan,Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
     loc.ts,child.ts,inner.ts,
     'export class Diag<$a> {',
     '    constructor(readonly dcx: DiagCtxtHandle<$a>, readonly diag: Option<Box<DiagInner>>) {}',
@@ -238,6 +239,7 @@ export function diagnosticState(ctx:RecordIndex){
     '        this.span_label(span, label);',
     '        return this;',
     '    }',
+    ...suggestions.lines,
     ...diagnostic.lines,
     '}',
     ...diagnostic.free,
@@ -295,4 +297,88 @@ function extraOperations(s:RecordScope){
     "    let sub: Subdiag = { level, messages: [[message, Style.NoStyle]], span };",
     "    self.children.push(sub);","}",""];
   return {source,lines,free};
+}
+
+// A suggestion borrows the hygiene context of its span. In particular,
+// compiler-generated code overlapping a derive site isn't user-editable.
+function suggestionMethods(s:RecordScope){
+  const source:Row=[],lines:Row=[];
+  const root=binding(s,"CodeSuggestion","struct").owner;
+  for(const id of ["SuggestionStyle","Substitution","SubstitutionPart","Suggestions"])
+    need(binding(s,id).owner===root,"unverified suggestion input "+id);
+  signature(root,"pub struct CodeSuggestion{pub substitutions:Vec<Substitution>,pub msg:DiagMessage,pub style:SuggestionStyle,pub applicability:Applicability,}");
+  signature(root,"pub struct Substitution{pub parts:Vec<SubstitutionPart>,}");
+  signature(root,"pub struct SubstitutionPart{pub span:Span,pub snippet:String,}");
+  signature(root,"pub enum SuggestionStyle{HideCodeInline,HideCodeAlways,CompletelyHidden,ShowCode,ShowAlways,}");
+  signature(binding(s,"Applicability").owner,"pub enum Applicability{MachineApplicable,MaybeIncorrect,HasPlaceholders,Unspecified,}");
+  const span=binding(s,"Span").owner,lib=span.parent?.(),hygiene=binding(span,"SyntaxContext").owner;
+  signature(span,"pub fn ctxt(self)->SyntaxContext");
+  signature(hygiene,"pub fn outer_expn_data(self)->ExpnData");
+  signature(hygiene,"pub call_site:Span,");
+  for(const method of ["is_empty(self)","in_derive_expansion(self)","overlaps_or_adjacent(self,other:Span)"])
+    signature(lib,"pub fn "+method+"->bool");
+  const types=[
+    'export type SuggestionSpan = Span & {',
+    '    is_empty(): boolean;',
+    '    ctxt(): { outer_expn_data(): { call_site: Span } };',
+    '    in_derive_expansion(): boolean;',
+    '    overlaps_or_adjacent(other: Span): boolean;',
+    '};',
+    'export type SubstitutionPart = { span: SuggestionSpan; snippet: string };',
+    'export type Substitution = { parts: SubstitutionPart[] };',
+    'export type Applicability = "MachineApplicable" | "MaybeIncorrect" | "HasPlaceholders" | "Unspecified";',
+    'export type SuggestionStyle = "HideCodeInline" | "HideCodeAlways" | "CompletelyHidden" | "ShowCode" | "ShowAlways";',
+    'export const SuggestionStyle = { ShowAlways: "ShowAlways" } as const;',
+    'export type CodeSuggestion = {',
+    '    substitutions: Substitution[]; msg: import("@rc2ts/host").DiagMessage;',
+    '    style: SuggestionStyle; applicability: Applicability;',
+    '};',
+    'export type Suggestions = import("@rc2ts/host").Suggestions<CodeSuggestion>;',
+    'import { Suggestions as HostSuggestions } from "@rc2ts/host";',
+    'export const Suggestions = HostSuggestions;'
+  ];
+  const push=`fn push_suggestion(&mut self,suggestion:CodeSuggestion){
+    for subst in &suggestion.substitutions{
+      for part in &subst.parts{
+        let span=part.span;
+        let call_site=span.ctxt().outer_expn_data().call_site;
+        if span.in_derive_expansion()&&span.overlaps_or_adjacent(call_site){return;}
+      }
+    }
+    if let Suggestions::Enabled(suggestions)=&mut self.suggestions{suggestions.push(suggestion);}
+  }`;
+  signature(s,push);source.push(push);
+  lines.push(`    private push_suggestion(suggestion: CodeSuggestion) {
+        for (const subst of suggestion.substitutions) {
+            for (const part of subst.parts) {
+                let span = part.span;
+                let call_site = span.ctxt().outer_expn_data().call_site;
+                if (span.in_derive_expansion() && span.overlaps_or_adjacent(call_site)) return;
+            }
+        }
+        let suggestions = this.deref_mut().suggestions;
+        if (suggestions.tag === "Enabled") suggestions.data.push(suggestion);
+    }`);
+  const args="sp:Span,msg:impl Into<DiagMessage>,suggestion:impl ToString,applicability:Applicability,";
+  const params="sp: SuggestionSpan, msg: Into<DiagMessage>, suggestion: string, applicability: Applicability";
+  for(const style of [true,false]){
+    const name=style?"span_suggestion_with_style":"span_suggestion_verbose";
+    const extra=style?", style: SuggestionStyle":"";
+    const body=style?`debug_assert!(!(sp.is_empty()&&suggestion.to_string().is_empty()),"Span must not be empty and have no suggestion");
+      self.push_suggestion(CodeSuggestion{
+        substitutions:vec![Substitution{parts:vec![SubstitutionPart{snippet:suggestion.to_string(),span:sp}],}],
+        msg:msg.into(),style,applicability,
+      });`:"self.span_suggestion_with_style(sp,msg,suggestion,applicability,SuggestionStyle::ShowAlways,);";
+    source.push(forwarding(s,"Diag","with_"+name,"pub fn "+name+"(&mut self,"+args+(style?"style:SuggestionStyle,":"")+")->&mut Self{"+body+"self}"));
+    lines.push("    "+name+"("+params+extra+") {");
+    if(style)lines.push(`        if (sp.is_empty() && !suggestion.length) throw Error("Span must not be empty and have no suggestion");
+        this.push_suggestion({
+            substitutions: [{ parts: [{ snippet: suggestion.toString(), span: sp }] }],
+            msg, style, applicability,
+        });`);
+    else lines.push("        this.span_suggestion_with_style(sp, msg, suggestion, applicability, SuggestionStyle.ShowAlways);");
+    lines.push("        return this;","    }","    with_"+name+"("+params+extra+") {",
+      "        this."+name+"(sp, msg, suggestion, applicability"+(style?", style":"")+");","        return this;","    }");
+  }
+  return {source,lines,types};
 }

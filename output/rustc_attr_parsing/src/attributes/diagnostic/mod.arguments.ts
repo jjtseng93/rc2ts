@@ -10,7 +10,7 @@ export const Symbol = { intern: (s: string) => s };
 interface ParsedIdent { name: Symbol; span: SourceSpan }
 export type { ParsedIdent as Ident };
 export interface AttrPath { span: Span; to_string(): string }
-export const sym = { message: "message", label: "label", parent_label: "parent_label", note: "note", on: "on", empty_braces: "{}", item_context: "item_context", this: "this", found: "found", expected: "expected", unresolved: "unresolved", any: "any", all: "all", not: "not", crate_local: "crate_local", direct: "direct", from_desugaring: "from_desugaring", cause: "cause" } as const;
+export const sym = { message: "message", label: "label", parent_label: "parent_label", note: "note", on: "on", empty_braces: "{}", item_context: "item_context", this: "this", found: "found", expected: "expected", unresolved: "unresolved", any: "any", all: "all", not: "not", crate_local: "crate_local", direct: "direct", from_desugaring: "from_desugaring", cause: "cause", on_unimplemented: "on_unimplemented", do_not_recommend: "do_not_recommend", on_move: "on_move", diagnostic_on_move: "diagnostic_on_move", on_const: "on_const", diagnostic_on_const: "diagnostic_on_const", on_unknown: "on_unknown", diagnostic_on_unknown: "diagnostic_on_unknown", on_unmatched_args: "on_unmatched_args", diagnostic_on_unmatched_args: "diagnostic_on_unmatched_args", on_type_error: "on_type_error", diagnostic_on_type_error: "diagnostic_on_type_error", opaque: "opaque", diagnostic_opaque: "diagnostic_opaque" } as const;
 export const kw = { SelfUpper: "Self" } as const;
 
 export const GenericParamKind = { Lifetime: "Lifetime" } as const;

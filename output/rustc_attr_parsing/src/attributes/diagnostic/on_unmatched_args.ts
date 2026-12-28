@@ -2,7 +2,7 @@
 // Unstable, stability checked manually below
 import { Directive } from "rustc_attr_ir/diagnostic";
 import { AttributeStability } from "rustc_feature::AttributeStability";
-import * as d from "./mod.directives";
+import { gate_diagnostic_attr, Mode, parse_list, parse_directive_items, merge_directives } from "./mod.directives";
 import * as p from "./on_unmatched_args.imports";
 
 export class OnUnmatchedArgsParser extends p.AttributeParser {
@@ -13,15 +13,15 @@ export class OnUnmatchedArgsParser extends p.AttributeParser {
         p.template({ list: ['/*opt*/ message = "...", /*opt*/ label = "...", /*opt*/ note = "..."'] }),
         AttributeStability.Stable,
         (_this, cx, args) => {
-            if (!d.gate_diagnostic_attr(cx, args, p.sym.diagnostic_on_unmatched_args)) return;
+            if (!gate_diagnostic_attr(cx, args, p.sym.diagnostic_on_unmatched_args)) return;
             let span = cx.attr_span;
             _this.span = p.Some(span);
-            let mode = d.Mode.DiagnosticOnUnmatchedArgs;
-            let items = d.parse_list(cx, args, mode);
+            let mode = Mode.DiagnosticOnUnmatchedArgs;
+            let items = parse_list(cx, args, mode);
             if (items === p.None) return;
-            let directive = d.parse_directive_items(cx, mode, items.mixed(), true);
+            let directive = parse_directive_items(cx, mode, items.mixed(), true);
             if (directive === p.None) return;
-            d.merge_directives(cx, _this.directive, [span, directive]);
+            merge_directives(cx, _this.directive, [span, directive]);
         },
     ]];
     readonly ALLOWED_TARGETS: p.AllowedTargets = p.AllowedTargets.AllowList([p.Allow(p.Target.MacroDef)]);

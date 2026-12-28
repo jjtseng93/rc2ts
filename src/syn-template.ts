@@ -31,10 +31,11 @@ export function quoted(row:Row,lookup:Lookup){
     need(!/[\\`$]/.test(token),"unsupported quote escape");
     if(token==="}"){newline();depth--;}
     const prev=row[i-1];
-    const absolute=token==="::"&&["match",":",",","return","as","=","=>"].includes(prev);
+    const absolute=token==="::"&&["match",":",",","return","as","mut","=","=>"].includes(prev);
     if(line&&(absolute||![",",";",")","]",".","::",">","?","!"].includes(token)&&
-        !["(","[","::","<",".","'","&","!"].includes(prev)))line+=" ";
-    if(token==="#"){
+        !["(","[","::","<",".","'","&","!","#"].includes(prev)))line+=" ";
+    if(token==="#"&&(row[i+1]==="["||row[i+1]==="!"&&row[i+2]==="["))line+="#";
+    else if(token==="#"){
       if(row[i+1]==="("){
         const x=repeat(row,i+1,lookup);
         line+="$"+"{"+x.expr+"}";i=x.end;

@@ -1,3 +1,4 @@
+import {patternLint,symbolTable} from "./lint-pattern";
 import {suggestionLint} from "./lint-suggestions";
 import {multiLint} from "./lint-multi";
 import {literalLint} from "./lint-literal";
@@ -126,6 +127,7 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   } impl @name { #[allow(unused)] pub fn lint_vec() -> crate::LintVec { vec![${keys.join(",")}] } }`,{name,key})&&
     has(owner.source().tokens,"pub type LintVec = Vec<&'static Lint>;")&&
     has(owner.source().tokens,"pub trait LintPass { fn name(&self)-> &'static str; fn get_lints(&self)->LintVec; }"),inner);
+  const symbols=c.peek()==="const"?symbolTable(c):undefined;
   const functions=helpers(c);
   c.need("impl");
   const early=!c.accept("<","'");
@@ -140,7 +142,7 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   const after=generic?[]:helpers(c);
   if(!early&&!qualified&&method.rest().filter(t=>t==="fn").length>1){
     c.done();
-    requireMatch(!functions.length&&table.used.size===2&&!native.size&&!table.freezes,"simple visitor");
+    requireMatch(!symbols&&!functions.length&&table.used.size===2&&!native.size&&!table.freezes,"simple visitor");
     const methods=callbacks(binding.owner,owner,false);
     return multiLint(index,compat,owner,binding.owner,()=>table.publish("pass",false).spec,
       {name,trait,lifetime,keys,statics,notes},d.uses,method,after,signature=>has(methods,signature));
@@ -174,6 +176,13 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     const cg=ctx.owner.source().tokens;
     requireMatch(has(cg,early?"impl LintContext for EarlyContext<'_> {":"impl<'tcx> LintContext for LateContext<'tcx> {")&&
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
+  }
+  if(symbols){
+    requireMatch(!early&&!qualified&&!rooted&&params.module&&params.expr==="LetStmt"&&!functions.length&&
+      !after.length&&table.used.size===2&&!native.size&&!table.freezes,"pattern walker");
+    const body=method.group("{");method.done();c.done();
+    return patternLint(index,compat,input.owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {name,trait,keys,statics,notes,fn,params,body},symbols,d.uses);
   }
   requireMatch(keys.length===1||expression,"shared lint visitor");
   if(generic){

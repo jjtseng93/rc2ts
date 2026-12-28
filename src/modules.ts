@@ -7091,11 +7091,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         });
         return modulePath(dest,output).split(sep).join("/");
       },
-      provide(dep,key,ts,spec,directory){
+      provide(dep,key,ts,spec,directory,shared){
         const id=dep.id+"::@"+key;
         const path=directory?join(dirname(target(dep.file)),"index.ts"):target(dep.file).replace(/\.ts$/,"."+key+".ts");
         return dependencyPaths.request(resolve(file),id,path,
-          ts,spec??id.replaceAll("::","/"));
+          ts,spec??id.replaceAll("::","/"),shared&&{...shared,file:dep.file,from:modulePath(path,target(dep.file))});
       },
       link(dep,spec=dep.id.replaceAll("::","/")){
         register(resolve(file),spec,dep.file);

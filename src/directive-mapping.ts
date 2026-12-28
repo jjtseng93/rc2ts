@@ -26,15 +26,13 @@ function closure(v:Values,state:State,row:Row,impl=false){
   if(state.method&&!impl){
     const a=read(row,"|@state,@cx,@args| { @state.@method(@cx,@args,Mode::@variant); }");
     need(a.method[0]===state.method&&state.modes.has(a.variant[0]),"unresolved parser method or mode");
-    if(a.state[0]==="this")a.state=["_this"];
+    if(a.state[0]==="this")a.state=["self"];
     // Closures with identical bodies share a single shape. The receiver
     // still comes from the caller and dispatches its own method at runtime.
-    const factory=print(a,`private bind(mode: d.Mode): p.AcceptFn<this> {
-    return (@state, @cx, @args) => @state.@method(@cx, @args, mode);
-}`);
+    const factory=print(a,"private bind: p.Bind<this> = mode => (@state, @cx, @args) => @state.@method(@cx, @args, mode);");
     need(!state.factory||state.factory===factory,"different callback signatures");
     state.factory=factory;
-    return print(a,"this.bind(d.Mode.@variant)");
+    return print(a,"this.bind(Mode.@variant)");
   }
   const h=impl?read(row,`impl @class { fn @method<'@s>(&mut self,@cx:&mut AcceptContext<'_,'@s>,@args:&ArgParser,@mode:Mode) @@body }`):
     read(row,"|@state,@cx,@args| @@body");
@@ -53,9 +51,9 @@ function closure(v:Values,state:State,row:Row,impl=false){
     need(state.features.includes(feature)&&state.modes.has(a.variant[0])&&
       scope.find(["sym",feature])?.symbolValue===feature,"invalid directive feature or mode");
     const sym=v.symbol(["sym",feature],feature);
-    header=`(@state, @cx, @args) => {\n    if (!d.gate_diagnostic_attr(@cx, @args, ${sym})) return;`;
-    mode="\n    let @mode = d.Mode.@variant;";
-  }else header="private @method(@cx: p.AcceptContext, @args: p.ArgParser, @mode: d.Mode) {\n    let self = this;";
+    header=`(@state, @cx, @args) => {\n    if (!gate_diagnostic_attr(@cx, @args, ${sym})) return;`;
+    mode="\n    let @mode = Mode.@variant;";
+  }else header="private @method(@cx: p.AcceptContext, @args: p.ArgParser, @mode: Mode) {\n    let self = this;";
   const direct=bind(a.position,"@cx.attr_span",a);
   if(!direct)read(a.position,"@cx.attr_path.span",a);
   const b=a.tail.at(-1)===";"&&a.tail[0]==="if"?a.tail.slice(0,-1):a.tail;
@@ -65,14 +63,14 @@ function closure(v:Values,state:State,row:Row,impl=false){
   const args=guard??read(b,"if "+init+"{"+merge+"}",a);
   need(args.slot[0]===state.slot,"mismatched directive output");
   const self=args.state[0]==="this"?"_this":typeName(args.state[0]);
-  const call="d.merge_directives(@cx, @state.@slot, [@span, @directive]);";
+  const call="merge_directives(@cx, @state.@slot, [@span, @directive]);";
   const finish=guard?"if (@directive === p.None) return;\n"+call:"if (@directive) "+braces(call);
   return print({...args,state:[self]},`${header}
     let @span = @cx.${direct?"attr_span":"attr_path.span"};
     @state.@field = p.Some(@span);${mode}
-    let @items = d.parse_list(@cx, @args, @mode);
+    let @items = parse_list(@cx, @args, @mode);
     if (@items === p.None) return;
-    let @directive = d.parse_directive_items(@cx, @mode, @items.mixed(), true);
+    let @directive = parse_directive_items(@cx, @mode, @items.mixed(), true);
 ${indent(finish)}
 }`);
 }
@@ -224,23 +222,33 @@ export function directiveMapping(ctx:RecordIndex,g:TraitProjections,m:Mapping,pl
       'event: import('+q(ctx.relative(scope,"messages"))+').Event, span: import('+ns+').Span): void;\n};';
   }
   if(impl.length)helpers.push('export type { AcceptContext, ArgParser };');
-  if(state.factory)helpers.push('export type AcceptFn<T> = import('+trait+').AcceptFn<T, AcceptContext, ArgParser>;');
+  if(state.factory)helpers.push('export type Bind<T> = (mode: import('+q(provider.relative)+').Mode) => import('+trait+').AcceptFn<T, AcceptContext, ArgParser>;');
   if(state.unstable)helpers.push('import { AttributeStability } from '+stable+';',
     'export const unstable = (gate: Parameters<typeof AttributeStability.Unstable>[0], message: string) => AttributeStability.Unstable(gate, [message]);');
   if(!named.has("AttributeKind"))helpers.push('export { AttributeKind } from '+kind+';');
-  const local:Row=[];
+  // Import the selected declarations by name. A namespace import of
+  // the projected parent makes all parser callbacks escape on cycles.
+  const selected:Row=[],local:Row=[];
+  if(!named.has("Directive"))selected.push("Directive");
+  if(!impl.length)selected.push("gate_diagnostic_attr");
+  selected.push("Mode","parse_list","parse_directive_items","merge_directives");
+  if(rule){
+    const inputs=["AstTarget","GenericParamKind","MALFORMED_DIAGNOSTIC_ATTRIBUTES"];
+    helpers.push('export { AstTarget, GenericParamKind } from '+ns+';',
+      'export { MALFORMED_DIAGNOSTIC_ATTRIBUTES } from "rustc_lint_defs/builtin";');
+    local.push(...inputs);
+  }
   const imports=uses.map(u=>{
-    if(u.glob)return u===dg?'import * as d from '+q(provider.relative)+';':'import * as p from '+imported+';';
+    if(u.glob)return u===dg?'import { '+selected.join(", ")+' } from '+q(provider.relative)+';':'import * as p from '+imported+';';
     if(u.local===rule?.diag)return "import { "+rule.diag+" } from "+q(ctx.relative(scope,"messages"))+";";
     const spec=u.local==="AttributeKind"?kind:u.local==="Directive"?q(family.spec):u.local==="AttributeStability"?stable:imported;
     if(spec===imported){local.push(u.local);return "";}
     return "import { "+u.local+" } from "+spec+";";
   });
   if(local.length)imports.push("import { "+local.join(", ")+" } from "+imported+";");
-  const directive=named.has("Directive")?"Directive":"d.Directive";
   const body=[
     state.span+": p.Option<p.Span> = p.None;",
-    state.slot+": p.Slot<[p.Span, "+directive+"]> = new p.Slot();",
+    state.slot+": p.Slot<[p.Span, Directive]> = new p.Slot();",
     ...constants.flatMap(line=>state.factory&&line.startsWith("readonly "+m.table.name+":")?[state.factory,line]:[line]),final,
   ];
   const ts=[...comments,...imports.filter(Boolean),"",(d.vis?"export ":"")+"class "+plan.name+" extends p.AttributeParser "+braces(body.join("\n")),...(rule?["",rule.code]:[]),""].join("\n");

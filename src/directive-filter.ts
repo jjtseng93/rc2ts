@@ -172,15 +172,15 @@ for (;;) {
         pieces.push({ Lit: Symbol.intern(@s) });
     } else {
         let @a = @piece.data;
-        let position = @a.position.data;
-        if (position[0] === "ArgumentNamed") {
-            let arg = position[1];
+        const [tag, position] = @a.position.data;
+        if (tag === "ArgumentNamed") {
+            let arg = String(position);
             if (${disjunction.join(" || ")}) pieces.push({ Lit: Symbol.intern("{" + arg + "}") });
             else pieces.push({ Arg: Symbol.intern(arg) });
-        } else if (position[0] === "ArgumentImplicitlyIs") {
+        } else if (tag === "ArgumentImplicitlyIs") {
             pieces.push({ Lit: sym.@empty });
         } else {
-            let idx = position[1];
+            let idx = Number(position);
             pieces.push({ Lit: Symbol.intern("{" + idx + "}") });
         }
     }

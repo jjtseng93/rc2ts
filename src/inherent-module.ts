@@ -1,3 +1,5 @@
+import {widthFunctions} from "./width-body";
+import {iteratorQueries} from "./iterator-query";
 import {optionFunctions} from "./option-body";
 import {concreteFields,concreteCall,derivedVisit,fromValue,visitable} from "./inherent-bindings";
 import {castConstructor} from "./inherent-cast";
@@ -173,7 +175,10 @@ function functionItem(d:Declaration,view:Inputs,model?:ReturnType<typeof impleme
   return {key,code};
 }
 export function inherentModule(tokens:Row,ctx:RecordIndex,debug=true){
-  const m=bodyItems(tokens),view=new Inputs(ctx,m.uses),keys=new Set(m.uses.map(u=>u.local)),out:Row=[];
+  const m=bodyItems(tokens);
+  if(m.uses.some(u=>u.glob)&&tokens.includes("Cow")&&tokens.includes("format")&&tokens.includes("match")&&m.items.every(d=>d.row[d.start]==="fn"))return widthFunctions(m,ctx);
+  if(tokens.includes("where")&&tokens.includes("filter_map")&&tokens.includes("Option")&&m.items.every(d=>d.row[d.start]==="fn"))return iteratorQueries(m,ctx);
+  const view=new Inputs(ctx,m.uses),keys=new Set(m.uses.map(u=>u.local)),out:Row=[];
   view.debug=debug;
   if(tokens.includes("?")&&tokens.includes("match")&&tokens.includes("Option")&&m.items.every(d=>d.row[d.start]==="fn"))return optionFunctions(m,ctx);
   for(const d of m.items){

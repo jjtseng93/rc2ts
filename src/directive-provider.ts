@@ -54,9 +54,10 @@ export function directiveProvider(ctx:RecordIndex,owner:RecordScope,root:RecordS
   const uses=projectionUses(owner,new Map(names.map(id=>[id,{id,value:true}])));
   need(names.every(id=>uses.order.includes(id))&&owner.source().uses.some(r=>shape(r,"use std::ops::Range;")),"directive dependencies");
   const ns=ctx.relative(owner,"arguments"),runtime=ctx.relative(owner,"messages");
+  for(const {row} of implementations)for(let i=0;i<row.length;i++)
+    if(row[i]==="sym"&&row[i+1]==="::")k.symbols.add("sym."+row[i+2]);
   const input=inputs(ctx,owner,k,features,runtime);
-  const header=`import { Iterator, Parsed, ParseFailed, ParseResult, Outcome, Success, Failure, Range, usize, Option, bool, None, Slot, Vec, Result, Box, Ok, Err } from "${ns}";
-import { GenericParamKind } from "${ns}";
+  const header=`import { GenericParamKind, Iterator, Parsed, ParseFailed, ParseResult, Outcome, Success, Failure, Range, usize, Option, bool, None, Some, Slot, Vec, Result, Box, Ok, Err } from "${ns}";
 import { ${records.join(", ")} } from "${data}";
 import { AstTarget } from "${ns}";
 import { ${lintIds.join(", ")} } from "${lints}";
@@ -78,6 +79,9 @@ export { AstTarget, GenericParamKind, MALFORMED_DIAGNOSTIC_ATTRIBUTES };`;
   checkSimilarity(spec,rs,ts);
   ctx.provide(owner,"messages",'import type { Span, AttrPath, bool, usize } from "'+ns+'";\n\n'+messages);
   ctx.provide(owner,"arguments",input);
-  ctx.provide(owner,"directives",ts);
-  return {features,mode,ns,relative:ctx.relative(owner,"directives"),ts,rs};
+  const split=header.length+2;
+  ctx.provide(owner,"directives",ts,undefined,undefined,{split,
+    names:["AstTarget","GenericParamKind","MALFORMED_DIAGNOSTIC_ATTRIBUTES",id,"Mode","merge_directives","parse_list",
+      "parse_directive_items","parse_format_string","parse_filter"],types:["Directive"]});
+  return {features,mode,ns,split,names,relative:ctx.relative(owner,"directives"),ts,rs};
 }

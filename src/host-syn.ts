@@ -32,13 +32,31 @@ export function mapTokens<T>(values:readonly T[],f:(value:T)=>string){
   return tokens;
 }
 export function parse_quote(token:string){
+  if(token.includes(":"))return bounded(token);
   if(!/^'[\p{ID_Start}_]\p{ID_Continue}*$/u.test(token))throw SyntaxError("expected a lifetime");
   return token;
+}
+// parse_quote! with an interpolated identifier and trait bound.
+function bounded(param:string){
+  const sep=param.indexOf(":");
+  if(sep<1||!param.slice(sep+1).trim())throw SyntaxError("missing bound");
+  format_ident(param.slice(0,sep).trim());return param;
+}
+export const u8={MAX:255};
+export function mapIndexed(values:readonly VariantInfo[],f:(index:number,vi:VariantInfo)=>string){
+  let result="";
+  for(let i=0;i<values.length;i++)result+=f(i,values[i])+" ";
+  return result;
+}
+export function mapBindings(values:readonly BindingInfo[],f:(b:BindingInfo)=>string){
+  let result="";
+  for(const b of values)result+=f(b)+" ";
+  return result;
 }
 export interface ToTokens { to_token_stream():TokenStream; }
 export enum Data { Struct,Enum,Union }
 export enum BindStyle { Ref,RefMut,Move,MoveMut }
-export enum AddBounds { Generics }
+export enum AddBounds { Generics, Fields }
 export type GenericKind="Lifetime"|"Type"|"Const";
 export class GenericParam {
   constructor(readonly kind:GenericKind,readonly name:string,readonly declaration=name){}
@@ -101,6 +119,7 @@ export class Generics {
 export class AttrPath {
   constructor(readonly name:string){}
   is_ident(name:string){return this.name===name;}
+  get_ident(){return this.name.includes("::")?null:this.name;}
 }
 const invalidMeta=Symbol();
 class MetaValue {
@@ -110,7 +129,16 @@ class MetaValue {
 export class NestedMeta {
   readonly path:AttrPath;
   private consumed=false;
-  constructor(name:string,readonly tokens?:string){this.path=new AttrPath(name);}
+  constructor(name:string,readonly tokens?:string,readonly children?:readonly NestedMeta[]){this.path=new AttrPath(name);}
+  parse_nested_meta(f:(nested:NestedMeta)=>void){
+    if(!this.children)throw invalidMeta;
+    this.consumed=true;
+    for(const child of this.children){
+      const value=new NestedMeta(child.path.name,child.tokens,child.children);
+      f(value);
+      if(!value.done())throw invalidMeta;
+    }
+  }
   value(){
     if(this.tokens===undefined)throw invalidMeta;
     this.consumed=true;
@@ -118,7 +146,7 @@ export class NestedMeta {
   }
   // A callback that didn't consume the tokens after a key leaves the
   // cursor at that key. Parsing cannot continue at the next comma.
-  done(){return this.tokens===undefined||this.consumed;}
+  done(){return this.tokens===undefined&&this.children===undefined||this.consumed;}
 }
 export class Attribute {
   constructor(readonly name:string,readonly meta:readonly NestedMeta[]=[]){}
@@ -126,7 +154,7 @@ export class Attribute {
   parse_nested_meta(f:(nested:NestedMeta)=>void){
     try{
       for(const x of this.meta){
-        const nested=new NestedMeta(x.path.name,x.tokens);
+        const nested=new NestedMeta(x.path.name,x.tokens,x.children);
         f(nested);
         if(!nested.done())return false;
       }
@@ -141,7 +169,11 @@ export class Attributes {
 }
 export class Field {
   // referenced contains only type parameters reached through this field.
-  constructor(readonly ident:string,readonly referenced:readonly string[]=[],readonly attrs=new Attributes(),readonly ty=""){}
+  constructor(readonly ident:string,readonly referenced:readonly string[]=[],readonly attrs=new Attributes(),readonly ty="",
+    readonly typeSpan=new Span(0,0),readonly nameSpan:Span|null=null){}
+  // The adapter receives the configured, outermost type. Parenthesized
+  // references remain syn::Type::Paren, as in syn.
+  is_reference(){return this.ty.startsWith("&");}
 }
 export class Variant {
   constructor(readonly ident:string,readonly kind:"Named"|"Unnamed"|"Unit",readonly fields:readonly Field[]=[]){
@@ -189,14 +221,14 @@ export class VariantInfo {
     if(at!==v.fields.length)result+="..";
     return result+(v.kind==="Named"?"}":")");
   }
-  construct(f:(field:Field,index:number)=>TokenStream){
+  construct(f:(field:Field,index:number)=>TokenStream|Spanned){
     const v=this.variant;
     if(v.kind==="Unit")return this.path();
     let result=this.path()+(v.kind==="Named"?"{":"(");
     for(let i=0;i<v.fields.length;i++){
       const field=v.fields[i];
       if(v.kind==="Named")result+=field.ident+": ";
-      result+=f(field,i)+",";
+      result+=String(f(field,i))+",";
     }
     return result+(v.kind==="Named"?"}":")");
   }
@@ -211,39 +243,44 @@ export class Impl {
 }
 
 export class Structure {
-  private variants:VariantInfo[]=[];
+  private cases:VariantInfo[]=[];
+  variants():readonly VariantInfo[]{return this.cases;}
   private extra:GenericParam[]=[];
-  private bounds=false;
+  private bounds:AddBounds|undefined;
   constructor(private input:DeriveInput){
     const prefix=input.data.kind===Data.Enum?input.ident+"::":"";
-    for(const variant of input.variants)this.variants.push(new VariantInfo(variant,prefix));
+    for(const variant of input.variants)this.cases.push(new VariantInfo(variant,prefix));
   }
   ast(){return this.input;}
   filter(f:(x:BindingInfo)=>boolean){
-    for(const v of this.variants)v.filter(f);
+    for(const v of this.cases)v.filter(f);
     return this;
   }
   add_bounds(mode:AddBounds){
-    if(mode!==AddBounds.Generics)throw SyntaxError("unsupported bound mode");
-    this.bounds=true;
+    this.bounds=mode;
     return this;
   }
   bind_with(f:(x:BindingInfo)=>BindStyle){
-    for(const v of this.variants)for(const b of v.bindings())b.style=f(b);
+    for(const v of this.cases)for(const b of v.bindings())b.style=f(b);
     return this;
   }
   add_impl_generic(param:string){
-    this.extra.push(new GenericParam("Lifetime",parse_quote(param)));
+    if(param.startsWith("'"))this.extra.push(new GenericParam("Lifetime",parse_quote(param)));
+    else{
+      const idx=param.indexOf(":");
+      if(idx<=0||idx+1===param.length)throw SyntaxError("expected a bounded type parameter");
+      this.extra.push(new GenericParam("Type",format_ident(param.slice(0,idx).trim()),param));
+    }
     return this;
   }
   each(f:(x:BindingInfo)=>TokenStream){
     let result="";
-    for(const v of this.variants)result+=v.each(f);
+    for(const v of this.cases)result+=v.each(f);
     return result;
   }
   each_variant(f:(v:VariantInfo)=>TokenStream){
     let result="";
-    for(const v of this.variants)result+=v.pat()+"=>{"+f(v)+"}";
+    for(const v of this.cases)result+=v.pat()+"=>{"+f(v)+"}";
     return result;
   }
   private emit(spec:Impl,gen:boolean){
@@ -262,15 +299,15 @@ export class Structure {
     const predicate:string[]=[],seen=new Set<string>();
     for(const p of spec.predicates)predicate.push(p);
     for(const p of g.predicates)predicate.push(p);
-    for(const v of this.variants)for(const b of v.bindings()){
+    for(const v of this.cases)for(const b of v.bindings()){
       const field=b.ast();
-      if(!this.bounds&&field.referenced.length){
+      if(this.bounds!==AddBounds.Generics&&field.referenced.length){
         if(!field.ty)throw SyntaxError("missing field type");
         if(!seen.has(field.ty)){
           seen.add(field.ty);predicate.push(field.ty+": "+spec.trait);
         }
       }
-      for(const name of field.referenced){
+      if(this.bounds!==AddBounds.Fields)for(const name of field.referenced){
         if(!seen.has(name)){seen.add(name);predicate.push(name+": "+spec.trait);}
       }
     }
@@ -298,6 +335,7 @@ export declare namespace synstructure {
   type BindingInfo=import("./host-syn").BindingInfo;
 }
 export declare namespace syn {
+  type Field=import("./host-syn").Field;
   type Attributes=import("./host-syn").Attributes;
   type GenericParam=string;
   type Lifetime=string;

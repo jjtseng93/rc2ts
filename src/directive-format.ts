@@ -185,12 +185,12 @@ function arg(items:Items,k:Keys){
   return h.emit(print(q,`let span = slice_span(@input, @arg.position_span, @literal);
 let @check = true;
 let @ret: FormatArg;
-let position = @arg.position.data;
-if (position[0] === "ArgumentNamed") {
-    let @name = position[1];
+const [tag, position] = @arg.position.data;
+if (tag === "ArgumentNamed") {
+    let @name = String(position);
     ${named(k,n.value,params).replaceAll("\n","\n    ")}
-} else if (position[0] === "ArgumentIs") {
-    let idx = position[1];
+} else if (tag === "ArgumentIs") {
+    let idx = Number(position);
     @warnings.push([span, FormatWarning.@indexed({ span })]);
     @ret = { AsIs: Symbol.intern("{" + idx + "}") };
 } else {

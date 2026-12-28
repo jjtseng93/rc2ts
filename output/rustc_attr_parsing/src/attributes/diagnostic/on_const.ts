@@ -6,7 +6,7 @@
 // so non-constness is still checked in check_attr.rs
 import { Directive } from "rustc_attr_ir/diagnostic";
 import { AttributeStability } from "rustc_feature::AttributeStability";
-import * as d from "./mod.directives";
+import { gate_diagnostic_attr, Mode, parse_list, parse_directive_items, merge_directives } from "./mod.directives";
 import * as p from "./on_const.imports";
 
 export class OnConstParser extends p.AttributeParser {
@@ -17,15 +17,15 @@ export class OnConstParser extends p.AttributeParser {
         p.template({ list: ['/*opt*/ message = "...", /*opt*/ label = "...", /*opt*/ note = "..."'] }),
         AttributeStability.Stable,
         (_this, cx, args) => {
-            if (!d.gate_diagnostic_attr(cx, args, p.sym.diagnostic_on_const)) return;
+            if (!gate_diagnostic_attr(cx, args, p.sym.diagnostic_on_const)) return;
             let path_span = cx.attr_path.span;
             _this.path_span = p.Some(path_span);
-            let mode = d.Mode.DiagnosticOnConst;
-            let items = d.parse_list(cx, args, mode);
+            let mode = Mode.DiagnosticOnConst;
+            let items = parse_list(cx, args, mode);
             if (items === p.None) return;
-            let directive = d.parse_directive_items(cx, mode, items.mixed(), true);
+            let directive = parse_directive_items(cx, mode, items.mixed(), true);
             if (directive === p.None) return;
-            d.merge_directives(cx, _this.directive, [path_span, directive]);
+            merge_directives(cx, _this.directive, [path_span, directive]);
         },
     ]];
     readonly ALLOWED_TARGETS: p.AllowedTargets = p.AllowedTargets.AllowList([p.Allow(p.Target.Impl({ of_trait: true }))]);

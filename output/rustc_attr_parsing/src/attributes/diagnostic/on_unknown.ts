@@ -3,7 +3,7 @@
 // "Allowed" for all targets, but noop for all but use statements.
 import { Directive } from "rustc_attr_ir/diagnostic";
 import { AttributeStability } from "rustc_feature::AttributeStability";
-import * as d from "./mod.directives";
+import { gate_diagnostic_attr, Mode, parse_list, parse_directive_items, merge_directives } from "./mod.directives";
 import * as p from "./on_unknown.imports";
 
 export class OnUnknownParser extends p.AttributeParser {
@@ -14,15 +14,15 @@ export class OnUnknownParser extends p.AttributeParser {
         p.template({ list: ['/*opt*/ message = "...", /*opt*/ label = "...", /*opt*/ note = "..."'] }),
         AttributeStability.Stable,
         (_this, cx, args) => {
-            if (!d.gate_diagnostic_attr(cx, args, p.sym.diagnostic_on_unknown)) return;
+            if (!gate_diagnostic_attr(cx, args, p.sym.diagnostic_on_unknown)) return;
             let span = cx.attr_span;
             _this.span = p.Some(span);
-            let mode = d.Mode.DiagnosticOnUnknown;
-            let items = d.parse_list(cx, args, mode);
+            let mode = Mode.DiagnosticOnUnknown;
+            let items = parse_list(cx, args, mode);
             if (items === p.None) return;
-            let directive = d.parse_directive_items(cx, mode, items.mixed(), true);
+            let directive = parse_directive_items(cx, mode, items.mixed(), true);
             if (directive) {
-                d.merge_directives(cx, _this.directive, [span, directive]);
+                merge_directives(cx, _this.directive, [span, directive]);
             }
         },
     ]];

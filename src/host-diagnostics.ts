@@ -56,8 +56,8 @@ export function unwrap_diag<T>(result:import("./compat").Result<T,Diag>){
 export type DiagMessage=string|{inline:string};
 export type DiagArgMap=Map<string,string|number>;
 export const Default={default():DiagArgMap{return new Map();}};
-export type Suggestions={tag:"Enabled";data:never[]};
-export const Suggestions={Enabled(data:never[]):Suggestions{return {tag:"Enabled",data};}};
+export type Suggestions<T=never>={tag:"Enabled";data:T[]};
+export const Suggestions={Enabled<T>(data:T[]):Suggestions<T>{return {tag:"Enabled",data};}};
 
 // Callers provide the already-parsed getopts collection. Preserve duplicates
 // and the order of repeated options (no new argument parsing in this layer).

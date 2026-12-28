@@ -15,7 +15,7 @@ export const Allow = (v: Target) => ({ Allow: v });
 export const AllowedTargets = { AllowList: <T>(AllowList: T[]) => ({ AllowList }) };
 export const template = (args: { list: AttributeTemplate["list"] }): AttributeTemplate => ({ word: false, list: args.list, one_of: [], name_value_str: null, docs: null });
 export type { AcceptContext, ArgParser };
-export type AcceptFn<T> = import("../mod.traits.CombineAttributeParser").AcceptFn<T, AcceptContext, ArgParser>;
+export type Bind<T> = (mode: import("./mod.directives").Mode) => import("../mod.traits.CombineAttributeParser").AcceptFn<T, AcceptContext, ArgParser>;
 import { AttributeStability } from "rustc_feature::AttributeStability";
 export const unstable = (gate: Parameters<typeof AttributeStability.Unstable>[0], message: string) => AttributeStability.Unstable(gate, [message]);
 export { AttributeKind } from "rustc_attr_ir::AttributeKind";

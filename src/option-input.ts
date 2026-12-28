@@ -5,33 +5,11 @@ import {sameBinding} from "./input-shapes";
 import {generatedQuery} from "./generated-queries";
 import {variantTags,signature} from "./lint-handler";
 import {shape} from "./record-repetitions";
-import {variants} from "./record-fields";
-import type {RecordBinding,RecordIndex,RecordScope} from "./record-index";
-import {decl,formals,members,ty} from "./receiver-types";
+import {find,same,entries,operation} from "./query-contract";
+import type {RecordIndex} from "./record-index";
+import {decl,ty} from "./receiver-types";
 import {checkSimilarity} from "./similarity";
 
-function find(s:RecordScope,path:string){
-  const b=s.find(path.split("::"));
-  ensure(b?.owner.local,"unresolved type "+path);
-  return b;
-}
-function same(s:RecordScope,path:string,b:RecordBinding){
-  ensure(sameBinding(s.find(path.split("::")),b),"unmatched type "+path);
-}
-function operation(b:RecordBinding,owner:RecordScope,params:string,text:string){
-  same(owner,b.name,b);
-  const hit=owner.source().implementations.some(({row,start})=>{
-    const i=row.indexOf("{",start);
-    if(!shape(row.slice(start,i),"impl"+params+b.name+params))return false;
-    return [...members(row,i)].some(d=>d.vis==="pub"&&shape(d.row.slice(d.start,d.row.indexOf("{",d.start)),text));
-  });
-  ensure(hit,"missing input operation "+text);
-}
-function entries(b:RecordBinding){
-  const {row}=decl(b);
-  ensure(b.kind==="enum","expected input enum");
-  return variants(row.slice(formals(b).end+1,-1));
-}
 export function optionInput(ctx:RecordIndex){
   const s=ctx.scope,results=find(s,"ty::TypeckResults"),typeck=results.owner;
   const hir=find(s,"hir::HirId"),cx=find(s,"TyCtxt"),defKind=find(s,"DefKind"),id=find(typeck,"DefId");

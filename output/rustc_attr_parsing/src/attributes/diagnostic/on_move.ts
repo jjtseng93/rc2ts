@@ -2,27 +2,27 @@
 // Unstable, stability checked manually below
 import { AttributeKind } from "rustc_attr_ir::AttributeKind";
 import { AttributeStability } from "rustc_feature::AttributeStability";
-import * as d from "./mod.directives";
+import { Directive, gate_diagnostic_attr, Mode, parse_list, parse_directive_items, merge_directives } from "./mod.directives";
 import * as p from "./on_move.imports";
 import { sym, AllowedTargets, template } from "./on_move.imports";
 
 export class OnMoveParser extends p.AttributeParser {
     span: p.Option<p.Span> = p.None;
-    directive: p.Slot<[p.Span, d.Directive]> = new p.Slot();
+    directive: p.Slot<[p.Span, Directive]> = new p.Slot();
     readonly ATTRIBUTES: p.AcceptMapping<this> = [[
         [sym.diagnostic, sym.on_move],
         template({ list: ['/*opt*/ message = "...", /*opt*/ label = "...", /*opt*/ note = "..."'] }),
         AttributeStability.Stable,
         (_this, cx, args) => {
-            if (!d.gate_diagnostic_attr(cx, args, sym.diagnostic_on_move)) return;
+            if (!gate_diagnostic_attr(cx, args, sym.diagnostic_on_move)) return;
             let span = cx.attr_span;
             _this.span = p.Some(span);
-            let mode = d.Mode.DiagnosticOnMove;
-            let items = d.parse_list(cx, args, mode);
+            let mode = Mode.DiagnosticOnMove;
+            let items = parse_list(cx, args, mode);
             if (items === p.None) return;
-            let directive = d.parse_directive_items(cx, mode, items.mixed(), true);
+            let directive = parse_directive_items(cx, mode, items.mixed(), true);
             if (directive) {
-                d.merge_directives(cx, _this.directive, [span, directive]);
+                merge_directives(cx, _this.directive, [span, directive]);
             }
         },
     ]];

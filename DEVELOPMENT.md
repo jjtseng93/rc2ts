@@ -1745,3 +1745,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 屬性列印與查詢回歸
 
 `tests/syn-print-aot.ts` 覆蓋欄位與錯誤路徑。`tests/lookup.test.ts` 以來源名稱替換、多函式、錯誤變體與實際查詢結果檢查複製行為。`tests/symbol-record.test.ts` 驗證工具名稱與 Unicode。此批嚴格檢查通過，27 項測試共 584 個斷言，12 個原生入口皆為 0 causes。
+
+### 編解碼、雜湊與診斷模組
+
+`tests/syn-codec.test.ts`、`tests/syn-modes.test.ts` 驗證泛型限制、欄位位置、忽略及投影屬性、enum 判別值的位寬。搭配 alignment、width、lint-pattern、directive 等共 34 項測試、767 個斷言，16 個原生入口 0 causes。以 `tests/directive-both.ts` 驗證診斷模組單獨及合併載入的順序。

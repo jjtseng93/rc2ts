@@ -70,6 +70,7 @@ import {drawingWriters} from "./drawing-writers";
 import {lateFunctions} from "./lint-queries";
 import {scalarProduct} from "./receiver-product";
 import {receiverModule} from "./receiver-module";
+import {directiveModule} from "./directive-module";
 import {mappingModule} from "./trait-mapping";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
@@ -328,6 +329,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(catalog)return catalog;
     const constants=traitConstants(tokens,resolveUse.recordIndex);
     if(constants)return constants;
+    if(tokens.includes("macro")&&tokens.includes("gate_diagnostic_attr")&&tokens.includes("parse_directive_items"))
+      return directiveModule(tokens,resolveUse.recordIndex(),source);
     const mapping=mappingModule(tokens,resolveUse.recordIndex);
     if(mapping)return mapping;
     const values=traitValuesModule(tokens,resolveUse.recordIndex,source);

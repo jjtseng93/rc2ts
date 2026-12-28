@@ -38,7 +38,7 @@ export const Piece = {
 export class Argument {
     constructor(public position: Position, public position_span: Range<usize>, public format: FormatSpec) {}
     is_identifier(): bool {
-        return this.position.data[0] === "ArgumentNamed" && this.format.is_default();
+        return this.position.tag === "ArgumentNamed" && this.format.is_default();
     }
 }
 
@@ -82,6 +82,7 @@ export class FormatSpec {
 /// The argument has a name.
 export class Position {
     constructor(readonly data: ["ArgumentImplicitlyIs", usize] | ["ArgumentIs", usize] | ["ArgumentNamed", str]) {}
+    get tag() { const [tag] = this.data; return tag; }
 
     index(): Option<usize> {
         const [tag, i] = this.data;
@@ -958,8 +959,8 @@ export class Parser extends Iterator<Piece> {
                 return;
             }
             let $3 = arg.position;
-            if ($3.data[0] === "ArgumentNamed") {
-                if (field.position.data[0] === "ArgumentNamed") {
+            if ($3.tag === "ArgumentNamed") {
+                if (field.position.tag === "ArgumentNamed") {
                     self.errors.unshift({
                         description: "field access isn't supported",
                         note: Some("consider moving this expression to a local variable and then using the local here instead"),
@@ -968,7 +969,7 @@ export class Parser extends Iterator<Piece> {
                         secondary_label: None,
                         suggestion: "UsePositional",
                     });
-                } else if (field.position.data[0] === "ArgumentIs") {
+                } else if (field.position.tag === "ArgumentIs") {
                     self.errors.unshift({
                         description: "tuple index access isn't supported",
                         note: Some("consider moving this expression to a local variable and then using the local here instead"),

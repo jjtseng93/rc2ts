@@ -151,6 +151,7 @@ function enumeration(model:Model,c:Context){
     }
     return `export class ${name} {
     constructor(readonly data: ${defs.map(([k,[a]])=>'["'+k+'", '+a+']').join(" | ")}) {}
+    get tag() { const [tag] = this.data; return tag; }
 ${indent(h.docs.join("\n"))}
     ${h.name}(): Option<usize> {
         const [tag, i] = this.data;
@@ -186,7 +187,7 @@ function emitMethod(h:Method,m:Model,c:Context){
   let body:string;
   if(id){
     need(m.fields.get(id.field)===id.pos&&c.models.get(id.pos)?.variants.has(id.tag)&&m.fields.get(id.fmt)===id.ty&&c.models.get(id.ty)?.defaulted,"matching default");
-    body='return '+receiver+'.'+id.field+'.data[0] === "'+id.tag+'" && '+receiver+'.'+id.fmt+'.is_default();';
+    body='return '+receiver+'.'+id.field+'.tag === "'+id.tag+'" && '+receiver+'.'+id.fmt+'.is_default();';
   }else if(ws){
     need(m.fields.get(ws.vec)==="Map<usize, InputChar>"&&m.fields.get(ws.idx)==="usize","whitespace cursor");
     body=`let ${ws.step} = 0;

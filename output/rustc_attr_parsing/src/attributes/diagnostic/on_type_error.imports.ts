@@ -17,3 +17,5 @@ export const sym = { diagnostic: "diagnostic", on_type_error: "on_type_error", d
 export const Allow = (v: Target) => ({ Allow: v });
 export const AllowedTargets = { AllowList: <T>(AllowList: T[]) => ({ AllowList }) };
 export const template = (args: { list: AttributeTemplate["list"] }): AttributeTemplate => ({ word: false, list: args.list, one_of: [], name_value_str: null, docs: null });
+export { AstTarget, GenericParamKind } from "./mod.arguments";
+export { MALFORMED_DIAGNOSTIC_ATTRIBUTES } from "rustc_lint_defs/builtin";

@@ -134,8 +134,16 @@ export function directiveFlag(ctx:RecordIndex,g:TraitProjections,m:Mapping,plan:
   const final=q(g.lookup(binding(scope,"FinalizeContext")).spec);
   const ctors=v.constructors.get("AllowedTargets"),allow=v.functions.get("Allow");
   need(allow&&ctors&&v.functions.size===1&&v.constructors.size===1&&state.unstable&&state.word,"unresolved flag adapter");
+  // Resolve the base class before importing the parent gate. This keeps
+  // every entry point of the parent/child ESM cycle safe to initialize.
+  ctx.provide(scope,"base",[
+    'import { AttributeParser as Base } from '+trait+';',
+    'import type { AcceptContext, ArgParser } from '+q(ctx.relative(scope,"imports"))+';',
+    'export const AttributeParser = Base<AcceptContext, ArgParser>;',''
+  ].join("\n"));
   const body=[
-    'import { AttributeParser as Base, type AcceptMapping as Table } from '+trait+';',
+    'export { AttributeParser } from '+q(ctx.relative(scope,"base"))+';',
+    'import type { AcceptMapping as Table } from '+trait+';',
     'import type { AcceptContext as Context, ArgParser, Span } from '+ns+';',
     'import type { AttributeTemplate } from '+template+';',
     'import { Target } from '+target+';',
@@ -152,7 +160,6 @@ export function directiveFlag(ctx:RecordIndex,g:TraitProjections,m:Mapping,plan:
     '    emit_lint(lint: typeof import('+q(provider.relative)+').MALFORMED_DIAGNOSTIC_ATTRIBUTES, event: Event, span: Span): void;',
     '};',
     'export type AllowedTargets = import('+allowed+').AllowedTargets;',
-    'export const AttributeParser = Base<AcceptContext, ArgParser>;',
     'export type AcceptMapping<T> = Table<T, AcceptContext, ArgParser>;',
     'type AcceptFn<T> = import('+trait+').AcceptFn<T, AcceptContext, ArgParser>;',
     adapter,

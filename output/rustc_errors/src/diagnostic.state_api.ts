@@ -5,7 +5,7 @@ export {Sublevel} from "enum:rustc_errors::Sublevel";
 export {Style} from "enum:rustc_errors::Style";
 export type {Span} from "types/rustc_span";
 export {MultiSpan};
-export {type Vec,type PathBuf,type Location as Loc,type DiagMessage,type DiagArgMap,Default,Suggestions} from "@rc2ts/host";
+export {type Vec,type PathBuf,type Location as Loc,type DiagMessage,type DiagArgMap,Default} from "@rc2ts/host";
 export type * as panic from "@rc2ts/host";
 export {type u32,type str,Option,None,Some,Box} from "@rc2ts/compat";
 export {debug} from "@rc2ts/linked";
@@ -16,5 +16,23 @@ export type Into<T> = T extends MultiSpan ? MultiSpan | Span : T;
 export function into(sp: Into<MultiSpan>): MultiSpan {
     return typeof sp === "object" && sp !== null && "primary_spans" in sp ? sp : MultiSpan.from(sp);
 }
+export type SuggestionSpan = Span & {
+    is_empty(): boolean;
+    ctxt(): { outer_expn_data(): { call_site: Span } };
+    in_derive_expansion(): boolean;
+    overlaps_or_adjacent(other: Span): boolean;
+};
+export type SubstitutionPart = { span: SuggestionSpan; snippet: string };
+export type Substitution = { parts: SubstitutionPart[] };
+export type Applicability = "MachineApplicable" | "MaybeIncorrect" | "HasPlaceholders" | "Unspecified";
+export type SuggestionStyle = "HideCodeInline" | "HideCodeAlways" | "CompletelyHidden" | "ShowCode" | "ShowAlways";
+export const SuggestionStyle = { ShowAlways: "ShowAlways" } as const;
+export type CodeSuggestion = {
+    substitutions: Substitution[]; msg: import("@rc2ts/host").DiagMessage;
+    style: SuggestionStyle; applicability: Applicability;
+};
+export type Suggestions = import("@rc2ts/host").Suggestions<CodeSuggestion>;
+import { Suggestions as HostSuggestions } from "@rc2ts/host";
+export const Suggestions = HostSuggestions;
 export type DiagArgName = string;
 export type IntoDiagArg = string | boolean;
