@@ -38,6 +38,11 @@ export function attributePatterns(scope:RecordScope,macro:string,args:Row,cx:str
     check(row.slice(1),`::find_attr!(${cx},${id},${pattern}=>()).is_some()`);
     next=owner.expand([def.name],row.slice(5,-5));
   }
+  if(id==="crate"&&!returned){
+    const list=cx+".hir_krate_attrs()";
+    check(next,`crate::find_attr!(${list},${pattern}=>${result})`);
+    return listCases(owner,owner.expand([def.name],next!.slice(5,-1)),list,pattern,result);
+  }
   check(next,`{crate::find_attr!(crate::HasAttrs::get_attrs(${id},&${cx}),${pattern}=>${result})}`);
   const last=owner.expand([def.name],next!.slice(6,-2));
   return listCases(owner,last,`crate::HasAttrs::get_attrs(${id},&${cx})`,pattern,result);

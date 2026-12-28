@@ -48,7 +48,7 @@ export function associatedType(scope:RecordScope,row:Row,constant=false):Associa
   if(name==="Self"&&path.length===1&&row.length===1)return {name,args:[]};
   if(path[0]==="Self"&&path.length===2&&row.length===end)return {name:"Self::"+name,args:[]};
   if(path.length===1&&row.length===1&&scalar.test(name)&&scope.primitive(name))return {name,args:[]};
-  if(name==="Option"&&path.length===1&&scope.prelude(name)&&row[end]==="<"&&close(row,end)===row.length-1)
+  if((name==="Option"||name==="Box")&&path.length===1&&scope.prelude(name)&&row[end]==="<"&&close(row,end)===row.length-1)
     return {name,args:[associatedType(scope,row.slice(end+1,-1))]};
   const binding=scope.find(path);
   if(thinVector(binding)&&row[end]==="<"&&close(row,end)===row.length-1)

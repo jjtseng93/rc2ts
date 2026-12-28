@@ -1,0 +1,88 @@
+// Constructors for Diagnostic derives and their enum variants. Keep the
+// original payload and spans, including secondary labels and bool guards,
+// so the context can defer emission.
+import {parts,type Row} from "./item-syntax";
+import {indent,stringToken} from "./record-code";
+import {typeName} from "./record-fields";
+import {attributes,type Declaration} from "./record-index";
+import {shape} from "./record-repetitions";
+import {groupEnd} from "./rust";
+import {need} from "./traversal-model";
+import {visibility} from "./use";
+
+function template(src:string,types:Map<string,string>){
+  const pieces:Row=[];
+  let i=0;
+  for(const m of src.matchAll(/\{(?:\$(\w+)|"([^"]*)")\}/g)){
+    const before=src.slice(i,m.index);
+    need(!/[{}]/.test(before),"unsupported diagnostic format");
+    if(before)pieces.push(JSON.stringify(before));
+    if(m[1]){
+      const ty=types.get(m[1]);need(ty&&ty!=="Span","unknown message argument "+m[1]);
+      pieces.push("payload."+m[1]+(ty==="AttrPath"?".to_string()":ty==="string"?"":".toString()"));
+    }else pieces.push(JSON.stringify(m[2]));
+    i=m.index!+m[0].length;
+  }
+  const tail=src.slice(i);need(!/[{}]/.test(tail),"unsupported diagnostic suffix");
+  if(tail)pieces.push(JSON.stringify(tail));
+  return pieces.join(" + ")||'""';
+}
+function build(id:string,attrs:Row[],body:Row|undefined){
+  const types=new Map<string,string>(),metadata=attrs.map(a=>({a,field:""}));
+  if(body)for(const row of parts(body)){
+    const {attrs,end}=attributes(row),pos=visibility(row,end).end,name=typeName(row[pos]);
+    const ty=row.slice(pos+2).join("");
+    need(row[pos+1]===":"&&!types.has(name)&&["Span","Symbol","bool","usize","AttrPath","&'staticstr","String"].includes(ty),"invalid diagnostic field");
+    types.set(name,ty==="&'staticstr"||ty==="String"||ty==="Symbol"?"string":ty);
+    for(const a of attrs)metadata.push({a,field:name});
+  }
+  const fields:Row=["kind: "+JSON.stringify(id)],labels:Row=[],used=new Set<string>();
+  for(const {a,field} of metadata){
+    const key=a[0],ty=field?types.get(field):undefined;
+    if(key==="primary_span"){
+      need(a.length===1&&ty==="Span"&&!used.has(key),"duplicate primary span");
+      fields.push(key+": payload."+field);used.add(key);continue;
+    }
+    const s=stringToken(a[2]??"");
+    need(a.length===4&&a[1]==="("&&a[3]===")"&&s!==undefined,"unsupported diagnostic annotation");
+    const expr=template(s,types);
+    if(key==="label"){
+      need(ty==="Span","label requires a span");
+      labels.push("{ span: payload."+field+", label: "+expr+" }");continue;
+    }
+    need(["diag","help","note"].includes(key)&&!used.has(key)&&(!field||ty==="bool"&&key!=="diag"),"unsupported diagnostic field modifier");
+    fields.push(key+": "+(field?"payload."+field+" ? "+expr+" : null":expr));used.add(key);
+  }
+  need(used.has("diag"),"missing diagnostic annotation");
+  if(labels.length)fields.push("labels: ["+labels.join(", ")+"]");
+  if(body)fields.push("payload");
+  const expression="{\n"+indent(fields.join(",\n"))+"\n} as const";
+  if(!body)return expression;
+  const fieldsType=[...types].map(([name,t])=>name+": "+t).join("; ");
+  return "(payload: { "+fieldsType+" }) => ("+expression+")";
+}
+
+export function choiceDiagnostics(items:Map<string,Declaration>,names:Row){
+  const lines:Row=[],events:Row=[];
+  for(const name of names){
+    const d=items.get(typeName(name));
+    need(d?.attrs[0]&&(shape(d.attrs[0],"derive(Diagnostic)")||shape(d.attrs[0],"derive(Diagnostic,Clone,Copy)")),"invalid diagnostic derive "+name);
+    const r=d.row.slice(d.start),unit=r[2]===";"&&r.length===3;
+    need(r[1]===name&&(unit||r[2]==="{"&&groupEnd(r,2)===r.length),"unsupported diagnostic layout");
+    if(r[0]==="struct"){
+      lines.push("export const "+name+" = "+build(name,d.attrs.slice(1),unit?undefined:r.slice(3,-1))+";");
+      events.push(unit?"typeof "+name:"ReturnType<typeof "+name+">");
+    }else{
+      need(r[0]==="enum"&&!unit&&d.attrs.length===1,"expected enum diagnostic");
+      const cases=parts(r.slice(3,-1)).map(entry=>{
+        const {attrs,end}=attributes(entry),key=typeName(entry[end]);
+        need(entry[end+1]==="{"&&groupEnd(entry,end+1)===entry.length,"expected record case");
+        return key+": "+build(name+"::"+key,attrs,entry.slice(end+2,-1));
+      });
+      lines.push("export const "+name+" = {\n"+indent(cases.join(",\n"))+"\n} as const;\nexport type "+name+
+        " = ReturnType<typeof "+name+"[keyof typeof "+name+"]>;");
+      events.push(name);
+    }
+  }
+  return lines.join("\n\n")+"\n\nexport type Event =\n    | "+events.join("\n    | ")+";\n";
+}

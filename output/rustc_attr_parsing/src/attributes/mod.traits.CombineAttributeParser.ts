@@ -8,12 +8,12 @@ import type { AcceptContext, FinalizeCheckContext, FinalizeCheckFn, FinalizeCont
 import { AllowedTargets } from "rustc_attr_parsing::target_checking::AllowedTargets";
 import { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
 
-export type AcceptFn<T, C> = (self: T, cx: C, args: ArgParser) => void;
+export type AcceptFn<T, C, A> = (self: T, cx: C, args: A) => void;
 
-export type AcceptMapping<T, C> = readonly (readonly [readonly Symbol[], AttributeTemplate, AttributeStability, AcceptFn<T, C>])[];
+export type AcceptMapping<T, C, A = ArgParser> = readonly (readonly [readonly Symbol[], AttributeTemplate, AttributeStability, AcceptFn<T, C, A>])[];
 
-export abstract class AttributeParser<C extends AcceptContext> {
-    abstract readonly ATTRIBUTES: AcceptMapping<this, C>;
+export abstract class AttributeParser<C extends AcceptContext, A = ArgParser> {
+    abstract readonly ATTRIBUTES: AcceptMapping<this, C, A>;
     abstract readonly ALLOWED_TARGETS: AllowedTargets;
     readonly SAFETY: AttributeSafety = "Normal";
     abstract finalize(cx: FinalizeContext): Option<AttributeKind>;

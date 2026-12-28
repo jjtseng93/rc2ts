@@ -1,6 +1,7 @@
 // A mapping can store callbacks that borrow the parser instance. Keep the
 // higher-ranked borrow in the input contract and specialize the context
 // only to operations actually observed at the callback's call sites.
+import {directiveMapping} from "./directive-mapping";
 import {ensure} from "./body-inputs";
 import {sameBinding,inputType,parameters} from "./input-shapes";
 import {parts,type Row} from "./item-syntax";
@@ -115,7 +116,7 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   if(tokens[start]!=="struct"||tokens[start+2]!=="{")return;
   const end=itemEnd(tokens,start),globs=dirs.uses.filter(u=>u.glob);
   if(tokens[end]!=="impl"||tokens[end+2]!=="for"||tokens[end+3]!==tokens[start+1]||itemEnd(tokens,end)!==tokens.length||
-     globs.length!==1||dirs.uses.some(u=>u.vis||u.selfImport||u.extern))return;
+     (globs.length!==1&&globs.length!==2)||dirs.uses.some(u=>u.vis||u.selfImport||u.extern))return;
   const ctx=get(),{scope}=ctx;
   const raw=tokens.slice(i,end);
   if(scope.source().items.get(tokens[start+1])?.row.join(" ")!==raw.join(" "))return;
@@ -124,6 +125,8 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   const plan=constantImplementation(scope,declaration(tokens.slice(end)),true);
   if(!plan||plan.trait.binding.owner===scope||plan.values.size!==2)return;
   const graph=new TraitProjections(ctx),m=mappingFamily(graph,plan.trait);
+  if(globs.length===2&&!tokens.includes("parse_directive_items"))return;
+  if(globs.length===2)return directiveMapping(ctx,graph,m,plan,dirs.uses,input.filter(t=>t.startsWith("//")));
   const path=globs[0].path,alias=path.at(-1)?.[0];
   ensure(alias&&/^[a-zA-Z]$/.test(alias)&&!tokens.includes(alias),"conflicting glob alias");
   const v=new Values(graph,ctx,true);v.namedUnits=true;

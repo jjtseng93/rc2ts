@@ -107,19 +107,19 @@ export function mappingContract(graph:TraitProjections,trait:Contract){
   ensure(sep==="::"&&!more.length&&def&&safe&&def.name===safe.name&&def.owner===safe.owner&&
     graph.lookup(safe).model?.layout==="object"&&graph.lookup(safe).model?.members.get(def.variant)?.args.length===0,
     "invalid safety default");
-  g.parts.set(fn.name,{source:f.row.join(" "),ts:"export type "+fn.name+"<"+pointer.t+", C> = (self: "+pointer.t+
-    ", cx: C, args: "+pointer.args+") => void;"});
+  g.parts.set(fn.name,{source:f.row.join(" "),ts:"export type "+fn.name+"<"+pointer.t+", C, A> = (self: "+pointer.t+
+    ", cx: C, args: A) => void;"});
   g.parts.set(mapping.name,{source:d.row.join(" "),ts:"export type "+mapping.name+"<"+layout.arg+
-    ", C> = readonly (readonly [readonly "+symbol.name+"[], "+template.name+", "+stability.name+", "+fn.name+"<"+layout.arg+", C>])[];"});
+    ", C, A = "+pointer.args+"> = readonly (readonly [readonly "+symbol.name+"[], "+template.name+", "+stability.name+", "+fn.name+"<"+layout.arg+", C, A>])[];"});
   const entries=[
-    "abstract readonly "+table.name+": "+mapping.name+"<this, C>;",
+    "abstract readonly "+table.name+": "+mapping.name+"<this, C, A>;",
     "abstract readonly "+targets.name+": "+targets.type.name+";",
     "readonly "+safety.name+": "+safety.type.name+" = "+JSON.stringify(def.variant)+";",
     "abstract "+finish.name+"("+typeName(finish.cx)+": "+finish.context+"): Option<"+finish.out+">;",
     hook.method+"(): Option<["+h.name+", "+hook.span+"]> { return null; }"
   ];
   g.parts.set(binding.name,{source:decl(binding).row.join(" "),ts:"export abstract class "+binding.name+
-    "<C extends "+context.name+"> {\n"+indent(entries.join("\n"))+"\n}"});
+    "<C extends "+context.name+", A = "+pointer.args+"> {\n"+indent(entries.join("\n"))+"\n}"});
   return {context,args,table,targets,symbol,template,stability,mapping,finish};
 }
 export type Mapping=ReturnType<typeof mappingContract>;

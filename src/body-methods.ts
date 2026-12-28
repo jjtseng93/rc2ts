@@ -9,7 +9,7 @@ import {equal,ty,type Type} from "./receiver-types";
 import type {Row} from "./item-syntax";
 import {metadataAttribute} from "./item-attributes";
 
-export type Value={ts:string;type:Type;mutable?:boolean};
+export type Value={ts:string;type:Type;mutable?:boolean;annotation?:string};
 export class BodyMethods{
   readonly locals=new Map<string,Value>();
   constructor(readonly inputs:BodyInputs,readonly vars:Vars,readonly returns:Type){}
@@ -82,7 +82,7 @@ export class BodyMethods{
         }
         const name=typeName(s.pattern[0]);
         this.bind(name,{ts:name,type:value.type,mutable:value.type.borrow==="mut"});
-        lines.push("let "+name+" = "+value.ts+";");
+        lines.push("let "+name+(value.annotation?": "+value.annotation:"")+" = "+value.ts+";");
       }else if(s.kind==="expr"){
         const tail=terminal&&!s.semi&&i+1===list.length,x=s.value;
         if(x.kind==="jump"&&x.op==="return"&&x.value){

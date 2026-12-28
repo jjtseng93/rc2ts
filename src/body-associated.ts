@@ -24,7 +24,7 @@ export function equivalent(a:Type,b:Type){
   return equal(a,b)||equal(alias(a),alias(b));
 }
 
-function findImpl(trait:RecordBinding,value:Type){
+export function findImpl(trait:RecordBinding,value:Type){
   const b=value.binding;
   ensure(b&&!value.borrow,"expected concrete implementation");
   const matches:Array<{owner:RecordScope;env:Vars;row:Row;open:number}>=[];

@@ -47,9 +47,19 @@ export class OwnedVec<T>{
   }
 }
 
+export function thin_vec<T>(...values:T[]){return ThinVec.collect(values);}
 export class ThinVec<T>{
   private readonly items:T[]=[];
   static new<T>(){return new ThinVec<T>();}
+  static collect<T>(items:readonly T[]){
+    const out=ThinVec.new<T>();
+    for(const item of items)out.push(item);
+    return out;
+  }
+  extend(other:ThinVec<T>){
+    if(other===this)throw TypeError("cannot extend from the same vector");
+    for(const item of other.items)this.push(item);
+  }
   is_empty(){return this.items.length===0;}
   push(value:T){this.items.push(value);}
   clear(){this.items.length=0;}
@@ -189,6 +199,14 @@ export function variant<K extends string>(tag:K){
 export {FxIndexMap,FnOnce,type FnSlot} from "./collection-buckets";
 export type Payloads<F> = { [K in keyof F]: F[K] extends [infer T] ? {tag:K,payload:T} : never }[keyof F];
 export {Lists,successors} from "./collection-lists";
+
+// The default interned bound-variable list is the canonical empty list.
+// This projection observes only emptiness and the derived visit operation.
+export interface Interner { readonly BoundVarKinds: readonly [] }
+export interface TypeVisitable<I extends Interner> { has_escaping_bound_vars(): boolean }
+const emptyBoundVars=Object.freeze([] as const);
+export const Default={default(){return emptyBoundVars;}};
+
 export {SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
 export {str,Result,Err,assert_matches,assert_slice_eq} from "./collection-parse";
 export {Graph,Edge,Node,NodeStyle,FmtBuf,zip_labels,enumerated_rows} from "./collection-drawing";

@@ -27,6 +27,7 @@ import {includedMatch} from "./included-match";
 import {radixModule} from "./radix-module";
 import {collectionView} from "./collection-view";
 import {byteWrapper} from "./byte-wrapper";
+import {inherentBodies} from "./inherent-module";
 import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
 import {lintPass} from "./lint-pass";
@@ -65,6 +66,7 @@ import {selectingVisitor} from "./visitor-select";
 import {choicePairs} from "./choice-pairs";
 import {drawingFunctions} from "./drawing-functions";
 import {drawingWriters} from "./drawing-writers";
+import {lateFunctions} from "./lint-queries";
 import {scalarProduct} from "./receiver-product";
 import {receiverModule} from "./receiver-module";
 import {mappingModule} from "./trait-mapping";
@@ -375,6 +377,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(analysis)return analysis;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;
+    const lateQueries=lateFunctions(tokens,resolveUse.recordIndex);
+    if(lateQueries)return lateQueries;
     const writer=drawingWriters(tokens,resolveUse.recordIndex);
     if(writer)return writer;
     const drawing=drawingFunctions(tokens,resolveUse.recordIndex);
@@ -465,6 +469,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(records)return records;
     const tablesOfMethods=methodTables(tokens,resolveUse.recordIndex);
     if(tablesOfMethods)return tablesOfMethods;
+    const inherent=inherentBodies(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions"));
+    if(inherent)return inherent;
   }
   const records=cRecords(tokens,resolveUse.compatPath ?? compatPath);
   if (records) return records.ts;

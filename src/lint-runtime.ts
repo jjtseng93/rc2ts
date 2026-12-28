@@ -20,7 +20,7 @@ export function record<T>(fields:T):T{return fields;}
 export function matchesSome<A,B>(value:{tag:string;v0:A;v1:B}|{tag:string}|null,tag:string){
   return value!==null&&value.tag===tag&&"v0" in value?value:null;
 }
-export function matchesTag(value:string,...names:string[]){return names.includes(value);}
+export function matchesTag(value:string|null,...names:string[]){return value!==null&&names.includes(value);}
 
 // A verified unit AttributeKind is represented by its numeric discriminant.
 // Only Attribute::Parsed carries it, tool and derive attributes are skipped.
@@ -42,6 +42,7 @@ export function $freeze<T extends object>(record:T):Readonly<T>{
 export class MutableOption<T extends {}>{
   static None<T extends {}>(){return new MutableOption<T>();}
   value:T|null=null;
+  map<U extends {}>(f:(value:T)=>U):U|null{return this.value===null?null:f(this.value);}
   take(){
     const current=this.value;
     this.value=null;
@@ -95,3 +96,12 @@ export function has_list_attr(attrs:readonly Attribute[],kind:number){
   for(const attr of attrs)if(attr.tag===0&&attr.v0===kind)return true;
   return false;
 }
+
+// The crate macro arm queries TyCtxt directly, bypassing HasAttrs.
+export function find_crate_attr(tcx:{hir_krate_attrs():readonly Attribute[]},target:"crate",kind:number){
+  if(target!=="crate")throw Error("expected the crate attribute target");
+  return has_list_attr(tcx.hir_krate_attrs(),kind);
+}
+
+// Derived PartialEq on borrowed integer records is structural.
+export function record_ne(a:unknown,b:unknown){return !Bun.deepEquals(a,b);}

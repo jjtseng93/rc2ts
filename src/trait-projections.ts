@@ -1,3 +1,4 @@
+import {choiceFamily} from "./choice-data";
 import {shape} from "./record-repetitions";
 import {basename} from "node:path";
 import {constantRecord,type RecordProjection} from "./trait-record";
@@ -14,7 +15,7 @@ import {associatedType,thinVector,type AssociatedType,type Contract} from "./tra
 import {choices,objectChoice,taggedChoice,type Choices} from "./trait-variants";
 
 type Part={source:string;ts:string};
-type Plan={owner:RecordScope;key:string;spec:string;uses:Map<string,Use>;imports:Map<string,string>;
+type Plan={globs:Map<string,string>;owner:RecordScope;key:string;spec:string;uses:Map<string,Use>;imports:Map<string,string>;
   callback?:{name:string;context:string;span:string};parts:Map<string,Part>;associated?:string;tagged:boolean;opaqueAliases:Set<string>;borrowed:Set<string>;optional?:boolean};
 type Link={spec:string;conversion?:AssociatedType;model?:Choices;record?:RecordProjection};
 
@@ -44,10 +45,12 @@ type TypedProjection=Projection&{inputs?:string;inputKey?:string;declarations?:s
 function projection(g:Plan):TypedProjection{
   const refs:Imports=new Map();
   for(const id of g.imports.keys())refs.set(id,{id,value:false});
-  const {lines,order}=projectionUses(g.owner,refs);
+  const {lines,order}=projectionUses(g.owner,refs,undefined,u=>
+    [...g.globs].filter(([,path])=>path===u.path.join("::")).map(([id])=>id));
   const imports:string[]=[],groups=new Map<string,string[]>();
   for(const id of order){
     const spec=g.imports.get(id)!,u=g.uses.get(id)!;
+    if(g.globs.has(id)){imports.push("import type { "+id+" } from "+JSON.stringify(spec)+";");continue;}
     const name=u.path.at(-1)!;
     if(g.opaqueAliases.has(id)||u.vis){
       imports.push((u.vis?"export ":"")+"type "+id+" = import("+JSON.stringify(spec)+")."+name+";");
@@ -96,28 +99,29 @@ function projection(g:Plan):TypedProjection{
 }
 
 export class TraitProjections{
+  readonly data=new Map<string,Projection>();
   readonly groups=new Map<RecordScope,Plan>();
   readonly links=new Map<string,Link>();
   constructor(readonly ctx:RecordIndex){}
   group(b:RecordBinding,spec:string){
     const current=this.groups.get(b.owner);
     if(current)return current;
-    const group:Plan={owner:b.owner,key:b.name,spec,uses:uses(b.owner),imports:new Map(),
+    const group:Plan={globs:new Map(),owner:b.owner,key:b.name,spec,uses:uses(b.owner),imports:new Map(),
       parts:new Map(),tagged:false,opaqueAliases:new Set(),borrowed:new Set()};
     this.groups.set(b.owner,group);
     return group;
   }
   // A table outside a trait can use exactly the same enum payloads.
   // Resolve its named imports in the caller, but emit only dependencies.
-  importedEnum(owner:RecordBinding,binding:RecordBinding){
+  importedEnum(owner:RecordBinding,binding:RecordBinding,payload?:RecordBinding){
     if(this.groups.has(owner.owner)||owner.owner===binding.owner)
       throw SyntaxError("expected an external enum");
-    this.type(this.group(owner,this.id(owner)),associatedType(owner.owner,[binding.name]));
+    this.type(this.group(owner,this.id(owner)),associatedType(owner.owner,[binding.name]),payload);
     this.groups.delete(owner.owner);
     return this.lookup(binding);
   }
   result():TypedProjection[]{
-    return [...[...this.groups.values()].map(projection),...[...this.links.values()].flatMap(l=>l.record??[])];
+    return [...this.data.values(),...[...this.groups.values()].map(projection),...[...this.links.values()].flatMap(l=>l.record??[])];
   }
   publish(){
     const result=this.result();
@@ -204,6 +208,21 @@ export class TraitProjections{
     if(t.name==="bool")return "boolean";
     if(/^[iu](8|16|32)$/.test(t.name))return "number";
     if(t.name==="&str")return "string";
+    if(t.name==="Box"&&t.args.length===1&&t.args[0].binding){
+      const b=t.args[0].binding;
+      if(g.uses.has(b.name)||t.args[0].name!==b.name||b.owner===g.owner)throw SyntaxError("unverified boxed record");
+      const glob=g.owner.source().uses.flatMap(row=>{
+        const d:Directives={uses:[],modules:[]};
+        if(readDirective(row,0,d)!==row.length)return [];
+        return d.uses.filter(u=>u.glob&&g.owner.find([...u.path,b.name])?.owner===b.owner);
+      });
+      if(glob.length!==1)throw SyntaxError("expected one data glob");
+      const key=this.id(b);
+      if(!this.data.has(key))this.data.set(key,choiceFamily(this.ctx,b));
+      g.globs.set(b.name,glob[0].path.join("::"));
+      g.imports.set(b.name,this.data.get(key)!.spec);
+      return b.name;
+    }
     if(t.name==="Option"&&t.args[0].name!=="Option")return this.type(g,t.args[0])+" | null";
     if(t.name==="fn"&&t.args.length===2&&t.args[0].binding?.kind==="struct"){
       const input=t.args[0],result=this.type(g,t.args[1],input.binding);
