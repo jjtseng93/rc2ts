@@ -1199,6 +1199,18 @@
       "rustc_data_structures::base_n::MAX_BASE": [
         "./rustc_data_structures/src/base_n.ts"
       ],
+      "rustc_data_structures::fingerprint": [
+        "./rustc_data_structures/src/fingerprint.ts"
+      ],
+      "rustc_data_structures::fingerprint::Fingerprint": [
+        "./rustc_data_structures/src/fingerprint.ts"
+      ],
+      "rustc_data_structures::fingerprint::FingerprintComponent": [
+        "./rustc_data_structures/src/fingerprint.ts"
+      ],
+      "rustc_data_structures::fingerprint::PackedFingerprint": [
+        "./rustc_data_structures/src/fingerprint.ts"
+      ],
       "rustc_data_structures::fx::{FxIndexMap}": [
         "./rustc_data_structures/src/fx.FxIndexMap_tables.ts"
       ],
@@ -1352,6 +1364,9 @@
       "rustc_data_structures::union_find::UnionFind": [
         "./rustc_data_structures/src/union_find.ts"
       ],
+      "rustc_data_structures/fingerprint/@api": [
+        "./rustc_data_structures/src/fingerprint.api.ts"
+      ],
       "rustc_data_structures/graph/@traversal": [
         "./rustc_data_structures/src/graph/mod.traversal.ts"
       ],
@@ -1370,6 +1385,12 @@
       "rustc_data_structures/sso/map/@SsoHashMap": [
         "./rustc_data_structures/src/sso/map.SsoHashMap.ts"
       ],
+      "rustc_data_structures/stable_hash/@api": [
+        "./rustc_data_structures/src/stable_hash.api.ts"
+      ],
+      "rustc_data_structures/stable_hash/@int": [
+        "./rustc_data_structures/src/stable_hash.int.ts"
+      ],
       "rustc_data_structures/steal/@imports": [
         "./rustc_data_structures/src/steal.imports.ts"
       ],
@@ -1378,6 +1399,9 @@
       ],
       "rustc_data_structures/sync/worker_local/@imports": [
         "./rustc_data_structures/src/sync/worker_local.imports.ts"
+      ],
+      "rustc_data_structures/unhash": [
+        "./rustc_data_structures/src/unhash.ts"
       ],
       "rustc_driver_impl::args": [
         "./rustc_driver_impl/src/args.ts"
@@ -4586,6 +4610,9 @@
       "type:rustc_passes::diagnostic_items::@inputs": [
         "./rustc_passes/src/@diagnostic_items.d.ts"
       ],
+      "type:rustc_passes::eii::@inputs": [
+        "./rustc_passes/src/@eii.d.ts"
+      ],
       "type:rustc_passes::fake_doc_items::@inputs": [
         "./rustc_passes/src/@fake_doc_items.d.ts"
       ],
@@ -7276,6 +7303,9 @@
         "type:sysroot-core::io::error::Error",
         "type:sysroot-std::path::Path",
         "type:sysroot-std::path::PathBuf"
+      ],
+      "./rustc_passes/src/eii.ts": [
+        "type:rustc_passes::eii::@inputs"
       ],
       "./rustc_passes/src/fake_doc_items.ts": [
         "type:rustc_passes::fake_doc_items::@inputs"
@@ -21013,6 +21043,11 @@
         "rustc_trait_selection/traits/engine/@bounds",
         "rustc_type_ir/unnormalized/@constructors"
       ],
+      "./rustc_data_structures/src/fingerprint.ts": [
+        "rustc_data_structures/fingerprint/@api",
+        "rustc_data_structures/stable_hash/@api",
+        "rustc_data_structures/stable_hash/@int"
+      ],
       "./rustc_data_structures/src/graph/iterate/tests.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
@@ -24795,6 +24830,7 @@
       "./rustc_codegen_ssa/src/back/rpath/tests.ts",
       "./rustc_const_eval/src/util/alignment.ts",
       "./rustc_const_eval/src/util/compare_types.ts",
+      "./rustc_data_structures/src/fingerprint.ts",
       "./rustc_driver/build.ts",
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_errors/src/timings.ts",
@@ -24829,6 +24865,7 @@
       "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts",
       "./rustc_passes/src/delegation.ts",
       "./rustc_passes/src/diagnostics.ts",
+      "./rustc_passes/src/eii.ts",
       "./rustc_serialize/src/int_overflow.ts",
       "./rustc_serialize/src/leb128.ts",
       "./rustc_serialize/src/leb128/tests.ts",
@@ -25010,6 +25047,7 @@
       "./rustc_mir_transform/src/strip_debuginfo.ts",
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
+      "./rustc_passes/src/eii.ts",
       "./rustc_passes/src/fake_doc_items.ts",
       "./rustc_public/src/tests.ts",
       "./rustc_public_bridge/src/bridge.ts",

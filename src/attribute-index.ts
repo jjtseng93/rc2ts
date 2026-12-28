@@ -93,6 +93,7 @@ ${notes(8,"if")}        let @decl = find_attr(@cx, @id, EiiDeclaration);
             let r: EiiImplResolution = @i.resolution;
             switch (r.tag) {
                 case "Macro": {
+                    if (!("id" in r)) throw TypeError();
                     let @mid = r.id;
 ${notes(20,"let","Some")}                    let d = find_attr(@cx, @mid, EiiDeclaration);
                     if (d === null) {
@@ -104,6 +105,7 @@ ${notes(24,"cx",".","dcx")}                        @cx.dcx().span_delayed_bug(@i
                     break;
                 }
 ${notes(16,"EiiImplResolution","::","Known")}                case "Known": {
+                    if (!("id" in r)) throw TypeError();
                     let @known = r.id;
                     @decl = @defs.get(@known) ?? bug(
                         ${JSON.stringify(failure)},

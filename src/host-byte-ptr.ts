@@ -67,6 +67,11 @@ export class Bytes{
   as_ptr(){return new ConstPtr<bigint>(this.#bytes,this.#start);}
   as_ptr_range(){return {start:this.as_ptr(),end:new ConstPtr<bigint>(this.#bytes,this.#end)};}
   try_into(){return new FixedArray(new Bytes(new Uint8Array(this.#bytes.subarray(this.#start,this.#end))));}
+  try_into_mut(){return new FixedArray(this);}
+  set(data:readonly number[]){
+    this.exact(BigInt(data.length));
+    this.#bytes.set(data,this.#start);
+  }
   get_unchecked_mut(i:bigint){
     if(i<0n||i>=BigInt(this.#end-this.#start))throw RangeError("write past end");
     return new WriteSlot(this.#bytes,this.#start+Number(i));

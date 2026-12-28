@@ -62,6 +62,7 @@ class Copied<T extends Copy>{
   filter(test:(value:T)=>boolean){return new Filter(this.values,test);}
 }
 class Items<T extends Copy>{
+  chain(last:Once<T>){return new Chain(this.values,null,last);}
   constructor(private readonly values:readonly T[]){}
   copied(){return new Copied(this.values);}
 }

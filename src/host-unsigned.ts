@@ -8,6 +8,8 @@ export type U64=bigint;
 export const U64=class extends Integer {
   constructor(n:bigint){super(u64,n);}
   static cast(n:bigint){return u64.cast(n);}
+  static to_le_bytes(n:bigint){return u64.to_le_bytes(n);}
+  static from_le_bytes(bytes:import("./host-byte-ptr").Bytes){return u64.from_le_bytes(bytes);}
 };
 export type U128=bigint;
 export const U128=class extends Integer {
@@ -50,3 +52,28 @@ class DebugWord {
   fmt(f:unsigned_fmt.Formatter){return unsigned_fmt.number(this.value,f,f.options?.debug_hex);}
 }
 export function format_word(n:bigint){return new DebugWord(n);}
+
+// The two conversions are performed in order. A failing formatter must
+// not receive the separator or second value after the first write fails.
+export function write_hex_pair(f:unsigned_fmt.Formatter,pattern:string,a:bigint,b:bigint):unsigned_fmt.Result{
+  if(!pattern.startsWith("{:x}")||!pattern.endsWith("{:x}")||pattern.length<8)
+    throw TypeError("unsupported hex format");
+  const separator=pattern.slice(4,-4);
+  const first=f.write_str(u64.check(a).toString(16));
+  if(!first.ok)return first;
+  if(separator.length){
+    const mid=f.write_str(separator);
+    if(!mid.ok)return mid;
+  }
+  return f.write_str(u64.check(b).toString(16));
+}
+export function format_hex_pair(pattern:string,a:bigint,b:bigint){
+  if(!pattern.startsWith("{:x}")||!pattern.endsWith("{:x}")||pattern.length<8)
+    throw TypeError("unsupported hex format");
+  return u64.check(a).toString(16)+pattern.slice(4,-4)+u64.check(b).toString(16);
+}
+
+type WordPair={readonly _0:bigint,readonly _1:bigint};
+export function assert_pair_eq(lhs:WordPair,rhs:WordPair){
+  if(lhs._0!==rhs._0||lhs._1!==rhs._1)throw Error("assertion failed: pairs differ");
+}

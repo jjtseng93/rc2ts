@@ -1907,3 +1907,7 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 ### 884 份完整翻譯的回歸驗證
 
 Linux arm64、x64 設定各通過 884／2,277。以 derive-builders、attr-builder、word-record、opaque-table、infer-snapshot、attribute-index 等 15 份測試驗證 47 項行為、2,002 次斷言。309 個 Native AOT 入口均為 0 causes。PRoot 的 bun check 通過 3,315 份檔案。11 個範例分別經 JIT 和 Native 入口輸出 TS、LLVM IR，比較產物並執行，另驗證含中文與 emoji 的輸出。
+
+### 887 份完整翻譯的回歸驗證
+
+兩種 Linux 設定均新增 3 份且無倒退。檢查 3,331 份 TypeScript 檔案，17 份測試共 53 項、2,216 次斷言。311 個 Native AOT 入口全數 0 causes。11 個範例經 JIT 和 Native 產生 TS、LLVM IR，兩種入口的輸出一致，執行結果及 UTF-8 管線通過。

@@ -44,6 +44,7 @@ export function collect<tcx>(tcx: TyCtxt<tcx>, LocalCrate: LocalCrate): EiiMap {
             let r: EiiImplResolution = i.resolution;
             switch (r.tag) {
                 case "Macro": {
+                    if (!("id" in r)) throw TypeError();
                     let macro_defid = r.id;
                     let d = find_attr(tcx, macro_defid, EiiDeclaration);
                     if (d === null) {
@@ -58,6 +59,7 @@ export function collect<tcx>(tcx: TyCtxt<tcx>, LocalCrate: LocalCrate): EiiMap {
                 }
                 // Recover the EiiDecl from the local lookup map.
                 case "Known": {
+                    if (!("id" in r)) throw TypeError();
                     let foreign_item_did = r.id;
                     decl = decls_by_foreign_item.get(foreign_item_did) ?? bug(
                         "EII impl has Known resolution but can't find EiiDeclaration for {:?}",
