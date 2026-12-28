@@ -12,11 +12,12 @@ import {indent} from "./record-code";
 import {memberName,recordFields,typeName,variants} from "./record-fields";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {groupEnd} from "./rust";
+import {latchProtocol} from "./thread-stores";
 import {need} from "./traversal-model";
 import type {Use} from "./use";
 
 type Inputs=Map<string,number>;
-function externalParams(b:RecordBinding){
+export function externalParams(b:RecordBinding){
   const {owner,name,kind}=b;
   if(b.hashMap||b.external==="rustc_hash::FxHashMap")return 2;
   if(b.external==="core::sync::atomic::AtomicU64")return 0;
@@ -62,6 +63,13 @@ export interface @cache { readonly @keyType: @keyTrait; readonly @valueType: unk
     if(name===key.name||name===cache.name)continue;
     const count=externalParams(b),vars=Array.from({length:count},(_,i)=>"T"+i);
     arities.set(name,count);
+    if(b.owner.local&&b.kind==="struct"&&b.owner.source().tokens.includes("Condvar")){
+      const group=latchProtocol(b.owner.source().tokens);
+      if(group&&[group.cycle[0],group.state[0]].includes(name)){
+        ts+="export type { "+name+" } from "+JSON.stringify(ctx.link(b.owner))+";\n";
+        continue;
+      }
+    }
     // Private, nominal TS inputs. No field operations or construction
     // are assumed for types which only travel through function pointers.
     const id=JSON.stringify(b.external??b.owner.id+"::"+name);
@@ -74,9 +82,14 @@ export interface @cache { readonly @keyType: @keyTrait; readonly @valueType: unk
   return {arities,names:[...names,"str","bool","Option","String","u8"]};
 }
 
-function fieldType(a:Captures,arities:Inputs,cache:boolean){
+export function fieldType(a:Captures,arities:Inputs,cache:boolean){
   function parse(row:Row):string{
     const [head,mid,end]=row;
+    if(head==="("){
+      const body=inside(row,"("),tuple=parts(body);
+      need(tuple.length>1,"tuple fields");
+      return "["+tuple.map(parse).join(", ")+"]";
+    }
     if(head==="&"){
       const i=mid==="'"?3:1;
       if(i===3)need(end==="static"||end===a.lt[0],"unbound reference lifetime");

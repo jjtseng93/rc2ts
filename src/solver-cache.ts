@@ -49,14 +49,18 @@ export interface Cx {
 `);
 }
 
-export function cacheModels(ctx:RecordIndex,owner:RecordScope){
-  const source=owner.source(),rows:Row=[],lines:Row=[],file=basename(owner.file,".rs");
-  const types=solverTypes(ctx,owner);
-  const binding=owner.find(["HashMap"]),fx=binding?.owner;
+export function checkHashMap(owner:RecordScope,name:string){
+  const binding=owner.find([name]),fx=binding?.owner;
   need(binding?.name==="FxHashMap"&&fx?.registry==="rustc-hash-2.1.4"&&
     fx.find(["HashMap"])?.owner.id==="std::collections::hash::map","hash table alias");
   const alias=rustTokens("pub type FxHashMap<K,V>=HashMap<K,V,FxBuildHasher>;"),body=fx.packageTokens?.();
   need(body?.some((t,i)=>t===alias[0]&&alias.every((v,j)=>body[i+j]===v)),"hash table parameters");
+}
+
+export function cacheModels(ctx:RecordIndex,owner:RecordScope){
+  const source=owner.source(),rows:Row=[],lines:Row=[],file=basename(owner.file,".rs");
+  const types=solverTypes(ctx,owner);
+  checkHashMap(owner,"HashMap");
   signature(owner,"use std::collections::{BTreeMap,btree_map};");
   signature(owner,"use rustc_type_ir::data_structures::HashMap;");
   signature(owner,"use stack::{Stack,StackDepth,StackEntry};");

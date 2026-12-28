@@ -22,6 +22,12 @@ function capacityFor(items:number,bytes:number,width:number){
 }
 
 export class HashMap<K,V> {
+  static with_capacity_and_hasher<K,V>(cap:number,hasher:"FxBuildHasher") {
+    if(hasher!=="FxBuildHasher")throw TypeError("unsupported hasher");
+    const map=HashMap.default<K,V>();
+    map.reserve(cap);
+    return map;
+  }
   private readonly data=new Map<K,Value<V>>();
   private allocated=0;
   private constructor(private readonly bytes:number,private readonly width:number){}

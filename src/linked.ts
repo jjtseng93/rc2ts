@@ -5,9 +5,10 @@ export type Debug=number|string|bigint|boolean|{debug():string};
 export type PartialEq=number|string|bigint|boolean;
 export {type bool,type Option,Some,None,debug_assert,assert,assert_eq} from "./compat";
 export {DenseBitSet} from "./bit_set";
+import {HashMap} from "./hash-storage";
 export {HashMap,HashSet} from "./hash-storage";
 export {should_panic} from "./c-bytes";
-export {type Borrow,type BorrowMut,PhantomData,type Default,clone,FxHashMap,Snapshot,type Rollback,type UndoLogs,VecLog} from "./undo-log";
+export {type Borrow,type BorrowMut,PhantomData,clone,FxHashMap,Snapshot,type Rollback,type UndoLogs,VecLog} from "./undo-log";
 export {u32} from "./compat";
 export {quoted} from "./host-numbers";
 
@@ -63,6 +64,7 @@ class Last<T>{
 // A Vec used as a traversal stack and a Vec used as indexed record
 // storage need distinct AOT allocation sites for their element arrays.
 export class Vec<T>{
+  clear(){this.data.length=0;}
   private data:T[]=[];
   static new<T>(){return new Vec<T>();}
   static with_capacity<T>(n:number){checked(n);return new Vec<T>();}
@@ -235,14 +237,22 @@ class IndexEnumeratedMap<T,U extends {}> extends Iter<U>{
     return true;
   }
 }
-export class ArrayVec<T>{
+export class ArrayVec<T,N extends number=number>{
   private data:T[]=[];
-  static new<T>(){return new ArrayVec<T>();}
+  constructor(readonly cap?:N){
+    if(cap!==undefined&&(!Number.isSafeInteger(cap)||cap<0||cap>0xffff_ffff))throw RangeError("invalid ArrayVec capacity");
+  }
+  static new<T,N extends number=number>(cap?:N){return new ArrayVec<T,N>(cap);}
+  is_empty(){return this.data.length===0;}
+  clear(){this.data.length=0;}
   static with_capacity<T>(n:number){checked(n);return new ArrayVec<T>();}
   static of<T>(value:T){const v=new ArrayVec<T>();v.push(value);return v;}
   len(){return this.data.length;}
   at(i:usize|bigint){const n=checked(Number(i));if(n>=this.len())throw RangeError("index");return this.data[n>>>0];}
-  push(x:T){this.data.push(x);}
+  push(x:T){
+    if(this.cap!==undefined&&this.len()>=this.cap)throw RangeError("ArrayVec capacity exceeded");
+    this.data.push(x);
+  }
   pop(){return this.data.pop()??null;}
   iter(){return new Items(this.data);}
 }
@@ -295,3 +305,22 @@ export class FingerprintMap<K extends Fingerprinted,V>{
 }
 export const unit=Object.freeze({debug(){return "()";}});
 export type Unit=typeof unit;
+
+// In a map constructor Default.default() selects the default hasher.
+// The type alias also serves the borrowed generic trait in undo-log.
+export type Default<T> = import("./undo-log").Default<T>;
+export const Default={default(){return "FxBuildHasher" as const;}};
+type Ops={len():number;clear():void;is_empty():boolean};
+type Table=Ops&{capacity():number};
+// Two-case enum storage and typed pattern binders. No eager branch
+// evaluation, including when one arm has side effects.
+export class Sum<A extends Ops,B extends Table>{
+  constructor(readonly value:A|B){
+    if(!(value instanceof HashMap)&&!(value instanceof ArrayVec))throw TypeError("invalid storage");
+  }
+  static Array<R>(f:(array:Ops)=>R){return f;}
+  static Map<R>(f:(map:Table)=>R){return f;}
+}
+export function match<R>(self:Sum<Ops,Table>,a:(v:Ops)=>R,b:(v:Table)=>R){
+  return self.value instanceof HashMap?b(self.value):a(self.value);
+}

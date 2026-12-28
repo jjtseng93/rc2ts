@@ -149,6 +149,9 @@
       "@rc2ts/syn": [
         "./../src/host-syn.ts"
       ],
+      "@rc2ts/sync": [
+        "./../src/host-sync.ts"
+      ],
       "@rc2ts/term": [
         "./../src/host-term.ts"
       ],
@@ -1262,6 +1265,12 @@
       "rustc_data_structures::snapshot_map::UndoLog": [
         "./rustc_data_structures/src/snapshot_map/mod.ts"
       ],
+      "rustc_data_structures::steal": [
+        "./rustc_data_structures/src/steal.ts"
+      ],
+      "rustc_data_structures::steal::Steal": [
+        "./rustc_data_structures/src/steal.ts"
+      ],
       "rustc_data_structures::thousands": [
         "./rustc_data_structures/src/thousands/mod.ts"
       ],
@@ -1301,8 +1310,20 @@
       "rustc_data_structures/profiling/@display": [
         "./rustc_data_structures/src/profiling.display.ts"
       ],
+      "rustc_data_structures/sharded/@api": [
+        "./rustc_data_structures/src/sharded.api.ts"
+      ],
       "rustc_data_structures/small_c_str": [
         "./rustc_data_structures/src/small_c_str.ts"
+      ],
+      "rustc_data_structures/sso/map/@SsoHashMap": [
+        "./rustc_data_structures/src/sso/map.SsoHashMap.ts"
+      ],
+      "rustc_data_structures/steal/@imports": [
+        "./rustc_data_structures/src/steal.imports.ts"
+      ],
+      "rustc_data_structures/sync/@api": [
+        "./rustc_data_structures/src/sync.api.ts"
       ],
       "rustc_driver_impl::args": [
         "./rustc_driver_impl/src/args.ts"
@@ -2381,14 +2402,41 @@
       "rustc_middle::query::IntoQueryKey": [
         "./rustc_middle/src/query/into_query_key.ts"
       ],
+      "rustc_middle::query::QueryCycle": [
+        "./rustc_middle/src/query/job.ts"
+      ],
+      "rustc_middle::query::QueryJob": [
+        "./rustc_middle/src/query/job.ts"
+      ],
+      "rustc_middle::query::QueryLatch": [
+        "./rustc_middle/src/query/job.ts"
+      ],
       "rustc_middle::query::QueryMode": [
         "./rustc_middle/src/query/system.ts"
+      ],
+      "rustc_middle::query::QueryStackFrame": [
+        "./rustc_middle/src/query/job.ts"
+      ],
+      "rustc_middle::query::QueryState": [
+        "./rustc_middle/src/query/job.ts"
       ],
       "rustc_middle::query::QuerySystem": [
         "./rustc_middle/src/query/system.ts"
       ],
       "rustc_middle::query::QueryVTable": [
         "./rustc_middle/src/query/system.ts"
+      ],
+      "rustc_middle::query::QueryWaiter": [
+        "./rustc_middle/src/query/job.ts"
+      ],
+      "rustc_middle::traits::cache": [
+        "./rustc_middle/src/traits/cache.ts"
+      ],
+      "rustc_middle::traits::cache::WithDepNode": [
+        "./rustc_middle/src/traits/cache.ts"
+      ],
+      "rustc_middle::traits::cache::WithDepNodeCache": [
+        "./rustc_middle/src/traits/cache.ts"
       ],
       "rustc_middle::traits::EvaluationCache": [
         "./rustc_middle/src/traits/select.ts"
@@ -2513,6 +2561,12 @@
       "rustc_middle/query": [
         "./@deps/compiler/rustc_middle/query.exports.d.ts"
       ],
+      "rustc_middle/query/job": [
+        "./rustc_middle/src/query/job.ts"
+      ],
+      "rustc_middle/query/job/@imports": [
+        "./rustc_middle/src/query/job.imports.ts"
+      ],
       "rustc_middle/query/system/@imports": [
         "./rustc_middle/src/query/system.imports.ts"
       ],
@@ -2527,6 +2581,9 @@
       ],
       "rustc_middle/traits/@SelectionError.payload": [
         "./rustc_middle/src/traits/mod.SelectionError.payload.ts"
+      ],
+      "rustc_middle/traits/cache/@inputs": [
+        "./rustc_middle/src/traits/cache.inputs.ts"
       ],
       "rustc_middle/traits/query/@DropckOutlivesResult": [
         "./rustc_middle/src/traits/query.DropckOutlivesResult.ts"
@@ -2662,6 +2719,12 @@
       ],
       "rustc_mir_transform/simplify/@imports": [
         "./rustc_mir_transform/src/simplify.imports.ts"
+      ],
+      "rustc_next_trait_solver::delegate": [
+        "./rustc_next_trait_solver/src/delegate.ts"
+      ],
+      "rustc_next_trait_solver::delegate::SolverDelegate": [
+        "./rustc_next_trait_solver/src/delegate.ts"
       ],
       "rustc_parse_format": [
         "./rustc_parse_format/src/lib.ts"
@@ -3224,6 +3287,9 @@
       "rustc_type_ir/binder/@Binder": [
         "./rustc_type_ir/src/binder.Binder.ts"
       ],
+      "rustc_type_ir/canonical/@state": [
+        "./rustc_type_ir/src/canonical.state.ts"
+      ],
       "rustc_type_ir/data_structures/delayed_map": [
         "./rustc_type_ir/src/data_structures/delayed_map.ts"
       ],
@@ -3250,6 +3316,9 @@
       ],
       "rustc_type_ir/predicate_kind/@variants": [
         "./rustc_type_ir/src/predicate_kind.variants.ts"
+      ],
+      "rustc_type_ir/predicate/@args": [
+        "./rustc_type_ir/src/predicate.args.ts"
       ],
       "rustc_type_ir/search_graph/@cache": [
         "./rustc_type_ir/src/search_graph/mod.cache.ts"
@@ -3980,9 +4049,6 @@
       "type:rustc_middle::thir::LocalVarId": [
         "./rustc_middle/src/thir.types.d.ts"
       ],
-      "type:rustc_middle::traits::cache::WithDepNodeCache": [
-        "./rustc_middle/src/traits/cache.types.d.ts"
-      ],
       "type:rustc_middle::traits::query": [
         "./rustc_middle/src/traits/query.types.d.ts"
       ],
@@ -4175,6 +4241,9 @@
       "type:rustc_mir_transform::strip_debuginfo::@inputs": [
         "./rustc_mir_transform/src/@strip_debuginfo.d.ts"
       ],
+      "type:rustc_next_trait_solver::delegate::@inputs": [
+        "./rustc_next_trait_solver/src/@delegate.d.ts"
+      ],
       "type:rustc_next_trait_solver::delegate::SolverDelegate::@input": [
         "./rustc_next_trait_solver/src/delegate.SolverDelegate.input.d.ts"
       ],
@@ -4213,6 +4282,9 @@
       ],
       "type:rustc_public_bridge::context::CompilerCtxt::@input": [
         "./rustc_public_bridge/src/context/mod.CompilerCtxt.input.d.ts"
+      ],
+      "type:rustc_public::unstable::internal_cx::@inputs": [
+        "./rustc_public/src/unstable/internal_cx/@mod.d.ts"
       ],
       "type:rustc_resolve::late::weak_lang_items::@inputs": [
         "./rustc_resolve/src/late/@weak_lang_items.d.ts"
@@ -4307,6 +4379,9 @@
       "type:rustc_type_ir::binder::BoundRegion": [
         "./rustc_type_ir/src/binder.types.d.ts"
       ],
+      "type:rustc_type_ir::canonical::@inputs": [
+        "./rustc_type_ir/src/@canonical.d.ts"
+      ],
       "type:rustc_type_ir::canonical::Canonical": [
         "./rustc_type_ir/src/canonical.types.d.ts"
       ],
@@ -4327,6 +4402,9 @@
       ],
       "type:rustc_type_ir::pattern::@inputs": [
         "./rustc_type_ir/src/@pattern.d.ts"
+      ],
+      "type:rustc_type_ir::predicate::@inputs": [
+        "./rustc_type_ir/src/@predicate.d.ts"
       ],
       "type:rustc_type_ir::predicate::ProjectionClause::@input": [
         "./rustc_type_ir/src/predicate.ProjectionClause.input.d.ts"
@@ -4622,9 +4700,15 @@
       "rustc_middle::mir::graphviz_safe_def_name": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::mir::write_mir_graphviz": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::query::IntoQueryKey": "./rustc_middle/src/query/mod.ts",
+      "rustc_middle::query::QueryCycle": "./rustc_middle/src/query/mod.ts",
+      "rustc_middle::query::QueryJob": "./rustc_middle/src/query/mod.ts",
+      "rustc_middle::query::QueryLatch": "./rustc_middle/src/query/mod.ts",
       "rustc_middle::query::QueryMode": "./rustc_middle/src/query/mod.ts",
+      "rustc_middle::query::QueryStackFrame": "./rustc_middle/src/query/mod.ts",
+      "rustc_middle::query::QueryState": "./rustc_middle/src/query/mod.ts",
       "rustc_middle::query::QuerySystem": "./rustc_middle/src/query/mod.ts",
       "rustc_middle::query::QueryVTable": "./rustc_middle/src/query/mod.ts",
+      "rustc_middle::query::QueryWaiter": "./rustc_middle/src/query/mod.ts",
       "rustc_middle::traits::EvaluationCache": "./rustc_middle/src/traits/mod.ts",
       "rustc_middle::traits::EvaluationResult": "./rustc_middle/src/traits/mod.ts",
       "rustc_middle::traits::OverflowError": "./rustc_middle/src/traits/mod.ts",
@@ -6274,7 +6358,6 @@
         "type:rustc_middle::query::into_query_key::@inputs"
       ],
       "./rustc_middle/src/traits/select.ts": [
-        "type:rustc_middle::traits::cache::WithDepNodeCache",
         "type:rustc_middle::ty::predicate::PolyTraitClause",
         "type:rustc_middle::ty::predicate::TraitClause",
         "type:rustc_span::ErrorGuaranteed",
@@ -6750,6 +6833,10 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_next_trait_solver/src/delegate.ts": [
+        "type:rustc_next_trait_solver::delegate::@inputs",
+        "type:rustc_type_ir::canonical::@inputs"
+      ],
       "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts": [
         "type:rustc_next_trait_solver::delegate::SolverDelegate::@input",
         "type:rustc_next_trait_solver::solve::eval_ctxt::EvalCtxt::@input",
@@ -6837,6 +6924,10 @@
         "type:rustc_middle::ty::predicate::ExistentialTraitRef",
         "type:rustc_middle::ty::predicate::TraitRef",
         "type:rustc_span::def_id::DefId"
+      ],
+      "./rustc_public/src/unstable/internal_cx/mod.ts": [
+        "type:rustc_public::unstable::internal_cx::@inputs",
+        "type:rustc_type_ir::predicate::@inputs"
       ],
       "./rustc_query_impl/src/diagnostics.ts": [
         "rustc_errors::codes::E0391",
@@ -14878,7 +14969,7 @@
         {
           "module": "types/rustc_middle/traits/cache",
           "pkg": "compiler",
-          "source": "type:rustc_middle::traits::cache::WithDepNodeCache",
+          "source": "rustc_middle::traits::cache::WithDepNodeCache",
           "name": "WithDepNodeCache",
           "local": "WithDepNodeCache"
         },
@@ -20450,6 +20541,9 @@
       "./rustc_data_structures/src/profiling/tests.ts": [
         "rustc_data_structures/profiling/@display"
       ],
+      "./rustc_data_structures/src/steal.ts": [
+        "rustc_data_structures/steal/@imports"
+      ],
       "./rustc_driver/build.ts": [
         "dep:text:rustc_windows_rc/rustc.rc.in"
       ],
@@ -20721,11 +20815,19 @@
       "./rustc_middle/src/mir/graphviz.ts": [
         "@/rustc_graphviz/escape_html"
       ],
+      "./rustc_middle/src/query/job.ts": [
+        "rustc_data_structures/sharded/@api",
+        "rustc_data_structures/sync/@api",
+        "rustc_middle/query/job/@imports"
+      ],
       "./rustc_middle/src/query/system.ts": [
         "rustc_middle/query/system/@imports"
       ],
       "./rustc_middle/src/tests.ts": [
         "rustc_data_structures"
+      ],
+      "./rustc_middle/src/traits/cache.ts": [
+        "rustc_middle/traits/cache/@inputs"
       ],
       "./rustc_middle/src/traits/select.ts": [
         "rustc_middle/traits/@SelectionError.payload"
@@ -20901,6 +21003,10 @@
         "@/rustc_mir_transform",
         "@/rustc_session/config"
       ],
+      "./rustc_next_trait_solver/src/delegate.ts": [
+        "rustc_data_structures/sso/map/@SsoHashMap",
+        "rustc_type_ir/canonical/@state"
+      ],
       "./rustc_parse/src/lexer/unicode_chars.ts": [
         "rustc_parse/diagnostics/@data.TokenSubstitution"
       ],
@@ -20926,6 +21032,9 @@
         "rustc_public/ty/@indices",
         "rustc_public/ty/tys/@index_impl",
         "rustc_public_bridge/@IndexedVal"
+      ],
+      "./rustc_public/src/unstable/internal_cx/mod.ts": [
+        "rustc_type_ir/predicate/@args"
       ],
       "./rustc_resolve/src/late/weak_lang_items.ts": [
         "rustc_attr_ir/weak_lang_items/@slice"
@@ -23437,6 +23546,7 @@
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",
       "./rustc_middle/src/query/arena_cached.ts",
       "./rustc_middle/src/query/system.ts",
+      "./rustc_middle/src/traits/cache.ts",
       "./rustc_middle/src/traits/select.ts",
       "./rustc_middle/src/ty/abstract_const.ts",
       "./rustc_middle/src/ty/cast.ts",
@@ -23929,6 +24039,7 @@
     ],
     "flowUsers": [
       "./rustc_data_structures/src/profiling/tests.ts",
+      "./rustc_data_structures/src/steal.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
       "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/ty/context/tls.ts",
@@ -24076,6 +24187,11 @@
       "./rustc_type_ir/src/ty_info.ts",
       "./rustc_windows_rc/src/lib.ts"
     ],
+    "syncUsers": [
+      "./rustc_data_structures/src/steal.ts",
+      "./rustc_middle/src/query/job.ts",
+      "./rustc_middle/src/traits/cache.ts"
+    ],
     "linkedUsers": [
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
       "./rustc_attr_parsing/src/attributes/doc_comment.ts",
@@ -24098,6 +24214,7 @@
       "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
+      "./rustc_next_trait_solver/src/delegate.ts",
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_type_ir/src/data_structures/delayed_map.ts",
       "./rustc_type_ir/src/search_graph/global_cache.ts",

@@ -26,6 +26,6 @@ export type QueryArenas<T0> = { readonly [record]: readonly ["rustc_middle::quer
 export type QueryVTables<T0> = { readonly [record]: readonly ["rustc_middle::queries::QueryVTables", T0] };
 export type TaggedQueryKey<T0> = { readonly [record]: readonly ["rustc_middle::queries::TaggedQueryKey", T0] };
 export type OnDiskCache = { readonly [record]: readonly ["rustc_middle::query::on_disk_cache::OnDiskCache"] };
-export type QueryCycle<T0> = { readonly [record]: readonly ["rustc_middle::query::job::QueryCycle", T0] };
-export type QueryState<T0, T1> = { readonly [record]: readonly ["rustc_middle::query::job::QueryState", T0, T1] };
+export type { QueryCycle } from "rustc_middle/query/job";
+export type { QueryState } from "rustc_middle/query/job";
 export type TyCtxt<T0> = { readonly [record]: readonly ["rustc_middle::ty::context::TyCtxt", T0] };
