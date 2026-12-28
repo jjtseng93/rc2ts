@@ -571,12 +571,38 @@ class Mapped<T extends {},U extends {}> implements ExactSizeIterator<U> {
   }
 }
 
+// A collected vector owns its elements. into_iter() takes that storage
+// once, so rev() can traverse it backwards without affecting aliases.
+class CollectedIter<T> {
+  constructor(private readonly items:T[]) {}
+  *rev(){for(let i=this.items.length;i>0;)yield this.items[--i];}
+}
+class CollectedVec<T> {
+  private moved=false;
+  constructor(private readonly items:T[]) {}
+  last():Option<T>{
+    if(this.moved)throw ReferenceError("moved vector");
+    return this.items.length?this.items[this.items.length-1]:null;
+  }
+  into_iter(){
+    if(this.moved)throw ReferenceError("moved vector");
+    this.moved=true;
+    return new CollectedIter(this.items);
+  }
+}
+
 // Rust callers expect Option<T> from next(). JS for-of uses a separate adapter.
 export class FromFn<T> {
   constructor(private readonly produce: () => Option<T>) {}
 
   next(): Option<T> {
     return this.produce();
+  }
+
+  collect(){
+    const items:T[]=[];
+    for(let item=this.next();item!==null;item=this.next())items.push(item);
+    return new CollectedVec(items);
   }
 
   *[Symbol.iterator](): IterableIterator<T> {

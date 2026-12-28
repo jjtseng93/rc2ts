@@ -8,9 +8,10 @@ import {requireShape,type Capture} from "./record-repetitions";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
-function intTraits(ctx:RecordIndex,owner:RecordScope){
+export function intTraits(ctx:RecordIndex,owner:RecordScope,width:"u64"|"u128"="u64"){
+  const wide=width==="u128",api=wide?width:"api",key=wide?width+".int":"int";
   const {tokens,macros}=owner.source();
-  const at=tokens.findIndex((x,i)=>x==="!"&&tokens[i+1]==="("&&tokens[i+2]==="u64"&&tokens[i+3]===","&&tokens[i+4]==="write_u64"&&tokens[i+5]===")"&&tokens[i+6]===";");
+  const at=tokens.findIndex((x,i)=>x==="!"&&tokens[i+1]==="("&&tokens[i+2]===width&&tokens[i+3]===","&&tokens[i+4]==="write_"+width&&tokens[i+5]===")"&&tokens[i+6]===";");
   const m=macros.get(tokens[at-1]),a:Capture={};
   need(m&&tokens.indexOf(m[2])<at&&tokens.filter((t,i)=>t===m[2]&&tokens[i-2]==="macro_rules").length===1,"one matching integer expansion");
   const body=`impl StableHash for $@ty {
@@ -21,10 +22,10 @@ function intTraits(ctx:RecordIndex,owner:RecordScope){
     const THIS_IMPLEMENTATION_HAS_BEEN_TRIPLE_CHECKED:()=();
   }`;
   requireShape(m,`macro_rules! @name{($@ty:ty,$@method:ident)=>{${body}};}`,a);
-  need(a.ty!==a.method&&owner.primitive("u64"),"distinct expansion slots");
+  need(a.ty!==a.method&&owner.primitive(width),"distinct expansion slots");
   const rust=body.replaceAll("$@ty",tokens[at+2]).replaceAll("$@method",tokens[at+4]);
   const stem=basename(owner.file,".rs");
-  const ts=`import type { StableHasher } from "./${stem}.api"
+  const ts=`import type { StableHasher } from "./${stem}.${api}"
 export const StableHash = {
     stable_hash<Hcx>(self: bigint, _: Hcx, hasher: StableHasher) {
         hasher.${tokens[at+4]}(self)
@@ -35,10 +36,12 @@ export namespace StableOrd {
     export const THIS_IMPLEMENTATION_HAS_BEEN_TRIPLE_CHECKED: void = undefined;
 }
 `;
-  const report=checkSimilarity(owner.id+"::u64",rust,ts);
-  ctx.provide(owner,"api","export interface StableHasher { write_u64(value: bigint): void }\n");
-  ctx.provide(owner,"int",ts);
-  return {rust,ts,report,spec:ctx.relative(owner,"int")};
+  const report=checkSimilarity(owner.id+"::"+width,rust,ts);
+  let types="export interface StableHasher { "+tokens[at+4]+"(value: bigint): void }\n";
+  if(wide)types+='export type StableHashCtxt = object;\nexport { StableHash } from "./'+stem+'.'+key+'";\n';
+  ctx.provide(owner,api,types);
+  ctx.provide(owner,key,ts);
+  return {rust,ts,report,spec:ctx.relative(owner,wide?api:key)};
 }
 export function pairInputs(ctx:RecordIndex,word:string){
   const s=ctx.scope;

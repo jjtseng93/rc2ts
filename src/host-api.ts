@@ -1,3 +1,4 @@
+export type {Span as Bounds} from "./token-compat";
 export {cmp,println,matchGroups,RecordSet,RecordLock,type ToString,to_string} from "./host-stats";
 export {primary_span} from "./host-diagnostics";
 import {text} from "./host-text";
@@ -282,6 +283,7 @@ export function unwrap_or<T>(value:T|null,fallback:T):T{
 export function and_then<T,U>(value:T|null,next:(value:T)=>U|null):U|null{
   return value===null?null:next(value);
 }
+export {WideWord,PackedWord,packed_fmt} from "./host-packed-value";
 export {U64,U128,unsigned_fmt,format_word,write_hex_pair,format_hex_pair,assert_pair_eq} from "./host-unsigned";
 export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmetic";
 export {fs,RowVec,pair,eprintln} from "./host-lines";

@@ -1,0 +1,5 @@
+// The isolated tree contains complete translations only. Reach the
+// separately generated MIR projections through the compiler's API.
+export type {SourceInfo} from "../output/rustc_middle/src/mir/mod.partial";
+export type {Place,Operand,TerminatorKind} from "../output/rustc_middle/src/mir/syntax.partial";
+export {if_} from "../output/rustc_middle/src/mir/terminator.partial";

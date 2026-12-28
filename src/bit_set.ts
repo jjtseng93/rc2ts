@@ -24,6 +24,12 @@ export class DenseBitSet<T extends number>{
     else this.words.set(other.words);
     this.domain_size=other.domain_size;
   }
+  union_not(other:DenseBitSet<T>){
+    if(this.domain_size!==other.domain_size)throw RangeError("bit set domain mismatch");
+    const words=this.words,tail=this.domain_size%32;
+    for(let i=0;i<this.words.length;i++)words[i]|=~other.words[i];
+    if(tail!==0)words[words.length-1]&=0xffff_ffff>>>(32-tail);
+  }
   is_empty(){
     for(let i=0;i<this.words.length;i++)if(this.words[i]!==0)return false;
     return true;

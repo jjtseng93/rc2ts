@@ -1,3 +1,5 @@
+import {dependencyDiagnostics} from "./diagnostic-deps";
+import {labelModule} from "./diagnostic-labels";
 import {wrappedDiagnostics} from "./diagnostic-wrappers";
 import {noteModule} from "./diagnostic-notes";
 import {builderModule,type Owned} from "./diagnostic-builder";
@@ -101,6 +103,8 @@ export function diagnosticMethods(tokens:Row,index:()=>RecordIndex,derive:import
   const impls=rows.filter(e=>e.row[e.start]==="impl");
   if(!impls.length)return;
   const ctx=index(),s=ctx.scope;
+  if(tokens.includes("env")&&tokens.includes("into_diag"))return dependencyDiagnostics(ctx,rows,comments,pending,impls,render);
+  if(note&&tokens.includes("with_span_labels"))return labelModule(ctx,rows,comments,pending,impls,render);
   if(note)return noteModule(ctx,rows,comments,pending,impls,render);
   if(!callback)return builderModule(ctx,rows,comments,pending,impls,render);
   const owner=binding(s,"Diag","struct").owner;

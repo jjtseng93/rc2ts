@@ -1,6 +1,7 @@
 // Owned diagnostic implementations with conditional notes. Use the
 // declaration translator for field types and verify every operation against
 // the resolved builder or a method supplied by an input record.
+import {bind} from "./choice-head";
 import {BodyReader,type Expr,type Statement} from "./body-syntax";
 import {diagnosticState} from "./diagnostic-state";
 import {binding} from "./flow-bindings";
@@ -16,16 +17,22 @@ import {need} from "./traversal-model";
 
 export type Owned=string|((fields:ReadonlyMap<string,string>)=>string);
 type Local={type:string;value:string};
+export type DiagnosticInputs={
+  symbols: Map<string,string>;
+  environment: Map<string,string>;
+  conversions: Map<string,string>;
+  tuple: string;
+};
 
-function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,constants:Map<string,string>){
+export function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,constants:Map<string,string>,inputs?:DiagnosticInputs){
   const {scope}=ctx,span=binding(scope,"Span","struct");
   const {row,start}=d;
   need(row[start+2]==="{"&&d.vis&&!d.attrs.length,"named diagnostic");
   const fields=recordFields(row.slice(start+3,-1));
   const fn=method(m);
-  need(fn?.body&&m.attrs.length===1&&m.attrs[0].join("")==="track_caller"&&!m.vis&&
+  need(fn?.body&&(inputs&&!m.attrs.length||m.attrs.length===1&&m.attrs[0].join("")==="track_caller")&&!m.vis&&
     shape(m.row.slice(m.start,m.row.indexOf("{")),
-      "fn into_diag(self,@cx:DiagCtxtHandle<'@life>,@level:Level)->Diag<'@life>",head),"diagnostic signature");
+      inputs?"fn into_diag(self,@cx:DiagCtxtHandle<'_>,@level:Level)->Diag<'_>":"fn into_diag(self,@cx:DiagCtxtHandle<'@life>,@level:Level)->Diag<'@life>",head),"diagnostic signature");
   const body:Row=[],notes=new Map<number,Row>();
   for(const token of fn.body){
     if(token.startsWith("//"))notes.set(body.length,[...notes.get(body.length)??[],token]);
@@ -48,8 +55,17 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
   function message(e:Expr){
     if(e.kind==="path"){
       const item=locals.get(tokens(e).join(""));
-      need(item?.type==="DiagMessage","message argument");
+      need(item&&(item.type==="DiagMessage"||inputs&&item.type==="String"),"message argument");
       return item.value;
+    }
+    if(inputs&&e.kind==="macro"&&tokens(e)[0]==="format"&&e.path.segments.length===1){
+      const a=shape(e.input.slice(1),",@index+1,@path.display()");
+      need(a&&locals.get(a.index)?.type==="usize"&&locals.get(a.path)?.type==="PathBuf"&&
+        scope.prelude("format")&&!scope.macro(["format"]),"enumerated path format");
+      const parts=stringToken(e.input[0])?.split("{}");
+      need(parts?.length===3&&parts.every(p=>!/[{}]/.test(p)),"simple path message");
+      return JSON.stringify(parts[0])+" + ("+a.index+" + 1) + "+JSON.stringify(parts[1])+" + "+a.path+".display"+
+        (parts[2]?" + "+JSON.stringify(parts[2]):"");
     }
     const literal=e.kind==="macro"&&e.input.length===1&&stringToken(e.input[0]);
     need(e.kind==="macro"&&tokens(e)[0]==="msg"&&e.path.segments.length===1&&typeof literal==="string","inline diagnostic message");
@@ -60,6 +76,30 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
     const r=tokens(e);
     const known=locals.get(r.join(""));if(known)return known;
 
+    if(inputs){
+      if(e.kind==="literal"){
+        const text=stringToken(e.token);
+        need(text!==undefined,"string literal");
+        return {type:"String",value:JSON.stringify(text)};
+      }
+      const key=shape(r,"sym::@key");
+      if(key){
+        const symbol=scope.find(["sym",key.key]);
+        need(symbol?.symbolValue!==undefined&&symbol.owner.id.startsWith("rustc_span::symbol"),"symbol table constant");
+        inputs.symbols.set(key.key,symbol.symbolValue);
+        return {type:"Symbol",value:"sym."+typeName(key.key)};
+      }
+      if(e.kind==="macro"&&r[0]==="env"&&e.path.segments.length===1&&e.input.length===1){
+        const env=stringToken(e.input[0]);
+        need(env!==undefined&&/^[A-Za-z_]\w*$/.test(env)&&env!=="__proto__"&&!scope.macro(["env"])&&scope.prelude("env"),"builtin env!");
+        const configured=ctx.env.get(env);
+        need(configured!==undefined,"missing --macro-env="+env);
+        inputs.environment.set(env,configured);
+        return {type:"String",value:"env."+env};
+      }
+      const access=shape(r,"self.@field.tuple()");
+      if(access&&find(access.field)===inputs.tuple)return {type:"String",value:"this."+typeName(access.field)+".tuple"};
+    }
     if(r.length===1){
       const b=scope.find(r);
       need(b?.kind==="const"&&b.name===r[0]&&b.owner.local&&!reserved.has(b.name),"diagnostic constant");
@@ -94,6 +134,11 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
     if(type==="DiagMessage")return message(e);
     const v=value(e);
     if(type==="IntoDiagArg"){
+      if(inputs){
+        const conversion=inputs.conversions.get(v.type);
+        if(conversion)return conversion+".full_string("+v.value+").data";
+        if(v.type==="String"&&scope.prelude("String"))return v.value;
+      }
       if(v.type==="PathBuf"){
         need(scope.find(["PathBuf"])?.owner===scope.find(["std","path","PathBuf"])?.owner&&
           scope.find(["PathBuf"])?.name==="PathBuf","standard path argument");
@@ -104,8 +149,26 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
     }else need(v.type===type,"expected "+type);
     return v.value;
   }
-  function condition(e:Expr){
+  function condition(e:Expr):string{
     const r=tokens(e),nonempty=shape(r,"!self.@field.is_empty()");
+    if(inputs){
+      if(e.kind==="unary"&&e.op==="!")return "!"+condition(e.value);
+      if(e.kind==="binary"){
+        if(e.op==="||"||e.op==="&&")return "("+condition(e.lhs)+" "+e.op+" "+condition(e.rhs)+")";
+        const a=value(e.lhs),b=value(e.rhs);
+        need(e.op==="=="&&a.type===b.type&&["Symbol","String"].includes(a.type),"diagnostic equality");
+        return a.value+" === "+b.value;
+      }
+      const dummy=shape(r,"self.@field.is_dummy()");
+      if(dummy&&find(dummy.field)==="Span")return "Span.is_dummy(this."+typeName(dummy.field)+")";
+      const starts=bind(r,"self.@field.as_str().starts_with(@@text)");
+      if(starts&&find(starts.field[0])==="Symbol"){
+        const text=stringToken(starts.text[0]);
+        need(text!==undefined,"string prefix");
+        return "this."+typeName(starts.field[0])+".startsWith("+JSON.stringify(text)+")";
+      }
+      if(shape(r,"rustc_session::utils::was_invoked_from_cargo()"))return "rustc_session.utils.was_invoked_from_cargo()";
+    }
     if(nonempty){
       need(find(nonempty.field)==="Vec<Span>"&&scope.prelude("Vec"),"diagnostic vector");
       return "this."+nonempty.field+".length !== 0";
@@ -140,7 +203,10 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
   }
   function block(e:Expr,target?:string){
     need(e.kind==="block"&&!e.label&&!e.modifier&&(!target||e.statements.length),"diagnostic block");
-    return "{\n"+indent(e.statements.map((s,i)=>statement(s,i===e.statements.length-1?target:undefined,true)).join("\n"))+"\n}";
+    const previous=inputs?new Map(locals):undefined;
+    const result="{\n"+indent(e.statements.map((s,i)=>statement(s,i===e.statements.length-1?target:undefined,true)).join("\n"))+"\n}";
+    if(previous){locals.clear();for(const [id,info] of previous)locals.set(id,info);}
+    return result;
   }
   function statement(s:Statement,target?:string,nested=false):string{
     return [...notes.get(s.at)??[],emit(s,target,nested)].join("\n");
@@ -148,6 +214,13 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
   function emit(s:Statement,target?:string,nested=false):string{
     need(!s.attrs.length&&s.kind!=="item","diagnostic statement");
     if(s.kind==="let"){
+      if(inputs&&!s.annotation&&!s.otherwise&&s.pattern.length===1&&s.value?.kind==="unary"){
+        const id=typeName(s.pattern[0]);
+        need(!reserved.has(id)&&!locals.has(id),"shadowed condition");
+        const expr=condition(s.value);
+        locals.set(id,{type:"bool",value:id});
+        return "let "+id+" = "+expr+";";
+      }
       need(!nested&&!s.annotation&&!s.otherwise&&s.pattern.length===1&&s.value?.kind==="if","conditional message binding");
       const id=typeName(s.pattern[0]);
       need(!reserved.has(id)&&!locals.has(id),"shadowed message binding");
@@ -162,6 +235,20 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
       return target+" = "+message(e)+";";
     }
     if(e.kind==="loop"){
+      if(inputs&&e.op==="for"&&e.pattern&&e.input&&!e.label){
+        const path=shape(tokens(e.input),"self.@key.iter().enumerate()");
+        const grouped=path?shape(e.pattern,"(@i,@id)"):shape(e.pattern,"@id");
+        const field=path??shape(tokens(e.input),"self.@key");
+        need(grouped&&field&&find(field.key)===(path?"Vec<PathBuf>":"Vec<String>")&&scope.prelude("Vec"),"diagnostic sequence");
+        const id=typeName(grouped.id),index=path?typeName(grouped.i):undefined;
+        for(const key of index?[index,id]:[id])need(!reserved.has(key)&&!locals.has(key)&&id!==index,"shadowed iteration binding");
+        if(index)locals.set(index,{type:"usize",value:index});
+        locals.set(id,{type:path?"PathBuf":"String",value:id});
+        const loop=block(e.body);
+        locals.delete(id);
+        if(index)locals.delete(index);
+        return "for (const "+(index?"["+index+", "+id+"]":id)+" of this."+typeName(field.key)+(index?".entries()":"")+") "+loop;
+      }
       const item=e.pattern&&shape(e.pattern,"&@id"),collection=e.input&&shape(tokens(e.input),"&self.@key");
       need(item&&collection&&e.op==="for"&&!e.label&&find(collection.key)==="Vec<Span>"&&scope.prelude("Vec")&&
         !locals.has(item.id)&&!reserved.has(item.id),"borrowed diagnostic iterator");
@@ -185,6 +272,7 @@ function builder(ctx:RecordIndex,d:Declaration,m:Declaration,head:Capture,consta
       vars.add(text);
       return JSON.stringify(text);
     });
+    if(inputs&&key==="span")args[0]="MultiSpan.from_span("+args[0]+")";
     return name+"."+key+"("+args.join(", ")+");";
   }
   const args=first.value.args;

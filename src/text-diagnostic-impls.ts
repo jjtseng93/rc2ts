@@ -29,11 +29,7 @@ export function textDiagnosticImpls(ctx:RecordIndex){
     "complete borrowed, owned and Cow conversions");
   need(dirname(root.file)===dirname(impl.file),"diagnostic siblings");
   const path="./"+basename(ctx.relative(root,"args"));
-  ctx.provide(root,"args",[
-    'import { variant, type Variant } from "@rc2ts/host";',
-    'export type DiagArgValue=Variant<{Str:[string]}>;',
-    'export interface IntoDiagArg<T>{full_string(self:T):DiagArgValue}',
-    'export const DiagArgValue={Str(data:string):DiagArgValue{return variant("Str",data,null,null);}};',""].join("\n"));
+  diagnosticValue(ctx,root);
   const code=[
     'import { Cow, str } from "@rc2ts/host";',
     'import { DiagArgValue, IntoDiagArg } from "'+path+'";',"",
@@ -51,4 +47,12 @@ export function textDiagnosticImpls(ctx:RecordIndex){
     '    }','}',""].join("\n");
   checkSimilarity(impl.id+"::String",[...cow,...take,...rows.slice(index,index+3).flat()].join(" "),code);
   return ctx.provide(impl,"String",code,root.id+"/@String");
+}
+
+export function diagnosticValue(ctx:RecordIndex,root:RecordIndex["scope"]){
+  return ctx.provide(root,"args",[
+    'import { variant, type Variant } from "@rc2ts/host";',
+    'export type DiagArgValue=Variant<{Str:[string]}>;',
+    'export interface IntoDiagArg<T>{full_string(self:T):DiagArgValue}',
+    'export const DiagArgValue={Str(data:string):DiagArgValue{return variant("Str",data,null,null);}};',""].join("\n"));
 }

@@ -193,6 +193,7 @@ export class Arc<T>{
 export {OnceLock} from "./once-lock";
 export {usize,max,FxHashMap,Iterator} from "./collection-map";
 export {Iter} from "./collection-map";
+export {type GraphIndex,view,nodes,into_flat_iter} from "./collection-node-view";
 export {Vector,Stack,Lifo,Flags,IndexSlice,ControlFlow,fmt} from "./collection-traversal";
 export {type NextCursor,type SizedCursor,type DoubleCursor,SliceView} from "./collection-bi";
 export {assert,None,Some,type Option as Optional} from "./compat";

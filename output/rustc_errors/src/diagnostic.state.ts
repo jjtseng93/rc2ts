@@ -121,6 +121,14 @@ export class Diag<$a> {
         this.span(sp);
         return this;
     }
+    span_labels(spans: Vec<Span>, label: str) {
+        for (const span of spans) this.span_label(span, label);
+        return this;
+    }
+    with_span_labels(spans: Vec<Span>, label: str) {
+        this.span_labels(spans, label);
+        return this;
+    }
     code(code: ErrCode) {
         this.diag!.code = Some(code);
         return this;

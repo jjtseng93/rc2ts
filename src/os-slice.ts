@@ -53,4 +53,10 @@ export function args_os(){
   const words=env.args_os().collect();
   return {map<T>(f:(arg:Argument)=>T){return new Mapped(words,f);}};
 }
-export const os={env:{args_os,var_os(name:string){return Option(env.var_os(name)??null);}}};
+// This carrier never shares the Option methods used by unrelated object
+// payloads. Keep an empty environment value distinct from a missing key.
+class OsVariable {
+  constructor(readonly value:string|null){}
+  is_some(){return this.value!==null;}
+}
+export const os={env:{args_os,var_os(name:string){return new OsVariable(env.var_os(name)??null);}}};

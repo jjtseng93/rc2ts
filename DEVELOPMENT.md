@@ -59,7 +59,8 @@ bun tests/translation-audit.ts compiler/ --arch=arm64 --json \
   --library=../rust/library --registry="$cache" --lockfile=../rust/Cargo.lock \
   --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
-  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" > report.json
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" > report.json
 ```
 
 只看每份檔案的第一個錯誤會低估重疊的問題。可以執行 `bun tests/translation-gaps.ts compiler/ --arch=arm64`，也可以將上面第二行的 `translation-audit.ts` 換成 `translation-gaps.ts`，保留同一批來源和選項，另存為 `gaps.json`。
@@ -902,6 +903,7 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 ```sh
 bun tests/macro-import-audit.ts --import-macros --arch=arm64 --json \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --compiler-targets --test-entry=rustc_pattern_analysis/tests/complexity.rs \
   --library=../rust/library --registry="$REGISTRY" --lockfile=../rust/Cargo.lock \
   --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
@@ -1070,6 +1072,7 @@ bun src/cache-sources.ts "$cache" "$cache/base.json" \
   --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive,schemars
 bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/imports.json"
 ```
@@ -1217,6 +1220,7 @@ bun src/cache-sources.ts "$cache" "$cache/imports.json" \
   --include=cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift,portable-atomic
 bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/architectures.json"
 ```
@@ -1232,6 +1236,7 @@ bun src/published.ts cranelift-codegen 0.138.0 opcodes.rs inst_builder.rs \
   > "$cache/cranelift-docs.json"
 bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
   --published="$cache/cranelift-docs.json" \
@@ -1246,6 +1251,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
   --test-entry=rustc_pattern_analysis/tests/complexity.rs \
   --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
   --published="$cache/cranelift-docs.json" \
@@ -1927,3 +1933,9 @@ Linux arm64、x64 設定各通過 884／2,277。以 derive-builders、attr-build
 ### 903 份完整翻譯的回歸驗證
 
 兩個平台各新增 4 份，無倒退。PRoot 型別檢查通過 3,439 份檔案，18 份測試共 55 項、4,596 次斷言。327 個 Native AOT 入口均為 0 causes。11 個範例的 TS 與 LLVM IR 通過 JIT／Native 逐位元組比較和執行，含 UTF-8 管線。另在隔離目錄跑完 899 份版本的完整測試，447 個測試檔共 2,078 項、149,061 次斷言，零失敗。
+
+### 910 份完整翻譯的回歸驗證
+
+兩個 Linux 目標各新增 7 份，909 份原始分達標，1 份沿用已核准的對照規則。建置失敗及 AOT causes 均為 0。原生 Termux 及 PRoot 分別檢查 3,488、3,490 份 TS，兩邊各通過 24 份測試共 67 項、5,036 次斷言。334 個混合 AOT 入口全部 0 causes。11 個範例的 JIT 和 Native TS、LLVM IR 逐位元組相同，Hello 的兩種產物皆印出 `Hello, 測試🦀!`。
+
+中繼資料診斷使用上游編譯時期的 `CFG_RELEASE_CHANNEL`。整樹指令一併從對應版本的 `../rust/src/ci/channel` 讀取，這次為 `nightly`。缺少值時拒絕依賴該展開，不推測版本。

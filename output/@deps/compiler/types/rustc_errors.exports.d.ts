@@ -6,3 +6,4 @@ export type { ErrCode } from "type:rustc_errors::codes::ErrCode";
 export type { ErrorGuaranteed } from "type:rustc_span::ErrorGuaranteed";
 export type { Level } from "type:rustc_errors::Level";
 export type { MultiSpan } from "type:rustc_error_messages::MultiSpan";
+export type { SingleLabelManySpans } from "type:rustc_errors::diagnostic_impls::SingleLabelManySpans";

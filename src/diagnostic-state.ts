@@ -36,16 +36,23 @@ export function multispan(ctx:RecordIndex,s:RecordScope,span:string,key="labels"
   requireShape(from,"fn from_span(primary_span:Span)->MultiSpan{MultiSpan{primary_spans:vec![primary_span],span_labels:vec![],span_context:vec![]}}",{});
   const convert="impl From<Span> for MultiSpan{fn from(span:Span)->MultiSpan{MultiSpan::from_span(span)}}";
   signature(s,convert);
+  const many=api(b,"from_spans");
+  requireShape(many,"fn from_spans(mut vec:Vec<Span>)->MultiSpan{vec.sort_by_key(|span|span.lo_hi());MultiSpan{primary_spans:vec,span_labels:vec![],span_context:vec![]}}",{});
+  const convertList="impl From<Vec<Span>> for MultiSpan{fn from(spans:Vec<Span>)->MultiSpan{MultiSpan::from_spans(spans)}}";
+  signature(s,convertList);
+  const positions=binding(s,"Span","struct").owner;
+  need(positions.id==="rustc_span::span_encoding","span storage");
+  signature(positions.parent?.(),"pub fn lo_hi(self)->(BytePos,BytePos){let data=self.data();(data.lo,data.hi)}");
   requireShape(make,"fn new()->MultiSpan{MultiSpan{primary_spans:vec![],span_labels:vec![],span_context:vec![]}}",{});
   requireShape(push,"fn push_span_label(&mut self,span:Span,label:impl Into<DiagMessage>){self.span_labels.push((span,label.into()));}",{});
   signature(s,"use rustc_span::Span;");
   const contexts=api(b,"span_context"),primary=api(b,"push_primary_span");
   requireShape(primary,"fn push_primary_span(&mut self,primary_span:Span){self.primary_spans.push(primary_span);}",{});
   requireShape(contexts,"fn span_context(&self)->&[Span]{&self.span_context}",{});
-  const source=["use rustc_span::Span;",d.source,"impl MultiSpan { pub",...make,"pub",...from,"pub",...primary,"pub",...push,"pub",...context,"pub",...contexts,"}",convert].join(" ");
+  const source=["use rustc_span::Span;",d.source,"impl MultiSpan { pub",...make,"pub",...from,"pub",...many,"pub",...primary,"pub",...push,"pub",...context,"pub",...contexts,"}",convert].join(" ");
   const ts=[
     'import {Span} from '+quote(span)+';',
-    'import {Vec, DiagMessage, Into} from "@rc2ts/host";',
+    'import {Vec, DiagMessage, Into, Bounds} from "@rc2ts/host";',
     'export class MultiSpan {',
     ...d.ts.split("\n").slice(1,-1).map(field=>field.replace(":","!:").replace(/,$/,";")),
     '    private constructor() {}',
@@ -55,11 +62,15 @@ export function multispan(ctx:RecordIndex,s:RecordScope,span:string,key="labels"
     '    static from_span(primary_span: Span): MultiSpan {',
     '        return Object.assign(new MultiSpan, {primary_spans: [primary_span], span_labels: [], span_context: []});',
     '    }',
-    '    push_primary_span(primary_span: Span) { this.primary_spans.push(primary_span); }',
-    '    push_span_label(span: Span, label: Into<DiagMessage>) {',
+    '    static from_spans(vec: Vec<Span & Bounds>): MultiSpan {',
+    '        vec.sort((a,b) => a.lo - b.lo || a.hi - b.hi);',
+    '        return Object.assign(new MultiSpan, {primary_spans: vec, span_labels: [], span_context: []});',
+    '    }',
+    '    public push_primary_span(primary_span: Span) { this.primary_spans.push(primary_span); }',
+    '    public push_span_label(span: Span, label: Into<DiagMessage>) {',
     '        this.span_labels.push([span, label]);',
     '    }',
-    '    push_span_context(span: Span) {',
+    '    public push_span_context(span: Span) {',
     '        this.span_context.push(span);',
     '    }',
     '    static span_context(self: MultiSpan): readonly Span[] { return self.span_context; }',
@@ -294,6 +305,8 @@ function extraOperations(s:RecordScope){
   forward("primary_message","msg:impl Into<DiagMessage>","self.messages[0]=(msg.into(),Style::NoStyle);",
     "msg: Into<DiagMessage>", "if (!this.deref_mut().messages.length) throw RangeError();\n        this.deref_mut().messages.splice(0, 1, [msg, Style.NoStyle])");
   forward("span","sp:impl Into<MultiSpan>","self.span=sp.into();","sp: Into<MultiSpan>","this.diag!.span = into(sp)");
+  forward("span_labels","spans:impl IntoIterator<Item=Span>,label:&str","for span in spans{self.span_label(span,label.to_string());}",
+    "spans: Vec<Span>, label: str","for (const span of spans) this.span_label(span, label)");
   forward("code","code:ErrCode","self.code=Some(code);","code: ErrCode","this.diag!.code = Some(code)");
   forward("arg","name:impl Into<DiagArgName>,arg:impl IntoDiagArg,","self.deref_mut().arg(name,arg);",
     "name: Into<DiagArgName>, arg: IntoDiagArg","this.deref_mut().args.set(name, String(arg))");
