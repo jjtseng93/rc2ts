@@ -2,23 +2,9 @@ import {LocalPlace,type BlockAnd} from "../src/host-block";
 import {Builder} from "../output/rustc_mir_build/src/builder/expr/as_operand";
 import {ExprIndex as key,Move,PlaceElem,LocalInfo,NeedsTemporary,Mutability,type Expr,type ExprId,type Scope,type TempLifetime,type Operand,type LintLevel}
   from "../output/rustc_mir_build/src/builder/expr/as_operand.api";
-import type {SourceInfo,Statement,CFG} from "../output/rustc_mir_build/src/builder/coverageinfo.api";
+import type {SourceInfo} from "../output/rustc_mir_build/src/builder/coverageinfo.api";
+import {Graph,Types,hir_id,region_scope} from "./temp-state";
 
-import {ItemLocalId} from "../src/hir-id";
-
-const hir_id={owner:{def_id:{local_def_index:4}},local_id:new ItemLocalId(5)};
-const region_scope={local_id:new ItemLocalId(1),data:{tag:"Node"}};
-class Graph implements CFG<null>{
-  rows:Statement<null>[][]=[[]];
-  start_new_block(){return this.rows.push([])-1;}
-  push(block:number,s:Statement<null>){
-    const row=this.rows.at(block);
-    if(!row||block<0)throw RangeError("missing block");
-    row.push(s);
-  }
-  terminate():never{throw Error("unexpected terminator in operand");}
-  goto():never{throw Error("unexpected goto in operand");}
-}
 class Temp{constructor(readonly block:number,readonly value:number){}}
 class LocalData{
   readonly local_info=this;
@@ -35,19 +21,6 @@ class Locals{
   private readonly rows=new Map<number,LocalData>();
   insert(id:number,value:LocalData){this.rows.set(id,value);}
   at(id:number){const row=this.rows.get(id);if(!row)throw RangeError("missing item");return row;}
-}
-class Types{
-  readonly sess=this;
-  unsized=false;
-  copy=false;
-  checks=0;
-  instrument_coverage(){return true;}
-  instrument_coverage_branch(){return false;}
-  instrument_coverage_condition(){return false;}
-  features(){return this;}
-  unsized_fn_params(){return this.unsized;}
-  type_is_copy_modulo_regions(){this.checks++;return this.copy;}
-  mk_place_elems(values:readonly {tag:"Deref"}[]){return values.slice();}
 }
 class ValueType{
   checks=0;
@@ -121,5 +94,8 @@ export function run(){
 if(import.meta.main){
   const {b,values}=run();
   console.log(values.join(" "),b.tcx.checks);
-  for(const s of b.cfg.rows[0])console.log(s.source_info.span.lo,s.kind.Coverage.Point.point_kind.tag);
+  for(const s of b.cfg.rows[0]){
+    if(s.kind.tag!=="Coverage")throw Error("expected coverage marker");
+    console.log(s.source_info.span.lo,s.kind.Coverage.Point.point_kind.tag);
+  }
 }

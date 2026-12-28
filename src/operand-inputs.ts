@@ -7,26 +7,31 @@ import type {Captures} from "./choice-head";
 import {need} from "./traversal-model";
 import type {Directives} from "./use";
 
-// Keep hooks on the input Builder. The category, coverage and mutability
-// providers are real translated modules. Numeric block and local-place
-// constructors use the same host representation as the scalar MIR builder.
-export function operandInputs(ctx:RecordIndex,d:Directives,a:Captures){
+export function builderBindings(ctx:RecordIndex,d:Directives,names:Set<string>){
   const s=ctx.scope;
-  const names=new Set(["TempLifetime","Builder","BlockAnd","BlockAndExtension","NeedsTemporary","LintLevel","Category"]);
   const globs=new Set(["rustc_middle::mir","rustc_middle::thir"]),macros=new Set(["tracing::debug","tracing::instrument"]);
   for(const u of d.uses){
     const path=u.path.join("::");
-    need(!u.vis&&!u.extern,"builder extension import");
+    need(!u.vis&&!u.extern,"builder import");
     if(u.glob)need(globs.delete(path),"IR glob");
     else if(!macros.delete(path)){
-      need(names.delete(u.local)&&u.local===u.path.at(-1),"operand type");
+      need(names.delete(u.local)&&u.local===u.path.at(-1),"builder type");
       same(s,path,find(s,u.local));
     }else need(u.local===u.path.at(-1),"tracing import");
   }
   need(!names.size&&!globs.size&&!macros.size&&!d.modules.length&&
-    ["Box","Some","None","assert","matches"].every(k=>s.prelude(k)),"missing operand bindings");
+    ["Box","Some","None","assert","matches"].every(k=>s.prelude(k)),"missing builder bindings");
   const attr=s.macro(["instrument"]);
   need(attr?.owner.id==="tracing_attributes"&&attr.owner===s.macro(["tracing","instrument"])?.owner,"instrument attribute");
+  return s;
+}
+
+// Keep hooks on the input Builder. The category, coverage and mutability
+// providers are real translated modules. Numeric block and local-place
+// constructors use the same host representation as the scalar MIR builder.
+export function operandInputs(ctx:RecordIndex,d:Directives,a:Captures){
+  const names=new Set(["TempLifetime","Builder","BlockAnd","BlockAndExtension","NeedsTemporary","LintLevel","Category"]);
+  const s=builderBindings(ctx,d,names);
   verifyEvent(s,"debug",["?",a.category[0],",","?",a.expr[0],".","kind"]);
   verifyEvent(s,"debug",[a.fmt[0],",",a.block[0],",",a.expr[0]]);
   const b=find(s,"Builder").owner,scope=find(s,"LintLevel").owner;
@@ -44,7 +49,10 @@ export function operandInputs(ctx:RecordIndex,d:Directives,a:Captures){
   const rule=s.macro(["unpack"]);
   need(rule?.owner===b,"unpack macro");
   signature(b,"macro_rules! unpack{($x:ident = $c:expr)=>{{let BlockAnd(b,v)=$c;$x=b;v}};}");
-  signature(find(s,"TempLifetime").owner,"pub struct TempLifetime{pub temp_lifetime:Option<Scope>,pub backwards_incompatible:Option<Scope>,}");
+  const region=find(s,"TempLifetime").owner;
+  signature(region,"pub struct Scope{pub local_id:hir::ItemLocalId,pub data:ScopeData,}");
+  signature(region,"pub enum ScopeData{Node,CallSite,Arguments,Destruction,IfThen,IfThenRescope,MatchGuard,Remainder(FirstStatementIndex),}");
+  signature(region,"pub struct TempLifetime{pub temp_lifetime:Option<Scope>,pub backwards_incompatible:Option<Scope>,}");
   const expr=b.child("expr"),marker=b.child("coverageinfo"),category=find(s,"Category").owner,mut=find(s,"Mutability").owner;
   signature(expr?.child("as_temp"),`pub(crate) fn as_temp(&mut self,mut block:BasicBlock,temp_lifetime:TempLifetime,
     expr_id:ExprId,mutability:Mutability,)->BlockAnd<Local>{`);
@@ -89,7 +97,8 @@ import { newtype_index } from "@rc2ts/collections";
 export const ExprIndex = newtype_index<ExprId>(${exprId.indexMax});
 export type BasicBlock = number;
 export type Local = number;
-export type Scope = { readonly local_id: HirId["local_id"]; readonly data: object };
+export type Scope = { readonly local_id: HirId["local_id"]; readonly data:
+    {tag:"Node"|"CallSite"|"Arguments"|"Destruction"|"IfThen"|"IfThenRescope"|"MatchGuard"} | {tag:"Remainder";data:number} };
 export interface TempLifetime { temp_lifetime: Scope|null; backwards_incompatible: Scope|null }
 export enum NeedsTemporary { No, Maybe }
 export type LintLevel = { tag: "Explicit"; data: HirId };

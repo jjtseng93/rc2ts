@@ -171,7 +171,7 @@ export function renderer(d:Entry,options:boolean,style:Tags,values:Tags,opts:Tag
         let @font
         let @name: Option<str> = None
         for (let @opt of @opts) {
-            if (typeof @opt !== "string") { @name = @opt.value; break }
+            if (@opt && typeof @opt === "object") { @name = @opt.value; break }
         }
         if (@name !== None) {
             @font = ${format(a.format,0,a.name[0])}

@@ -88,6 +88,7 @@ console.log(split.targets.target_for_value(0n),split.targets.target_for_value(1n
 for(const id of [0,1,2]){
   const row=cfg.row(id);
   for(const statement of row.statements){
+    if(statement.kind.tag!=="Coverage")throw Error("unexpected storage statement");
     const {point_kind:p,hir_id}=statement.kind.Coverage.Point;
     console.log(id,p.tag,p.tag==="BranchOutcome"?String(p.BranchOutcome.outcome):"-",
       hir_id.owner.def_id.local_def_index,hir_id.local_id.index(),statement.source_info.span.lo);

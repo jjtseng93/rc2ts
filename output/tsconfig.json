@@ -1817,6 +1817,9 @@
       "rustc_graphviz/@api": [
         "./rustc_graphviz/src/lib.api.ts"
       ],
+      "rustc_graphviz/tests/@api": [
+        "./rustc_graphviz/src/tests.api.ts"
+      ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
@@ -1897,6 +1900,9 @@
       ],
       "rustc_hir/target_impls/@inputs": [
         "./rustc_hir/src/target_impls.inputs.ts"
+      ],
+      "rustc_index::IntoSliceIdx": [
+        "./rustc_index/src/idx.ts"
       ],
       "rustc_infer::infer::canonical::instantiate_value": [
         "./rustc_infer/src/infer/canonical/instantiate.ts"
@@ -3112,6 +3118,9 @@
       ],
       "rustc_mir_build/builder/expr/as_operand/@api": [
         "./rustc_mir_build/src/builder/expr/as_operand.api.ts"
+      ],
+      "rustc_mir_build/builder/expr/as_temp/@api": [
+        "./rustc_mir_build/src/builder/expr/as_temp.api.ts"
       ],
       "rustc_mir_build/builder/matches/user_ty/@api": [
         "./rustc_mir_build/src/builder/matches/user_ty.api.ts"
@@ -5468,6 +5477,7 @@
       "rustc_feature::find_gated_cfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
+      "rustc_index::IntoSliceIdx": "./rustc_index/src/lib.ts",
       "rustc_infer::infer::canonical::instantiate_value": "./rustc_infer/src/infer/canonical/mod.ts",
       "rustc_infer::traits::MismatchedProjectionTypes": "./rustc_infer/src/traits/mod.ts",
       "rustc_infer::traits::Normalized": "./rustc_infer/src/traits/mod.ts",
@@ -22389,6 +22399,9 @@
       "./rustc_graphviz/src/lib.ts": [
         "rustc_graphviz/@api"
       ],
+      "./rustc_graphviz/src/tests.ts": [
+        "rustc_graphviz/tests/@api"
+      ],
       "./rustc_hashes/src/lib.ts": [
         "rustc_hashes/@api"
       ],
@@ -22756,6 +22769,9 @@
       ],
       "./rustc_mir_build/src/builder/expr/as_operand.ts": [
         "rustc_mir_build/builder/expr/as_operand/@api"
+      ],
+      "./rustc_mir_build/src/builder/expr/as_temp.ts": [
+        "rustc_mir_build/builder/expr/as_temp/@api"
       ],
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "@/rustc_middle/thir/ExprKind"
@@ -26157,7 +26173,8 @@
     ],
     "mirUsers": [
       "./rustc_mir_build/src/builder/coverageinfo.ts",
-      "./rustc_mir_build/src/builder/expr/as_operand.ts"
+      "./rustc_mir_build/src/builder/expr/as_operand.ts",
+      "./rustc_mir_build/src/builder/expr/as_temp.ts"
     ],
     "deriveBuilderUsers": [
       "./rustc_builtin_macros/src/deriving/const_param_ty.ts",
@@ -26173,7 +26190,8 @@
     ],
     "sliceUsers": [
       "./rustc_codegen_cranelift/example/subslice-patterns-const-eval.ts",
-      "./rustc_codegen_gcc/example/subslice-patterns-const-eval.ts"
+      "./rustc_codegen_gcc/example/subslice-patterns-const-eval.ts",
+      "./rustc_index/src/idx.ts"
     ],
     "termUsers": [
       "./rustc_errors/src/markdown/term.ts"
@@ -26275,6 +26293,7 @@
       "./rustc_middle/src/ptrauth/llvm_siphash/tests.ts",
       "./rustc_middle/src/ty/codec/ref_decodable.ts",
       "./rustc_mir_build/src/builder/expr/as_operand.ts",
+      "./rustc_mir_build/src/builder/expr/as_temp.ts",
       "./rustc_mir_build/src/thir/util.ts",
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
@@ -26456,6 +26475,7 @@
       "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_mir_build/src/builder/coverageinfo.ts",
       "./rustc_mir_build/src/builder/expr/as_operand.ts",
+      "./rustc_mir_build/src/builder/expr/as_temp.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_build/src/builder/matches/user_ty.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",

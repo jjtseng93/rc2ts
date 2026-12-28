@@ -16,7 +16,8 @@ import { newtype_index } from "@rc2ts/collections";
 export const ExprIndex = newtype_index<ExprId>(0xFFFF_FF00);
 export type BasicBlock = number;
 export type Local = number;
-export type Scope = { readonly local_id: HirId["local_id"]; readonly data: object };
+export type Scope = { readonly local_id: HirId["local_id"]; readonly data:
+    {tag:"Node"|"CallSite"|"Arguments"|"Destruction"|"IfThen"|"IfThenRescope"|"MatchGuard"} | {tag:"Remainder";data:number} };
 export interface TempLifetime { temp_lifetime: Scope|null; backwards_incompatible: Scope|null }
 export enum NeedsTemporary { No, Maybe }
 export type LintLevel = { tag: "Explicit"; data: HirId };

@@ -37,7 +37,7 @@ export type { SourceInfo } from "@rc2ts/mir";
 export type StmtDebugInfos<T> = null;
 export const StmtDebugInfos = { default(): null { return null; } };
 export type CoverageKind = {tag: "Point", Point: {point_kind: PointKind, hir_id: HirId}};
-export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind};
+export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind} | {tag:"StorageLive",StorageLive:number};
 `);
 }
 
@@ -77,6 +77,7 @@ export function pointInputs(ctx:RecordIndex,d:Directives,tags:string[]){
   same(stmt.owner,"StatementKind",kind);
   same(kind.owner,"CoverageKind",marker);
   same(owner,"HirId",key);
+  signature(kind.owner,"StorageLive(Local),");
   signature(kind.owner,"Coverage(#[type_foldable(identity)]#[type_visitable(ignore)] CoverageKind,),");
   const points=choices(point),marks=choices(marker).get("Point")?.fields;
   need(owner===point.owner&&marks?.size===2&&marks.get("point_kind")?.type.join()==="PointKind"&&

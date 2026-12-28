@@ -5,4 +5,4 @@ export type { SourceInfo } from "@rc2ts/mir";
 export type StmtDebugInfos<T> = null;
 export const StmtDebugInfos = { default(): null { return null; } };
 export type CoverageKind = {tag: "Point", Point: {point_kind: PointKind, hir_id: HirId}};
-export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind};
+export type StatementKind<T> = {tag: "Coverage", Coverage: CoverageKind} | {tag:"StorageLive",StorageLive:number};

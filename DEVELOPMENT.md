@@ -1943,3 +1943,7 @@ Linux arm64、x64 設定各通過 884／2,277。以 derive-builders、attr-build
 ### 915 份完整翻譯的回歸驗證
 
 兩個 Linux 目標各新增 5 份，914 份原始分達標，1 份沿用已核准的對照規則。兩邊建置失敗和 AOT causes 均為 0。原生 Termux 和 PRoot 分別檢查 3,515 與 3,517 份 TS，各通過 16 份測試共 46 項、5,566 次斷言。337 個混合 AOT 入口全部 0 causes。11 個範例的 JIT 與 Native TS、LLVM IR 逐位元組一致。以 Bun 執行 Hello 的 TS 和以 clang 連結 LLVM IR 都印出 `Hello, 測試🦀!`。
+
+### 918 份完整翻譯的回歸驗證
+
+Linux arm64、x64 各新增 3 份，917 份原始分達標，1 份沿用已核准的對照規則。兩邊建置失敗與 AOT causes 都為 0，未失去原先的通過檔案。原生 Termux 與 PRoot 分別檢查 3,533、3,535 份 TS，各通過 20 份測試的 56 項、5,853 次斷言。339 個混合 AOT 入口全部 0 causes。兩種執行方式產生的 11 組 TS 與 LLVM IR 逐位元組一致，Hello 的 TS、clang 執行檔都印出 `Hello, 測試🦀!`。

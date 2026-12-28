@@ -504,7 +504,7 @@ export function render_opts<a,N,E,G,W>(g: G & Labeller<a,N,E> & GraphWalk<a,N,E>
         let font
         let fontname: Option<str> = None
         for (let option of options) {
-            if (typeof option !== "string") { fontname = option.value; break }
+            if (option && typeof option === "object") { fontname = option.value; break }
         }
         if (fontname !== None) {
             font = `fontname="${fontname}"`

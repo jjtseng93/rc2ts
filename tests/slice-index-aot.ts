@@ -1,0 +1,16 @@
+import {IntoSliceIdx as impl,Idx} from "../output/rustc_index/src/idx";
+import {core,ops} from "../src/host-ranges";
+const start=Idx.u32(1n),end=start.plus(4n);
+const cell={value:Idx.usize(7n)};
+cell.value.increment_by(cell,2n);
+console.log(cell.value.index(),impl.I<typeof start,string>()(end));
+console.log(impl.RangeFull<typeof start,string>()(ops.RangeFull).kind);
+console.log(impl.Range<typeof start,string>()(ops.Range({start,end})).start);
+console.log(impl.RangeFrom<typeof start,string>()(ops.RangeFrom({start})).start);
+console.log(impl.RangeTo<typeof start,string>()(ops.RangeTo(end)).end);
+console.log(impl.RangeInclusive<typeof start,string>()(ops.RangeInclusive.new(start,end)).end());
+console.log(impl.RangeToInclusive<typeof start,string>()(ops.RangeToInclusive(end)).end);
+console.log(impl.CoreRange<typeof start,string>()(core.range.Range({start,end})).end);
+console.log(impl.CoreRangeFrom<typeof start,string>()(core.range.RangeFrom({start})).start);
+console.log(impl.CoreRangeInclusive<typeof start,string>()(core.range.RangeInclusive({start,last:end})).last);
+console.log(impl.CoreRangeToInclusive<typeof start,string>()(core.range.RangeToInclusive({last:end})).last);
