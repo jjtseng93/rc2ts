@@ -18,6 +18,19 @@ const value:Value<void>={llval_raw:new ValueRef(),_invariant_ll:PhantomData};
 const scope=new Tag(1),file=new Tag(2),ty=new Tag(3),decl=new Tag(4),expr=new Tag(5),globalTag=new Tag(6);
 
 export class Calls implements llvm<void>{
+  readonly FALSE=0;
+  readonly namespaces:{name:string;parent:llvm.Metadata|null;result:llvm.Metadata}[]=[];
+  LLVMDIBuilderGetOrCreateArray(builder:DIBuilder<void>,data:readonly (llvm.Metadata|null)[],count:number){
+    if(builder!==this.builder||data.length!==count)throw Error("wrong metadata array");
+    if(count!==0&&(count!==2||data[0]!==this.namespaces[3]?.result||data[1]!==null))throw Error("wrong metadata pointer");
+    return new Tag(count);
+  }
+  LLVMDIBuilderCreateNameSpace(builder:DIBuilder<void>,parent:llvm.Metadata|null,bytes:Uint8Array,n:number,exported:0|1){
+    if(builder!==this.builder||bytes.length!==n||exported!==0)throw Error("wrong namespace metadata");
+    const name=TextDecoder.prototype.decode.call(decoder,bytes),result=new Tag(this.namespaces.length);
+    this.namespaces.push({name,parent,result});
+    return result;
+  }
   trace="";
   fail=false;
   disposeFailure=false;

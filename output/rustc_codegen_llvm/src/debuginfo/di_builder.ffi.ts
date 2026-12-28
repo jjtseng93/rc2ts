@@ -48,6 +48,12 @@ export namespace llvm {
     }
 }
 export interface llvm<$ll> {
+    readonly FALSE: 0;
+    LLVMDIBuilderGetOrCreateArray(builder: DIBuilder<$ll>, data: readonly (llvm.Metadata | null)[], count: number): llvm.Metadata;
+    LLVMDIBuilderCreateNameSpace(
+        builder: DIBuilder<$ll>, parent: llvm.Metadata | null,
+        name: Uint8Array, length: number, exportSymbols: 0 | 1,
+    ): llvm.Metadata;
     LLVMCreateDIBuilder(module: Module<$ll>): DIBuilder<$ll> | null;
     LLVMDisposeDIBuilder(builder: DIBuilder<$ll>): void;
     LLVMDIBuilderCreateExpression(builder: DIBuilder<$ll>, addr: BigUint64Array, length: number): llvm.Metadata;

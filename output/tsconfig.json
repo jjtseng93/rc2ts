@@ -995,6 +995,9 @@
       "rustc_codegen_llvm/debuginfo/di_builder/@ffi": [
         "./rustc_codegen_llvm/src/debuginfo/di_builder.ffi.ts"
       ],
+      "rustc_codegen_llvm/debuginfo/utils/@debug": [
+        "./rustc_codegen_llvm/src/debuginfo/utils.debug.ts"
+      ],
       "rustc_codegen_llvm/llvm/@build_string.Type": [
         "./rustc_codegen_llvm/src/llvm/mod.build_string.Type.ts"
       ],
@@ -1123,6 +1126,9 @@
       ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
+      ],
+      "rustc_codegen_ssa/debuginfo/type_names/@item": [
+        "./rustc_codegen_ssa/src/debuginfo/type_names.item.ts"
       ],
       "rustc_codegen_ssa/diagnostics/@command": [
         "./rustc_codegen_ssa/src/diagnostics.command.ts"
@@ -1558,6 +1564,9 @@
       ],
       "rustc_hir_analysis/check_unused/@imports": [
         "./rustc_hir_analysis/src/check_unused.imports.ts"
+      ],
+      "rustc_hir_typeck/diverges/@ops": [
+        "./rustc_hir_typeck/src/diverges.ops.ts"
       ],
       "rustc_hir::lints": [
         "./rustc_hir/src/lints.ts"
@@ -20594,6 +20603,14 @@
       "./rustc_codegen_llvm/src/debuginfo/di_builder.ts": [
         "rustc_codegen_llvm/debuginfo/di_builder/@ffi"
       ],
+      "./rustc_codegen_llvm/src/debuginfo/namespace.ts": [
+        "rustc_codegen_llvm/debuginfo/utils/@debug",
+        "rustc_codegen_ssa/debuginfo/type_names/@item"
+      ],
+      "./rustc_codegen_llvm/src/debuginfo/utils.ts": [
+        "rustc_codegen_llvm/debuginfo/utils/@debug",
+        "rustc_codegen_ssa/debuginfo/type_names/@item"
+      ],
       "./rustc_codegen_llvm/src/llvm/ffi/branded.ts": [
         "rustc_codegen_llvm/llvm/@build_string.Type",
         "rustc_codegen_llvm/llvm/ffi/@TypeKind.raw",
@@ -20671,6 +20688,9 @@
       ],
       "./rustc_hir_analysis/src/variance/terms.ts": [
         "rustc_type_ir/@Variance"
+      ],
+      "./rustc_hir_typeck/src/diverges.ts": [
+        "rustc_hir_typeck/diverges/@ops"
       ],
       "./rustc_hir/src/lints.ts": [
         "rustc_error_messages/@labels",
@@ -23572,6 +23592,8 @@
       "./rustc_codegen_llvm/src/coverageinfo/ffi.ts",
       "./rustc_codegen_llvm/src/debuginfo/di_builder.ts",
       "./rustc_codegen_llvm/src/debuginfo/dwarf_const.ts",
+      "./rustc_codegen_llvm/src/debuginfo/namespace.ts",
+      "./rustc_codegen_llvm/src/debuginfo/utils.ts",
       "./rustc_codegen_llvm/src/llvm/metadata_kind.ts",
       "./rustc_codegen_ssa/src/traits/asm.ts",
       "./rustc_codegen_ssa/src/traits/consts.ts",
@@ -23601,6 +23623,7 @@
       "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
+      "./rustc_hir_typeck/src/diverges.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts",
@@ -24146,6 +24169,8 @@
       "./rustc_windows_rc/src/lib.ts"
     ],
     "flowUsers": [
+      "./rustc_codegen_llvm/src/debuginfo/namespace.ts",
+      "./rustc_codegen_llvm/src/debuginfo/utils.ts",
       "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_data_structures/src/steal.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
@@ -24408,6 +24433,7 @@
       "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
+      "./rustc_hir_typeck/src/diverges.ts",
       "./rustc_index/src/vec/tests.ts",
       "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts",
@@ -24488,6 +24514,8 @@
       "./rustc_codegen_llvm/src/back/owned_mc_subtarget_info.ts",
       "./rustc_codegen_llvm/src/back/owned_target_machine.ts",
       "./rustc_codegen_llvm/src/debuginfo/di_builder.ts",
+      "./rustc_codegen_llvm/src/debuginfo/namespace.ts",
+      "./rustc_codegen_llvm/src/debuginfo/utils.ts",
       "./rustc_data_structures/src/small_c_str.ts",
       "./rustc_data_structures/src/small_c_str/tests.ts"
     ]

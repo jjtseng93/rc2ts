@@ -241,3 +241,4 @@ export {formatDebug,writeDebug,debugList,ReportSlice,ReportedRows,debugWrite} fr
 export {CollectedIndexVec} from "./collection-project";
 export {ByteIndexVec,ReusableVec,PoolRows,prefix,next_power_of_two,repeat} from "./collection-bytes";
 export {PatternVec,bindSlot,type Bind,listed,layered,type NestedRecord,PairMatch,tagged,type EnumRecord} from "./collection-match";
+export * as pair_ops from "./collection-ops";

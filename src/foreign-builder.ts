@@ -98,11 +98,27 @@ function dependencies(ctx:RecordIndex,a:Capture){
     @linkPtr:*const c_uchar,@linkLen:size_t,@file:&'@ll Metadata,@line:c_uint,@ty:&'@ll Metadata,@flag:llvm::Bool,
     @expr:&'@ll Metadata,@decl:Option<&'@ll Metadata>,@align:u32,)->&'@ll Metadata;`);
   check(a.set,"(@val:Value<'@ll>,@id:MetadataKindId,@md:&'@ll Metadata,);");
-  return {branded:ctx.relative(module.owner),kinds:ctx.relative(kinds)};
+  // Additional operations on the same opaque handle. Expose them as a
+  // group only for backends with the corresponding foreign declarations.
+  let scopes="";
+  if(s.find([a.ns,"LLVMDIBuilderGetOrCreateArray"])&&s.find([a.ns,"LLVMDIBuilderCreateNameSpace"])){
+    check("LLVMDIBuilderGetOrCreateArray","(@b:&@handle<'@ll>,@data:*const Option<&'@ll Metadata>,@n:size_t,)->&'@ll Metadata;");
+    check("LLVMDIBuilderCreateNameSpace",`(@b:&@handle<'@ll>,@parent:Option<&'@ll Metadata>,@str:*const c_uchar,
+      @len:size_t,@export:llvm::Bool,)->&'@ll Metadata;`);
+    signature(ffi,"pub(crate) const FALSE:Bool=Bool::FALSE;");
+    scopes=`    readonly FALSE: 0;
+    LLVMDIBuilderGetOrCreateArray(builder: ${a.handle}<$ll>, data: readonly (${a.ns}.Metadata | null)[], count: number): ${a.ns}.Metadata;
+    LLVMDIBuilderCreateNameSpace(
+        builder: ${a.handle}<$ll>, parent: ${a.ns}.Metadata | null,
+        name: Uint8Array, length: number, exportSymbols: 0 | 1,
+    ): ${a.ns}.Metadata;
+`;
+  }
+  return {scopes,branded:ctx.relative(module.owner),kinds:ctx.relative(kinds)};
 }
 
 function imports(ctx:RecordIndex,a:Capture){
-  const {branded,kinds}=dependencies(ctx,a);
+  const {branded,kinds,scopes}=dependencies(ctx,a);
   const path=ctx.relative(ctx.scope);
   const ts=`import { Pointer } from "@rc2ts/c";
 import type { u64 } from "@rc2ts/c";
@@ -153,7 +169,7 @@ export namespace ${a.ns} {
     }
 }
 export interface ${a.ns}<$ll> {
-    ${a.create}(module: Module<$ll>): ${a.handle}<$ll> | null;
+${scopes}    ${a.create}(module: Module<$ll>): ${a.handle}<$ll> | null;
     ${a.dispose}(builder: ${a.handle}<$ll>): void;
     ${a.expression}(builder: ${a.handle}<$ll>, addr: BigUint64Array, length: number): ${a.ns}.Metadata;
     ${a.make}(

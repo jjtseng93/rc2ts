@@ -1863,3 +1863,9 @@ ARM64、x64 兩種 Linux 目標設定各通過 838 / 2,277，沒有失去原有�
 `session-tools` 和 `libmod` 檢查符號連結、路徑回退、參數與函式庫名稱。`free-alias` 測試兩類別名目標的正常與錯誤路徑。`type-folder-transmute` 交叉比對 72 個條件組合及改名、修改變體和欄位的情形。
 
 兩個 Linux 設定各通過 850 個完整檔，前一批無退步，282 個入口的 Native AOT 都是 0 causes。PRoot 嚴格檢查 3,123 個 TS 檔，41 項測試共 1,748 個斷言通過。11 個範例分別經 JIT 和獨立 AOT 產生相同的 TS 和 LLVM IR，兩種入口產生的 Hello World 以 Bun 和 Clang 執行都印出 `Hello, 測試🦀!`。
+
+### 作用域與流程分歧的回歸驗證
+
+`debug-scope` 核對借用關係、外部參數、trace 巨集與上游型別。呼叫測試用同一個編譯單元驗證快取、跨 crate、含膚色及零寬連接符的名稱、MSVC 名稱、空陣列與錯誤路徑。`type-folder-diverges` 同時驗證樣式綁定及可變儲存格的更新。
+
+ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的 Native AOT 全為 0 causes。PRoot 嚴格檢查 3,138 個 TS 檔，49 項測試共 1,881 個斷言通過。11 份範例的 TS、LLVM IR 都在 JIT 和獨立 AOT 入口間逐位元組一致。兩種入口用 Bun、Clang 實跑 Hello World，皆印出 `Hello, 測試🦀!`。
