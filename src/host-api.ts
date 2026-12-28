@@ -1,7 +1,8 @@
 export {cmp,println,matchGroups,RecordSet,RecordLock,type ToString,to_string} from "./host-stats";
 export {primary_span} from "./host-diagnostics";
 import {text} from "./host-text";
-export {Instant,Lock} from "./host-clock";
+export {TextView,formatCapture,MessageError} from "./host-text";
+export {Instant,Lock,MapLock} from "./host-clock";
 export {JITBuilder} from "./host-jit";
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";

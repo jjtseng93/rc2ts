@@ -2261,6 +2261,12 @@
       "rustc_macros/diagnostics/message/@Message": [
         "./rustc_macros/src/diagnostics/message.Message.ts"
       ],
+      "rustc_middle::dep_graph::DepNodeFilter": [
+        "./rustc_middle/src/dep_graph/debug.ts"
+      ],
+      "rustc_middle::dep_graph::EdgeFilter": [
+        "./rustc_middle/src/dep_graph/debug.ts"
+      ],
       "rustc_middle::dep_graph::IncrCompSession": [
         "./rustc_middle/src/dep_graph/mod.types.d.ts"
       ],
@@ -2449,6 +2455,9 @@
       ],
       "rustc_middle::util::Providers": [
         "./rustc_middle/src/util/mod.ts"
+      ],
+      "rustc_middle/dep_graph/debug/@imports": [
+        "./rustc_middle/src/dep_graph/debug.imports.ts"
       ],
       "rustc_middle/dep_graph/edges/@imports": [
         "./rustc_middle/src/dep_graph/edges.imports.ts"
@@ -2722,6 +2731,18 @@
       ],
       "rustc_pattern_analysis::diagnostics::Uncovered": [
         "./rustc_pattern_analysis/src/diagnostics.ts"
+      ],
+      "rustc_public_bridge::bridge": [
+        "./rustc_public_bridge/src/bridge.ts"
+      ],
+      "rustc_public_bridge::bridge::Allocation": [
+        "./rustc_public_bridge/src/bridge.ts"
+      ],
+      "rustc_public_bridge::bridge::Error": [
+        "./rustc_public_bridge/src/bridge.ts"
+      ],
+      "rustc_public_bridge::bridge::Prov": [
+        "./rustc_public_bridge/src/bridge.ts"
       ],
       "rustc_public_bridge::context::AllocRangeHelpers": [
         "./rustc_public_bridge/src/context/helpers.ts"
@@ -3217,6 +3238,15 @@
       ],
       "rustc_type_ir/predicate_kind/@variants": [
         "./rustc_type_ir/src/predicate_kind.variants.ts"
+      ],
+      "rustc_type_ir/search_graph/@cache": [
+        "./rustc_type_ir/src/search_graph/mod.cache.ts"
+      ],
+      "rustc_type_ir/search_graph/@solver": [
+        "./rustc_type_ir/src/search_graph/mod.solver.ts"
+      ],
+      "rustc_type_ir/search_graph/global_cache/@inputs": [
+        "./rustc_type_ir/src/search_graph/global_cache.inputs.ts"
       ],
       "rustc_type_ir/solve": [
         "./@deps/compiler/rustc_type_ir/solve.exports.d.ts"
@@ -4157,6 +4187,15 @@
       "type:rustc_pattern_analysis::rustc::WitnessPat::@input": [
         "./rustc_pattern_analysis/src/rustc.WitnessPat.input.d.ts"
       ],
+      "type:rustc_public_bridge::Bridge::@input": [
+        "./rustc_public_bridge/src/lib.Bridge.input.d.ts"
+      ],
+      "type:rustc_public_bridge::bridge::@inputs": [
+        "./rustc_public_bridge/src/@bridge.d.ts"
+      ],
+      "type:rustc_public_bridge::context::CompilerCtxt::@input": [
+        "./rustc_public_bridge/src/context/mod.CompilerCtxt.input.d.ts"
+      ],
       "type:rustc_resolve::late::weak_lang_items::@inputs": [
         "./rustc_resolve/src/late/@weak_lang_items.d.ts"
       ],
@@ -4559,6 +4598,8 @@
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_infer::infer::canonical::instantiate_value": "./rustc_infer/src/infer/canonical/mod.ts",
       "rustc_lint::std_or_core": "./rustc_lint/src/lib.ts",
+      "rustc_middle::dep_graph::DepNodeFilter": "./rustc_middle/src/dep_graph/mod.ts",
+      "rustc_middle::dep_graph::EdgeFilter": "./rustc_middle/src/dep_graph/mod.ts",
       "rustc_middle::dep_graph::RetainedDepGraph": "./rustc_middle/src/dep_graph/mod.ts",
       "rustc_middle::mir::graphviz_safe_def_name": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::mir::write_mir_graphviz": "./rustc_middle/src/mir/mod.ts",
@@ -6756,6 +6797,12 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_public_bridge/src/bridge.ts": [
+        "type:rustc_middle::mir::interpret::AllocId",
+        "type:rustc_public_bridge::Bridge::@input",
+        "type:rustc_public_bridge::bridge::@inputs",
+        "type:rustc_public_bridge::context::CompilerCtxt::@input"
+      ],
       "./rustc_public_bridge/src/context/helpers.ts": [
         "rustc_middle::mir::interpret::AllocRange",
         "rustc_middle::ty::Ty",
@@ -7023,6 +7070,9 @@
         "type:rustc_type_ir::sty::consts::Const"
       ],
       "./rustc_type_ir/src/predicate_kind.ts": [
+        "derive_where"
+      ],
+      "./rustc_type_ir/src/search_graph/global_cache.ts": [
         "derive_where"
       ],
       "./rustc_type_ir/src/solve/inspect.ts": [
@@ -18001,6 +18051,15 @@
           "local": "Symbol"
         }
       ],
+      "./rustc_public_bridge/src/bridge.ts": [
+        {
+          "module": "types/rustc_middle/mir/interpret",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::interpret::AllocId",
+          "name": "AllocId",
+          "local": "AllocId"
+        }
+      ],
       "./rustc_public_bridge/src/context/helpers.ts": [
         {
           "module": "types/rustc_abi",
@@ -20618,6 +20677,9 @@
         "rustc_macros/diagnostics/error/@span_err",
         "rustc_macros/diagnostics/message/@Message"
       ],
+      "./rustc_middle/src/dep_graph/debug.ts": [
+        "rustc_middle/dep_graph/debug/@imports"
+      ],
       "./rustc_middle/src/dep_graph/edges.ts": [
         "rustc_middle/dep_graph/edges/@imports"
       ],
@@ -23161,6 +23223,11 @@
       "./rustc_type_ir/src/predicate_kind.ts": [
         "rustc_type_ir/predicate_kind/@variants"
       ],
+      "./rustc_type_ir/src/search_graph/global_cache.ts": [
+        "rustc_type_ir/search_graph/@cache",
+        "rustc_type_ir/search_graph/@solver",
+        "rustc_type_ir/search_graph/global_cache/@inputs"
+      ],
       "./rustc_windows_rc/src/lib.ts": [
         "dep:text:rustc_windows_rc/rustc.rc.in"
       ],
@@ -23327,6 +23394,7 @@
       "./rustc_lint_defs/src/builtin.ts",
       "./rustc_macros/build.ts",
       "./rustc_macros/src/current_version.ts",
+      "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/dep_graph/edges.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/hir/place.ts",
@@ -23368,6 +23436,7 @@
       "./rustc_passes/src/fake_doc_items.ts",
       "./rustc_pattern_analysis/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",
+      "./rustc_public_bridge/src/bridge.ts",
       "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_resolve/src/late/weak_lang_items.ts",
       "./rustc_session/src/code_stats.ts",
@@ -23819,12 +23888,14 @@
       "./rustc_type_ir/src/generic_arg.ts",
       "./rustc_type_ir/src/opaque_ty.ts",
       "./rustc_type_ir/src/pattern.ts",
+      "./rustc_type_ir/src/search_graph/global_cache.ts",
       "./rustc_type_ir/src/solve/inspect.ts",
       "./rustc_windows_rc/src/lib.ts"
     ],
     "flowUsers": [
       "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
+      "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/ty/context/tls.ts",
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
@@ -23945,6 +24016,7 @@
       "./rustc_lint/src/noop_method_call.ts",
       "./rustc_macros/src/diagnostics/msg_macro.ts",
       "./rustc_metadata/src/foreign_modules.ts",
+      "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_mir_build/src/thir/util.ts",
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
@@ -23987,11 +24059,13 @@
       "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/free_regions.ts",
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
+      "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
       "./rustc_passes/src/diagnostics.ts",
-      "./rustc_type_ir/src/data_structures/delayed_map.ts"
+      "./rustc_type_ir/src/data_structures/delayed_map.ts",
+      "./rustc_type_ir/src/search_graph/global_cache.ts"
     ],
     "collectionUsers": [
       "./rustc_abi/src/extern_abi/tests.ts",
@@ -24106,7 +24180,9 @@
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/fake_doc_items.ts",
-      "./rustc_public/src/tests.ts"
+      "./rustc_public/src/tests.ts",
+      "./rustc_public_bridge/src/bridge.ts",
+      "./rustc_type_ir/src/search_graph/global_cache.ts"
     ],
     "bitSetUsers": [
       "./rustc_mir_dataflow/src/debuginfo.ts"

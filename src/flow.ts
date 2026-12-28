@@ -52,6 +52,9 @@ class Slot<K,V>{
 export class FxHashMap<K,V>{
   private readonly table=new Map<K,V>();
   static default<K,V>(){return new FxHashMap<K,V>();}
+  len(){return this.table.size;}
+  get(key:K){return this.table.get(key)??null;}
+  insert(key:K,value:V){const old=this.get(key);this.table.set(key,value);return old;}
   entry(key:K){return new Slot(this.table,key);}
 }
 export {FxHashMap as HashMap};

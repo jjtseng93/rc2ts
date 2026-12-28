@@ -1839,3 +1839,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 相依圖與索引的回歸驗證
 
 兩種 Linux 目標設定各通過 833 / 2,277，保留既有的 831 份。原生 Termux 的 265 個 Native AOT 入口均為 0 causes。主專案嚴格型別檢查通過 3,021 份檔案。原生及 PRoot 各通過 43 項測試、1,602 次斷言。11 個範例經 JIT 及 Native 產生的 TS 與 LLVM IR 逐一相同，Bun 和 clang 路線均印出 `Hello, 測試🦀!`。
+
+### 公開介面、搜尋快取與相依圖的回歸驗證
+
+兩種 Linux 目標設定各通過 836 / 2,277，原有的 833 份全部保留。Termux 以 ARM64 原生執行，268 個 Native AOT 入口均為 0 causes。PRoot 嚴格檢查 3,037 份檔案及 47 項測試（1,841 次斷言）均通過。11 個範例的 JIT 和單一執行檔分別輸出 TypeScript 及 LLVM IR，相同格式逐位元組一致。Bun 與 LLVM 工具產生的程式都能印出 `Hello, 測試🦀!`。

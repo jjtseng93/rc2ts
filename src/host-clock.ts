@@ -48,3 +48,20 @@ export class Lock<T extends FxHashSet<string>> {
   borrow(){return this.acquire();}
   borrow_mut(){return this.acquire();}
 }
+
+import type {FxHashMap} from "./flow";
+class MapGuard<K,V>{
+  private active=true;
+  constructor(private readonly map:FxHashMap<K,V>,private readonly release:()=>void){}
+  private check(){if(!this.active)throw Error("released lock");}
+  len(){this.check();return this.map.len();}
+  insert(k:K,v:V){this.check();return this.map.insert(k,v);}
+  get(k:K){this.check();return this.map.get(k);}
+  [Symbol.dispose](){if(this.active){this.active=false;this.release();}}
+}
+export class MapLock<T> {
+  private state=new BorrowState();
+  private constructor(private value:T){}
+  static new<K,V>(value:FxHashMap<K,V>){return new MapLock(value);}
+  lock<K,V>(this:MapLock<FxHashMap<K,V>>){return new MapGuard(this.value,this.state.acquire());}
+}

@@ -18,6 +18,7 @@ import {tableLookup} from "./table-lookup";
 import {pairModule} from "./pair-module";
 import {expectationTable} from "./expectation-table";
 import {delayedStorage} from "./delayed-storage";
+import {solverCache} from "./solver-cache";
 import {snapshotStorage,snapshotTests} from "./snapshot-storage";
 import {canonicalFolders} from "./canonical-folders";
 import {constantFolders} from "./constant-folders";
@@ -119,6 +120,7 @@ import {iteratorState} from "./iterator-state";
 import {placeExtension} from "./place-extension";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
+import {constructorTraits} from "./trait-constructors";
 import {associatedImpl} from "./associated-impl";
 import {inlineForward} from "./inline-forward";
 import {characterFactory} from "./character-factory";
@@ -128,6 +130,7 @@ import {derivedData} from "./derived-data";
 import {indexedRecords} from "./indexed-records";
 import {collectionRecord} from "./collection-record";
 import {indexedConst} from "./indexed-const";
+import {textFilters} from "./text-filters";
 import {epochStorage} from "./epoch-storage";
 import {fingerprintStore} from "./fingerprint-store";
 import {linkedModule} from "./linked-module";
@@ -388,6 +391,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(!inactive&&resolveUse.recordIndex){
     const catalog=catalogModule(tokens,resolveUse.recordIndex);
     if(catalog)return catalog;
+    const constructors=constructorTraits(tokens,resolveUse.recordIndex);
+    if(constructors)return constructors;
     const constants=traitConstants(tokens,resolveUse.recordIndex);
     if(constants)return constants;
     if(tokens.includes("macro")&&tokens.includes("gate_diagnostic_attr")&&tokens.includes("parse_directive_items"))
@@ -402,6 +407,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(assignments)return assignments;
     const store=indexStore(tokens,resolveUse.recordIndex);
     if(store)return store;
+    const filter=textFilters(tokens,resolveUse.recordIndex);
+    if(filter)return filter;
     const epoch=epochStorage(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
     if(epoch)return epoch;
     const fingerprint=fingerprintStore(tokens,resolveUse.recordIndex);
@@ -509,6 +516,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(queries)return queries;
     const checks=lookupChecks(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(checks)return checks;
+    const globalCache=solverCache(tokens,resolveUse);
+    if(globalCache)return globalCache;
     const undoStorage=snapshotStorage(tokens,resolveUse);
     if(undoStorage)return undoStorage;
     const cacheStorage=delayedStorage(tokens,resolveUse);

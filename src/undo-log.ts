@@ -57,6 +57,16 @@ export class FxHashMap<K,V>{
   static default<K,V>(){return new FxHashMap<K,V>();}
   borrow(){return this;}
   borrow_mut(){return this;}
+  entry(k:K){
+    const map=this;
+    return {or_default(init:()=>V){
+      const item=map.get(k);
+      if(item!==null)return item.value;
+      const value=init();
+      map.insert(k,value);
+      return value;
+    }};
+  }
   get(k:K){return this.data.get(clone(k))??null;}
   index(k:K){
     const item=this.get(k);

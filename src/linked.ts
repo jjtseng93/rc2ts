@@ -9,6 +9,7 @@ export {HashMap,HashSet} from "./hash-storage";
 export {should_panic} from "./c-bytes";
 export {type Borrow,type BorrowMut,PhantomData,type Default,clone,FxHashMap,Snapshot,type Rollback,type UndoLogs,VecLog} from "./undo-log";
 export {u32} from "./compat";
+export {quoted} from "./host-numbers";
 
 // An optional structured sink keeps the original pattern and arguments.
 // Optional calls skip payload evaluation completely with no sink.

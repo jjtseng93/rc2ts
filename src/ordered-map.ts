@@ -38,6 +38,7 @@ class VectorEntry<K extends Key,T>{
 }
 
 export class BTreeMap<K extends Key,V>{
+  is_empty(){return this.storage.size===0;}
   private readonly storage=new Map<K,V>();
   static new<K extends Key,V>():BTreeMap<K,V>{return new BTreeMap<K,V>();}
   static from<K extends Key,V>(entries:readonly [K,V][]):BTreeMap<K,V>{
