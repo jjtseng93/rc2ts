@@ -1,3 +1,4 @@
+import {attrExpansion} from "./attr-expansion";
 import {parserExpansion} from "./parser-expansion";
 import {editionExpansion} from "./edition-expansion";
 import {tableLookup} from "./table-lookup";
@@ -37,6 +38,7 @@ import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
 import {sliceIterator} from "./slice-iterator";
+import {localEffects} from "./local-effects";
 import {analysisDirection} from "./analysis-direction";
 import {analysisRecord} from "./analysis-record";
 import {analysisCursor} from "./analysis-cursor";
@@ -339,6 +341,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(selected)return selected;
     const slice=sliceIterator(tokens,resolveUse.recordIndex);
     if(slice)return slice;
+    const local=localEffects(tokens,resolveUse.recordIndex);
+    if(local)return local;
     const direction=analysisDirection(tokens,resolveUse.recordIndex);
     if(direction)return direction;
     const record=analysisRecord(tokens,resolveUse.recordIndex);
@@ -371,6 +375,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(checks)return checks;
     const aggregate=queryAggregate(tokens,resolveUse.recordIndex);
     if(aggregate)return aggregate;
+    const attribute=attrExpansion(tokens,resolveUse.recordIndex);
+    if(attribute)return attribute;
     const parser=parserExpansion(tokens,resolveUse.recordIndex);
     if(parser)return parser;
     const editions=editionExpansion(tokens,resolveUse.recordIndex);

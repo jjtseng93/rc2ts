@@ -73,10 +73,10 @@ export function derivedMaps({items,groups,notes}:Plan,ctx:RecordIndex,resolve:Re
         consumed.delete(u.local)&&!reserved.includes(u.local),"dependency "+u.local);
       let path:string;
       if(u.local===M){
-        path=ctx.provide(alias.owner,alias.name,'export { SymbolIndexMap as '+alias.name+' } from "@rc2ts/compat";\n');
+        path=ctx.provide(alias.owner,alias.name,'export { SymbolIndexMap as '+alias.name+' } from "@rc2ts/compat";\n',alias.owner.id+'::'+alias.name);
       }else if(u.local===K||u.local===D)path=ctx.contractExport(u.path,b);
       else{
-        const macro=resolve.deriveType?.(u);
+        const macro=resolve.deriveType?.(u,group);
         check(macro&&!macro.attribute&&macro.name===b.name,"derive input");
         path=macro.spec;
       }
@@ -92,25 +92,25 @@ export function derivedMaps({items,groups,notes}:Plan,ctx:RecordIndex,resolve:Re
     "import { Option, None, Self, then_some, ne, Iterator, "+V+" } from "+JSON.stringify(spec)+";","",
     ...notes(items[0].at+1),...attrs(value),"export interface "+V+" {",...[...record.values()].map(f=>"    "+typeName(f.name)+": "+f.type[0]+";"),"}","",
     ...notes(items[1].at+1),...attrs(table),"export interface "+T+" {","    "+field+": "+M+"<"+K+", "+V+">","}","",
-    ...notes(items[2].at+1),"export const "+T+" = {"];
+    ...notes(items[2].at+1),"export class "+T+" {"];
   const used=new Set<string>(),ops=new Set<string>();
   let cursor=items[2].at+3;
   for(const f of members(impl.row,2)){
     const m=method(f);
-    check(m?.body&&!m.generics.length&&!m.predicates.length&&f.row[f.start]==="fn"&&!f.attrs.length&&
+    check(field!=="constructor"&&m?.body&&m.name!==field&&m.name!=="constructor"&&!m.generics.length&&!m.predicates.length&&f.row[f.start]==="fn"&&!f.attrs.length&&
       f.vis==="pub"&&!used.has(m.name),"method");
     used.add(memberName(m.name));
     cursor+=f.row.length;
     lines.push(...notes(cursor).map(t=>"    "+t));
     const result=m.result.join(" "),params=m.params.map(p=>typeName(p.name)+": "+p.type[0]);
-    const [k,d]=m.params,ref="self."+field,c=new MethodSyntax(m.body);
+    const [k,d]=m.params,ref="this."+field,c=new MethodSyntax(m.body);
     check(m.params.every(p=>p.type.length===1&&!reserved.includes(p.name)&&p.name!=="self"),"arguments");
-    if(m.receiver)params.unshift("self: Self");
-    const open=(type:string)=>lines.push("    "+m.name+"("+params.join(", ")+"): "+type+" {");
+    if(m.receiver)params.unshift("this: Self");
+    const open=(type:string)=>lines.push("    "+(m.receiver?"":"static ")+m.name+"("+params.join(", ")+"): "+type+" {");
     if(!m.receiver&&result==="Self"&&!k){
       c.need("Self","{",field,":",M,"::","default","(",")");c.accept(",");c.need("}");
       open("Self");
-      lines.push("        return { "+field+": "+M+".default("+V+") };");
+      lines.push("        return Self(this, { "+field+": "+M+".default("+V+") });");
       ops.add("init");
     }else if(m.receiver==="shared"&&!d){
       c.need("self",".",field,".");
@@ -149,7 +149,7 @@ export function derivedMaps({items,groups,notes}:Plan,ctx:RecordIndex,resolve:Re
       ops.add("insert");
     }
     c.done();
-    lines.push("    },");
+    lines.push("    }");
   }
   check(ops.size===3,"constructor and operations");
   contracts.publish();
@@ -157,7 +157,12 @@ export function derivedMaps({items,groups,notes}:Plan,ctx:RecordIndex,resolve:Re
   const valueType="import("+source+")."+V;
   ctx.provide(scope,"map",[
     'export { type Iterator, type Option, None, then_some } from "@rc2ts/compat";',
-    'export type { '+T+' as Self } from '+source+';',
+    'export type Self = import('+source+').'+T+';',
+    'export function Self(ctor: new () => Self, fields: Pick<Self, "'+field+'">): Self {',
+    '    const value = new ctor();',
+    '    value.'+field+' = fields.'+field+';',
+    '    return value;',
+    '}',
     'type Id = '+valueType+'["'+data.name+'"];',
     'export function ne(a: Id, b: Id) { return '+components.map(n=>"a."+n+" !== b."+n).join(" || ")+"; }",
     'export function '+V+'(value: '+valueType+'): '+valueType+' {',
@@ -165,5 +170,5 @@ export function derivedMaps({items,groups,notes}:Plan,ctx:RecordIndex,resolve:Re
     ...components.map(n=>'        '+n+': value.'+data.name+'.'+n+','),
     '    } };','}',''
   ].join("\n"));
-  return [...lines,...notes(Infinity),"};",""].join("\n");
+  return [...lines,...notes(Infinity),"}",""].join("\n");
 }

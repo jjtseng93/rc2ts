@@ -922,6 +922,26 @@ export type Cases<F,Tag extends {[K in keyof F]:unknown}={[K in keyof F]:K},TagK
     Record<TagKey,Tag[K]>&F[K]
 }[keyof F];
 
+// A read through the same data slot for both a local index and a pair
+// loses the payload type in Native AOT. Preserve the tag while giving
+// each tuple variant its own field, as in named enum matches.
+export type VariantCases<F> = {
+  [K in keyof F]: F[K] extends [] ? {tag:K} :
+    F[K] extends [infer T] ? {tag:K}&Record<K,T> :
+    F[K] extends readonly unknown[] ? {tag:K}&Record<K,F[K]> :
+    {tag:K}&F[K]
+}[keyof F];
+
+// Distinct projections may expose tag-only values or positional payloads
+// through a single data property. Reject either layout when the caller
+// requires a named field, even if the old representation passes through JS.
+export function requireFields(tags: object,...keys:string[]){
+  return (value:{tag:string})=>{
+    if(!("tag" in value)||!Object.hasOwn(tags,value.tag)||"data" in value)throw TypeError("incompatible enum payload");
+    for(const key of keys)if((value.tag===key)!==Object.hasOwn(value,key))throw TypeError("wrong variant field");
+  };
+}
+
 export function matchTag<K extends string,V>(value:{tag:K},patterns:readonly NoInfer<K>[],yes:V,no:V):V {
   return patterns.includes(value.tag)?yes:no;
 }

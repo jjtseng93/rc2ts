@@ -1705,3 +1705,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 驗證延後診斷、名稱查詢與原生函式庫選項
 
 執行 `bun test ./tests/{deferred-diagnostics,libmod,libpath-records,option-parser,split-record,query-tables,query-chain,query-expectations}.test.ts --timeout 300000`。Termux 與 PRoot 都通過 24 項測試、429 次斷言。執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,query-expectations,query-tables,deferred-diagnostics,libmod,libpath-records,split-record,parser-expansion}-aot.ts` 確認十個入口均為 0 causes。另測 11 個範例的 JIT 與 Native AOT 輸出，以及 Hello 的 TS 和 LLVM 執行。
+
+### 驗證可變屬性、借用分析與符號表
+
+執行 `bun test ./tests/{attr-expansion,filtered-records,parser-expansion,local-effects,analysis-direction,analysis-visitor,derived-maps,query-tables}.test.ts`，確認借用寫回同一個 AST 位置、錯誤分支的順序、資料流集合的增刪與符號映射。再執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,attr-expansion,parser-expansion,filtered-records,local-effects,derived-maps,query-tables,visitor-indexed}-aot.ts`。

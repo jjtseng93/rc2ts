@@ -51,3 +51,7 @@ export class ParsedConstraints{
   readonly ok=true;
   constructor(readonly value:import("../output/rustc_ast/src/ast.partial").TestBinderConstraints){}
 }
+export {DUMMY_NODE_ID} from "./ast";
+export type {Vec} from "./compat";
+export {Pair};
+export {Annotatable,type MetaItem,type AttrCtxt} from "./attr-input";

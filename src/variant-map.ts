@@ -28,7 +28,8 @@ export function variantTypes(key:string,helper:string,choices:ReturnType<typeof 
   return lines;
 }
 
-export function variantMap(ctx:RecordIndex,root:RecordBinding) {
+type VariantReads={tags?:ReadonlySet<string>;list?:RecordBinding;fields?:ReadonlySet<string>};
+export function variantMap(ctx:RecordIndex,root:RecordBinding,reads:VariantReads={}) {
   if(root.kind!=="enum"||!root.owner.local)throw SyntaxError("expected a compiler data enum");
   const scope=root.owner,items=scope.source().items;
   const imports=new ProjectionImports(ctx,scope),{compat}=imports,defs=new Map<string,string>();
@@ -66,6 +67,8 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
       return compat(name)+types(args);
     }
     const b=scope.find(path);
+    if(b&&b.name===reads.list?.name&&b.owner===reads.list.owner&&args.length===1)
+      return "ReadonlyArray"+types(args);
     const storage=b&&(!b.owner.local||b.external)?storageKind(b):undefined;
     if(b&&(storage==="ThinVec"||storage==="Arc")&&args.length===1)
       return imports.path(path,b,{spec:collections,name:storage})+types(args);
@@ -131,18 +134,25 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
       defs.set(name,"export enum "+name+" { "+[...choices.keys()].join(", ")+" }");
       continue;
     }
-    const lines=variantTypes(key,compat("Cases"),choices,text,b.name===root.name?conditions:undefined,"tag",
+    const named=reads.fields?.has(name);
+    if(named)for(const v of choices.values()){
+      // Field-presence tests must discriminate exactly one variant.
+      if(v.fields&&[...v.fields.keys()].some(k=>choices.has(k)))throw SyntaxError("ambiguous payload name");
+    }
+    const lines=variantTypes(key,compat(named?"VariantCases":"Cases"),choices,text,b.name===root.name?conditions:undefined,"tag",
       (variant,rows,fields)=>{
         if(rows.length!==2||dataEnum(rows[0])!==false||dataEnum(rows[1])!==true)return;
         pairs.add(name+"::"+variant);
         return compat("EnumPair")+types(fields);
       });
-    if(b.name===root.name){
-      for(const [key,v] of choices)if(v.tuple)arities.set(key,v.tuple.length);
+    if(b.name===root.name||reads.tags?.has(name)){
+      if(b.name===root.name)for(const [key,v] of choices)if(v.tuple)arities.set(key,v.tuple.length);
       lines.push("export const "+name+" = {",...[...choices.keys()].map(k=>"    "+k+": "+JSON.stringify(k)+","),"} as const;");
     }
     defs.set(name,lines.join("\n"));
   }
+  for(const tag of reads.tags??[])if(!defs.get(tag)?.includes("export const "+tag+" ="))
+    throw SyntaxError("unobserved variant dependency "+tag);
   if(!conditions.size)throw SyntaxError("missing data enum");
   const {lines:sources,code}=imports.render();
   for(const [name,d]of items){
@@ -156,7 +166,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
 // A pattern that ignores payloads still has to match the shape, and the
 // name must refer to this declaration through its original Rust scope.
 export type VariantMap=ReturnType<typeof variantMap>;
-export function variantPatterns(scope:RecordScope,model:VariantMap,row:Row) {
+export function variantPatterns(scope:RecordScope,model:Pick<VariantMap,"root"|"conditions"|"arities">,row:Row) {
   const found=new Set<string>(),output:{prefix:string;name:string}[]=[];
   let i=0;
   do{

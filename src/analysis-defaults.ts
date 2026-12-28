@@ -7,7 +7,7 @@ import {requireShape,shape,type Capture} from "./record-repetitions";
 import {checkSimilarity} from "./similarity";
 import {substitute} from "./visitor-walker";
 
-export function analysisDefaults(owner:RecordScope,n:Capture,spec:string){
+export function analysisDefaults(owner:RecordScope,n:Capture,spec:string,withEdges=false){
   const trait=item(owner.source().tokens,"trait",n.analysisType);
   const vars={...n};
   requireShape(trait.head,"pub trait @analysisType<'@tcx>",vars);
@@ -45,7 +45,28 @@ export function analysisDefaults(owner:RecordScope,n:Capture,spec:string){
     lines.set(name,code(template));
   };
   member(n.domain,"type @domain:Clone+JoinSemiLattice;","declare readonly @domain: Domain;");
-  member(n.direction,"type @direction:@directionType=Forward;","abstract readonly @direction: @directionType<$@tcx>;");
+  member(n.direction,"type @direction:@directionType=Forward;",withEdges?
+    "readonly @direction: @directionType = Forward;":"abstract readonly @direction: @directionType<$@tcx>;");
+  if(withEdges){
+    member("SwitchIntData","type SwitchIntData=!;","declare readonly SwitchIntData: never;");
+    member("initialize_start_block","fn initialize_start_block(&self,body:&mir::@bodyType<'@tcx>,state:&mut Self::@domain);",
+      'abstract initialize_start_block(body: mir.@bodyType<$@tcx>, state: this["@domain"]): void;');
+    member("get_terminator_edges",`fn get_terminator_edges<'@mir>(&self,_state:&Self::@domain,
+      terminator:&'@mir mir::@headerType<'@tcx>,_location:@location,)->TerminatorEdges<'@mir,'@tcx>{
+        terminator.edges()
+      }`,`get_terminator_edges<$@mir>(_state: this["@domain"], terminator: mir.@headerType<$@tcx>, _location: @location): mir.TerminatorEdges<unknown, $@tcx> {
+    return terminator.edges();
+}`);
+    member("apply_call_return_effect",`fn apply_call_return_effect(&self,_state:&mut Self::@domain,
+      _block:@index,_return_places:CallReturnPlaces<'_,'@tcx>,){}`,
+      'apply_call_return_effect(_state: this["@domain"], _block: @index, _return_places: mir.CallReturnPlaces<unknown, $@tcx>) {}');
+    member("get_switch_int_data",`fn get_switch_int_data(&self,_block:mir::@index,
+      _targets:&mir::SwitchTargets,_discr:&mir::Operand<'@tcx>,)->Option<Self::SwitchIntData>{None}`,
+      'get_switch_int_data(_block: @index, _targets: mir.SwitchTargets, _discr: mir.Operand<$@tcx>): Option<this["SwitchIntData"]> { return None; }');
+    member("apply_switch_int_edge_effect",`fn apply_switch_int_edge_effect(&self,_state:&mut Self::@domain,
+      _data:&Self::SwitchIntData,_target_idx:SwitchTargetIndex,){unreachable!();}`,
+      'apply_switch_int_edge_effect(_state: this["@domain"], _data: this["SwitchIntData"], _target_idx: SwitchTargetIndex) { throw Error("unreachable"); }');
+  }
   member(n.bottom,"fn @bottom(&self,@input:&mir::@bodyType<'@tcx>)->Self::@domain;",
     'abstract @bottom(@input: mir.@bodyType<$@tcx>): this["@domain"];');
   const branch=(ref:string,access:string,suffix:string)=>`let @${ref} = @data.${access};
@@ -80,7 +101,7 @@ ${indent(indent(branch("term","@header","Term")))}
     if(line){output.push(indent(line));source.push(...row);}
   }
   source.push("}");
-  const ts=code(`import { mir, @index, @entry, @location, @tag, @key, Domain, @directionType } from ${JSON.stringify(spec)};
+  const ts=code(`import { mir, @index, @entry, @location, @tag, @key, Domain, @directionType${withEdges?", Forward, SwitchTargetIndex, Option, None":""} } from ${JSON.stringify(spec)};
 
 export abstract class @analysisType<$@tcx> {
 ${output.join("\n")}

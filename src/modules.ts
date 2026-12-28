@@ -7512,13 +7512,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         recordParams:type && (recordField || def.recordRegions || def.layout==="tuple") ? recordParams(item,path.join("::")) : undefined,
         stringValue:!type && validString(item.def),binding};
     };
-    if(aliases&&managed)resolveItems.deriveType=u=>{
+    if(aliases&&managed)resolveItems.deriveType=(u,group)=>{
       const scope=scopeAt([]),item=imported(scope,u),def=item?.def;
       if(!item||item.variant||!visible(item,scope)||def?.kind!=="macro"||u.glob||u.vis||u.extern)return;
       const provider=def.owner.crate;
       if(provider.macros.get(def.name)!==def||def.owner.parent)return;
-      if(def.derive&&provider.sourceRoot===root&&!load(provider.entry))
-        return {attribute:false,name:def.name,spec:deriveType(provider,provider.name)};
+      if(def.derive&&provider.sourceRoot===root&&!load(provider.entry)){
+        let spec=provider.name;
+        if(group&&group.length>1){
+          if(!group.includes(u)||!group.every(entry=>entry.group===u.group&&entry.group!==undefined&&
+            !entry.glob&&!entry.vis&&!entry.extern&&provider.macros.get(entry.path.at(-1)!)?.derive&&
+            imported(scope,entry)?.def===provider.macros.get(entry.path.at(-1)!)))return;
+          spec+="::{"+group.map(entry=>entry.path.at(-1)).join(", ")+"}";
+        }
+        return {attribute:false,name:def.name,spec:deriveType(provider,spec)};
+      }
       // Only the registry attribute paired with its declared derive helper
       // can enter the derive_where grammar. Arbitrary attributes may rewrite data.
       if(def.proc?.attribute&&packageRoots.has(provider.sourceRoot)&&provider.name==="derive_where"&&def.name==="derive_where"&&

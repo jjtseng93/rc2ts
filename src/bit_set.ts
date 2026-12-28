@@ -1,8 +1,8 @@
 // Native storage for operations that expose membership only. Raw word
 // access, serialization and hashing would require Rust's exact word layout.
 export class DenseBitSet<T extends number>{
-  private readonly words:Uint32Array;
-  private constructor(private readonly domain_size:number){
+  private words:Uint32Array;
+  private constructor(private domain_size:number){
     if(!Number.isSafeInteger(domain_size)||domain_size<0)throw RangeError("invalid bit set domain");
     this.words=new Uint32Array(Math.ceil(domain_size/32));
   }
@@ -14,10 +14,23 @@ export class DenseBitSet<T extends number>{
     if(tail!==0)words[words.length-1]=0xffff_ffff>>>(32-tail);
     return set;
   }
+  clone(){
+    const set=new DenseBitSet<T>(this.domain_size);
+    set.words.set(this.words);
+    return set as this;
+  }
+  clone_from(other:DenseBitSet<T>){
+    if(this.words.length!==other.words.length)this.words=other.words.slice();
+    else this.words.set(other.words);
+    this.domain_size=other.domain_size;
+  }
   is_empty(){
     for(let i=0;i<this.words.length;i++)if(this.words[i]!==0)return false;
     return true;
   }
+  // GenKill aliases removal for dense index sets. Emitters verify the
+  // actual impl before enabling the method on an analysis domain.
+  kill(value:T){this.remove(value);}
   remove(value:T){
     this.check(value);
     const index=Math.floor(value/32),word=this.words[index];

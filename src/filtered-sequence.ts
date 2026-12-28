@@ -13,6 +13,14 @@ class Scan<T>{
 }
 class Filtered<T,U extends {}>{
   constructor(private readonly rows:readonly T[],private readonly filter:(item:T)=>U|null){}
+  collect():U[]{
+    const result:U[]=[];
+    for(const row of this.rows){
+      const item=this.filter(row);
+      if(item!==null)result.push(item);
+    }
+    return result;
+  }
   map<V>(map:(value:U)=>V){return new Mapped(this.rows,this.filter,map);}
 }
 class Mapped<T,U extends {},V>{

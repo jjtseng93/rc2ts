@@ -4,6 +4,7 @@
 import {basename} from "node:path";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {id} from "./receiver-inputs";
+import {indexBrand} from "./index-type";
 import {equal,formals,region,scalar,types,type Type} from "./receiver-types";
 import {associatedItems,concreteDefault,parameters,recordVars,inputType,substitute,substitutions,type Vars} from "./input-shapes";
 import type {InputField,InputOperation} from "./input-operations";
@@ -46,6 +47,7 @@ function constraints(vars:Vars,name:string,use:Use){
 function opaque(b:RecordBinding,view?:RecordBinding){
   // Use the same checked scalar representation as other type-only imports.
   if(b.symbolType&&!view)return "export type "+b.name+" = string;\n";
+  if(b.indexType&&!view)return "export type "+b.name+" = number & "+indexBrand(id(b))+";\n";
   const params=b.indexType?[]:formals(b).params.map(region);
   const signature=b.indexType?[]:formals(b).params.map((p,i)=>{
     const t=p[1]==="="?concreteDefault(b,p.slice(2)):undefined;
