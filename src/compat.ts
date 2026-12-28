@@ -102,6 +102,7 @@ export class LazyLock<T> {
 export class FxHashSet<T extends string|number=string> {
   readonly #keys=new Set<T>();
   static default<T extends string|number=string>(){return new FxHashSet<T>();}
+  is_empty(){return this.#keys.size===0;}
   contains(key:T){return this.#keys.has(key);}
   remove(key:T){return this.#keys.delete(key);}
   insert(key:T){

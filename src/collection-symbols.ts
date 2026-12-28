@@ -2,7 +2,12 @@
 // not pack it into a number (the combined integer can require 64 bits).
 export interface DefId { readonly index:number; readonly krate:number }
 class Id implements DefId{constructor(readonly index:number,readonly krate:number){}}
-export class DefIdMap<T extends string>{
+export class DefIdMap<T extends {}>{
+  static from<T extends {}>(items:Mapped<T>){
+    const map=new DefIdMap<T>();
+    items.fill(map);
+    return map;
+  }
   private readonly rows=new Map<number,Map<number,T>>();
   insert(id:DefId,value:T){
     let row=this.rows.get(id.krate);
@@ -38,15 +43,48 @@ export class SymbolIdMap<K extends string,V extends DefId>{
 }
 
 // Local IDs are Copy keys. Distinct JS wrappers around the same local
-// index identify the same slot. No iterator exposes an insertion order.
+// index identify the same slot. Only map-to-map conversion is exposed.
+// Visit in backing storage order. The Rust input map is unordered and
+// mapped values must therefore be independent of traversal order.
 type Local={readonly local_def_index:number};
-export class LocalDefIdMap<V extends {}>{
-  private readonly inner=new Map<number,V>();
-  insert(key:Local,value:V){
+type Mapped<T extends {}>={fill(map:DefIdMap<T>):void};
+class LocalItems<K extends Local,V>{
+  constructor(private keys:K[],private values:V[]){}
+  map<T extends {}>(update:(key:K,value:V)=>{id:DefId,mapped:T}):Mapped<T>{
+    const keys=this.keys,values=this.values;
+    return {fill(dest){
+      for(let i=0;i<keys.length;i++){
+        const {id,mapped}=update(keys[i],values.at(i)!);
+        dest.insert(id,mapped);
+      }
+    }};
+  }
+}
+export class LocalDefIdMap<V extends {},K extends Local=Local>{
+  private readonly inner=new Map<number,number>();
+  private readonly keys:K[]=[];
+  private readonly values:V[]=[];
+  insert(key:K,value:V){
     const index=key.local_def_index;
     const old=this.inner.get(index);
-    this.inner.set(index,value);
-    return old??null;
+    if(old===undefined){
+      this.inner.set(index,this.keys.length);
+      this.keys.push(key);
+      this.values.push(value);
+      return null;
+    }
+    const previous=this.values.at(old)!;
+    this.values.splice(old,1,value);
+    return previous;
   }
-  get(key:Local){return this.inner.get(key.local_def_index)??null;}
+  get(key:Local){
+    const i=this.inner.get(key.local_def_index);
+    return i===undefined?null:this.values.at(i)!;
+  }
+  index(key:Local){
+    const i=this.inner.get(key.local_def_index);
+    if(i===undefined)throw RangeError("no entry found for key");
+    return this.values.at(i)!;
+  }
+  items(){return new LocalItems(this.keys,this.values);}
 }

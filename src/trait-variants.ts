@@ -36,6 +36,11 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
       // Include field records and pairs made of the same payload and
       // interned string type. The original position remains the tag.
       const accepts=(r:Row):boolean=>{
+        if(r.length===8&&r[0]==="Option"&&owner.prelude("Option")&&r[1]==="<"&&r[2]==="("&&
+           r[4]===","&&r[6]===")"&&r[7]===">"){
+          const elem=owner.find([r[3]]),arg=owner.find([r[5]]);
+          return elem?.kind==="enum"&&elem.owner===owner&&accepts([r[3]])&&arg?.owner===payload.owner&&arg.name===payload.name;
+        }
         if(r.length===7&&r[0]==="Option"&&r[1]==="<"&&r[2]==="Box"&&r[3]==="<"&&r[5]===">"&&r[6]===">"&&
            owner.prelude("Option")&&owner.prelude("Box")&&owner.find([r[4]])?.kind==="struct")
           return owner.find([r[4]])?.owner===owner||accepts([r[4]]);

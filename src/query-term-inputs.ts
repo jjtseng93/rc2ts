@@ -52,6 +52,7 @@ function localMap(id:RecordBinding,map:RecordBinding){
   need(owner.id==="rustc_span::def_id"&&map.owner===owner&&map.kind==="type","local ID collection");
   idMap(owner,id.name,map.name);
   signature(owner,"pub struct LocalDefId{pub local_def_index:DefIndex,}");
+  signature(owner,"pub fn to_def_id(self)->DefId{");
   signature(owner,"pub fn expect_local(self)->LocalDefId{");
   signature(owner,"pub fn as_local(self)->Option<LocalDefId>{");
   const unord=owner.find(["rustc_data_structures","unord","UnordMap"])?.owner;
@@ -111,7 +112,7 @@ export function termContract(path:string,term:string,methods:Set<string>,kinds:I
   return `export interface DroplessArena {
     alloc(value: import("${path}").${term}): import("${path}").${term};
 }
-export interface LocalDefId { readonly local_def_index: number }
+export interface LocalDefId { readonly local_def_index: number; to_def_id(): import("@rc2ts/collections").DefId }
 interface DefId { as_local(): LocalDefId | null; expect_local(): LocalDefId }
 interface LanguageItems {
 ${[...methods].map(name=>"    "+name+"(): DefId | null;").join("\n")}

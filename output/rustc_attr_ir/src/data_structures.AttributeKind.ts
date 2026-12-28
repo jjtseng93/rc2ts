@@ -54,6 +54,18 @@ export enum Linkage {
     WeakODR,
 }
 
+export enum MirDialect {
+    Analysis,
+    Built,
+    Runtime,
+}
+
+export enum MirPhase {
+    Initial,
+    PostCleanup,
+    Optimized,
+}
+
 export enum DebuggerVisualizerType {
     Natvis,
     GdbPrettyPrinter,
@@ -110,6 +122,7 @@ export const AttributeKind = {
     ConstContinue: tag(10)<Span>,
     Coroutine: 11,
     Coverage: tag(12)<CoverageAttrKind>,
+    CustomMir: taggedPair(15)<[MirDialect, Span] | null, [MirPhase, Span] | null>,
     DebuggerVisualizer: fields(16)<ThinVec<DebugVisualizer>>,
     DefaultLibAllocator: 17,
     DoNotRecommend: 19,

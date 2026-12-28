@@ -1,3 +1,4 @@
+import {traitItemLint} from "./lint-trait-item";
 import {tokenWalker} from "./lint-token-walker";
 import {patternLint,symbolTable} from "./lint-pattern";
 import {suggestionLint} from "./lint-suggestions";
@@ -180,6 +181,12 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     ctx.owner===binding.owner.find([ctx.name])?.owner,"method types");
   const node=!early&&params.expr==="Expr";
   requireMatch(!functions.length||node&&!qualified&&!rooted,"local helpers");
+  if(!early&&params.expr==="TraitItem"&&params.module&&method.rest().includes("emit_node_span_lint")){
+    requireMatch(!qualified&&!rooted&&!functions.length&&!symbols&&keys.length===1&&table.used.size===2&&!native.size&&!table.freezes,"trait item visitor");
+    const body=method.group("{");method.done();c.done();
+    return traitItemLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses,lifetime);
+  }
   if(!node||functions.length||expression){
     const imports=d.uses.map(u=>scope.find(u.path));
     requireMatch(imports.some(b=>b?.kind==="trait"&&b.name==="LintContext"&&b.owner===ctx.owner),"context trait");

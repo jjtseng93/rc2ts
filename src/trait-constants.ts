@@ -23,6 +23,10 @@ export function thinVector(binding:RecordBinding|undefined){
 }
 
 export function associatedType(scope:RecordScope,row:Row,constant=false):AssociatedType{
+  if(row[0]==="("&&groupEnd(row,0)===row.length){
+    const args=parts(row.slice(1,-1));
+    if(args.length===2)return {name:"tuple",args:args.map(field=>associatedType(scope,field,constant))};
+  }
   if(row[0]==="fn"&&row[1]==="("){
     const end=groupEnd(row,1);
     if(row[end]!=="->")throw SyntaxError("expected a function pointer result");

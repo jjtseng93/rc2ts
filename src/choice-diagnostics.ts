@@ -10,7 +10,7 @@ import {groupEnd} from "./rust";
 import {need} from "./traversal-model";
 import {visibility} from "./use";
 
-function template(src:string,types:Map<string,string>){
+function template(src:string,types:Map<string,string>,enums:ReadonlyMap<string,string>){
   const pieces:Row=[];
   let i=0;
   for(const m of src.matchAll(/\{(?:\$(\w+)|"([^"]*)")\}/g)){
@@ -19,7 +19,9 @@ function template(src:string,types:Map<string,string>){
     if(before)pieces.push(JSON.stringify(before));
     if(m[1]){
       const ty=types.get(m[1]);need(ty&&ty!=="Span","unknown message argument "+m[1]);
-      pieces.push("payload."+m[1]+(ty==="AttrPath"?".to_string()":ty==="string"?"":".toString()"));
+      const lookup=enums.get(ty);
+      if(lookup){pieces.push(lookup+"(payload."+m[1]+")");}
+      else pieces.push("payload."+m[1]+(ty==="AttrPath"?".to_string()":ty==="string"?"":".toString()"));
     }else pieces.push(JSON.stringify(m[2]));
     i=m.index!+m[0].length;
   }
@@ -38,12 +40,12 @@ const layout=`class Notice<K extends string,T> {
     ) {}
 }`;
 
-function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean){
+function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean,enums:ReadonlyMap<string,string>){
   const types=new Map<string,string>(),metadata=attrs.map(a=>({a,field:""}));
   if(body)for(const row of parts(body)){
     const {attrs,end}=attributes(row),pos=visibility(row,end).end,name=typeName(row[pos]);
     const ty=row.slice(pos+2).join("");
-    need(row[pos+1]===":"&&!types.has(name)&&["Span","Symbol","bool","usize","AttrPath","&'staticstr","String"].includes(ty),"invalid diagnostic field");
+    need(row[pos+1]===":"&&!types.has(name)&&(enums.has(ty)||["Span","Symbol","bool","usize","AttrPath","&'staticstr","String"].includes(ty)),"invalid diagnostic field");
     types.set(name,ty==="&'staticstr"||ty==="String"||ty==="Symbol"?"string":ty);
     for(const a of attrs)metadata.push({a,field:name});
   }
@@ -56,7 +58,7 @@ function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean){
     }
     const s=stringToken(a[2]??"");
     need(a.length===4&&a[1]==="("&&a[3]===")"&&s!==undefined,"unsupported diagnostic annotation");
-    const expr=template(s,types);
+    const expr=template(s,types,enums);
     if(key==="label"){
       need(ty==="Span","label requires a span");
       labels.push("{ span: payload."+field+", label: "+expr+" }");continue;
@@ -76,7 +78,7 @@ function build(id:string,attrs:Row[],body:Row|undefined,shared:boolean){
   return "(payload: { "+fieldsType+" }) => ("+expression+")";
 }
 
-export function choiceDiagnostics(items:Map<string,Declaration>,names:Row){
+export function choiceDiagnostics(items:Map<string,Declaration>,names:Row,enums:ReadonlyMap<string,string>=new Map()){
   const shared=names.length>1,lines:Row=shared?[layout]:[],events:Row=[];
   for(const name of names){
     const d=items.get(typeName(name));
@@ -84,14 +86,14 @@ export function choiceDiagnostics(items:Map<string,Declaration>,names:Row){
     const r=d.row.slice(d.start),unit=r[2]===";"&&r.length===3;
     need(r[1]===name&&(unit||r[2]==="{"&&groupEnd(r,2)===r.length),"unsupported diagnostic layout");
     if(r[0]==="struct"){
-      lines.push("export const "+name+" = "+build(name,d.attrs.slice(1),unit?undefined:r.slice(3,-1),shared)+";");
+      lines.push("export const "+name+" = "+build(name,d.attrs.slice(1),unit?undefined:r.slice(3,-1),shared,enums)+";");
       events.push(unit?"typeof "+name:"ReturnType<typeof "+name+">");
     }else{
       need(r[0]==="enum"&&!unit&&d.attrs.length===1,"expected enum diagnostic");
       const cases=parts(r.slice(3,-1)).map(entry=>{
         const {attrs,end}=attributes(entry),key=typeName(entry[end]);
         need(entry[end+1]==="{"&&groupEnd(entry,end+1)===entry.length,"expected record case");
-        return key+": "+build(name+"::"+key,attrs,entry.slice(end+2,-1),shared);
+        return key+": "+build(name+"::"+key,attrs,entry.slice(end+2,-1),shared,enums);
       });
       lines.push("export const "+name+" = {\n"+indent(cases.join(",\n"))+"\n} as const;\nexport type "+name+
         " = ReturnType<typeof "+name+"[keyof typeof "+name+"]>;");

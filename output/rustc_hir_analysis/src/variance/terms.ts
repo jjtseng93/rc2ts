@@ -41,11 +41,11 @@ export function fmt_debug(self: VarianceTerm, f: fmt.Formatter): fmt.Result {
 /// Maps from the node id of an item to the first inferred index
 /// used for its type & region parameters.
 /// Maps from an InferredIndex to the term for that variable.
-export interface TermsContext {
-    tcx: TyCtxt,
+export interface TermsContext<T extends TyCtxt = TyCtxt> {
+    tcx: T,
     arena: DroplessArena,
-    lang_items: Vec<[LocalDefId, Vec<ty.Variance>]>,
-    inferred_starts: LocalDefIdMap<InferredIndex>,
+    lang_items: Vec<{ id: LocalDefId, variances: Vec<ty.Variance> }>,
+    inferred_starts: LocalDefIdMap<InferredIndex, LocalDefId>,
     inferred_terms: AppendVec<VarianceTermPtr>,
 }
 
@@ -53,8 +53,8 @@ export interface TermsContext {
 //
 // - https://rustc-dev-guide.rust-lang.org/query.html
 // - https://rustc-dev-guide.rust-lang.org/variance.html
-export function determine_parameters_to_be_inferred(tcx: TyCtxt, arena: DroplessArena): TermsContext {
-    let terms_cx: TermsContext = {
+export function determine_parameters_to_be_inferred<T extends TyCtxt>(tcx: T, arena: DroplessArena): TermsContext<T> {
+    let terms_cx: TermsContext<T> = {
         tcx,
         arena,
         inferred_starts: new LocalDefIdMap(),
@@ -91,7 +91,7 @@ export function determine_parameters_to_be_inferred(tcx: TyCtxt, arena: Dropless
 
 // iterating over (Option<DefId>, Variance)
 // LocalDefId
-function lang_items(tcx: TyCtxt): Vec<[LocalDefId, Vec<ty.Variance>]> {
+function lang_items(tcx: TyCtxt): Vec<{ id: LocalDefId, variances: Vec<ty.Variance> }> {
     let lang_items = tcx.lang_items();
     let all = [
         [lang_items.phantom_data(), [ty.Variance.Covariant]],
@@ -101,7 +101,7 @@ function lang_items(tcx: TyCtxt): Vec<[LocalDefId, Vec<ty.Variance>]> {
     return all.flatMap(([d, v]) => {
         let def_id = d?.as_local();
         if (def_id == null) return [];
-        return [[def_id, [...v]]];
+        return [{ id: def_id, variances: [...v] }];
     });
 }
 

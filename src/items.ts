@@ -12,6 +12,7 @@ import {tableLookup} from "./table-lookup";
 import {pairModule} from "./pair-module";
 import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
+import {solveQuery} from "./query-solve";
 import {termQuery} from "./query-terms";
 import {varianceQuery} from "./query-variance";
 import {queryNotes} from "./query-notes";
@@ -430,6 +431,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(editions)return editions;
     const expansion=expansionMatch(tokens,resolveUse.recordIndex);
     if(expansion)return expansion;
+    const solved=solveQuery(tokens,resolveUse.recordIndex);
+    if(solved)return solved;
     const terms=termQuery(tokens,resolveUse.recordIndex);
     if(terms)return terms;
     const dump=varianceQuery(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

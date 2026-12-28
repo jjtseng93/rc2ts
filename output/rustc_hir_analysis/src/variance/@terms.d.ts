@@ -2,7 +2,7 @@
 export interface DroplessArena {
     alloc(value: import("./terms").VarianceTerm): import("./terms").VarianceTerm;
 }
-export interface LocalDefId { readonly local_def_index: number }
+export interface LocalDefId { readonly local_def_index: number; to_def_id(): import("@rc2ts/collections").DefId }
 interface DefId { as_local(): LocalDefId | null; expect_local(): LocalDefId }
 interface LanguageItems {
     phantom_data(): DefId | null;

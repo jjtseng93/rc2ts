@@ -204,6 +204,7 @@ export class TraitProjections{
       this.links.set(this.id(b),{spec:g.spec});
       return "ThinVec<"+item.name+">";
     }
+    if(t.name==="tuple"&&t.args.length===2)return "["+t.args.map(a=>this.type(g,a)).join(", ")+"]";
     if(t.name==="&[]")return "readonly "+this.type(g,t.args[0])+"[]";
     if(t.name==="bool")return "boolean";
     if(/^[iu](8|16|32)$/.test(t.name))return "number";

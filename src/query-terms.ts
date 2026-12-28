@@ -69,9 +69,9 @@ function contextFields(row:Row,names:Capture){
   }`,names);
   const {context,cx,arena,lang,starts,terms,index,ptr,param}=names;
   distinct(cx,arena,lang,starts,terms);
-  return [`export interface ${context} {`,
-    `    ${cx}: TyCtxt,`,`    ${arena}: DroplessArena,`,
-    `    ${lang}: Vec<[LocalDefId, Vec<ty.${param}>]>,`,`    ${starts}: LocalDefIdMap<${index}>,`,
+  return [`export interface ${context}<T extends TyCtxt = TyCtxt> {`,
+    `    ${cx}: T,`,`    ${arena}: DroplessArena,`,
+    `    ${lang}: Vec<{ id: LocalDefId, variances: Vec<ty.${param}> }>,`,`    ${starts}: LocalDefIdMap<${index}, LocalDefId>,`,
     `    ${terms}: AppendVec<${ptr}>,`,"}"];
 }
 
@@ -119,8 +119,8 @@ function collect(row:Row,names:Capture,ctx:RecordIndex,m:Inputs){
   const second=kindArms(c,m,used);
   c.need("=>",target,".",add,"(",id,")",",","_","=>","{","}","}","}",target,"}");c.done();
   distinct(cx,arena,target,list,id,kind,adt,v,ctor,names.items,add,"debug","AppendVec","LocalDefIdMap");
-  return [`export function ${fn}(${cx}: TyCtxt, ${arena}: DroplessArena): ${context} {`,
-    `    let ${target}: ${context} = {`,`        ${cx},`,`        ${arena},`,
+  return [`export function ${fn}<T extends TyCtxt>(${cx}: T, ${arena}: DroplessArena): ${context}<T> {`,
+    `    let ${target}: ${context}<T> = {`,`        ${cx},`,`        ${arena},`,
     `        ${starts}: new LocalDefIdMap(),`,`        ${terms}: new AppendVec(),`,
     `        ${lang}: ${names.items}(${cx}),`,"    };","",
     `    let ${list} = ${cx}.hir_crate_items();`,`    for (let ${id} of ${list}.definitions()) {`,
@@ -157,11 +157,11 @@ function languageItems(row:Row,names:Capture,ctx:RecordIndex,m:Inputs){
   const {d,v,id}=values;
   distinct(cx,lang,all,d,v,id,"ty");
   return {methods,lines:[
-    `function ${items}(${cx}: TyCtxt): Vec<[LocalDefId, Vec<ty.${param}>]> {`,
+    `function ${items}(${cx}: TyCtxt): Vec<{ id: LocalDefId, variances: Vec<ty.${param}> }> {`,
     `    let ${lang} = ${cx}.lang_items();`,`    let ${all} = [`,...choices,"    ] as const;",
     `    return ${all}.flatMap(([${d}, ${v}]) => {`,
     `        let ${id} = ${d}?.as_local();`,`        if (${id} == null) return [];`,
-    `        return [[${id}, [...${v}]]];`,"    });","}"]};
+    `        return [{ id: ${id}, variances: [...${v}] }];`,"    });","}"]};
 }
 
 function append(row:Row,names:Capture){
@@ -200,7 +200,7 @@ export function termQuery(tokens:Row,get:(()=>RecordIndex)|undefined){
   const format=printer(items[3].d.row,names),fields=contextFields(items[4].d.row,names);
   const walk=collect(items[5].d.row,names,ctx,m),lang=languageItems(items[6].d.row,names,ctx,m);
   const extend=append(items[7].d.row,names);
-  distinct(term,ptr,index,names.context,names.fn,names.items,names.add,"fmt_debug","fmt","write","write2","assert","debug",
+  distinct("T",term,ptr,index,names.context,names.fn,names.items,names.add,"fmt_debug","fmt","write","write2","assert","debug",
     "AppendVec","interval","Vec","usize","LocalDefIdMap","DroplessArena","LocalDefId","TyCtxt","ty");
   const spec=ctx.provide(m.variance.owner,param,m.writer.ts);
   const input=ctx.inputs(ctx.scope,termContract(ctx.relative(ctx.scope),term,lang.methods,m.kinds.keys()));

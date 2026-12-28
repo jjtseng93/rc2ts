@@ -1,3 +1,4 @@
+import {KeyedOptions} from "./trait-keyed-options";
 import {TupleHelper} from "./trait-tuple-helper";
 import {ensure} from "./body-inputs";
 import {mappedAdapters} from "./trait-mapping-contract";
@@ -25,7 +26,7 @@ type Unit={name:string;docs:Row;exported:boolean;body?:Row};
 
 // Select only complete modules composed of imports, unit structs and
 // corresponding trait impls. Other items must use the normal item parser.
-function units(tokens:Row,extra?:{constants:Row[];helper?:Row}){
+function units(tokens:Row,extra?:{constants:Row[];helpers:Row[]}){
   const directives:Directives={uses:[],modules:[]};
   const header:Row=[],values=new Map<string,Unit>();
   let docs:Row=[];
@@ -35,6 +36,7 @@ function units(tokens:Row,extra?:{constants:Row[];helper?:Row}){
     if(!attrs.attrs.every(a=>metadataAttribute(a)))return;
     docs.push(...attrs.attrs.map(a=>attributeComment(["#","[",...a,"]"])));
     const kind=tokens[start];
+    if(extra?.helpers.length&&kind!=="fn")return;
     if(kind==="use"&&start===attrs.end&&!values.size){
       const next=readDirective(tokens,start,directives);
       if(next<=i)return;
@@ -43,10 +45,10 @@ function units(tokens:Row,extra?:{constants:Row[];helper?:Row}){
       const end=itemEnd(tokens,start);
       extra.constants.push([...docs,...tokens.slice(start,end)]);
       docs=[];i=end;
-    }else if(extra&&!attrs.attrs.length&&attrs.end===start&&kind==="fn"&&values.size&&!extra.helper){
+    }else if(extra&&!attrs.attrs.length&&attrs.end===start&&kind==="fn"&&values.size){
       const end=itemEnd(tokens,start);
-      if(tokens.slice(end).some(t=>!comment(t)))return;
-      extra.helper=[...docs,...tokens.slice(start,end)];
+      if(end<=start)return;
+      extra.helpers.push([...docs,...tokens.slice(start,end)]);
       docs=[];i=end;
     }else if(kind==="struct"&&tokens[start+2]===";"){
       const name=typeName(tokens[start+1]);
@@ -68,7 +70,7 @@ function units(tokens:Row,extra?:{constants:Row[];helper?:Row}){
 
 export class Values{
   constants=new Map<string,AssociatedType>();
-  tupleHelper?:TupleHelper;
+  tupleHelper?:TupleHelper|KeyedOptions;
   bodyNotes=new Map<number,Row>();
   factories?:Map<string,string>;
   conversionImports?:{names:Row;ts:string};
@@ -434,9 +436,11 @@ function sharedContracts(ctx:RecordIndex,impls:Implementation[]){
 
 export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string){
   if(!tokens.includes("impl")||!tokens.includes("const")||!tokens.includes("for"))return;
-  const extra:{constants:Row[];helper?:Row}|undefined=["as_list","as_no_args","mixed","ThinVec"].every(k=>tokens.includes(k))?{constants:[]}:undefined;
+  const keyed=["expect_name_value","expect_string_literal","mixed"].every(k=>tokens.includes(k));
+  const extra:{constants:Row[];helpers:Row[]}|undefined=keyed||["as_list","as_no_args","mixed","ThinVec"].every(k=>tokens.includes(k))
+    ?{constants:[],helpers:[]}:undefined;
   const module=units(tokens,extra);
-  if(extra?.constants.length&&!extra.helper)return;
+  if(extra?.constants.length&&!extra.helpers.length)return;
   if(!module)return;
   const ctx=index(),impls:Implementation[]=[];
   for(const item of module.values.values()){
@@ -449,8 +453,12 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   const lines:string[]=[];
   for(const trait of sharedContracts(ctx,impls))graph.trait(trait);
   mappedAdapters(graph,impls[0].trait.binding.owner);
-  if(extra?.helper){
-    values.tupleHelper=new TupleHelper(values,extra.helper,module.uses);
+  if(extra?.helpers.length&&keyed){
+    ensure(!extra.constants.length&&impls.length===1,"named option parser");
+    values.tupleHelper=new KeyedOptions(values,extra.helpers,module.uses);
+  }else if(extra?.helpers.length){
+    ensure(extra.helpers.length===1,"single tuple helper");
+    values.tupleHelper=new TupleHelper(values,extra.helpers[0],module.uses);
     lines.push(...values.tupleHelper.constants(extra.constants));
   }
   if(impls.length===1&&[...impls[0].methods.values()].some(row=>row.includes("peekable"))){

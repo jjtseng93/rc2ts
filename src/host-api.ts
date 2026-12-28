@@ -265,6 +265,7 @@ export {type Result,Ok,Err} from "./compat";
 export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";
 export type Into<T> = T;
 export {type fmt,write,AppendVec} from "./compat";
+export {match_pairs,_,Values,vec} from "./host-solutions";
 export {write2,interval} from "./host-term-inputs";
 export {trace as debug} from "./flow";
 export {DoubleEnded,matches} from "./host-adaptors";

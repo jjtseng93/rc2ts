@@ -4,6 +4,7 @@ import {Variance} from "../output/rustc_type_ir/src/lib.Variance";
 import type {fmt} from "../src/compat";
 class Local {
   constructor(readonly local_def_index:number){}
+  to_def_id(){return {index:this.local_def_index,krate:0};}
 }
 class Def {
   constructor(private local:Local|null){}
@@ -48,5 +49,5 @@ if(!print(term,writer).ok||pieces.join("")!=="(+ × [4])")throw Error(pieces.joi
 failAt=2;
 pieces=[];
 if(print(term,writer).ok||pieces.join("")!=="(+")throw Error("error propagation");
-if(terms.lang_items.length!==1||terms.lang_items[0][1][0]!==Variance.Covariant)throw Error("language filters");
+if(terms.lang_items.length!==1||terms.lang_items[0].variances[0]!==Variance.Covariant)throw Error("language filters");
 if(terms.inferred_terms.iter()[4]!==saved[4])throw Error("arena identity");
