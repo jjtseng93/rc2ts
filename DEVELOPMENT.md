@@ -1875,3 +1875,9 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 `shared-slots` 以主執行緒及三個 Bun Worker 共用登記狀態，限制總數為三個。測試重複登記、超額拒絕與釋放登記鎖，確認三個初始值各只建立一次，主端依序讀回 `[10, 11, 12]`。`type-folder-expectation` 和 `outlives-bounds` 覆蓋推論、非空條件、篩選、錯誤及追蹤回傳。
 
 在 850 個完整模組的獨立副本，Termux 原生 Bun 跑完 409 個測試檔，共通過 1,970 項、142,514 個斷言。這批兩個 Linux 設定各通過 856 個完整檔，287 個入口的 Native AOT 全為 0 causes。PRoot 嚴格檢查 3,158 個 TS 檔，39 項回歸測試共 1,689 個斷言通過。11 個範例的兩種輸出在 JIT、獨立 AOT 間逐位元組相同，兩種入口經 Bun 和 Clang 驗證 Hello World 皆印出 `Hello, 測試🦀!`。
+
+### 區域推論與自動解參照回歸驗證
+
+`type-folder-deref` 檢查左右長度、取值順序和失敗後的回退，`higher-ranked` 驗證 binder 的替換及 leak check。以 `type-folder-collector` 驗證循環、alias、閉包和 coroutine，再以 `region-walk` 驗證區域約束傳播及中止時保留的資料。另以 `type-folder-transmute` 確認實際呼叫端、獨立輸出和單檔產生的匯入設定。
+
+兩個 Linux 設定各通過 860 份，291 個入口的 Native AOT 均為 0 causes。Bun 嚴格型別檢查通過 3,192 檔，16 個測試檔共 46 項、2,037 個斷言通過。11 個範例在 JIT 與 Native 產生的 TS 和 LLVM IR 逐位元組相同，兩種路徑產生的 UTF-8 範例均可執行。

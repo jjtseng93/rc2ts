@@ -67,6 +67,7 @@ export class RecordVec<T>{
   private readonly data:T[]=[];
   push(value:T){this.data.push(value);}
   static as_slice<T>(vec:RecordVec<T>){return new RecordSlice(vec.data);}
+  iter():readonly T[]{return this.data;}
 }
 
 class SliceOption<T>{
@@ -75,6 +76,7 @@ class SliceOption<T>{
 }
 class VecOption<T>{
   constructor(private readonly value:RecordVec<T>|undefined){}
+  into_flat_iter():readonly T[]{return this.value?.iter()??[];}
   unwrap_or_default(){return this.value??new RecordVec<T>();}
   map<U>(f:(v:RecordVec<T>)=>RecordSlice<U>){return new SliceOption(this.value?f(this.value):undefined);}
 }
@@ -83,6 +85,14 @@ type Elements<V>=V extends RecordVec<infer T>?T:never;
 export class RecordVecMap<K extends number,V extends RecordVec<unknown>>{
   private readonly entries=new Map<K,RecordVec<Elements<V>>>();
   static default<K extends number,V extends RecordVec<unknown>>(){return new RecordVecMap<K,V>();}
+  entry(key:K){
+    const k=usize(key) as K,entries=this.entries;
+    return {or_default(){
+      let v=entries.get(k);
+      if(!v)entries.set(k,v=new RecordVec<Elements<V>>());
+      return v;
+    }};
+  }
   get(key:K){return new VecOption(this.entries.get(usize(key) as K));}
   remove(key:K){
     const old=this.get(key);
@@ -95,3 +105,60 @@ export class RecordVecMap<K extends number,V extends RecordVec<unknown>>{
 }
 
 export interface OptionIterator<T>{ next(): T|null }
+
+// Copy indices can share the same cursor through iter().copied(). Neither
+// mapping nor a predicate is run until the downstream iterator pulls.
+export class IndexValues<T extends number>{
+  constructor(private readonly values:T[]){}
+  iter(){return new IndexItems(this.values);}
+  retain(test:(x:T)=>boolean){
+    let to=0,from=0;
+    try{
+      while(from<this.values.length){
+        const item=this.values.at(from)!;
+        if(test(item)){
+          if(to!==from)this.values.copyWithin(to,from,from+1);
+          to++;
+        }
+        from++;
+      }
+    }finally{
+      if(from>to)this.values.copyWithin(to,from);
+      to+=this.values.length-from;
+      this.values.splice(to);
+    }
+  }
+}
+class IndexItems<T extends number>{
+  private pos=0;
+  constructor(private readonly data:readonly T[]){}
+  next(){return this.pos<this.data.length?this.data.at(this.pos++)!:null;}
+  copied(){return this;}
+  all(test:(x:T)=>boolean){
+    for(let v=this.next();v!==null;v=this.next())if(!test(v))return false;
+    return true;
+  }
+  map<U extends number>(project:(x:T)=>U){
+    const it=this;
+    return {filter(test:(x:U)=>boolean){
+      return {collect(){
+        const values:U[]=[];
+        for(let v=it.next();v!==null;v=it.next()){
+          const mapped=project(v);
+          if(test(mapped))values.push(mapped);
+        }
+        return new IndexValues(values);
+      }};
+    }};
+  }
+  filter(test:(x:T)=>boolean){
+    const it=this;
+    return {reduce(combine:(a:T,b:T)=>T){
+      let value:T|null=null;
+      for(let v=it.next();v!==null;v=it.next()){
+        if(test(v))value=value===null?v:combine(value,v);
+      }
+      return value;
+    }};
+  }
+}

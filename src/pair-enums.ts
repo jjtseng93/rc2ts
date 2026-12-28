@@ -99,9 +99,9 @@ function constructors(m:Model,models:Map<string,Model>){
 function glue(module:string,models:Map<string,Model>,root:Model,slots:Slots){
   const names=Array.from(models.values(),m=>m.name),params="<"+root.params.join(", ")+">";
   const lines=[
-    'import { PairMatch, bindSlot, Bind, tagged, listed, layered, PatternVec as Vec } from "@rc2ts/collections";',
+    'import { PairMatch, bindSlot, Bind, tagged, listed, layered, PatternVec as Vec } from "@rc2ts/collections/match";',
     'import type { '+names.join(", ")+' } from "./'+module+'";',
-    'export { type EnumRecord as Enum, type NestedRecord as Nested, PatternVec as Vec } from "@rc2ts/collections";',
+    'export { type EnumRecord as Enum, type NestedRecord as Nested, PatternVec as Vec } from "@rc2ts/collections/match";',
     'export type usize = number;',
     'export function vec<T>(a: T, b: T) { return Vec.from(a, b) }',"",
     ...["_",...slots.keys()].map(n=>'export const '+n+' = bindSlot("'+n+'");'),"",

@@ -25,6 +25,9 @@ test("tuple matches require declared paths, compatible captures and exhaustivene
     await index.writePaths(new Map([[file,ts]]),true);
     const support=(base:string)=>readFileSync(join(base,rel+".types.ts"),"utf8");
     expect(support(out)).toEqual(support(dir));
+    const paths=JSON.parse(readFileSync(join(dir,"tsconfig.json"),"utf8")).compilerOptions.paths;
+    expect(paths["@rc2ts/collections/match"][0]).toEndWith("/src/collection-match.ts");
+    expect(paths["@rc2ts/collections"]).toBeUndefined();
     for(const [from,to] of [
       ["Yes,","Yes, Invalid,"],["DstIsBitIncompatible,",""],["IfAny(Vec<Condition<R, T>>),",""],
       ["src_size: usize","src_size: Missing"],["dst_size: usize","src_size: usize"],
