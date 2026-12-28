@@ -15,7 +15,7 @@ import {SparcCallConv} from "../output/rustc_target/src/callconv/sparc";
 import {AmdGpuCallConv} from "../output/rustc_target/src/callconv/amdgpu";
 import {ArgAttributes,PassMode,IndirectMode,type PassModeData,type ArgAbi,type Reg,type Uniform,type CastTarget} from "../output/rustc_target/src/callconv";
 import {Align,BackendRepr,Float,Integer,Numeric,Primitive,Signedness,Size,CanonAbi,type AddressSpace,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
-import {TargetOptions,RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
+import {Arch,TargetOptions,RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
 
 const options=new TargetOptions();
 const layoutTarget=targetLayout(()=>Size.from_bytes(4n),()=>1n<<31n);
@@ -23,7 +23,7 @@ const align=Align.from_bytes(2n);
 if(!align.ok)throw Error("invalid alignment");
 const sharedAlign=align.value;
 const cx={
-  target_spec(){return {options};},
+  target_spec(){return {options,arch:Arch.Arm,pointer_width:32};},
   data_layout(){return layoutTarget;},
 };
 type Context=typeof cx;

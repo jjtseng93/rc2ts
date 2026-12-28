@@ -10,7 +10,7 @@ import {bind,subst,constraints,decl,equal,formals,members,method,region,resolve,
 
 export type Operation={fn:Method;params:Type[];result:Type;bounds:Map<string,Type>;into?:Type[];target?:RecordBinding};
 export type Input={
-  b:RecordBinding;params:Row[];inherited:boolean;fieldsOnly?:boolean;transparent?:boolean;fields:Map<string,{type:Type;row:Row}>;
+  b:RecordBinding;params:Row[];inherited:boolean;fieldsOnly?:boolean;transparent?:boolean;fields:Map<string,{type:Type;row:Row;boxedSlice?:boolean}>;
   ops:Map<string,Operation>;base?:Type;wrapped?:Type;
 };
 export function id(b:RecordBinding){return b.owner.id+"::"+b.name;}
@@ -283,10 +283,13 @@ export function outerInputs(scope:RecordScope,shapes:Map<string,Input>){
     if(row[g.end]!=="{"||!g.params.length||g.params.some(p=>p.length!==(p[0]==="'"?2:1)))continue;
     const fields:Input["fields"]=new Map(),vars=bind(g.params);
     for(const part of parts(row.slice(g.end+1,-1))){
-      if(part[0]!=="pub"||part[2]!==":"||!roots.has(part[3]))continue;
-      const type=resolve(scope,part.slice(3),vars);
+      if(part[0]!=="pub"||part[2]!==":")continue;
+      const boxedSlice=part.slice(3,6).join("")==="Box<["&&part.slice(-2).join("")==="]>"&&scope.prelude("Box");
+      const data=boxedSlice?part.slice(6,-2):part.slice(3);
+      if(!roots.has(data[0]))continue;
+      const type=resolve(scope,data,vars);
       if(!type.binding||!shapes.has(id(type.binding)))continue;
-      fields.set(typeName(part[1]),{type,row:part});
+      fields.set(typeName(part[1]),{type,row:part,boxedSlice});
     }
     if(!fields.size)continue;
     const b=scope.find([name]);

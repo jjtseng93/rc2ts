@@ -1,3 +1,4 @@
+import {diagnosticFunctions} from "./diagnostic-query";
 import {widthFunctions} from "./width-body";
 import {iteratorQueries} from "./iterator-query";
 import {optionFunctions} from "./option-body";
@@ -176,6 +177,7 @@ function functionItem(d:Declaration,view:Inputs,model?:ReturnType<typeof impleme
 }
 export function inherentModule(tokens:Row,ctx:RecordIndex,debug=true){
   const m=bodyItems(tokens);
+  if(tokens.includes("struct_span_code_err")&&tokens.includes("match")&&m.uses.some(u=>u.glob)&&m.items.every(d=>d.row[d.start]==="fn"))return diagnosticFunctions(m,ctx,debug);
   if(m.uses.some(u=>u.glob)&&tokens.includes("Cow")&&tokens.includes("format")&&tokens.includes("match")&&m.items.every(d=>d.row[d.start]==="fn"))return widthFunctions(m,ctx);
   if(tokens.includes("where")&&tokens.includes("filter_map")&&tokens.includes("Option")&&m.items.every(d=>d.row[d.start]==="fn"))return iteratorQueries(m,ctx);
   const view=new Inputs(ctx,m.uses),keys=new Set(m.uses.map(u=>u.local)),out:Row=[];

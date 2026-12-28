@@ -1,12 +1,12 @@
 import {S390XCallConv} from "../output/rustc_target/src/callconv/s390x";
 import type {ArgAbi,Reg} from "../output/rustc_target/src/callconv";
 import {BackendRepr,CanonAbi,FieldsShape,Float,Primitive,Size,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
-import {Env,Os,TargetOptions} from "../output/rustc_target/src/spec/mod.receivers";
+import {Env,Os,Arch,TargetOptions} from "../output/rustc_target/src/spec/mod.receivers";
 
 const options=new TargetOptions();
 let reads=0;
 const cx={
-  target_spec(){reads++;return {options};},
+  target_spec(){reads++;return {options,arch:Arch.S390x,pointer_width:64};},
   data_layout():never{throw Error("unused layout");},
 };
 type Ty=TyAbiInterface<unknown,typeof cx,Ty>;

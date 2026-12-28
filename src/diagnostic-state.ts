@@ -27,7 +27,7 @@ function record(scope:RecordScope,id:string,expected:Record<string,string>){
   return {source:row.join(" "),ts:"export interface "+id+" {\n"+types.join("\n")+"\n}",fields};
 }
 
-export function multispan(ctx:RecordIndex,s:RecordScope,span:string){
+export function multispan(ctx:RecordIndex,s:RecordScope,span:string,key="labels"){
   const b=binding(s,"MultiSpan","struct"),d=record(s,b.name,{
     primary_spans:"Vec<Span>",span_labels:"Vec<(Span,DiagMessage)>",span_context:"Vec<Span>"
   });
@@ -56,7 +56,7 @@ export function multispan(ctx:RecordIndex,s:RecordScope,span:string){
     '};',''
   ].join("\n");
   checkSimilarity(s.id+"::MultiSpan",source,ts);
-  return ctx.provide(s,"labels",ts);
+  return ctx.provide(s,key,ts);
 }
 
 // The declarative macro duplicates the argument types and forwards each

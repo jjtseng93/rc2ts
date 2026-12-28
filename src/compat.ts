@@ -1,5 +1,6 @@
+export {span} from "./host-spans";
 import {split_once} from "./host-numbers";
-export {is_ascii_alphabetic} from "./host-diagnostics";
+export {is_ascii_alphabetic} from "./host-numbers";
 export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
 export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_crate_attr,record_ne,find_data_attr,has_list_attr,find_list_attr,find_value_attr,$freeze} from "./lint-runtime";
@@ -141,6 +142,7 @@ class CheckedU64 {
   }
 }
 export const u64 = {
+  is_power_of_two(x: u64): bool { return x > 0n && (x & (x - 1n)) === 0n; },
   check(n:u64):u64 {
     if(typeof n!=="bigint"||n<0n||n>0xffff_ffff_ffff_ffffn)throw RangeError("invalid u64");
     return n;
@@ -567,6 +569,12 @@ export abstract class Enum<T extends Record<string, number>> {
   }
 }
 
+export const iter={
+  once<T>(value:T){return [value];},
+  chain<T>(first:readonly T[],tail:readonly T[]){
+    return first.concat(tail);
+  },
+};
 export function matchOne<A extends number,R extends number>(arms:readonly [NoInfer<A>,R][],fallback:(a:A)=>never) {
   const values=new Map(arms);
   return (a:A):R=>values.get(a) ?? fallback(a);
@@ -1108,19 +1116,22 @@ export function matchInt<T>(value:bigint,...arms:([number,T]|[number,number,T])[
 // Patterns are either a list of unit/tuple constructors or a single
 // constructor followed by numeric alternatives for its first field.
 type TupleKey=readonly [string]|((...args:never[])=>readonly [string,...unknown[]])|number;
+function tupleArm(tag:string,field:unknown,tests:readonly TupleKey[]){
+  let hit=false,filter=false;
+  for(const item of tests){
+    if(typeof item==="number"){
+      filter=true;
+      if(hit&&field===item)return true;
+    }else if(typeof item==="function"){if(tags.get(item)===tag)hit=true;}
+    else if(String(item)===tag)hit=true;
+  }
+  return hit&&!filter;
+}
 export function matchTuple<const A extends readonly (readonly TupleKey[]|string)[]>([tag,field]:readonly [string,...unknown[]],...arms:A):Extract<A[number],string>{
   let tests:readonly TupleKey[]=[];
   for(const arm of arms){
     if(typeof arm!=="string"){tests=arm;continue;}
-    let hit=false,filter=false;
-    for(const item of tests){
-      if(typeof item==="number"){
-        filter=true;
-        if(hit&&field===item)return arm as Extract<A[number],string>;
-      }else if(typeof item==="function"){if(tags.get(item)===tag)hit=true;}
-      else if(String(item)===tag)hit=true;
-    }
-    if(hit&&!filter)return arm as Extract<A[number],string>;
+    if(tupleArm(tag,field,tests))return arm as Extract<A[number],string>;
   }
   throw Error("non-exhaustive tuple match");
 }
@@ -1132,3 +1143,14 @@ export function matchesVariant(value:number|{tag:number;v0:unknown},pattern:{tag
 }
 export {CheckedResult} from "./checked-result";
 export {AnsiColor,Color,Style,Effects,write_ansi} from "./host-style";
+
+export function enumCases<E extends number,T>(arms:Record<string,T>){
+  const values=Object.values(arms);
+  return (tag:E)=>{
+    if(typeof tag!=="number"||tag<0||!Number.isInteger(tag))
+      throw TypeError("invalid enum discriminant");
+    const value=values.at(tag);
+    if(value===undefined)throw Error("missing enum variant");
+    return value;
+  };
+}

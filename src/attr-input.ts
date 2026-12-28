@@ -21,7 +21,7 @@ export type MetaItemInner=
 // Rust stores Option<ThinVec<(NodeId, Path)>> directly in each definition.
 // A borrowed field needs an identity even when its current value is None.
 // Repack iterator pairs at the boundary to the AST's mutable tuple array.
-type Owner=Pick<Fn,"define_opaque">;
+type Owner=Pick<Fn,"define_opaque">&{body?:{span:Span;stmts:{span:Span}[]}|null};
 class AliasSlot {
   constructor(readonly owner:Owner){}
   set value(rows:Pair<number,Path>[]|null){

@@ -30,7 +30,7 @@ function classify_complex_ret<$a, Ty>(ret: ArgAbi<$a, Ty>, component: Numeric) {
         }
         else if (Numeric.Int === tag && tupleIs(v.data, Integer.I8, Integer.I16, Integer.I32)) {
             let size = ret.layout.size;
-            cast = CastTarget.fromReg({ kind: "Integer" satisfies RegKind, size });
+            cast = CastTarget.fromReg({ kind: RegKind.Integer, size });
         }
         else {}
     }
@@ -50,7 +50,7 @@ function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDat
         const component = arg.layout.complex_number(cx);
         if (component !== null) {
             if (Numeric.Int === component.tag && tupleIs(component.data, Integer.I8, Integer.I16, Integer.I32)) {
-                arg.cast_to({ kind: "Integer" satisfies RegKind, size: component.size().mul(2n) });
+                arg.cast_to({ kind: RegKind.Integer, size: component.size().mul(2n) });
             } else {
                 arg.make_indirect();
             }

@@ -260,6 +260,25 @@ class ScalarClass{
     this.name=info.b.name;
   }
   use(name:string){this.imports.add(name);return name;}
+  // A table may evaluate these Copy constants at module initialisation.
+  // Prove that conversion, division and the optional unwrap cannot fail
+  // for this exact literal. Any other body stays out of the table.
+  totalConstructor(name:string,arg:bigint){
+    const fn=this.methods.get(name)?.fn,body=fn?.body;
+    if(!body||!fn||this.width!=="u64"||fn.params.length!==1||arg<0n||arg>0xffff_ffff_ffff_ffffn)return false;
+    const p=fn.params[0].name,local=body[1],site=body.indexOf("Self"),key=body[site+2];
+    const checked=this.methods.get(key),check=checked?.fn.body;
+    if(!checked||!check||checked.instance||checked.params.length!==1||checked.params[0]!=="u64"||
+       checked.type!=="Option<"+this.name+">"||site<0)return false;
+    const prefix="let"+local+"="+p+".try_into().ok().unwrap();Self::"+key+"("+local+").unwrap_or_else(||panic!(";
+    if(body.slice(0,-3).join("")!==prefix||!stringToken(body.at(-3)!)||body.slice(-2).join("")!=="))")return false;
+    const value=checked.fn.params[0].name,divisor=check[4];
+    if(check.join("")!==value+".is_multiple_of("+divisor+").then_some("+this.name+"{"+this.field+":"+value+"/"+divisor+"})")return false;
+    const factor=typedIntegerText(divisor,"u64");
+    if(!factor)return false;
+    const scale=BigInt(factor.slice(0,-1).replaceAll("_",""));
+    return scale>0n&&arg%scale===0n;
+  }
   signature(fn:Method):Fn|undefined{
     const result=fn.result.join(""),type=result==="Self"?this.name:result==="Option<Self>"?"Option<"+this.name+">":result;
     const params=fn.params.map(p=>p.type.join(""));

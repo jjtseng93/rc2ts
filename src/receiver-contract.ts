@@ -83,16 +83,16 @@ export class Portion{
   typeExports=new Map<string,string>();
   valueExports=new Set<string>();
   items=new Map<string,{rs:string;ts:string}>();
-  imports=new Map<string,{spec:string;binding:RecordBinding}>();
+  imports=new Map<string,{spec:string;binding:RecordBinding;original:string}>();
   constructor(readonly scope:RecordScope,readonly spec:string,readonly key:string){}
   add(b:RecordBinding,rs:string,ts:string){
     if(this.items.has(b.name))throw SyntaxError("duplicate receiver type "+b.name);
     this.items.set(b.name,{rs,ts});
   }
-  request(b:RecordBinding,name:string,spec:string){
+  request(b:RecordBinding,name:string,spec:string,original=b.name){
     const found=this.imports.get(name);
-    if(found&&(found.spec!==spec||id(found.binding)!==id(b)))throw SyntaxError("conflicting type "+name);
-    this.imports.set(name,{spec,binding:b});
+    if(found&&(found.spec!==spec||found.original!==original||id(found.binding)!==id(b)))throw SyntaxError("conflicting type "+name);
+    this.imports.set(name,{spec,binding:b,original});
     return name;
   }
   header(order:string[],compat=this.compat){
@@ -109,7 +109,7 @@ export class Portion{
         continue;
       }
       const names=groups.get(entry.spec)??[];
-      names.push(entry.binding.name+(entry.binding.name===name?"":" as "+name));
+      names.push(entry.original+(entry.original===name?"":" as "+name));
       groups.set(entry.spec,names);
     }
     if(compat.size)groups.set("@rc2ts/compat",[...compat].map(name=>{
@@ -465,6 +465,7 @@ export class ReceiverGraph{
     const rs=[row.slice(0,end+1).join(" ")],methods:string[]=[];
     for(const [key,f] of fields){
       rs.push(f.row.join(" ")+",");
+      if(f.boxedSlice){lines.push(indent(access+key+": "+text(f.type)+"[];"));continue;}
       let members="";
       const nested=f.type.binding;
       if(nested?.kind==="enum"&&nested.owner===b.owner&&f.type.args.length&&!this.roots.has(id(nested))){

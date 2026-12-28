@@ -53,7 +53,7 @@ export function receiverValue(c:Calls,row:Row):{type:Type;text:string}|undefined
     const info=g.factories.enums.tables.get(id(b));
     const choice=info?.cases.get(key);
     if(!choice||!info||choice.fields||choice.tuple)throw SyntaxError("unknown unit constructor "+key);
-    const text=info.mode==="named"?JSON.stringify(key)+" satisfies "+target():target()+"."+key;
+    const text=info.mode==="named"&&!info.unitValues?JSON.stringify(key)+" satisfies "+target():target()+"."+key;
     return {type,text};
   }
   const cls=g.classes.get(b.owner)?.get(b.name),fn=cls?.methods.get(key);

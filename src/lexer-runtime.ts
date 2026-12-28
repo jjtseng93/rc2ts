@@ -12,3 +12,6 @@ export {TokenKind} from "../output/rustc_ast/src/token.partial";
 export {Some,None} from "./compat";
 export {DUMMY_SP} from "./token-compat";
 export {assert_eq} from "./std-deep";
+export {Token} from "../output/rustc_ast/src/token.partial";
+export {Pair} from "./stream";
+export {tag} from "./token-compat";

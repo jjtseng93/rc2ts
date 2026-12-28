@@ -11,7 +11,7 @@ function complex_cast_target<Ty>(arg: ArgAbi<unknown, Ty>): CastTarget {
     let size = arg.layout.size;
     if (BigInt(size.bytes()) <= 4n) {
         // Coerce to an integer for `Complex<i8>` and `Complex<i16>`.
-        return CastTarget.fromReg({ kind: "Integer" satisfies RegKind, size });
+        return CastTarget.fromReg({ kind: RegKind.Integer, size });
     } else if (BigInt(size.bytes()) == 8n) {
         // Coerce to a single `i64` for `Complex<f32>` and `Complex<i32>`, which has the correct
         // register alignment of 8 bytes.

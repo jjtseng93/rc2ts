@@ -1,3 +1,4 @@
+import {shape} from "./record-repetitions";
 import {optionalChain} from "./receiver-chain";
 import {localUnit} from "./receiver-local";
 // Generic trait implementations on records. Keep the class, factory,
@@ -18,6 +19,7 @@ import {bind,constraints,equal,satisfies,members,method,region,resolve,subst,ty,
 type Located={d:Declaration;docs:Map<number,Row>};
 type Pair={unit:Located;impl:Located};
 
+const debugSpan=(a:Row)=>shape(a,'tracing::instrument(skip(@skipped), level = "debug")');
 function parse(input:Row){
   const directives:Directives={uses:[],modules:[]},fns:(Located&{after:boolean})[]=[],header:Row=[];
   const pairs:Pair[]=[],enums:Located[]=[];
@@ -29,7 +31,7 @@ function parse(input:Row){
   }
   for(let i=0;i<tokens.length;){
     const attrs=attributes(tokens,i),k=visibility(tokens,attrs.end).end;
-    if(!attrs.attrs.every(a=>metadataAttribute(a)||tokens[k]==="enum"&&a[0]==="derive"))return;
+    if(!attrs.attrs.every(a=>metadataAttribute(a)||tokens[k]==="fn"&&debugSpan(a)||tokens[k]==="enum"&&a[0]==="derive"))return;
     const end=itemEnd(tokens,k);
     if(end<=k)return;
     const d=declaration(tokens.slice(i,end)),docs=new Map<number,Row>();
@@ -115,7 +117,8 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     if(!fn||fn.receiver||!fn.body||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
        functions.has(fn.name)||classes.has(fn.name))throw SyntaxError("unsupported receiver helper");
     const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
-    const plan={...signature(scope,fn,vars),vars,bounds};
+    const signatureFn={...fn,decl:{...fn.decl,attrs:fn.decl.attrs.filter(a=>!debugSpan(a))}};
+    const plan={...signature(scope,signatureFn,vars),fn,vars,bounds};
     if(plan.result.borrow||!["()","bool","Option"].includes(plan.result.name)&&fn.body[0]!=="match"&&plan.result.binding?.kind!=="struct")
       throw SyntaxError("unsupported receiver return type "+plan.result.name);
     functions.set(fn.name,plan);
@@ -170,7 +173,20 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     const generics=genericText(fn.generics,plan.bounds,text,graph.selfTypes);
     const head=(entry.d.vis?"export ":"")+"function "+typeName(fn.name)+generics;
     const result=plan.result.name==="()"?"":": "+text(plan.result);
-    (entry.after?after:lines).push(...before,head+"("+argumentsText(plan,text)+")"+result+" "+body(plan,inside),"");
+    let rendered=body(plan,inside);
+    const spans=entry.d.attrs.map(debugSpan).filter(a=>a!==undefined);
+    if(spans.length){
+      const h=scope.macro(["tracing","instrument"]),names=fn.params.map(p=>p.name);
+      const omitted=spans[0].skipped;
+      if(spans.length!==1||h?.owner.id!=="tracing_attributes"||h.owner.local||h.name!=="instrument"||
+        !names.includes(omitted)||names.includes("_")||names.includes("span")||names.includes("end")||fn.body!.includes("end")||
+        functions.has("span")||state.constants.has("span")||scope.find(["span"]))throw SyntaxError("invalid tracing span");
+      const fields=names.filter(f=>f!==omitted);
+      graph.caller.compat.add("span");
+      rendered="{\n    const end = span("+JSON.stringify(fn.name)+", { "+fields.join(", ")+" });\n    try "+
+        rendered.replaceAll("\n","\n    ")+" finally { end(); }\n}";
+    }
+    (entry.after?after:lines).push(...before,head+"("+argumentsText(plan,text)+")"+result+" "+rendered,"");
   }
 
   for(const [i,item] of impls.entries()){
@@ -246,7 +262,12 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     lines.push(...(impl.docs.get(offset)??[]).map(indent),"}");
   }
   if(after.length)lines.push("",...after.slice(0,-1));
-  const order=p.uses.map(u=>{
+  const stdIterator=graph.caller.compat.has("iter");
+  if(stdIterator){
+    const uses=p.uses.filter(u=>u.local==="iter");
+    if(uses.length!==1||uses[0].path.join("::")!=="std::iter"||scope.find(["std"]))throw SyntaxError("unverified standard iterator");
+  }
+  const order=p.uses.filter(u=>!stdIterator||u.local!=="iter").map(u=>{
     const b=scope.find(u.path),found=graph.caller.imports.get(u.local)?.binding??graph.caller.nativeUses.get(u.local);
     if(!found||b?.owner!==found.owner||b.name!==found.name)throw SyntaxError("unmatched import "+u.local);
     return u.local;

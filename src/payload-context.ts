@@ -14,7 +14,7 @@ import {RecordSchema} from "./record-schema";
 import {definition} from "./record-projection";
 import {variants as fieldVariants} from "./record-fields";
 
-type Accessor={record:Type;name:string;via:string;fields:Map<string,Type>};
+type Accessor={record:Type;name:string;via:string;fields:Map<string,Type>;direct:Map<string,Type>};
 export function contextAccessors(g:ReceiverGraph,bounds:Bound){
   const result=new Map<string,Accessor>();
   for(const bound of bounds.values())for(const {binding:b,args} of boundTraits(bound)){
@@ -30,8 +30,32 @@ export function contextAccessors(g:ReceiverGraph,bounds:Bound){
        decl(inner).vis!=="pub"||!s.prelude("Option")||!s.prelude("None"))continue;
     const fields=new Map<string,Type>(),original:Row=[],items:Row=[],rs:Row=[],ts:Row=[];
     const schema=new RecordSchema(),code=new RecordCode(schema,s,g.ctx.env);
-    const initial:Row=[];
+    const initial:Row=[],direct=new Map<string,Type>(),outerRs:Row=[],outerTs:Row=[];
+    // Resolve fields on the provider itself before the Deref projection.
+    for(const [key,f] of outer){
+      if(key===via||f.vis!=="pub"||f.initial||f.type.length!==1)continue;
+      if(/^(u8|u16|u32|usize)$/.test(f.type[0])&&s.primitive(f.type[0])){
+        const type=ty(f.type[0]);
+        direct.set(key,type);
+      }else{
+        const item=s.find(f.type);
+        if(!item?.expanded||item.kind!=="enum"||item.owner!==s||item.name!==f.type[0]||!item.partialEq)continue;
+        const cases=fieldVariants(item.expanded);
+        if(!cases.size||[...cases.values()].some(v=>v.fields))continue;
+        schema.include(item);g.roots.set(id(item),item);
+        g.factories.enums.tables.set(id(item),{cases,mode:"ordinal"});
+        direct.set(key,resolve(s,f.type,new Map()));
+      }
+      outerRs.push("pub "+key+": "+f.type[0]+",");
+      outerTs.push("    "+key+": "+f.type[0]+";");
+    }
     for(const [name,f] of contents){
+      if(f.vis==="pub"&&f.type.join("")==="bool"&&s.primitive("bool")&&!outer.has(name)&&
+        f.initial?.length===1&&["true","false"].includes(f.initial[0])){
+        fields.set(name,ty("bool"));
+        rs.push("pub "+name+": bool = "+f.initial[0]+",");
+        ts.push("    "+name+": boolean;");initial.push(f.initial[0]);continue;
+      }
       if(f.vis==="pub"&&f.type.length===1&&f.initial?.length===3&&f.initial[0]===f.type[0]&&
           f.initial[1]==="::"&&!outer.has(name)){
         const item=s.find(f.type);
@@ -71,6 +95,7 @@ export function contextAccessors(g:ReceiverGraph,bounds:Bound){
     }
     if(!fields.size)continue;
     const p=g.section(s);
+    for(const t of direct.values())if(!t.binding)p.compat.add(t.name);
     if(schema.modules.size){
       if(schema.modules.size!==1||!schema.modules.has(s))throw SyntaxError("external context variant");
       for(const def of schema.modules.get(s)!.values()){
@@ -85,8 +110,8 @@ export function contextAccessors(g:ReceiverGraph,bounds:Bound){
     }
     if([...fields.values()].some(f=>f.name==="Option"))p.compat.add("Option");
     for(const item of [b,record,inner])g.roots.set(id(item),item);
-    original.push("pub struct "+record.name+" { pub "+via+": "+inner.name+", }");
-    items.push("export interface "+record.name+" {\n    "+via+": "+inner.name+";\n}");
+    original.push("pub struct "+record.name+" { "+outerRs.join(" ")+" pub "+via+": "+inner.name+", }");
+    items.push("export interface "+record.name+" {\n"+outerTs.map(s=>s+"\n").join("")+"    "+via+": "+inner.name+";\n}");
     p.add(record,original.join("\n"),items.join("\n\n"));
     p.add(b,decl(b).row.join(" "),"export interface "+b.name+" {\n    "+get.name+"(this: this): "+record.name+";\n}");
     const defaults=initial.length===ts.length;
@@ -94,7 +119,7 @@ export function contextAccessors(g:ReceiverGraph,bounds:Bound){
     const rows=defaults?ts.map((line,i)=>"    public "+line.trim().slice(0,-1)+" = "+initial[i]+";"):ts;
     p.add(inner,"pub struct "+inner.name+" { "+rs.join(" ")+" }",
       "export "+(defaults?"class ":"interface ")+inner.name+" {\n"+rows.join("\n")+"\n}");
-    result.set(id(b),{record:resolve(s,get.result,new Map()),name:get.name,via,fields});
+    result.set(id(b),{record:resolve(s,get.result,new Map()),name:get.name,via,fields,direct});
   }
   return result;
 }
@@ -119,8 +144,10 @@ export function contextValue(c:Calls,row:Row,expected?:Type){
   }
   if(row.length===3&&row[1]==="."){
     const local=c.locals.get(row[0]);
-    if(local?.provider)for(const item of c.graph.accessors.values()){
+    if(local?.provider||local?.type.borrow)for(const item of c.graph.accessors.values()){
       if(!equal(item.record,local.type))continue;
+      const own=item.direct.get(row[2]);
+      if(own)return {type:own,text:local.text+"."+row[2]};
       const type=item.fields.get(row[2]);
       if(type)return {type,text:local.text+"."+item.via+"."+row[2]};
     }
@@ -133,7 +160,8 @@ export function contextValue(c:Calls,row:Row,expected?:Type){
       return item?.name===row[2]?[item]:[];
     });
     if(candidates.length!==1)throw SyntaxError("unresolved context accessor "+row[2]);
-    const [item]=candidates,type=item.fields.get(row[6]);
+    const [item]=candidates,type=item.fields.get(row[6]),own=item.direct.get(row[6]);
+    if(own)return {type:own,text:local.text+"."+item.name+"()."+row[6]};
     if(!type)throw SyntaxError("unavailable provider field "+row[6]);
     return {type,text:local.text+"."+item.name+"()."+item.via+"."+row[6]};
   }

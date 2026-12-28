@@ -1,6 +1,7 @@
 // Resolve field and tuple variants used by constructors. A unit-only enum
 // has ordinal values. Mixed variants retain all payloads, including every
 // unnamed slot, even when a particular factory only constructs one variant.
+import {enumFactories} from "./receiver-units";
 import {type Row,parts} from "./item-syntax";
 import {memberName,typeName,variants,type Variant} from "./record-fields";
 import {type RecordBinding} from "./record-index";
@@ -18,7 +19,7 @@ export function valueType(b:RecordBinding,row:Row){
   if(t.borrow||t.args.length||row.length!==1||t.name!==row[0])throw SyntaxError("expected a simple value type");
   return t;
 }
-type EnumInfo={cases:Map<string,Variant>;mode:"unit"|"named"|"tuple"|"ordinal"};
+type EnumInfo={unitValues?:boolean;methods?:Map<string,Type>;cases:Map<string,Variant>;mode:"unit"|"named"|"tuple"|"ordinal"};
 export class ValueEnums{
   tables=new Map<string,EnumInfo>();
   constructor(readonly graph:ReceiverGraph){}
@@ -74,7 +75,9 @@ export class ValueEnums{
       });
       ts=["export const "+name+" = {",...arms,"};","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
     }
-    p.add(b,row.join(" "),ts);
+    const helpers=mode==="unit"?enumFactories(this.graph,b,cases):undefined;
+    table.methods=helpers?.methods;
+    p.add(b,row.join(" ")+(helpers?.source??""),ts+(helpers?.ts??""));
     return table;
   }
 }

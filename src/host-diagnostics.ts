@@ -1,3 +1,6 @@
+import {is_ascii_alphabetic} from "./host-numbers";
+export {is_ascii_alphabetic};
+
 export function primary_span<S>(span:S,message:string){return {span,message};}
 // A structured fatal diagnostic can be inspected and cancelled by the
 // caller before anything reaches its output stream.
@@ -35,10 +38,6 @@ export class UnstableOptions {
   readonly contract_checks:boolean|null=null;
 }
 
-export function is_ascii_alphabetic(ch:string){
-  const x=ch.charCodeAt(0)|32;
-  return x>=97&&x<=122;
-}
 export function is_ascii_alphanumeric(ch:string){
   const x=ch.charCodeAt(0);
   return x>=48&&x<=57||is_ascii_alphabetic(ch);

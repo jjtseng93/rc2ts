@@ -7,15 +7,18 @@ export type RegKind =
     | "Float"
     | "PpcF128"
     | { Vector: { hint_vector_elem: Primitive } };
-export const RegKind = {
+export const RegKind = Object.freeze({
+    Integer: "Integer",
+    Float: "Float",
+    PpcF128: "PpcF128",
     from_primitive(primitive: Primitive): RegKind {
         return matchTuple(primitive,
-            [Primitive.Bool, Primitive.Int, Primitive.Pointer], "Integer",
-            [Primitive.Float, Float.PpcF128], "PpcF128",
-            [Primitive.Float, Float.F16, Float.F16B, Float.F32, Float.F64, Float.X87F80, Float.F128], "Float",
+            [Primitive.Bool, Primitive.Int, Primitive.Pointer], RegKind.Integer,
+            [Primitive.Float, Float.PpcF128], RegKind.PpcF128,
+            [Primitive.Float, Float.F16, Float.F16B, Float.F32, Float.F64, Float.X87F80, Float.F128], RegKind.Float,
         );
     },
-};
+});
 
 export interface Reg {
     kind: RegKind;

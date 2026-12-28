@@ -123,6 +123,7 @@ export declare abstract class ArgAbi<$a, Ty> {
 }
 
 export interface FnAbi<$a, Ty> {
+    args: ArgAbi<$a, Ty>[];
     ret: ArgAbi<$a, Ty>;
 }
 

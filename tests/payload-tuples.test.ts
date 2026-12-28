@@ -22,7 +22,7 @@ test("typed nested tuple alternatives retain the receiver and the actual constru
   expect(ts).toContain("tupleIs(v.data, Integer.I8, Integer.I16, Integer.I32)");
   expect(ts).toContain("let cast = CastTarget.pair(reg, reg);");
   expect(ts).toContain("cast.attrs.set(ArgAttribute.InReg);");
-  expect(ts).toContain('cast = CastTarget.fromReg({ kind: "Integer" satisfies RegKind, size });');
+  expect(ts).toContain('cast = CastTarget.fromReg({ kind: RegKind.Integer, size });');
   expect(ts).toContain("component.size().mul(2n)");
   expect(ts).toContain("ret.cast_to(cast);");
 },60_000);

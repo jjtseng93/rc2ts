@@ -79,7 +79,7 @@ export function enumConversions(g:ReceiverGraph){
             if(unique)all.delete(key);
             return code;
           });
-          body.push("["+test.join(", ")+"], "+JSON.stringify(returned.name)+",");
+          body.push("["+test.join(", ")+"], "+b.name+"."+returned.name+",");
         }
         if(all.size)throw SyntaxError("non-exhaustive enum conversion");
         const key=name+"::"+memberName(fn.name);
@@ -95,8 +95,19 @@ export function enumConversions(g:ReceiverGraph){
       if(original.length){
         if(projected)throw SyntaxError("split enum constructor impl");
         projected=true;
+        table.unitValues=true;
+        const units:Row=[];
+        for(const [key,value] of table.cases)if(!value.fields&&!value.tuple){
+          if(memberName(key)!==key||key==="__proto__"||methodsText.some(t=>t.startsWith("    "+key+"(")))
+            throw SyntaxError("conflicting unit constructor "+key);
+          units.push("    "+key+": "+JSON.stringify(key)+",");
+        }
         part.rs+="\n"+row.slice(0,open+1).join(" ")+" "+original.join(" ")+" }";
-        part.ts+="\nexport const "+b.name+" = {\n"+methodsText.join("\n")+"\n};";
+        // Projections can coexist with their defining module. Freeze the
+        // shared table so Bun gives it a separate, immutable dispatch shape.
+        const shared=b.owner!==g.ctx.scope;
+        const cases="{\n"+[...units,...methodsText].join("\n")+"\n}";
+        part.ts+="\nexport const "+b.name+" = "+(shared?"Object.freeze("+cases+")":cases+" as const")+";";
       }
     }
   }

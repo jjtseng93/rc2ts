@@ -1,3 +1,4 @@
+import {tokenWalker} from "./lint-token-walker";
 import {patternLint,symbolTable} from "./lint-pattern";
 import {suggestionLint} from "./lint-suggestions";
 import {multiLint} from "./lint-multi";
@@ -130,6 +131,15 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   const symbols=c.peek()==="const"?symbolTable(c):undefined;
   const functions=helpers(c);
   c.need("impl");
+  if(c.accept(name)){
+    requireMatch(!symbols&&!functions.length&&keys.length===1&&table.used.size===4&&
+      table.used.has("edition_semantics_change")&&table.used.has("Edition")&&table.freezes&&native.has("Some"),"edition helper");
+    const helpers=c.group("{");c.need("impl");const trait=typeName(c.take()),b=scope.find([trait]);
+    requireMatch(b?.kind==="trait"&&b.name==="EarlyLintPass"&&b.owner.local,"early pass");
+    c.need("for",name);const method=c.group("{");c.done();
+    return tokenWalker(index,compat,()=>table.publish("future",true).spec,d.uses,
+      {key,name,trait,helpers,method,docs,def,notes},(fn,expr)=>traitMethod(b.owner,fn,owner,expr,true));
+  }
   const early=!c.accept("<","'");
   const lifetime=early?"_":typeName(c.take());if(!early)c.need(">");
   const qualified=c.accept("crate","::");
@@ -307,6 +317,9 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
 export function lintPass(tokens:Row,index:()=>RecordIndex,compat:string,resolve?:ResolveUse){
   if(!tokens.includes("emit_node_span_lint")&&!tokens.includes("emit_span_lint")||!tokens.includes("impl")||!tokens.includes("!")||!tokens.includes("use")||
     !tokens.some((t,i)=>t==="!"&&tokens[i+1]==="{"))return;
-  try{return render(tokens,index(),compat,resolve);}
+  try{
+    let at=0;while(tokens[at]?.startsWith("//!"))at++;
+    return [...tokens.slice(0,at),render(tokens.slice(at),index(),compat,resolve)].join("\n");
+  }
   catch(e){if(!(e instanceof SyntaxError))throw e;}
 }

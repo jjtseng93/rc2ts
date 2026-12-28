@@ -1,14 +1,14 @@
 import {ArmCallConv} from "../output/rustc_target/src/callconv/arm";
 import {Align,ArmCall,CanonAbi,Size,type TargetDataLayout,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 import {Reg,type ArgAbi,type Uniform} from "../output/rustc_target/src/callconv";
-import {Os,CfgAbi,TargetOptions} from "../output/rustc_target/src/spec/mod.receivers";
+import {Os,CfgAbi,Arch,TargetOptions} from "../output/rustc_target/src/spec/mod.receivers";
 import {Err,Ok} from "../src/compat";
 const cAbi=CanonAbi.C;
 const options=new TargetOptions();
 const log:string[]=[];
 const dl={obj_size_bound(){return 65536n;}} as TargetDataLayout;
 let reads=0;
-const cx={target_spec(){reads++;return {options};},data_layout(){log.push("d");return dl;}};
+const cx={target_spec(){reads++;return {options,arch:Arch.Arm,pointer_width:32};},data_layout(){log.push("d");return dl;}};
 type Ty=TyAbiInterface<unknown,typeof cx,Ty>;
 function value(mode:string){
   if(mode==="none")return null;

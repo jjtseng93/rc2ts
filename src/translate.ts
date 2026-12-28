@@ -1,3 +1,4 @@
+import {sliceProgram} from "./slice-pattern";
 import {modifierRecords} from "./modifier-records";
 import {libpathRecords} from "./libpath-records";
 import {clockRecords} from "./clock-records";
@@ -63,6 +64,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&["macro_rules","main","static","..","@"].every(k=>tokens.includes(k))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)try{return sliceProgram(ready.tokens,resolveUse.recordIndex().scope);}
+    catch(e){if(!(e instanceof SyntaxError))throw e;}
+  }
   if(resolveUse?.recordIndex&&["split_at_checked","opt_strs","map_or","split_once"].every(key=>tokens.includes(key))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)return modifierRecords(ready.tokens,resolveUse.recordIndex());

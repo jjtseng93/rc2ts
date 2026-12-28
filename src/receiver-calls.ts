@@ -1,3 +1,5 @@
+import {chainLoop} from "./receiver-iteration";
+import {chainedGuard,namedGuard} from "./receiver-pattern-chain";
 import {compareWrapper,optionalCall} from "./receiver-chain";
 import {enumChoice} from "./receiver-local";
 import {optionalUse,assignOption} from "./receiver-optional";
@@ -132,6 +134,13 @@ export class Calls{
       const seen=new Set<string>();
       for(;;){
         const b=t.binding,keyId=b&&id(b),input=keyId&&this.graph.inputs.shapes.get(keyId);
+        const method=keyId&&this.graph.factories.enums.tables.get(keyId)?.methods?.get(key);
+        if(call&&method&&b&&row[i+1]===")"&&this.copy(t)){
+          const name=b.name+"_"+key;
+          this.graph.caller.request(b,name,this.graph.section(b.owner).spec,name);
+          this.graph.caller.qualified.add(name);
+          v={text:name+"("+v.text+")",type:method};i+=2;break;
+        }
         const fieldType=keyId&&this.graph.factories.models.get(keyId)?.fields.get(key);
         if(!input&&fieldType&&!call&&this.copy(t)){
           v={text:v.text+"."+key,type:fieldType};break;
@@ -140,6 +149,7 @@ export class Calls{
         seen.add(keyId);
         const vars=bind(input.params,t.args);
         const field=input.fields.get(key),op=input.ops.get(key);
+        if(field?.boxedSlice)throw SyntaxError("boxed slice requires iteration");
         if(call&&!op&&(key==="max"||key==="min")&&this.graph.operators.get(keyId)?.ord){
           const end=groupEnd(row,i),args=parts(row.slice(i+1,end-1),true),type=plain(t);
           if(args.length!==1||!this.copy(t))throw SyntaxError("invalid ordering arguments");
@@ -196,7 +206,9 @@ export class Calls{
       const singleton=owner&&choice.length===3&&choice[1]==="::"&&info?.mode==="ordinal"&&
         unit&&!unit.fields&&!unit.tuple&&owner.owner.prelude("PartialEq")&&decl(owner).attrs.some(r=>r[0]==="derive"&&
           parts(r.slice(2,-1)).some(path=>path.length===1&&path[0]==="PartialEq"));
-      const strict=["==","!="].includes(operator)&&(singleton||optionComparable(this.graph,a.type));
+      const unitComparable=owner&&info?.mode==="unit"&&owner.owner.prelude("PartialEq")&&decl(owner).attrs.some(a=>
+        a[0]==="derive"&&parts(a.slice(2,-1)).some(x=>x.length===1&&x[0]==="PartialEq"));
+      const strict=["==","!="].includes(operator)&&(singleton||unitComparable||optionComparable(this.graph,a.type));
       if(a.type.borrow||!scalar(a.type.name)&&!strict||keys.length===1&&a.type.name!=="bool")
         throw SyntaxError("expected scalar predicate");
       this.match(b.type,a.type);
@@ -212,6 +224,12 @@ export class Calls{
       const a=this.expr(row.slice(1));
       this.match(a.type,ty("bool"));
       return {text:"!"+a.text,type:a.type};
+    }
+    if(row.length>4&&row.slice(-4).join("")===".into()"&&expected&&!expected.binding&&!expected.borrow&&
+      this.graph.ctx.scope.prelude("Into")){
+      const v=this.expr(row.slice(0,-4));
+      if(!v.type.binding&&!v.type.borrow&&["u8","u16","u32"].includes(v.type.name)&&expected.name==="u64")
+        return {text:"BigInt("+v.text+")",type:expected,exact:true};
     }
     if(row.length===1){
       const token=row[0];
@@ -299,7 +317,7 @@ export class Calls{
     let text="if ("+condition.text+") "+this.block(row.slice(start+1,end-1),docs,offset+start+1,tail);
     if(binding&&"names" in binding){
       for(const name of binding.names)this.locals.delete(name);
-      text=text.replace("{\n","{\n    "+binding.extract+"\n");
+      if(binding.extract)text=text.replace("{\n","{\n    "+binding.extract+"\n");
     }else if(binding?.name)this.locals.delete(binding.name);
     if(tail&&row[end]!=="else")throw SyntaxError("missing returning else");
     if(row[end]==="else"){
@@ -337,7 +355,9 @@ export class Calls{
       if(and>=0)throw SyntaxError("unsupported indexed guard");
       return indexed;
     }
-    const binding=row[0]==="Some"?this.optionBinding(head):variantBinding(this,head.slice(0,eq),head.slice(eq+1));
+    if(and>=0&&row[and+1]==="let")return chainedGuard(this,head,eq,row.slice(and+1));
+    const binding=row[0]==="Some"?this.optionBinding(head):namedGuard(this,head.slice(0,eq),head.slice(eq+1))
+      ??variantBinding(this,head.slice(0,eq),head.slice(eq+1));
     if(and>=0){
       const guard=this.expr(row.slice(and+1));
       this.match(guard.type,ty("bool"));
@@ -368,6 +388,17 @@ export class Calls{
       if(row[i]==="for"){
         let start=i+5;
         while(start<row.length&&row[start]!=="{")start++;
+        const chain=chainLoop(this,row.slice(i,start));
+        if(chain){
+          const end=groupEnd(row,start),key=chain.name;
+          this.locals.set(key,{text:key,type:chain.type,place:key});
+          emit(i,start+1);
+          this.loops++;
+          const body=this.block(row.slice(start+1,end-1),docs,offset+start+1,false);
+          this.loops--;this.locals.delete(key);
+          result.push("for (const "+key+" of "+chain.source+") "+body);
+          i=end;continue;
+        }
         if(row[i+2]!=="in"||row[i+3]!=="0"||row[i+4]!==".."||start>=row.length||this.loops)
           throw SyntaxError("expected a bounded range");
         const key=fresh(this,row[i+1]),limit=this.expr(row.slice(i+5,start));

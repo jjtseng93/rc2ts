@@ -16,8 +16,10 @@ export function conditional(c:Calls,row:Row,expected?:Type){
   // An unsuffixed literal obtains its width from the opposite branch.
   // Type inference must not change runtime order or evaluate both values.
   const lastFirst=!expected&&(yes[0]==="if"||/^\d/.test(yes[0]));
-  const a=c.expr(lastFirst?no:yes,expected),type=expected??a.type;
-  c.match(a.type,type);
+  const a=c.expr(lastFirst?no:yes,expected);
+  const copy=a.member&&a.type.borrow&&c.copy({...a.type,borrow:undefined})?{...a.type,borrow:undefined}:a.type;
+  const type=expected??copy;
+  c.match(copy,type);
   const b=c.expr(lastFirst?yes:no,type);
   c.match(b.type,type);
   if(type.borrow||!c.copy(type))throw SyntaxError("unsupported branch result");

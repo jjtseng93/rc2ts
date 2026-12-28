@@ -1,10 +1,10 @@
 import {PowerPCCallConv} from "../output/rustc_target/src/callconv/powerpc";
 import type {ArgAbi,CastTarget} from "../output/rustc_target/src/callconv";
 import {BackendRepr,CanonAbi,Float,Primitive,Size,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
-import {Env,Os,TargetOptions,RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
+import {Env,Os,Arch,TargetOptions,RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
 const options=new TargetOptions();
 let reads=0;
-const cx={target_spec(){reads++;return {options};}};
+const cx={target_spec(){reads++;return {options,arch:Arch.PowerPC,pointer_width:32};}};
 type Ty=TyAbiInterface<unknown,typeof cx,Ty>;
 const log:string[]=[];
 function cast(value:CastTarget){

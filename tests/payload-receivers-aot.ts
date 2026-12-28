@@ -58,7 +58,7 @@ function run(flags:number,bits:bigint){
   log.push("/");
   cc.compute_arg_abi(cx,arg,false);
   log.push("/");
-  compute_rust_abi_info({ret:arg});
+  compute_rust_abi_info({ret:arg,args:[]});
   return log.join("");
 }
 for(let flags=0;flags<16;flags++)

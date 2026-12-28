@@ -40,7 +40,7 @@ test("numeric matches, explicit borrows and nested factory calls use the origina
   const changed=run(first);
   expect(changed).toContain("分類(arg);");
   expect(changed).toContain("呼叫.ret");
-  expect(changed).toContain('kind: "Float" satisfies RegKind');
+  expect(changed).toContain('kind: RegKind.Float');
   expect(changed).toContain("Size.from_bits(232n)");
   expect(changed).toContain("$value === 1n || $value >= 3n && $value < 64n");
   expect(changed).toContain("// 調整 🦀");

@@ -2,7 +2,7 @@ import {MacEager} from "../output/rustc_expand/src/base.partial";
 // Match the original pair/quad representation. Group contents never count
 // as a single keyword, even if their inner stream has exactly one token.
 import {primary_span} from "./host-diagnostics";
-import {Pair} from "./stream";
+import {Pair,Vec as StreamVec} from "./stream";
 import type {TokenTree as Tree} from "../output/rustc_ast/src/tokenstream.partial";
 import type {Span} from "./token-compat";
 export type {Span};
@@ -55,3 +55,15 @@ export {DUMMY_NODE_ID} from "./ast";
 export type {Vec} from "./compat";
 export {Pair};
 export {Annotatable,type MetaItem,type AttrCtxt} from "./attr-input";
+
+// Preserve the shared parser stream layout for attributes constructed by
+// an expansion. StreamVec enforces the freeze when TokenStream.new shares it.
+export {DelimSpan,DelimSpacing,Spacing,TokenTree as StreamTree} from "../output/rustc_ast/src/tokenstream.partial";
+export {IdentKind} from "../output/rustc_ast/src/token.partial";
+export {TokenPair,Ident} from "./token-compat";
+export {Safety} from "../output/rustc_ast/src/ast.partial";
+export function token_vec(trees:Tree[]){
+  const values=StreamVec.new<Tree>();
+  for(const t of trees)values.push(t);
+  return values;
+}

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 746／2,277 檔通過，其中 745 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 752／2,277 檔通過，其中 751 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 746 份（32.76%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 696 份包含 `rustc_target` 429 份、`rustc_attr_parsing` 34 份、`rustc_codegen_gcc` 33 份、`rustc_data_structures` 20 份、`rustc_lint` 20 份、`rustc_codegen_cranelift` 19 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_type_ir` 6 份、`rustc_span` 6 份、`rustc_builtin_macros` 5 份、`rustc_codegen_ssa` 5 份、`rustc_passes` 5 份、`rustc_attr_ir` 4 份、`rustc_ast` 4 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_errors` 3 份、`rustc_driver_impl` 3 份、`rustc_abi` 3 份、`rustc_parse_format` 2 份、`rustc_lexer` 2 份、`rustc_mir_build` 2 份、`rustc_hir` 2 份、`rustc_parse` 2 份、`rustc_metadata` 1 份、`rustc_thread_pool` 1 份、`rustc_error_codes` 1 份、`rustc_const_eval` 1 份、`rustc_index` 1 份、`rustc_incremental` 1 份、`rustc_windows_rc` 1 份、`rustc_lint_defs` 1 份、`rustc_hir_analysis` 1 份、`rustc_next_trait_solver` 1 份、`rustc` 1 份、`rustc_infer` 1 份、`rustc_codegen_llvm` 1 份、`rustc_ast_lowering` 1 份、`rustc_ast_passes` 1 份、`rustc_interface` 1 份、`rustc_driver` 1 份、`rustc_pattern_analysis` 1 份、`rustc_expand` 1 份、`rustc_resolve` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 752 份（33.03%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 702 份包含 `rustc_target` 430 份、`rustc_codegen_gcc` 34 份、`rustc_attr_parsing` 34 份、`rustc_lint` 21 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 11 份、`rustc_macros` 10 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_span` 6 份、`rustc_builtin_macros` 6 份、`rustc_type_ir` 6 份、`rustc_codegen_ssa` 5 份、`rustc_passes` 5 份、`rustc_ast` 4 份、`rustc_feature` 4 份、`rustc_attr_ir` 4 份、`rustc_borrowck` 4 份、`rustc_serialize` 3 份、`rustc_driver_impl` 3 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_structures` 3 份、`rustc_parse` 2 份、`rustc_parse_format` 2 份、`rustc_mir_build` 2 份、`rustc_hir_analysis` 2 份、`rustc_lexer` 2 份、`rustc_hir` 2 份、`rustc_ast_lowering` 1 份、`rustc_error_codes` 1 份、`rustc_driver` 1 份、`rustc_windows_rc` 1 份、`rustc_lint_defs` 1 份、`rustc_metadata` 1 份、`rustc_resolve` 1 份、`rustc_incremental` 1 份、`rustc` 1 份、`rustc_ast_passes` 1 份、`rustc_thread_pool` 1 份、`rustc_next_trait_solver` 1 份、`rustc_infer` 1 份、`rustc_const_eval` 1 份、`rustc_index` 1 份、`rustc_pattern_analysis` 1 份、`rustc_interface` 1 份、`rustc_expand` 1 份、`rustc_codegen_llvm` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4738,6 +4738,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 衍生巨集、診斷設定與指標轉型 | 7 | 736 |
 | 屬性列印、查詢與 lint 名稱 | 4 | 740 |
 | 衍生編解碼、對齊與 lint 模式 | 6 | 746 |
+| 呼叫慣例、切片與診斷 | 6 | 752 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6922,3 +6923,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 對齊計算的 rev、take_while、filter_map、min_by_key 保留反向順序、平手選取與短路，layout 由外部提供。Cranelift ABI 註解保留 Cow、具名寬度、Unicode、實體格式，Ty 和 PassMode 仍從外部取得 Debug。
 - let_underscore 支援 LocalSource、巢狀 pattern、MultiSpan 與實際走訪順序。診斷父模組與八個子模組共用具名匯出，先驗證來源實作等價，涵蓋建議文字及實際編輯距離。空目錄下的 JIT 和 Native AOT 都能載入。
 - 兩組 Linux cfg 皆為 746 份。未增加相似度例外。
+
+### AArch64、切片與診斷
+
+- AArch64 的呼叫慣例會修改傳入的參數與回傳值。串接可變切片和單一元素時沿用物件身分，條件式只在前項成立後取值。追蹤屬性依 skip 清單記錄欄位，正常離開與拋錯都會關閉 span。浮點寬度表需證明分支完整、建構無副作用且除法可整除。
+- 共用列舉投影與完整模組同時載入時，Bun 可能將兩者的建構函式視為多個呼叫目標。凍結共用表後，兩個入口可共同使用，RegKind 投影原始分 60.00%。保留外部整數的 BigInt 轉換。ASCII 判斷移入數值模組，避免連帶載入診斷物件。
+- 切片支援不可變中段綁定和固定前後綴，常數與執行期使用同一套模式檢查。已通過 Cranelift 和 GCC 的兩個 subslice 範例。
+- tuple 中的 enum 與 Option 逐一驗證分支覆蓋，支援 unsafety 的 E0199、E0200、E0569 診斷。token 遍歷保留 Edition、Span、MultiSpan 標籤和巢狀事件順序。函式主體屬性會檢查輸入種類，並更新借入的實際主體。
+- 兩組 Linux cfg 各通過 752 份，新增 6 份，無退步或新增相似度例外。

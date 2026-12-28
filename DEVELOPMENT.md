@@ -1749,3 +1749,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 編解碼、雜湊與診斷模組
 
 `tests/syn-codec.test.ts`、`tests/syn-modes.test.ts` 驗證泛型限制、欄位位置、忽略及投影屬性、enum 判別值的位寬。搭配 alignment、width、lint-pattern、directive 等共 34 項測試、767 個斷言，16 個原生入口 0 causes。以 `tests/directive-both.ts` 驗證診斷模組單獨及合併載入的順序。
+
+### 呼叫慣例與可變輸入
+
+`tests/payload-chain.test.ts` 涵蓋 AArch64 的 Darwin、ARM64EC、softfloat 分支及追蹤例外。`tests/product-aot.ts` 同時載入完整工廠與共用投影，應以它檢查物件形狀改動。切片、診斷與巨集的輸入和錯誤案例分別在 slice-pattern、query-diagnostic、lint-token-walker、diagnostic-methods、attr-body。這批 58 項測試通過，189 個 Native AOT 入口均為 0 causes。

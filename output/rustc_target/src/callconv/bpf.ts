@@ -9,7 +9,7 @@ function classify_aggregate_type<Ty>(arg: ArgAbi<unknown, Ty>) {
         const $value = BigInt(size.bits());
         if ($value === 0n) { return; }
         else if ($value >= 1n && $value <= 64n) {
-            arg.cast_to({ kind: "Integer" satisfies RegKind, size });
+            arg.cast_to({ kind: RegKind.Integer, size });
         }
         else if ($value >= 65n && $value <= 128n) {
             arg.cast_to(CastTarget.from(Uniform.new(Reg.i64(), Size.from_bytes(16n))));

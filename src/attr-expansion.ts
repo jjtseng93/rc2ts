@@ -1,3 +1,4 @@
+import {bodyExpansion} from "./attr-body";
 // Attribute expansions that select a mutable AST field and replace its
 // contents with paths collected from a list of meta items.
 import {definition,sections,distinct} from "./expansion-bridge";
@@ -11,7 +12,9 @@ import {requireShape,shape,type Capture} from "./record-repetitions";
 import {need} from "./traversal-model";
 
 export function attrExpansion(input:Row,index:(()=>RecordIndex)|undefined){
-  if(!index||!input.includes("Annotatable")||!input.includes("meta_item_list"))return;
+  if(!index||!input.includes("Annotatable"))return;
+  if(input.includes("attr_nested")&&input.includes("expr_block"))return bodyExpansion(input,index());
+  if(!input.includes("meta_item_list"))return;
   const r=sections(input);
   if(r.items.length!==1||!shape(r.imports,"use rustc_ast::{DUMMY_NODE_ID,ast};use rustc_expand::base::{Annotatable,ExtCtxt};use rustc_span::Span;"))return;
   const s=index().scope;

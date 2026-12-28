@@ -1,3 +1,4 @@
+import {ignoredTuple} from "./receiver-pattern-chain";
 import {type Row,parts} from "./item-syntax";
 import {type Calls} from "./receiver-calls";
 import {type RecordBinding} from "./record-index";
@@ -178,7 +179,7 @@ export function tuplePredicate(c:Calls,row:Row){
   }
   if(args.length!==2||pattern[3]!=="("||groupEnd(pattern,3)!==pattern.length)
     throw SyntaxError("expected a single tuple pattern");
-  return tupleCheck(c,c.expr(args[0]),pattern,false);
+  return ignoredTuple(c,args[0],pattern)??tupleCheck(c,c.expr(args[0]),pattern,false);
 }
 export function tupleCheck(c:Calls,value:{text:string;type:Type},pattern:Row,equality:boolean){
   const b=value.type.binding,table=b&&c.graph.factories.enums.tables.get(id(b));
