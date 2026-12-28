@@ -58,7 +58,8 @@ function undoCases(row:Row,variants:Map<string,string[]>){
         method==="pop_duplicate_entry"&&!fields.length,"opaque log arguments");
       else need(method==="reverse"&&fields.length===1&&types.get(target)===fields[0],"rollback target "+target);
       if(block)arm.done();
-      code.push(label+"return self."+path+"."+method+"("+vars.map((_,i)=>u+(i?".other":".data")).join(", ")+")");
+      const payload=vars.length===2?[u+".other.first",u+".other.second"]:vars.map(()=>u+".data");
+      code.push(label+"return self."+path+"."+method+"("+payload.join(", ")+")");
     }
     if(!c.accept(",")&&!block)need(!c.peek(),"comma after rollback arm");
   }

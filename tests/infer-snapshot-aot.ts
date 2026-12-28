@@ -51,7 +51,9 @@ export function verify(){
     logs.extend([first],from.RegionConstraintCollector);
     const root=view.start_snapshot();
     logs.push(new Tag("DuplicateOpaqueType",null,null),direct);
-    logs.push(new Tag("OpaqueTypes",handle("OpaqueTypeKey",sample),handle("ProvisionalHiddenType","!")),direct);
+    const key={def_id:3,args:handle("GenericArgs",sample),debug(){return "3 "+sample;}},old={span:1n,ty:handle("Ty","!")};
+    labels.set(key,sample);labels.set(old,"!");
+    logs.push(Tag.pair("OpaqueTypes",key,old),direct);
     const s=view.start_snapshot();
     const second=handle("region_constraints::UndoLog","second");
     logs.extend([first,second],from.RegionConstraintCollector);

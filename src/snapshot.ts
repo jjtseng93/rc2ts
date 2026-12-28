@@ -12,9 +12,15 @@ export const UndoLogs={
 };
 
 export type Variant<F extends Record<string,unknown[]>>={
-  [K in keyof F]: F[K] extends []?Tag<K,null>:F[K] extends [infer T]?Tag<K,T>:Tag<K,F[K][0],F[K][1]>
+  [K in keyof F]: F[K] extends []?Tag<K,null>:F[K] extends [infer T]?Tag<K,T>:Tag<K,null,Pair<F[K][0],F[K][1]>>
 }[keyof F];
+// Keep binary payloads in their own slot. The first value need not
+// have the same shape as the payload of any unary variant.
+class Pair<A,B>{
+  constructor(readonly first:A,readonly second:B){}
+}
 export class Tag<const K,T,B=null>{
+  static pair<K extends string,A,B>(name:K,a:A,b:B){return new Tag(name,null,new Pair(a,b));}
   declare private readonly brand:void;
   into(){return this;}
   constructor(public readonly tag:K,public readonly data:T,public readonly other:B){}
@@ -96,3 +102,11 @@ export class SlotVec<T>{
 }
 export {Range,IndexKey} from "./snapshot-range";
 export {OkValue} from "./compat";
+export {FxIndexMap,Entries,type Iterator} from "./snapshot-rows";
+export {span as instrument} from "./host-spans";
+export {bug,unwrapOption as unwrap} from "./compat";
+const direct=From<Tag<string,unknown,unknown>>()(null);
+export function into<T extends Tag<string,unknown,unknown>>():From<T,T>;
+export function into(){
+  return direct;
+}

@@ -239,7 +239,7 @@ export function verifyProbes(){
     }
     function save(s:CombinedSnapshot<string>):Result<number,string>{
         store.occupied=true;
-        store.undo_log.push(new Tag("OpaqueTypes",{rust_type:"OpaqueTypeKey" as const,value:"🔑"},null),direct);
+        store.undo_log.push(Tag.pair("OpaqueTypes",{def_id:2,args:{rust_type:"GenericArgs" as const,value:"🔑"},debug(){return "2 🔑";}},null),direct);
         store.undo_log.push({rust_type:"region_constraints::UndoLog",value:"AddConstraint"},from.RegionConstraintCollector);
         if(!view.opaque_types_added_in_snapshot(s)||!view.region_constraints_added_in_snapshot(s))throw Error("missing change");
         return mode===1?Ok(1):Err("rollback");

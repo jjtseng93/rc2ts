@@ -43,7 +43,7 @@ export function impl_from<tcx>() {
 export function reverse<tcx>(self: InferCtxtInner<tcx>, undo: UndoLog<tcx>) {
     switch (undo.tag) {
         case "DuplicateOpaqueType": return self.opaque_type_storage.pop_duplicate_entry()
-        case "OpaqueTypes": return self.opaque_type_storage.remove(undo.data, undo.other)
+        case "OpaqueTypes": return self.opaque_type_storage.remove(undo.other.first, undo.other.second)
         case "TypeVariables": return self.type_variable_storage.reverse(undo.data)
         case "ConstUnificationTable": return self.const_unification_storage.reverse(undo.data)
         case "IntUnificationTable": return self.int_unification_storage.reverse(undo.data)

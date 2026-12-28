@@ -7,8 +7,9 @@ export namespace ut {type Delegate<K>=Handle<"ut::Delegate",K>}
 export namespace ty {type IntVid=Handle<"IntVid",number>;type FloatVid=Handle<"FloatVid",number>}
 export type ConstVidKey<T>=Handle<"ConstVidKey",T>;
 export type RegionVidKey<T>=Handle<"RegionVidKey",T>;
-export type OpaqueTypeKey<T>=Handle<"OpaqueTypeKey",T>;
-export type ProvisionalHiddenType<T>=Handle<"ProvisionalHiddenType",T>;
+export type OpaqueTypeKey<T>={readonly def_id:number;readonly args:Handle<"GenericArgs",T>;debug():string};
+export type Ty<T>=Handle<"Ty",T>;
+export type ProvisionalHiddenType<T>={readonly span:bigint;readonly ty:Ty<T>};
 export namespace region_constraints {type UndoLog<T>=Handle<"region_constraints::UndoLog",T>}
 export namespace traits {type UndoLog<T>=Handle<"traits::UndoLog",T>}
 export namespace type_variable {

@@ -282,6 +282,7 @@ export function unwrap_or<T>(value:T|null,fallback:T):T{
 export function and_then<T,U>(value:T|null,next:(value:T)=>U|null):U|null{
   return value===null?null:next(value);
 }
+export {U64,U128,unsigned_fmt,format_word} from "./host-unsigned";
 export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmetic";
 export {fs,RowVec,pair,eprintln} from "./host-lines";
 export {Script} from "./host-script";
@@ -316,3 +317,4 @@ export * as result from "./host-result";
 export {ValueDef,Opcode,Imm64,InstructionData,type FunctionBuilder,type Value} from "./host-clif";
 export {ArgSlice,os} from "./os-slice";
 export {range} from "./mapped-range";
+export {IdIndexMap,Pair,CopiedRows} from "./collection-id-index";

@@ -1903,3 +1903,7 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 ### 推論回滾、解碼與固定寬度運算回歸驗證
 
 `infer-snapshot` 覆蓋 probe、rollback、commit 與變數來源。`reference-lists` 串接十組解碼呼叫。`word-block` 和 `records-fixed` 驗證 64 組公開向量、九個上游常值、非零位移與 UTF-8 長輸入。兩個 Linux 設定各通過 877 個完整檔，305 個 Native AOT 入口全數 0 causes。PRoot 嚴格檢查通過 3,282 個檔案，15 個測試檔共 48 項、2,293 個斷言。11 個範例在兩種入口產生的 TS、LLVM IR 相同，UTF-8 執行通過。
+
+### 884 份完整翻譯的回歸驗證
+
+Linux arm64、x64 設定各通過 884／2,277。以 derive-builders、attr-builder、word-record、opaque-table、infer-snapshot、attribute-index 等 15 份測試驗證 47 項行為、2,002 次斷言。309 個 Native AOT 入口均為 0 causes。PRoot 的 bun check 通過 3,315 份檔案。11 個範例分別經 JIT 和 Native 入口輸出 TS、LLVM IR，比較產物並執行，另驗證含中文與 emoji 的輸出。

@@ -131,6 +131,9 @@
       "@rc2ts/expand": [
         "./../src/expansion-runtime.ts"
       ],
+      "@rc2ts/expand/derive": [
+        "./../src/derive-runtime.ts"
+      ],
       "@rc2ts/ffi": [
         "./../src/std-ffi.ts"
       ],
@@ -968,6 +971,18 @@
       "rustc_builtin_macros/contracts/@imports": [
         "./rustc_builtin_macros/src/contracts.imports.ts"
       ],
+      "rustc_builtin_macros/deriving/const_param_ty/@inputs": [
+        "./rustc_builtin_macros/src/deriving/const_param_ty.inputs.ts"
+      ],
+      "rustc_builtin_macros/deriving/copy/@inputs": [
+        "./rustc_builtin_macros/src/deriving/copy.inputs.ts"
+      ],
+      "rustc_builtin_macros/deriving/eq/@inputs": [
+        "./rustc_builtin_macros/src/deriving/eq.inputs.ts"
+      ],
+      "rustc_builtin_macros/deriving/hash/@inputs": [
+        "./rustc_builtin_macros/src/deriving/hash.inputs.ts"
+      ],
       "rustc_builtin_macros/global_allocator/@imports": [
         "./rustc_builtin_macros/src/global_allocator.imports.ts"
       ],
@@ -1591,6 +1606,18 @@
       ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
+      ],
+      "rustc_hashes": [
+        "./rustc_hashes/src/lib.ts"
+      ],
+      "rustc_hashes::Hash128": [
+        "./rustc_hashes/src/lib.ts"
+      ],
+      "rustc_hashes::Hash64": [
+        "./rustc_hashes/src/lib.ts"
+      ],
+      "rustc_hashes/@api": [
+        "./rustc_hashes/src/lib.api.ts"
       ],
       "rustc_hir": [
         "./@deps/compiler/rustc_hir.exports.d.ts"
@@ -2347,6 +2374,9 @@
       ],
       "rustc_macros/diagnostics/message/@Message": [
         "./rustc_macros/src/diagnostics/message.Message.ts"
+      ],
+      "rustc_metadata/eii/@attrs": [
+        "./rustc_metadata/src/eii.attrs.ts"
       ],
       "rustc_middle::dep_graph::DepNodeFilter": [
         "./rustc_middle/src/dep_graph/debug.ts"
@@ -4031,9 +4061,6 @@
       "type:rustc_feature::UnstableFeatures::@input": [
         "./rustc_feature/src/lib.UnstableFeatures.input.d.ts"
       ],
-      "type:rustc_hashes::Hash64": [
-        "./rustc_hashes/src/lib.types.d.ts"
-      ],
       "type:rustc_hir_analysis::coherence::unsafety::@inputs": [
         "./rustc_hir_analysis/src/coherence/@unsafety.d.ts"
       ],
@@ -4177,6 +4204,9 @@
       ],
       "type:rustc_llvm::@inputs": [
         "./rustc_llvm/src/@lib.d.ts"
+      ],
+      "type:rustc_metadata::eii::@inputs": [
+        "./rustc_metadata/src/@eii.d.ts"
       ],
       "type:rustc_metadata::foreign_modules::@inputs": [
         "./rustc_metadata/src/@foreign_modules.d.ts"
@@ -6617,6 +6647,9 @@
       "./rustc_llvm/src/lib.ts": [
         "type:rustc_llvm::@inputs"
       ],
+      "./rustc_metadata/src/eii.ts": [
+        "type:rustc_metadata::eii::@inputs"
+      ],
       "./rustc_metadata/src/foreign_modules.ts": [
         "type:rustc_abi::extern_abi::ExternAbi::@input",
         "type:rustc_crate_store::cstore::ForeignModule::@input",
@@ -7320,8 +7353,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/amdgpu.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7330,8 +7362,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/arm.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7340,8 +7371,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/avr.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7350,8 +7380,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/bpf.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7360,8 +7389,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/csky.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7370,8 +7398,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/hexagon.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7380,8 +7407,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/m68k.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7390,8 +7416,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/mips.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7400,8 +7425,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/msp430.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7410,8 +7434,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/nvptx64.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7420,8 +7443,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/powerpc.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7430,8 +7452,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/powerpc64.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7440,8 +7461,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/s390x.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7450,8 +7470,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/sparc.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7460,8 +7479,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/wasm.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7470,8 +7488,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/x86_win64.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7480,8 +7497,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_target/src/callconv/xtensa.ts": [
         "type:rustc_abi::BackendLaneCount",
@@ -7490,8 +7506,7 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_abi::wrapping_range::WrappingRange",
-        "type:rustc_hashes::Hash64"
+        "type:rustc_abi::wrapping_range::WrappingRange"
       ],
       "./rustc_trait_selection/src/traits/outlives_bounds.ts": [
         "type:rustc_middle::infer::canonical::@inputs",
@@ -18710,7 +18725,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -18768,7 +18783,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -18826,7 +18841,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -18884,7 +18899,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -18942,7 +18957,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19000,7 +19015,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19058,7 +19073,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19116,7 +19131,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19174,7 +19189,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19232,7 +19247,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19290,7 +19305,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19348,7 +19363,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19406,7 +19421,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19464,7 +19479,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19522,7 +19537,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19580,7 +19595,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19638,7 +19653,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -19696,7 +19711,7 @@
         {
           "module": "types/rustc_hashes",
           "pkg": "compiler",
-          "source": "type:rustc_hashes::Hash64",
+          "source": "rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
         }
@@ -20888,6 +20903,18 @@
       "./rustc_builtin_macros/src/contracts.ts": [
         "rustc_builtin_macros/contracts/@imports"
       ],
+      "./rustc_builtin_macros/src/deriving/const_param_ty.ts": [
+        "rustc_builtin_macros/deriving/const_param_ty/@inputs"
+      ],
+      "./rustc_builtin_macros/src/deriving/copy.ts": [
+        "rustc_builtin_macros/deriving/copy/@inputs"
+      ],
+      "./rustc_builtin_macros/src/deriving/eq.ts": [
+        "rustc_builtin_macros/deriving/eq/@inputs"
+      ],
+      "./rustc_builtin_macros/src/deriving/hash.ts": [
+        "rustc_builtin_macros/deriving/hash/@inputs"
+      ],
       "./rustc_builtin_macros/src/global_allocator.ts": [
         "rustc_attr_ir/attr/@AttrPath",
         "rustc_attr_ir/attr/@path",
@@ -21022,6 +21049,9 @@
       ],
       "./rustc_feature/src/tests.ts": [
         "rustc_feature/@values-UnstableFeatures"
+      ],
+      "./rustc_hashes/src/lib.ts": [
+        "rustc_hashes/@api"
       ],
       "./rustc_hir_analysis/src/check_unused.ts": [
         "rustc_error_messages/@labels",
@@ -21291,6 +21321,9 @@
       "./rustc_macros/src/diagnostics/msg_macro.ts": [
         "rustc_macros/diagnostics/error/@span_err",
         "rustc_macros/diagnostics/message/@Message"
+      ],
+      "./rustc_metadata/src/eii.ts": [
+        "rustc_metadata/eii/@attrs"
       ],
       "./rustc_middle/src/dep_graph/debug.ts": [
         "rustc_middle/dep_graph/debug/@imports"
@@ -24021,6 +24054,10 @@
       "./rustc_builtin_macros/src/alloc_error_handler.ts",
       "./rustc_builtin_macros/src/cfg_accessible.ts",
       "./rustc_builtin_macros/src/contracts.ts",
+      "./rustc_builtin_macros/src/deriving/const_param_ty.ts",
+      "./rustc_builtin_macros/src/deriving/copy.ts",
+      "./rustc_builtin_macros/src/deriving/eq.ts",
+      "./rustc_builtin_macros/src/deriving/hash.ts",
       "./rustc_builtin_macros/src/global_allocator.ts",
       "./rustc_builtin_macros/src/offload.ts",
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts",
@@ -24676,9 +24713,16 @@
       "./rustc_pattern_analysis/src/pat_column.ts"
     ],
     "snapshotUsers": [
+      "./rustc_infer/src/infer/opaque_types/table.ts",
       "./rustc_infer/src/infer/snapshot/fudge.ts",
       "./rustc_infer/src/infer/snapshot/mod.ts",
       "./rustc_infer/src/infer/snapshot/undo_log.ts"
+    ],
+    "deriveBuilderUsers": [
+      "./rustc_builtin_macros/src/deriving/const_param_ty.ts",
+      "./rustc_builtin_macros/src/deriving/copy.ts",
+      "./rustc_builtin_macros/src/deriving/eq.ts",
+      "./rustc_builtin_macros/src/deriving/hash.ts"
     ],
     "matchUsers": [
       "./rustc_type_ir/src/transmute.ts"
@@ -24755,6 +24799,7 @@
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_errors/src/timings.ts",
       "./rustc_feature/src/tests.ts",
+      "./rustc_hashes/src/lib.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
@@ -24771,6 +24816,7 @@
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
       "./rustc_lint/src/noop_method_call.ts",
       "./rustc_macros/src/diagnostics/msg_macro.ts",
+      "./rustc_metadata/src/eii.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/mod.ts",
