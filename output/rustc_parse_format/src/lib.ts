@@ -8,7 +8,7 @@
 // We want to be able to build this crate with a stable compiler,
 // so no `#![feature]` attributes should be added.
 // tidy-alphabetical-end
-import { usize, Option, bool, str, Vec, Range, InputChar, u16, char, slice, same, rustc_lexer, empty, len, chars as scalar_chars, escape_debug, unescape_chars, to_digit, copy_range, labelled, all_bytes, clone_char, triple, rng, Some, None } from "../../../src/scanner-runtime";
+import { usize, Option, bool, str, Vec, Range, InputChar, u16, char, slice, same, rustc_lexer, empty, len, chars as scalar_chars, escape_debug, unescape_chars, to_digit, copy_range, labelled, all_bytes, clone_char, triple, rng, Some, None, Iterator } from "../../../src/scanner-runtime";
 
 /// The type of format string that we are parsing.
 /// A normal format string as per `format_args!`.
@@ -182,8 +182,8 @@ export type Suggestion =
 /// Start position of the current line.
 /// Start and end byte offset of every line of the format string. Excludes
 /// newline characters and leading whitespace.
-export class Parser {
-    private constructor() {}
+export class Parser extends Iterator<Piece> {
+    private constructor() { super(); }
     mode!: ParseMode;
     input!: str;
     input_vec!: Map<usize, InputChar>;

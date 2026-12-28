@@ -112,3 +112,18 @@ export function len(s:string){return Number(Buffer.byteLength(s));}
 export function triple<A,B,C>(a:A,b:B,c:C){return {a,b,c};}
 export {None,Some} from "./std-checked";
 export function empty(){return new EscapedList();}
+
+// Iterator::by_ref borrows the same cursor. collect() only evaluates
+// until the first None, even for iterators that can be resumed later.
+export abstract class Iterator<T extends {}>{
+  abstract next():T|null;
+  by_ref(){return this;}
+  collect():T[]{
+    const items:T[]=[];
+    for(;;){
+      const item=this.next();
+      if(item===null)return items;
+      items.push(item);
+    }
+  }
+}

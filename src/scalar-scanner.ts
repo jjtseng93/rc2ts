@@ -211,7 +211,7 @@ function record(m:Model,c:Context){
   const decl=[...fields].map(([k,t])=>k+": "+t);
   if(!methods.length&&!defaulted)return "export type "+name+" = {\n"+indent(decl.join(",\n"))+"\n};";
   const lines:Row=[],tests:Row=[];
-  if(c.iterator===name)lines.push("private constructor() {}");
+  if(c.iterator===name)lines.push("private constructor() { super(); }");
   for(const [k,t] of fields){
     if(defaulted){
       const variant=c.models.get(t)?.def;
@@ -226,7 +226,7 @@ function record(m:Model,c:Context){
   if(defaulted)lines.push("static default() { return new "+name+"(); }","is_default() { let x = this; return "+tests.join(" && ")+"; }");
   else if(c.env.classes.has(name))lines.push("constructor("+decl.map(f=>"public "+f).join(", ")+") {}");
   for(const h of methods)lines.push(...h.docs,emitMethod(h,m,c));
-  return "export class "+name+" {\n"+indent(lines.join("\n"))+"\n}";
+  return "export class "+name+(c.iterator===name?" extends Iterator<"+c.item+">":"")+" {\n"+indent(lines.join("\n"))+"\n}";
 }
 
 export function scannerModule(tokens:Row,scope:RecordScope,target:string,cfg:ReadonlySet<string>){
@@ -245,7 +245,7 @@ export function scannerModule(tokens:Row,scope:RecordScope,target:string,cfg:Rea
   }
   const c=parse(tokens,cfg);
   const dep=modulePath(target,resolve(import.meta.dir,"scanner-runtime"));
-  const out=[...c.opening,'import { usize, Option, bool, str, Vec, Range, InputChar, u16, char, slice, same, rustc_lexer, empty, len, chars as scalar_chars, escape_debug, unescape_chars, to_digit, copy_range, labelled, all_bytes, clone_char, triple, rng, Some, None } from '+JSON.stringify(dep)+';'];
+  const out=[...c.opening,'import { usize, Option, bool, str, Vec, Range, InputChar, u16, char, slice, same, rustc_lexer, empty, len, chars as scalar_chars, escape_debug, unescape_chars, to_digit, copy_range, labelled, all_bytes, clone_char, triple, rng, Some, None, Iterator } from '+JSON.stringify(dep)+';'];
   for(const m of c.models.values())out.push([...m.notes,m.fields.size?record(m,c):enumeration(m,c)].join("\n"));
   return out.slice(0,c.opening.length+1).join("\n")+"\n\n"+out.slice(c.opening.length+1).join("\n\n")+"\n";
 }

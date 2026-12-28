@@ -1725,3 +1725,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 驗證格式、診斷顏色與 MIR 後處理
 
 重建時執行 `bun src/format-fragment.ts` 並重跑全樹翻譯。執行 `bun test ./tests/{cleanup-pass,records-passes,index-fold,call-fold,visitor-indexed,walk-collect,style-writer,format-fragment,parse-format-fragment,parser-expansion,scalar-scanner,comments,lexer-bootstrap}.test.ts`。涵蓋原始字串偏移、各模式的報錯、ANSI 位元組輸出和跳轉變更前後的快取身分。對 `tests/{scalar-scanner,parser,style,cleanup-pass}-aot.ts` 及 `src/rustc.ts` 一起執行原生檢查。
+
+### 驗證格式字串測試、終端輸出及型別分類
+
+執行 `bun test ./tests/{scalar-tests,scalar-scanner,terminal,pair-cast,records-variants}.test.ts`。這組測試會比對 Rust 原始測試、UTF-8 斷行與 ANSI 位元組順序、錯誤回傳、型別分類及變體欄位。執行 `bun tests/native-audit.ts output/rustc_parse_format/src/tests.ts tests/{terminal,pair-cast}-aot.ts` 可單獨檢查上游測試和兩個呼叫端。

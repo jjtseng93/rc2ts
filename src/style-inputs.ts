@@ -8,7 +8,7 @@ import {ensure} from "./sequence-expr";
 
 // Resolve both the public paths and the types used inside their definitions.
 // Reject a different foreground encoding, rendering order, or reset policy.
-export function styleInputs(ctx:RecordIndex,lexer:string,strip:string,tokenize:string){
+export function ansiInputs(ctx:RecordIndex){
   const s=ctx.scope,write=s.find(["Write"]),io=s.find(["io","Result"]);
   ensure(write?.kind==="trait"&&write.owner.id==="core::io::write"&&write.name==="Write"&&
     io?.kind==="type"&&io.owner.id==="core::io::error"&&io.name==="Result");
@@ -21,8 +21,7 @@ export function styleInputs(ctx:RecordIndex,lexer:string,strip:string,tokenize:s
     return row;
   }
   const colors=api("AnsiColor","enum"),effects=api("Effects","struct"),style=api("Style","struct");
-  ensure(includes(api("Color","enum"),"Ansi(AnsiColor)")&&
-    includes(effects,"pub const DIMMED: Self = Self(1 << 1);")&&
+  ensure(includes(effects,"pub const DIMMED: Self = Self(1 << 1);")&&
     includes(effects,'name:"DIMMED",escape:escape!("2")')&&
     includes(style,"pub const fn fg_color(mut self, fg:Option<crate::Color>)->Self")&&
     includes(style,"pub const fn effects(mut self, effects:crate::Effects)->Self")&&
@@ -34,6 +33,11 @@ export function styleInputs(ctx:RecordIndex,lexer:string,strip:string,tokenize:s
     ensure(typeof n==="number"&&includes(colors,'Self::'+key+'=>escape!("'+Math.floor(n/10)+'","'+n%10+'")'));
     return "AnsiColor."+key;
   }
+  return {api,color,colors,effects};
+}
+export function styleInputs(ctx:RecordIndex,lexer:string,strip:string,tokenize:string){
+  const s=ctx.scope,{api,color}=ansiInputs(ctx);
+  ensure(includes(api("Color","enum"),"Ansi(AnsiColor)"));
   const source=s.find([tokenize]);ensure(source?.owner.local);
   const owner=source.owner;
   function binding(name:string,kind:string){

@@ -583,7 +583,14 @@ export function matchPair<A extends number,B extends number,R extends number>(
   return (a:A,b:B):R=>wildcards.get(a) ?? rows.get(a)?.get(b) ?? fallback(a,b);
 }
 
-export function bug(message:string,debug?:string):never {
+export {units,nestedTag,pairs,select} from "./pattern-pairs";
+export function bug(message:string,debug?:string):never;
+export function bug(message:string,first:object,second:object):never;
+export function bug(message:string,debug?:string|object,other?:object):never {
+  if(typeof debug==="object"){
+    const p=message.split("{:?}");
+    throw Error(p[0]+debugValue(debug)+p[1]+debugValue(other)+p[2]);
+  }
   throw new Error(debug===undefined ? message : message.replace("{:?}",()=>debug));
 }
 

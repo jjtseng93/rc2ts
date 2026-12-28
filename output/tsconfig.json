@@ -5,6 +5,9 @@
       "../opaque.byte": [
         "./rustc_serialize/src/opaque.byte.ts"
       ],
+      "./cast.imports": [
+        "./rustc_middle/src/ty/cast.imports.ts"
+      ],
       "./opaque.byte": [
         "./rustc_serialize/src/opaque.byte.ts"
       ],
@@ -47,6 +50,9 @@
       "@/rustc_middle/mir/syntax/TerminatorKind": [
         "./rustc_middle/src/mir/syntax.variants.TerminatorKind.ts"
       ],
+      "@/rustc_middle/mir/syntax/units/CastKind": [
+        "./rustc_middle/src/mir/syntax.units.CastKind.ts"
+      ],
       "@/rustc_middle/mir/view": [
         "./rustc_middle/src/mir/mod.view.ts"
       ],
@@ -79,6 +85,9 @@
       ],
       "@/rustc_target/spec": [
         "./rustc_target/src/spec/mod.receivers.ts"
+      ],
+      "@/rustc_type_ir/ty_kind/TyKind.InferTy": [
+        "./rustc_type_ir/src/ty_kind.tags.TyKind.InferTy.ts"
       ],
       "@rc2ts/bit_set": [
         "./../src/bit_set.ts"
@@ -121,6 +130,9 @@
       ],
       "@rc2ts/radix": [
         "./../src/std-radix.ts"
+      ],
+      "@rc2ts/term": [
+        "./../src/host-term.ts"
       ],
       "cranelift_codegen/ir": [
         "./rustc_codegen_cranelift/src/compiler_builtins.lanes.ts"
@@ -1898,6 +1910,15 @@
       "rustc_middle::query::IntoQueryKey": [
         "./rustc_middle/src/query/into_query_key.ts"
       ],
+      "rustc_middle::ty::cast": [
+        "./rustc_middle/src/ty/cast.ts"
+      ],
+      "rustc_middle::ty::cast::CastTy": [
+        "./rustc_middle/src/ty/cast.ts"
+      ],
+      "rustc_middle::ty::cast::mir_cast_kind": [
+        "./rustc_middle/src/ty/cast.ts"
+      ],
       "rustc_middle::ty::Instance": [
         "./rustc_middle/src/ty/instance.types.d.ts"
       ],
@@ -2909,6 +2930,9 @@
       "type:rustc_errors::Level": [
         "./rustc_errors/src/lib.types.d.ts"
       ],
+      "type:rustc_errors::markdown::MdStream::@input": [
+        "./rustc_errors/src/markdown/mod.MdStream.input.d.ts"
+      ],
       "type:rustc_feature::UnstableFeatures::@input": [
         "./rustc_feature/src/lib.UnstableFeatures.input.d.ts"
       ],
@@ -3163,6 +3187,9 @@
       ],
       "type:rustc_middle::ty::adt::AdtDef": [
         "./rustc_middle/src/ty/adt.types.d.ts"
+      ],
+      "type:rustc_middle::ty::cast::@inputs": [
+        "./rustc_middle/src/ty/@cast.d.ts"
       ],
       "type:rustc_middle::ty::closure::UpvarId": [
         "./rustc_middle/src/ty/closure.types.d.ts"
@@ -4705,6 +4732,9 @@
         "type:rustc_lint_defs::Lint",
         "type:rustc_span::span_encoding::Span"
       ],
+      "./rustc_errors/src/markdown/term.ts": [
+        "type:rustc_errors::markdown::MdStream::@input"
+      ],
       "./rustc_errors/src/timings.ts": [
         "type:rustc_errors::DiagCtxtHandle::@input"
       ],
@@ -4884,6 +4914,9 @@
       ],
       "./rustc_middle/src/query/into_query_key.ts": [
         "type:rustc_middle::query::into_query_key::@inputs"
+      ],
+      "./rustc_middle/src/ty/cast.ts": [
+        "type:rustc_middle::ty::cast::@inputs"
       ],
       "./rustc_middle/src/ty/elaborate_impl.ts": [
         "type:rustc_middle::ty::elaborate_impl::@inputs"
@@ -14899,6 +14932,11 @@
       "./rustc_middle/src/traits/structural_impls.ts": [
         "rustc_middle/traits/@fmt"
       ],
+      "./rustc_middle/src/ty/cast.ts": [
+        "./cast.imports",
+        "@/rustc_middle/mir/syntax/units/CastKind",
+        "@/rustc_type_ir/ty_kind/TyKind.InferTy"
+      ],
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "@/rustc_middle/thir/ExprKind"
       ],
@@ -17418,6 +17456,7 @@
       "./rustc_middle/src/middle/lang_items.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",
       "./rustc_middle/src/query/arena_cached.ts",
+      "./rustc_middle/src/ty/cast.ts",
       "./rustc_middle/src/ty/intrinsic.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
@@ -17436,6 +17475,7 @@
       "./rustc_mir_transform/src/strip_debuginfo.ts",
       "./rustc_monomorphize/src/diagnostics.ts",
       "./rustc_parse/src/parser/token_type.ts",
+      "./rustc_parse_format/src/tests.ts",
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/diagnostics.ts",
@@ -17919,6 +17959,9 @@
     "radixUsers": [
       "./rustc_data_structures/src/base_n.ts",
       "./rustc_data_structures/src/base_n/tests.ts"
+    ],
+    "termUsers": [
+      "./rustc_errors/src/markdown/term.ts"
     ],
     "hostUsers": [
       "./rustc/build.ts",

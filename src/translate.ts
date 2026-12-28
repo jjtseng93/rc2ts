@@ -8,6 +8,7 @@ import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
 import {unsizedProgram} from "./host-unsize";
+import {scannerTests} from "./scalar-tests";
 import {scannerModule} from "./scalar-scanner";
 import {lexerTables} from "./lexer-tables";
 import {scriptProgram} from "./script-program";
@@ -74,6 +75,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   if(resolveUse?.recordIndex&&["FxHashSet","borrow_mut","sort_by_key","println","checked_sub"].every(k=>tokens.includes(k))){
     const cfg=resolveUse.cfg??hostCfg(),ready=configuredItems(rustTokens(source,true),cfg);
     if(!ready.inactive)return recordSet(ready.tokens,resolveUse.recordIndex(),cfg.has("debug_assertions"));
+  }
+  if(resolveUse?.recordIndex&&resolveUse.cfg?.has("test")&&["collect","by_ref","assert_eq","super","static"].every(k=>tokens.includes(k))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);
+    if(!ready.inactive)try{return scannerTests(ready.tokens,resolveUse.recordIndex());}
+    catch(e){if(!(e instanceof SyntaxError))throw e;}
   }
   if(resolveUse?.recordIndex&&["Iterator","char_indices","unescape_str","is_id_start"].every(k=>tokens.includes(k))){
     const cfg=resolveUse.cfg??hostCfg(),ready=configuredItems(rustTokens(source,true),cfg);

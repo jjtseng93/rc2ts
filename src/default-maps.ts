@@ -73,7 +73,7 @@ export function defaultTables(tokens:Row,resolve:ResolveUse){
       else if(shape(field.type,reverse+"<"+symbol+">"))expr=reverse+"<"+symbol+">";
       else throw SyntaxError("unverified default for field");
       used.add(field.type[0]);
-      body.push(...attrs.map(a=>"    "+comment(a)),"    "+typeName(field.name)+" = new "+expr+"();");
+      body.push(...attrs.map(a=>"    "+comment(a)),"    public "+typeName(field.name)+" = new "+expr+"();");
     }
     body.push("}","");
   }
@@ -85,7 +85,7 @@ export function defaultTables(tokens:Row,resolve:ResolveUse){
     if(!dep){
       const line=imports.find(line=>line.startsWith("import type { "+names.join(", ")+" } from "));
       need(line,"type-only dependency");
-      return line.replace("import type ","import ");
+      return names.every(n=>derives.has(n))?line.replace("import type ","import "):line;
     }
     need(names.every(n=>aliases.get(n)===dep),"map group");
     const members=names.join(", "),spec=dep.id+"::{"+members+"}";

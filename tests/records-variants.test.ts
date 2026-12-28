@@ -22,7 +22,8 @@ test("data enum projections retain transitive Rust types, grouped imports and ig
     expect(model.ts).toContain("ty.Variance");
     expect(model.ts).toContain("ty.Const<$tcx>");
     expect(model.ts).toContain("SetDiscriminant: { place: Box<Place<$tcx>>, variant_index: VariantIdx }");
-    expect(model.ts).toContain("Assign: [Box<[Place<$tcx>, Rvalue<$tcx>]>]");
+    expect(model.ts).toContain("Assign: [Box<Pair<Place<$tcx>, Rvalue<$tcx>>>]");
+    expect(model.ts).toContain("UnaryOp: [EnumPair<UnOp, Operand<$tcx>>]");
     expect(model.ts).toContain("projection: Readonly<List<PlaceElem<$tcx>>>");
     expect(model.ts).not.toContain("TerminatorKind");
     expect(model.source).not.toContain("TerminatorKind");

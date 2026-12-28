@@ -2,6 +2,7 @@ import {cleanupPass} from "./cleanup-pass";
 import {styleWriter} from "./style-writer";
 import {lexerFunction,lexerMethod} from "./lexer-methods";
 import {attrExpansion} from "./attr-expansion";
+import {terminalWriter} from "./terminal-writer";
 import {parserExpansion} from "./parser-expansion";
 import {editionExpansion} from "./edition-expansion";
 import {tableLookup} from "./table-lookup";
@@ -59,6 +60,7 @@ import {callFold} from "./call-fold";
 import {indexFold} from "./index-fold";
 import {indexedVisitor} from "./visitor-indexed";
 import {selectingVisitor} from "./visitor-select";
+import {choicePairs} from "./choice-pairs";
 import {scalarProduct} from "./receiver-product";
 import {receiverModule} from "./receiver-module";
 import {mappingModule} from "./trait-mapping";
@@ -289,6 +291,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
       const delegate=forwardTests(tokens,resolveUse.recordIndex(),(s,row)=>translateItems(s,compatPath,undefined,row));
       if(delegate)return delegate;
     }
+    const terminal=terminalWriter(tokens,resolveUse);
+    if(terminal)return terminal;
     const writer=styleWriter(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(writer)return writer;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
@@ -364,6 +368,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(analysis)return analysis;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;
+    const paired=choicePairs(tokens,resolveUse.recordIndex);
+    if(paired)return paired;
     const factory=scalarProduct(tokens,resolveUse.recordIndex);
     if(factory)return factory;
     const methods=receiverModule(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions"));
