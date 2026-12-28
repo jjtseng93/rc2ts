@@ -224,6 +224,8 @@ export const Default={default(){return emptyBoundVars;}};
 
 export {slice_iter,SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
 export {str,Result,Err,assert_matches,assert_slice_eq} from "./collection-parse";
+export {struct,impl,type Self,indexSize,ThreadLocalIndex,serde,serde_json} from "./index-serializer";
+export type {Result as IndexResult} from "./compat";
 export {Graph,Edge,Node,NodeStyle,FmtBuf,zip_labels,enumerated_rows} from "./collection-drawing";
 export {io,type Write,type GraphvizSettings,write,writeln,Ok,iterator} from "./collection-dot";
 // DFS only relies on these cursor operations. Implementations own their storage.
@@ -236,3 +238,4 @@ export {FxIndexSet,matchesPayload} from "./collection-buckets";
 export {type ExtendUnord,UnordSet} from "./collection-symbols";
 export {formatDebug,writeDebug,debugList,ReportSlice,ReportedRows,debugWrite} from "./collection-reports";
 export {CollectedIndexVec} from "./collection-project";
+export {ByteIndexVec,ReusableVec,PoolRows,prefix,next_power_of_two,repeat} from "./collection-bytes";

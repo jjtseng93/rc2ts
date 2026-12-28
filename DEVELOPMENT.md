@@ -1835,3 +1835,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 快照、相依圖及覆蓋率的整合驗證
 
 兩種 Linux 目標設定各通過 831 / 2,277，保留先前 827 份。830 份原始相似度達 60%，只有已核准的 `rustc_middle/src/query/modifiers.rs` 採對照分。原生 Termux 在同一台 ARM64 裝置上執行兩組設定。263 個 Native AOT 入口全為 0 causes，主專案嚴格型別檢查通過 3,002 份檔案。原生 Termux 與 PRoot 各通過 45 項測試、1,919 次斷言。11 個範例經 JIT 及 Native 產生的 TS 和 LLVM IR 逐一比對一致。Hello World 的兩份 IR 分別經 clang 編譯執行，與 Bun 執行 TS 都印出 `Hello, 測試🦀!`。
+
+### 相依圖與索引的回歸驗證
+
+兩種 Linux 目標設定各通過 833 / 2,277，保留既有的 831 份。原生 Termux 的 265 個 Native AOT 入口均為 0 causes。主專案嚴格型別檢查通過 3,021 份檔案。原生及 PRoot 各通過 43 項測試、1,602 次斷言。11 個範例經 JIT 及 Native 產生的 TS 與 LLVM IR 逐一相同，Bun 和 clang 路線均印出 `Hello, 測試🦀!`。

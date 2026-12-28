@@ -128,6 +128,7 @@ import {derivedData} from "./derived-data";
 import {indexedRecords} from "./indexed-records";
 import {collectionRecord} from "./collection-record";
 import {indexedConst} from "./indexed-const";
+import {epochStorage} from "./epoch-storage";
 import {fingerprintStore} from "./fingerprint-store";
 import {linkedModule} from "./linked-module";
 import {orderedModule} from "./ordered-module";
@@ -401,6 +402,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(assignments)return assignments;
     const store=indexStore(tokens,resolveUse.recordIndex);
     if(store)return store;
+    const epoch=epochStorage(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
+    if(epoch)return epoch;
     const fingerprint=fingerprintStore(tokens,resolveUse.recordIndex);
     if(fingerprint)return fingerprint;
     const report=sortedReport(tokens,resolveUse.recordIndex);

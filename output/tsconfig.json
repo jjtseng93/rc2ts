@@ -2450,6 +2450,9 @@
       "rustc_middle::util::Providers": [
         "./rustc_middle/src/util/mod.ts"
       ],
+      "rustc_middle/dep_graph/edges/@imports": [
+        "./rustc_middle/src/dep_graph/edges.imports.ts"
+      ],
       "rustc_middle/dep_graph/retained/@imports": [
         "./rustc_middle/src/dep_graph/retained.imports.ts"
       ],
@@ -2725,6 +2728,30 @@
       ],
       "rustc_public_bridge::context::TyHelpers": [
         "./rustc_public_bridge/src/context/helpers.ts"
+      ],
+      "rustc_public_bridge/@IndexedVal": [
+        "./rustc_public_bridge/src/lib.IndexedVal.ts"
+      ],
+      "rustc_public/@indices": [
+        "./rustc_public/src/lib.indices.ts"
+      ],
+      "rustc_public/abi/@indices": [
+        "./rustc_public/src/abi.indices.ts"
+      ],
+      "rustc_public/crate_def/@indices": [
+        "./rustc_public/src/crate_def.indices.ts"
+      ],
+      "rustc_public/mir/alloc/@indices": [
+        "./rustc_public/src/mir/alloc.indices.ts"
+      ],
+      "rustc_public/mir/mono/@indices": [
+        "./rustc_public/src/mir/mono.indices.ts"
+      ],
+      "rustc_public/ty/@indices": [
+        "./rustc_public/src/ty.indices.ts"
+      ],
+      "rustc_public/ty/tys/@index_impl": [
+        "./rustc_public/src/ty/tys.index_impl.ts"
       ],
       "rustc_sanitizers::ignorelist::Blame": [
         "./rustc_sanitizers/src/ignorelist/ffi.ts"
@@ -20591,6 +20618,9 @@
         "rustc_macros/diagnostics/error/@span_err",
         "rustc_macros/diagnostics/message/@Message"
       ],
+      "./rustc_middle/src/dep_graph/edges.ts": [
+        "rustc_middle/dep_graph/edges/@imports"
+      ],
       "./rustc_middle/src/dep_graph/retained.ts": [
         "rustc_middle/dep_graph/retained/@imports"
       ],
@@ -20797,6 +20827,16 @@
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api",
         "rustc_passes/diagnostics/@imports"
+      ],
+      "./rustc_public/src/tests.ts": [
+        "rustc_public/@indices",
+        "rustc_public/abi/@indices",
+        "rustc_public/crate_def/@indices",
+        "rustc_public/mir/alloc/@indices",
+        "rustc_public/mir/mono/@indices",
+        "rustc_public/ty/@indices",
+        "rustc_public/ty/tys/@index_impl",
+        "rustc_public_bridge/@IndexedVal"
       ],
       "./rustc_resolve/src/late/weak_lang_items.ts": [
         "rustc_attr_ir/weak_lang_items/@slice"
@@ -23287,6 +23327,7 @@
       "./rustc_lint_defs/src/builtin.ts",
       "./rustc_macros/build.ts",
       "./rustc_macros/src/current_version.ts",
+      "./rustc_middle/src/dep_graph/edges.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
@@ -24034,6 +24075,7 @@
       "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/noop_method_call.ts",
       "./rustc_lint/src/utils.ts",
+      "./rustc_middle/src/dep_graph/edges.ts",
       "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/middle/dead_code.ts",
       "./rustc_middle/src/mir/generic_graph.ts",
@@ -24063,7 +24105,8 @@
       "./rustc_mir_transform/src/strip_debuginfo.ts",
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
-      "./rustc_passes/src/fake_doc_items.ts"
+      "./rustc_passes/src/fake_doc_items.ts",
+      "./rustc_public/src/tests.ts"
     ],
     "bitSetUsers": [
       "./rustc_mir_dataflow/src/debuginfo.ts"

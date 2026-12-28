@@ -30,6 +30,7 @@ import {argumentTests} from "./argument-tests";
 import {sequenceTests} from "./sequence-tests";
 import {symbolRecordTests} from "./symbol-record-tests";
 import {lineTests} from "./line-tests";
+import {indexSerializationTests} from "./index-serialization-tests";
 import {optionTests} from "./option-tests";
 import {snapshotTests} from "./snapshot-tests";
 import {environmentTests} from "./environment-tests";
@@ -224,6 +225,7 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(symbols)return symbols;
   const lineSuite=lineTests(tokens,resolver,compat);
   if(lineSuite)return lineSuite;
+  const indices=indexSerializationTests(tokens,resolver);if(indices)return indices;
   const snapshots=snapshotTests(tokens,resolver,compat);
   if(snapshots)return snapshots;
   const options=optionTests(tokens,resolver);

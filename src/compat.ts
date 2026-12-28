@@ -208,6 +208,7 @@ class CheckedU8 {
   }
 }
 export const u8 = {
+  wrapping_add(left:u8,right:u8):u8{return (left+right)&0xff;},
   from(value:bool):u8{return Number(value);},
   try_from(value:u64){return new CheckedU8(value);},
 };
@@ -226,6 +227,7 @@ class CheckedUsize {
   }
 }
 export const usize={
+  from(value:u8|u16|u32):usize{return value;},
   // The sentinel bounds lengths of JS-resident slices. Arithmetic and
   // storage at machine width use the bigint host API.
   MAX:Number.MAX_SAFE_INTEGER,
