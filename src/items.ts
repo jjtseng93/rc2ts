@@ -1,4 +1,5 @@
 import {positionalTests} from "./positional-tests";
+import {scalarNamespace} from "./scalar-cursor";
 import {positionalModule} from "./positional-module";
 import {opaqueBrands} from "./ffi-brands";
 import {ffiDisplay} from "./ffi-format";
@@ -130,6 +131,8 @@ import {graphExtension} from "./graph-extension";
 import {labelledGraphs} from "./labelled-graphs";
 import {graphTests} from "./labelled-graph-tests";
 import {rangeTables} from "./range-set";
+import {edgeTables} from "./edge-tables";
+import {edgeCases} from "./edge-cases";
 import {rangeCases} from "./range-cases";
 import {orderedIndexRecords} from "./ordered-index-records";
 import {dequeRecords} from "./deque-records";
@@ -399,7 +402,11 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
      tokens.includes("as_deref")&&tokens.includes("concat")&&tokens.includes("assert_eq")&&tokens.includes("test")){
     return positionalTests(tokens,resolveUse.recordIndex());
   }
-  if(resolveUse.recordIndex&&tokens.includes("is_ascii_alphabetic")&&tokens.includes("InnerSpan")&&
+  if(resolveUse.recordIndex&&tokens.includes("as_ptr")&&tokens.includes("len_utf8")&&tokens.includes("chars")&&
+     tokens.includes("Copy")&&tokens.includes("Debug")&&tokens.includes("min")&&tokens.includes("max")){
+    return scalarNamespace(tokens,resolveUse.recordIndex());
+  }
+  if(resolveUse.recordIndex&&(tokens.includes("is_ascii_alphabetic")||tokens.includes("is_ascii_digit"))&&tokens.includes("InnerSpan")&&
      tokens.includes("ToString")&&tokens.includes("Iterator")&&tokens.includes("FnMut")&&tokens.includes("size_hint")){
     return positionalModule(tokens,resolveUse.recordIndex());
   }
@@ -647,6 +654,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(labelled)return labelled;
     const graphs=graphTests(tokens,resolveUse);
     if(graphs)return graphs;
+    const edgeSuite=edgeCases(tokens,resolveUse);
+    if(edgeSuite)return edgeSuite;
+    const snapshots=edgeTables(tokens,resolveUse.recordIndex);
+    if(snapshots)return snapshots;
     const intervals=rangeTables(tokens,resolveUse.recordIndex);
     if(intervals)return intervals;
     const rangeSuite=rangeCases(tokens,resolveUse);

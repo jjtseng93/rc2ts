@@ -86,11 +86,14 @@ interface IterMethods {
     next(self:@Substitutions):Option<@Substitution>;
     size_hint(self:@Substitutions):[usize,Option<usize>];
 }
-const Iterator = (methods:IterMethods)=>(init:{@src:str,@offset:usize}):@Substitutions=>({
-    @src:init.@src,@offset:init.@offset,
-    next(){return methods.next(this);},
-    size_hint(){return methods.size_hint(this);}
-});
+class ShellIter implements @Substitutions {
+    constructor(private readonly methods:IterMethods,public @src:str,public @offset:usize){}
+    next(){return this.methods.next(this);}
+    size_hint(){return this.methods.size_hint(this);}
+}
+function Iterator(methods:IterMethods){
+    return (init:{@src:str,@offset:usize}):@Substitutions=>new ShellIter(methods,init.@src,init.@offset);
+}
 
 export const impl={
     ToString(display:Display,init:(d:Display)=>Constructors){return init(display);},

@@ -1,0 +1,36 @@
+import {TransitiveRelationBuilder as Builder} from "../output/rustc_data_structures/src/transitive_relation";
+import * as cases from "../output/rustc_data_structures/src/transitive_relation/tests";
+
+cases.test_one_step();
+cases.test_many_steps();
+cases.mubs_triangle();
+cases.mubs_best_choice1();
+cases.mubs_best_choice2();
+cases.mubs_no_best_choice();
+cases.mubs_best_choice_scc();
+cases.pdub_crisscross();
+cases.pdub_crisscross_more();
+cases.pdub_lub();
+cases.mubs_intermediate_node_on_one_side_only();
+cases.mubs_scc_1();
+cases.mubs_scc_2();
+cases.mubs_scc_3();
+cases.mubs_scc_4();
+cases.parent();
+cases.minimal_scc_representative_1();
+cases.minimal_scc_representative_2();
+
+const b=Builder.default<string>();
+console.log(b.is_empty());
+b.add("a","😎");
+b.add("😎","c");
+b.add("d","e");
+b.add("e","😎");
+const r=b.freeze();
+console.log(r.is_empty(),r.elements().length,r.contains("a","c"),r.contains("c","a"),r.postdom_upper_bound("a","d"));
+console.log(r.parents("a").join(),r.minimal_upper_bounds("😎","c").join(),r.reachable_from("a").join());
+console.log(r.minimal_scc_representative("a"),r.base_edges().length,r.clone().parents("e").join(),r.maybe_map(x=>x.length)?.base_edges().length);
+const chain=Builder.default<number>();
+for(let i=0;i<131;i++)chain.add(i,i+1);
+const path=chain.freeze();
+console.log(path.contains(0,131),path.parents(64).join(),path.reachable_from(0).length,path.contains(131,0));

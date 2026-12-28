@@ -9,13 +9,14 @@ import {translate} from "../src/translate";
 import {similarity} from "../src/similarity";
 import {Utf8View} from "../src/utf8-view";
 import {auditProbe,buildProbe} from "./native-audit";
-import {walk,shell,suite} from "./byte-view-aot";
+import {walk,shell,suite,c_formats} from "./byte-view-aot";
 
 const root=resolve(import.meta.dir,"../compiler"),out=resolve(import.meta.dir,"../output");
 const base="rustc_builtin_macros/src/format_foreign",parser=base+"/shell/mod",cases=base+"/shell/tests";
 const get=(path:string)=>readFileSync(path,"utf8"),file=(rel:string)=>join(root,rel+".rs");
 const read=(rel:string)=>get(file(rel));
-const providers=[base+".cursor",base+".cursor_api",parser+".api",cases+".api","rustc_span/src/lib.inner"];
+const formats=base+"/printf/mod",formatCases=base+"/printf/tests";
+const providers=[base+".api",parser+".api",cases+".api",formats+".api",formatCases+".api","rustc_span/src/lib.inner"];
 
 test("byte slices and scalar properties cover every UTF-8 width",()=>{
   const text="a\0é中🦀🧑🏿‍💻",view=Utf8View.from(text),iter=view.chars();
@@ -56,7 +57,17 @@ test("the cursor projection, parser and tests come from the selected Rust scopes
         return translate(rs,dest,engine.resolver(f,dest,p=>tree.get(p),true));
       };
       expect(()=>run(cases,tests)).toThrow();
-      for(const rel of [parser,cases]){
+      expect(()=>run(formatCases,read(formatCases))).toThrow();
+      expect(()=>run(base,read(base))).toThrow();
+      const single=backend(join(target,"child"));
+      const child=run(parser,source,single);
+      expect(child).toContain('from "../../format_foreign.cursor"');
+      await single.writePaths(new Map([[file(parser),child]]));
+      const cursor=read(base).replace(/^pub\(crate\) mod \w+;$/gm,"");
+      expect(similarity(cursor,get(join(target,"child",base+".cursor.ts")))).toBeGreaterThanOrEqual(.6);
+      // Active parent resolving its children through a normal module cycle.
+      tree.set(file(base),"");
+      for(const rel of [parser,cases,formats,formatCases,base]){
         const f=file(rel),rs=read(rel),ts=run(rel,rs);
         expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
         expect(get(join(out,rel+".ts"))).toEndWith(ts);
@@ -66,14 +77,40 @@ test("the cursor projection, parser and tests come from the selected Rust scopes
       }
       await index.writePaths(tree);
       for(const p of providers)expect(get(join(target,p+".ts"))).toBe(get(join(out,p+".ts")));
-      const cursor=read(base).replace(/^pub\(crate\) mod \w+;$/gm,"");
-      expect(similarity(cursor,get(join(target,base+".cursor.ts")))).toBeGreaterThanOrEqual(.6);
+      const invalid=backend(join(target,"rejected"));
+      for(const [from,to] of [["== b.len()","!= b.len()"],["self.at +=","self.at -="],
+        ["mod shell;","mod absent;"],["pub(crate) mod printf;","pub mod printf;"]]){
+        expect(read(base)).toContain(from);
+        expect(()=>run(base,read(base).replace(from,to),invalid)).toThrow();
+      }
       const scratch=backend(join(target,"altered"));
       const changed=run(parser,source.replaceAll("Ordinal","Numbered").replaceAll("Name(","Named(")
         .replaceAll("is_ident_tail","more_ident").replaceAll("parse_next_substitution","parse_one")
         .replaceAll("start_pos","origin").replaceAll("end_pos","finish").replaceAll("position(","bounds("),scratch);
       for(const part of ["Substitution.Numbered","Substitution.Named","function more_ident(","function parse_one(",
         "origin: usize","let finish =","sub.set_bounds(","sub.bounds()"])expect(changed).toContain(part);
+      const fmt=read(formats),fmtTests=read(formatCases);
+      const altered=run(formats,fmt.replaceAll("WidthArg","WidthNumber").replaceAll("move_to","advance_to")
+        .replaceAll("is_flag","is_modifier").replaceAll("Num::Arg","Num::Index").replace("Arg(u16)","Index(u16)")
+        .replace("'#' => c_alt","'!' => c_alt").replace('"d" | "i" | "u"','"d" | "u"')
+        .replace("the conversion specifier","🦀 conversion")
+        .replaceAll("parse_next_substitution","read_one"),backend(join(target,"alternative")));
+      for(const fragment of ["WidthNumber === state","function advance_to","function is_modifier","Num.Index",
+        "c === '!'","[[\"d\",\"u\"],","🦀 conversion","function read_one("])expect(altered).toContain(fragment);
+      expect(run(formatCases,fmtTests.replace("has no escapes","🦀 %").replaceAll("test_parse","parse_more")))
+        .toContain('str("🦀 %")');
+      for(const [from,to] of [["Some(Num::Next)","Some(Num::Missing)"],["self.s.len() / 2","self.s.len() / 3"],
+        ["let fallback = move","let fallback ="],["$cur:expr","$cur:tt"],[".checked_sub(1)",".checked_sub(2)"],
+        ["self.pos += end","self.pos += start"],["state = Flags","state = Unknown"],["s.push('{')","s.push('!')"],
+        ["fmt.position = InnerSpan","fmt.span = InnerSpan"],["Arg(u16)","Arg(u32)"],[".parse().ok()",".parse().err()"]]){
+        expect(fmt).toContain(from);
+        expect(()=>run(formats,fmt.replace(from,to),invalid)).toThrow();
+      }
+      for(const [from,to] of [["Some((S::Escape","Some((S::Format"],["$pos.0","$pos.1"],
+        ["parameter: $param","parameter: $width"],["s.translate()","s.to_string()"]]){
+        expect(fmtTests).toContain(from);
+        expect(()=>run(formatCases,fmtTests.replace(from,to))).toThrow();
+      }
       const different=run(cases,tests.replace("has no escapes","海🦀").replaceAll("test_parse","numbers_and_names")
         .replaceAll("assert_eq_pnsat","assert_value").replaceAll("assert_pns_eq_sub","assert_match")
         .replace("11, 13","31, 33"));
@@ -94,19 +131,20 @@ test("the cursor projection, parser and tests come from the selected Rust scopes
   }finally{rmSync(dir,{force:true,recursive:true});}
 },180000);
 
-test("all four upstream suites and the UTF-8 consumer run in JIT and Native",()=>{
+test("all eight upstream tests and the UTF-8 consumer run in JIT and Native",()=>{
   walk();
   expect(shell()).toContain("$NAME:{NAME}@11..16");
   suite();
+  c_formats();
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-byte-suite-"));
   try{
-    for(const rel of [parser,...providers]){
+    for(const rel of [base,parser,formats,...providers]){
       const result=auditProbe(dir,join(out,rel+".ts"));
       expect(result.causes,result.log).toBe(0);
     }
-    const ts=get(join(out,cases+".ts"));
-    expect([...ts.matchAll(/^export function \w+\(\)/gm)]).toHaveLength(4);
-    for(const entry of [join(out,cases+".ts"),join(import.meta.dir,"byte-view-aot.ts")]){
+    const suites=[join(out,cases+".ts"),join(out,formatCases+".ts")];
+    for(const entry of suites)expect([...get(entry).matchAll(/^export function \w+\(\)/gm)]).toHaveLength(4);
+    for(const entry of [...suites,join(import.meta.dir,"byte-view-aot.ts")]){
       const {probe,causes,log}=buildProbe(dir,entry);
       expect(causes,log).toBe(0);
       for(const cmd of [[process.execPath,entry],[probe]]){

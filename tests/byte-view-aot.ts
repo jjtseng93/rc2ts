@@ -1,4 +1,4 @@
-import { StrCursor } from "../output/rustc_builtin_macros/src/format_foreign.cursor";
+import { StrCursor } from "../output/rustc_builtin_macros/src/format_foreign";
 import { Utf8View } from "../src/utf8-view";
 import {Ok,Err} from "../src/compat";
 function check(ok:boolean,label:string){if(!ok)throw Error(label);}
@@ -73,3 +73,27 @@ export function suite(){
   test_translation();
 }
 if(import.meta.main)suite();
+
+import * as printf from "../output/rustc_builtin_macros/src/format_foreign/printf/tests";
+import {iter_subs as formats,parse_next_substitution as parse} from "../output/rustc_builtin_macros/src/format_foreign/printf/mod";
+export function c_formats(){
+    printf.test_escape();
+    printf.test_parse();
+    printf.test_iter();
+    printf.test_translation();
+    const text=Utf8View.from("🦀%04d中%% %s");
+    const iter=formats(text,2);
+    check(iter.size_hint()[1]===Math.floor(text.len()/2),"printf size");
+    const first=iter.next();
+    if(!first)throw Error("expected format");
+    const p=first.position();
+    check(p.start===6&&p.end===10&&first.to_string()==="%04d","byte offsets");
+    const escape=iter.next();
+    if(!escape)throw Error("expected escape");
+    check(escape.position().start===13&&escape.to_string()==="%%","escape offset");
+    const fallback=parse(Utf8View.from("%123456789d"));
+    check(fallback?.part.to_string()==="%1"&&fallback.rest.to_string()==="23456789d","overflow fallback");
+    const invalid=parse(Utf8View.from("%🦀"));
+    check(invalid?.part.to_string()==="%🦀"&&!invalid.part.translate().ok,"unknown scalar");
+}
+if(import.meta.main)c_formats();

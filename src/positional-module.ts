@@ -1,6 +1,9 @@
 // Tuple variants carrying a shared (start, end) and a lazy iterator over
 // the remaining borrowed input. Variant constructors are checked at their
 // defining scope, independently of the spelling used by an importer.
+import {conversionApi} from "./conversion-api";
+import {directiveMethods} from "./conversion-directives";
+import {scanStates,flagPattern} from "./conversion-states";
 import {sections,distinct} from "./expansion-bridge";
 import {parts,type Row} from "./item-syntax";
 import {signature} from "./lint-handler";
@@ -136,7 +139,7 @@ ${slot.ts}
 }
 
 function iterator(items:Item[],a:Capture){
-  const [entry,record,block]=items;
+  const [entry,record,block]=items,formatted=!!a.Format;
   requireShape(entry.body,
     "pub(crate) fn @iter(@src:&str,@origin:usize)->@Substitutions<'_>{@Substitutions{@src,@offset:@origin}}",a);
   requireShape(record.body,
@@ -153,7 +156,10 @@ function iterator(items:Item[],a:Capture){
     self.@offset+=end;
     Some(@sub)
   }`,a);
-  requireShape(ops[2],"fn size_hint(&self)->(usize,Option<usize>){(0,Some(self.@src.len()))}",a);
+  const bound=formatted?"Math.floor(self.@src.len() / 2)":"self.@src.len()";
+  requireShape(ops[2],"fn size_hint(&self)->(usize,Option<usize>){(0,Some(self.@src.len()"+(formatted?" / 2":"")+"))}",a);
+  const unpack=formatted?"part:@sub, rest:@tail=self.@src":
+    (a.sub==="sub"?"sub":"sub: @sub")+", "+(a.tail==="tail"?"tail":"tail: @tail")+" = self.@src";
   distinct([a.sub,a.tail,"start","end","self"]);
   return [
     render(entry,`export function @iter(@src: str, @origin: usize): @Substitutions {
@@ -165,8 +171,8 @@ function iterator(items:Item[],a:Capture){
 }`,a),
     render(block,`type Item = @Substitution;
 export const @Substitutions = impl.Iterator({
-    next(self): Option<Item> {
-        let {${a.sub==="sub"?"sub":"sub: @sub"}, ${a.tail==="tail"?"tail":"tail: @tail"} = self.@src} = @parse(self.@src) ?? {};
+    next${formatted?"_fn":""}(self): Option<Item> {
+        let {${unpack}} = @parse(self.@src) ?? {};
         if (!@sub) return None;
         self.@src = @tail;
         let { start, end } = @sub.@position();
@@ -174,8 +180,8 @@ export const @Substitutions = impl.Iterator({
         self.@offset += end;
         return Some(@sub);
     },
-    size_hint(self): [usize, Option<usize>] {
-        return [0, Some(self.@src.len())];
+    size_hint${formatted?"_fn":""}(self): [usize, Option<usize>] {
+        return [0, Some(${bound})];
     }
 });`,a)
   ];
@@ -257,9 +263,9 @@ ${head}
 function skip(item:Item,a:Capture){
   const b={...a};
   requireShape(item.body,`fn @skip<@F>(mut @walk:@cur<'_>,mut @pred:@F)->@cur<'_>
-    where @F:FnMut(char)->bool, {
+    where @F:FnMut(${a.Format?"&":""}char)->bool, {
       loop { match @walk.@next(){
-        Some((@c,@following)) if @pred(@c)=>{@walk=@following;}
+        Some((@c,@following)) if @pred(${a.Format?"&":""}@c)=>{@walk=@following;}
         _=>return @walk,
       }}
     }`,b);
@@ -290,7 +296,8 @@ function ascii(item:Item,name:string){
 
 export function positionalModule(tokens:Row,ctx:RecordIndex){
   const {items,imports,header,footer}=sections(tokens),s=ctx.scope;
-  need(items.length===10,"positional scanner declarations");
+  const formatted=items.some(i=>i.body.includes("u16")&&i.body.includes("struct"));
+  need(items.length===(formatted?14:10),"positional scanner declarations");
   const a:Capture={};
   requireShape(imports,"use rustc_span::InnerSpan; use super::@cursor as @cur;",a);
   const span=s.find(["InnerSpan"]),cur=s.find([a.cur]);
@@ -300,14 +307,29 @@ export function positionalModule(tokens:Row,ctx:RecordIndex){
   need(cur?.name===a.cursor&&cur.kind==="struct"&&cur.owner.local&&cur.owner.id===s.parent?.()?.id,"parent cursor");
   scalarTypes(s,["str","usize","char","bool","u8"],["Option","Some","None","String","ToString",
     "Iterator","Result","Ok","Err","Clone","Debug","PartialEq","format","FnMut"]);
-  const path=cursorProjection(ctx,cur.owner,a);
-  const [record,display,block,entry,state,iter,parse,loop,head,tail]=items;
+  const cursor={...a};
+  const path=cursorProjection(ctx,cur.owner,cursor);
+  for(const key of ["at","new_at","next","advance","between","after"])a[key]=cursor[key];
+  const parse=items[formatted?11:6];
   const find=parse.body.indexOf("find"),delimiter=parse.body[find+2];
   need(find>0&&/^'[!#$%&*:~]'$/.test(delimiter),"one-byte substitution delimiter");
   a.marker=delimiter[1];
-  const body=[tupleEnum(record,a),displayMethod(display,a),operations(block,a),
-    ...iterator([entry,state,iter],a),scan(parse,a),skip(loop,a),ascii(head,a.isHead),ascii(tail,a.isTail)];
-  distinct([a.cur,a.Substitution,a.Substitutions,a.iter,a.parse,a.skip,a.isHead,a.isTail,"Iterator","Item","match","pair","impl"]);
+  let body:Row;
+  if(formatted){
+    scalarTypes(s,["u16"],["Copy","matches","write"]);
+    const write=s.find(["std","fmt","Write"]);
+    need(write&&write.kind==="trait"&&!write.owner.local&&write.owner.id==="core::fmt","format writer");
+    const [state,_,loop,flags]=items.slice(10);
+    body=[...directiveMethods(items.slice(0,7),a),...iterator(items.slice(7,10),a),
+      ...scanStates(state,parse,a),skip(loop,a),flagPattern(flags,a)];
+    distinct([a.cur,a.Substitution,a.Substitutions,a.iter,a.parse,a.skip,a.isFlag,a.Format,a.Num,a.State,
+      "Translate","Iterator","Item","match","pair","impl","and_then","format","parse","write","Stop","str"]);
+  }else{
+    const [record,display,block,entry,state,iter,_,loop,head,tail]=items;
+    body=[tupleEnum(record,a),displayMethod(display,a),operations(block,a),
+      ...iterator([entry,state,iter],a),scan(parse,a),skip(loop,a),ascii(head,a.isHead),ascii(tail,a.isTail)];
+    distinct([a.cur,a.Substitution,a.Substitutions,a.iter,a.parse,a.skip,a.isHead,a.isTail,"Iterator","Item","match","pair","impl"]);
+  }
   const spanType=`type usize = number;
 
 export type InnerSpan = {
@@ -325,9 +347,11 @@ export const InnerSpan = {
 impl InnerSpan {pub fn new(start:usize,end:usize)->InnerSpan{InnerSpan{start,end}}}`,spanType);
   ctx.provide(span.owner,"inner",spanType);
   const range=ctx.relative(span.owner,"inner");
-  ctx.provide(s,"api",positionalApi(a,localModule(s),range));
+  ctx.provide(s,"api",(formatted?conversionApi:positionalApi)(a,localModule(s),range));
   return [...header,
-    'import { InnerSpan, str, char, bool, u8, usize, Option, Result, String, Some, None, Ok, Err, Variant, Self, impl, Iterator, format, pair, match } from '+JSON.stringify(ctx.relative(s,"api"))+';',
+    'import { InnerSpan, str, char, bool, '+(formatted?"u16":"u8")+', usize, Option, Result, String, Some, None, Ok, Err, Variant, '+
+      (formatted?'Translate, impl, Iterator, match, pair, std, format, write, then_some, parse, is_some, byte_len, and_then, Stop':
+        'Self, impl, Iterator, format, pair, match')+' } from '+JSON.stringify(ctx.relative(s,"api"))+';',
     'import { '+a.cursor+' as '+a.cur+' } from '+JSON.stringify(path)+';',
     ...body,...footer,""].join("\n");
 }

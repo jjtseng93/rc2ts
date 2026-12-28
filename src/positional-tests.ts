@@ -5,7 +5,7 @@ import {parts,type Row} from "./item-syntax";
 import {MethodSyntax} from "./method-syntax";
 import {typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
-import {requireShape,type Capture} from "./record-repetitions";
+import {requireShape,shape,type Capture} from "./record-repetitions";
 import {scalarTypes} from "./scalar-cursor";
 import {need} from "./traversal-model";
 import {decodeRustString} from "./unescape";
@@ -54,7 +54,7 @@ function escapeCalls(c:MethodSyntax,a:Capture){
       p.need(")",")");
       expected="Some(pair("+a.alias+"."+a.Escape+"("+pos+"), "+suffix+"))";
     }
-    return "assert_eq.sub("+a.pns+"(str("+input+")), "+expected+")";
+    return "assert_eq."+(a.Format?"format":"sub")+"("+a.pns+"(str("+input+")), "+expected+")";
   });
 }
 
@@ -82,9 +82,62 @@ function constructorCalls(c:MethodSyntax,a:Capture){
   })];
 }
 
+function formatCalls(c:MethodSyntax,a:Capture){
+  const b={...a};
+  c.need("macro_rules","!");
+  b.compare=typeName(c.take());
+  requireShape(c.group("{"),`($@input:expr, {
+      $@param:expr,$@flags:expr,$@width:expr,$@prec:expr,$@len:expr,$@type:expr,$@pos:expr,
+    })=>{
+      assert_eq!(@pns(concat!($@input,"!")), Some((@alias::@Case(@F {
+        span:$@input,parameter:$@param,flags:$@flags,width:$@width,precision:$@prec,length:$@len,
+        type_:$@type,position:rustc_span::InnerSpan::new($@pos.0,$@pos.1),
+      }),"!")))
+    };`,b);
+  distinct([b.input,b.param,b.flags,b.width,b.prec,b.len,b.type,b.pos]);
+  const helper=substitute(`    function @compare(@input: string, @param: Option<u16>, @flags: string, @width: Option<@N>,
+        @prec: Option<@N>, @len: Option<string>, @type: string, @pos: [usize, usize]) {
+        assert_eq.format(@pns(str(@input + "!")), Some(pair(@alias.@Case(@F({
+            span: @input,
+            parameter: @param,
+            flags: @flags,
+            width: @width,
+            precision: @prec,
+            length: @len,
+            type_: @type,
+            position: InnerSpan.new(@pos[0], @pos[1]),
+        })), "!")));
+    }`,b);
+  const optional=(args:MethodSyntax,read:(x:string)=>string)=>{
+    if(args.accept("None"))return "None";
+    args.need("Some","(");const value=read(args.take());args.need(")");
+    return "Some("+value+")";
+  };
+  const count=(args:MethodSyntax)=>optional(args,id=>{
+    need(id===a.N,"numeric constructor");
+    args.need("::");const key=args.take();
+    if(key===a.Next)return id+"."+key;
+    need(key===a.Literal||key===a.Arg,"numeric argument");
+    args.need("(");const n=integer(args.take(),65535);args.need(")");
+    return id+"."+key+"("+n+")";
+  });
+  return [helper,"",...calls(c,b.compare,p=>{
+    const input=literal(p.take());p.need(",","{");
+    const param=optional(p,n=>integer(n,65535));p.need(",");
+    const flags=literal(p.take());p.need(",");
+    const width=count(p);p.need(",");
+    const precision=count(p);p.need(",");
+    const len=optional(p,literal);p.need(",");
+    const type=literal(p.take());p.need(",");
+    const pos=range(p);p.need(",","}");
+    return b.compare+"("+input+", "+[param,flags,width,precision,len,type,pos].join(", ")+")";
+  })];
+}
+
 function iteration(c:MethodSyntax,a:Capture){
   const b={...a};
-  c.need("use","super","::",a.iter,";","let");
+  if(!a.Format)c.need("use","super","::",a.iter,";");
+  c.need("let");
   b.text=typeName(c.take());c.need("=");
   const s=literal(c.take());c.need(";","let");
   b.subs=typeName(c.take());
@@ -101,7 +154,7 @@ function iteration(c:MethodSyntax,a:Capture){
   return [
     "    let "+b.text+" = "+s+";",
     substitute(`    let @subs = collect(@iter(str(@text), ${start}), @elem => ok(@elem.@translate()));`,b),
-    "    assert_eq.str("+b.subs+", ["+expected.join(", ")+"]);"
+    "    assert_eq."+(a.Format?"strings":"str")+"("+b.subs+", ["+expected.join(", ")+"]);"
   ];
 }
 
@@ -114,15 +167,16 @@ function setup(row:Row,a:Capture){
   distinct([a.left,a.right,"value","ok","str","assert_eq"]);
   return substitute(`function @assert(@left: string, @right: Option<string>) {
     let value = @pns(str(@left));
-    assert_eq.str(value ? ok(value.sub.@translate()) : None, @right);
+    assert_eq.${a.Format?"strings":"str"}(value ? ok(value.${a.Format?"part":"sub"}.@translate()) : None, @right);
 }`,a);
 }
 
 export function positionalTests(input:Row,ctx:RecordIndex){
   const {header,imports,items,footer}=sections(input),scope=ctx.scope,parent=scope.parent?.();
   need(parent&&items.length>1,"parser test provider");
-  const a:Capture={};
-  requireShape(imports,"use super::{@Substitution as @alias,@parse as @pns};",a);
+  const a:Capture=shape(imports,"use super::{@Format as @F,@Num as @N,@Substitution as @alias,@iter,@parse as @pns};",{})??{};
+  const formatted=!!a.Format;
+  if(!formatted)requireShape(imports,"use super::{@Substitution as @alias,@parse as @pns};",a);
   scalarTypes(scope,[],["Option","Some","None","String","Vec","From","assert_eq","concat","vec"]);
   const parser=scope.find([a.pns]),kind=scope.find([a.alias]);
   need(kind?.name===a.Substitution&&kind.kind==="enum"&&kind.owner.id===parent.id&&
@@ -131,7 +185,16 @@ export function positionalTests(input:Row,ctx:RecordIndex){
   const record=parent.source().items.get(a.Substitution);
   need(provider&&provider.includes("export const "+a.Substitution+" = impl.ToString(")&&
     provider.includes("export function "+a.parse+"(")&&record,"missing positional parser");
-  requireShape(record.row,`#[derive(Clone,PartialEq,Debug)] pub(crate) enum @Substitution<'@life>{
+  if(formatted){
+    const fmt=scope.find([a.F]),num=scope.find([a.N]),span=scope.find(["rustc_span","InnerSpan"]);
+    need(fmt?.name===a.Format&&fmt.kind==="struct"&&fmt.owner.id===parent.id&&
+      num?.name===a.Num&&num.kind==="enum"&&num.owner.id===parent.id&&span?.owner.id==="rustc_span","format and count");
+    requireShape(record.row,`#[derive(Clone,PartialEq,Debug)]pub(crate) enum @Substitution<'@life>{
+      @Case(@Format<'@life>),@Escape((usize,usize)),
+    }`,a);
+    requireShape(parent.source().items.get(a.Num)?.row??[],
+      "#[derive(Copy,Clone,PartialEq,Debug)] enum @Num{@Literal(u16),@Arg(u16),@Next,}",a);
+  }else requireShape(record.row,`#[derive(Clone,PartialEq,Debug)] pub(crate) enum @Substitution<'@life>{
     @Ordinal(u8,(usize,usize)),@Name(&'@life str,(usize,usize)),@Escape((usize,usize)),
   }`,a);
   const [decl,...cases]=items,macro=setup(decl.body,a);
@@ -146,7 +209,7 @@ export function positionalTests(input:Row,ctx:RecordIndex){
     const key=body.peek();
     let statements:Row;
     if(key==="assert_eq")statements=escapeCalls(body,a);
-    else if(key==="macro_rules")statements=constructorCalls(body,a);
+    else if(key==="macro_rules")statements=formatted?formatCalls(body,a):constructorCalls(body,a);
     else if(key===a.assert)statements=calls(body,key,p=>{
       const lhs=literal(p.take());p.need(",");
       const remaining=p.rest();
@@ -154,9 +217,8 @@ export function positionalTests(input:Row,ctx:RecordIndex){
       return key+"("+lhs+", "+textOption(remaining)+")";
     });
     else{
-      need(key==="use","parser case");
-      const path=body.rest().slice(1,4);
-      requireShape(path,"super::@iter",a);
+      need(key===(formatted?"let":"use"),"parser case");
+      if(!formatted)requireShape(body.rest().slice(1,4),"super::@iter",a);
       const iter=scope.find(["super",a.iter]);
       need(iter?.kind==="fn"&&iter.owner.id===parent.id&&provider.includes("export function "+a.iter+"("),"iterator source");
       const row=parent.source().items.get(a.iter);
@@ -168,13 +230,25 @@ export function positionalTests(input:Row,ctx:RecordIndex){
     names.push(name);
     lines.push("",...test.docs,...test.comments,"export function "+name+"() {",...statements,"}");
   }
-  distinct([...names,a.iter,a.pns,a.alias,a.assert,"Option","Some","None","pair","str","ok","assert_eq","collect"]);
+  distinct([...names,...(formatted?[a.F,a.N,"u16","usize","InnerSpan"]:[]),a.iter,a.pns,a.alias,a.assert,"Option","Some","None","pair","str","ok","assert_eq","collect"]);
   need(provider.includes("    "+a.translate+"(self): Result<String, Option<String>>"),"missing result method");
   const base=ctx.relative(parent),bridge=ctx.relative(parent,"api");
+  const checks=formatted?`if(actual.rest.to_string()!==expected.rest.to_string() || a.tag!==b.tag)throw Error("assert_eq! substitution");
+    if(a.tag===0 && b.tag===0) {
+        const x=a.fmt,y=b.fmt;
+        if(x.span!==y.span || x.parameter!==y.parameter || x.flags!==y.flags || x.type_!==y.type_ || x.length!==y.length ||
+           x.position.start!==y.position.start || x.position.end!==y.position.end ||
+           x.width?.tag!==y.width?.tag || x.width?.n!==y.width?.n ||
+           x.precision?.tag!==y.precision?.tag || x.precision?.n!==y.precision?.n)throw Error("assert_eq! format");
+    }else if(a.tag===1 && b.tag===1 && (a.pos[0]!==b.pos[0] || a.pos[1]!==b.pos[1]))throw Error("assert_eq! escape");`:`if(actual.tail.to_string()!==expected.tail.to_string() || a.kind!==b.kind ||
+       a.pos[0]!==b.pos[0] || a.pos[1]!==b.pos[1] ||
+       a.kind===0 && (b.kind!==0 || a.ordinal!==b.ordinal) ||
+       a.kind===1 && (b.kind!==1 || a.name.to_string()!==b.name.to_string()))throw Error("assert_eq! parsed value");`;
+  const extra=formatted?'export {type u16, type usize, InnerSpan} from '+JSON.stringify(bridge)+';\n':'';
   ctx.provide(scope,"api",`import { type Option, type Result, None } from "@rc2ts/compat";
 import type { ${a.Substitution}, ${a.Substitutions} } from ${JSON.stringify(base)};
 import { str as View, pair as p } from ${JSON.stringify(bridge)};
-export { type Option };
+${extra}export { type Option };
 export function str(s:string){return View.from(s);}
 export { Some, None } from "@rc2ts/compat";
 
@@ -197,18 +271,15 @@ function parsed(actual:Option<p<${a.Substitution},View>>, expected:Option<p<${a.
         if(actual!==expected)throw Error("assert_eq! availability");
         return;
     }
-    const a=actual.sub.data, b=expected.sub.data;
-    if(actual.tail.to_string()!==expected.tail.to_string() || a.kind!==b.kind ||
-       a.pos[0]!==b.pos[0] || a.pos[1]!==b.pos[1] ||
-       a.kind===0 && (b.kind!==0 || a.ordinal!==b.ordinal) ||
-       a.kind===1 && (b.kind!==1 || a.name.to_string()!==b.name.to_string()))throw Error("assert_eq! parsed value");
+    const a=actual.${formatted?"part.parts":"sub.data"}, b=expected.${formatted?"part.parts":"sub.data"};
+    ${checks}
 }
-export const assert_eq={sub:parsed,str:value};
+export const assert_eq=${formatted?"{format:parsed,strings:value}":"{sub:parsed,str:value}"};
 
 export function pair(sub:${a.Substitution},tail:string){return p(sub,str(tail));}
 `);
   return [...header,
-    substitute(`import { @Substitution as @alias, @parse as @pns, @iter } from ${JSON.stringify(base)};`,a),
-    'import { assert_eq, str, pair, Option, Some, None, ok, collect } from '+JSON.stringify(ctx.relative(scope,"api"))+';',
+    substitute(`import { ${formatted?'@Format as @F, @Num as @N, ':''}@Substitution as @alias, ${formatted?'@iter, ':''}@parse as @pns${formatted?'':', @iter'} } from ${JSON.stringify(base)};`,a),
+    'import { '+(formatted?'u16, usize, InnerSpan, ':'')+'assert_eq, str, pair, Option, Some, None, ok, collect } from '+JSON.stringify(ctx.relative(scope,"api"))+';',
     "",...decl.docs,...decl.comments,macro,...lines,...footer,"","if (import.meta.main) {",...names.map(n=>"    "+n+"()"),"}",""].join("\n");
 }

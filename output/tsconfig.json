@@ -110,11 +110,17 @@
       "@rc2ts/collections/columns": [
         "./../src/collection-columns.ts"
       ],
+      "@rc2ts/collections/edge": [
+        "./../src/collection-edges.ts"
+      ],
       "@rc2ts/collections/match": [
         "./../src/collection-match.ts"
       ],
       "@rc2ts/collections/range": [
         "./../src/collection-range.ts"
+      ],
+      "@rc2ts/collections/word": [
+        "./../src/collection-bits.ts"
       ],
       "@rc2ts/compat": [
         "./../src/compat.ts"
@@ -1019,11 +1025,14 @@
       "rustc_builtin_macros/diagnostics/@imports": [
         "./rustc_builtin_macros/src/diagnostics.imports.ts"
       ],
-      "rustc_builtin_macros/format_foreign/@cursor": [
-        "./rustc_builtin_macros/src/format_foreign.cursor.ts"
+      "rustc_builtin_macros/format_foreign/@api": [
+        "./rustc_builtin_macros/src/format_foreign.api.ts"
       ],
-      "rustc_builtin_macros/format_foreign/@cursor_api": [
-        "./rustc_builtin_macros/src/format_foreign.cursor_api.ts"
+      "rustc_builtin_macros/format_foreign/printf/@api": [
+        "./rustc_builtin_macros/src/format_foreign/printf/mod.api.ts"
+      ],
+      "rustc_builtin_macros/format_foreign/printf/tests/@api": [
+        "./rustc_builtin_macros/src/format_foreign/printf/tests.api.ts"
       ],
       "rustc_builtin_macros/format_foreign/shell/@api": [
         "./rustc_builtin_macros/src/format_foreign/shell/mod.api.ts"
@@ -1421,6 +1430,15 @@
       "rustc_data_structures::thousands::usize_with_underscores": [
         "./rustc_data_structures/src/thousands/mod.ts"
       ],
+      "rustc_data_structures::transitive_relation": [
+        "./rustc_data_structures/src/transitive_relation.ts"
+      ],
+      "rustc_data_structures::transitive_relation::TransitiveRelation": [
+        "./rustc_data_structures/src/transitive_relation.ts"
+      ],
+      "rustc_data_structures::transitive_relation::TransitiveRelationBuilder": [
+        "./rustc_data_structures/src/transitive_relation.ts"
+      ],
       "rustc_data_structures::unhash": [
         "./rustc_data_structures/src/unhash.ts"
       ],
@@ -1441,6 +1459,9 @@
       ],
       "rustc_data_structures::union_find::UnionFind": [
         "./rustc_data_structures/src/union_find.ts"
+      ],
+      "rustc_data_structures/fingerprint": [
+        "./rustc_data_structures/src/fingerprint.ts"
       ],
       "rustc_data_structures/fingerprint/@api": [
         "./rustc_data_structures/src/fingerprint.api.ts"
@@ -1501,6 +1522,9 @@
       ],
       "rustc_data_structures/sync/worker_local/@imports": [
         "./rustc_data_structures/src/sync/worker_local.imports.ts"
+      ],
+      "rustc_data_structures/transitive_relation/@api": [
+        "./rustc_data_structures/src/transitive_relation.api.ts"
       ],
       "rustc_data_structures/unhash": [
         "./rustc_data_structures/src/unhash.ts"
@@ -1945,6 +1969,12 @@
       ],
       "rustc_index::IntoSliceIdx": [
         "./rustc_index/src/idx.ts"
+      ],
+      "rustc_index/bit_set/@api": [
+        "./rustc_index/src/bit_set.api.ts"
+      ],
+      "rustc_index/bit_set/@matrix": [
+        "./rustc_index/src/bit_set.matrix.ts"
       ],
       "rustc_index/interval/@api": [
         "./rustc_index/src/interval.api.ts"
@@ -3007,6 +3037,12 @@
       ],
       "rustc_middle/dep_graph/retained/@imports": [
         "./rustc_middle/src/dep_graph/retained.imports.ts"
+      ],
+      "rustc_middle/dep_graph/serialized/@api": [
+        "./rustc_middle/src/dep_graph/serialized.api.ts"
+      ],
+      "rustc_middle/dep_graph/serialized/@index": [
+        "./rustc_middle/src/dep_graph/serialized.index.ts"
       ],
       "rustc_middle/diagnostics": [
         "./rustc_middle/src/diagnostics.ts"
@@ -22890,9 +22926,17 @@
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api"
       ],
+      "./rustc_builtin_macros/src/format_foreign.ts": [
+        "rustc_builtin_macros/format_foreign/@api"
+      ],
+      "./rustc_builtin_macros/src/format_foreign/printf/mod.ts": [
+        "rustc_builtin_macros/format_foreign/printf/@api",
+        "rustc_span/@inner"
+      ],
+      "./rustc_builtin_macros/src/format_foreign/printf/tests.ts": [
+        "rustc_builtin_macros/format_foreign/printf/tests/@api"
+      ],
       "./rustc_builtin_macros/src/format_foreign/shell/mod.ts": [
-        "rustc_builtin_macros/format_foreign/@cursor",
-        "rustc_builtin_macros/format_foreign/@cursor_api",
         "rustc_builtin_macros/format_foreign/shell/@api",
         "rustc_span/@inner"
       ],
@@ -23041,6 +23085,11 @@
       "./rustc_data_structures/src/sync/worker_local.ts": [
         "rustc_data_structures/sync/@api",
         "rustc_data_structures/sync/worker_local/@imports"
+      ],
+      "./rustc_data_structures/src/transitive_relation.ts": [
+        "rustc_data_structures/transitive_relation/@api",
+        "rustc_index/bit_set/@api",
+        "rustc_index/bit_set/@matrix"
       ],
       "./rustc_driver/build.ts": [
         "dep:text:rustc_windows_rc/rustc.rc.in"
@@ -23372,6 +23421,10 @@
       ],
       "./rustc_middle/src/dep_graph/retained.ts": [
         "rustc_middle/dep_graph/retained/@imports"
+      ],
+      "./rustc_middle/src/dep_graph/serialized/tests.ts": [
+        "rustc_middle/dep_graph/serialized/@api",
+        "rustc_middle/dep_graph/serialized/@index"
       ],
       "./rustc_middle/src/hir/place.ts": [
         "rustc_middle/hir/place/@imports"
@@ -26220,6 +26273,9 @@
       "./rustc_builtin_macros/src/deriving/partial_eq.ts",
       "./rustc_builtin_macros/src/deriving/partial_ord.ts",
       "./rustc_builtin_macros/src/diagnostics.ts",
+      "./rustc_builtin_macros/src/format_foreign.ts",
+      "./rustc_builtin_macros/src/format_foreign/printf/mod.ts",
+      "./rustc_builtin_macros/src/format_foreign/printf/tests.ts",
       "./rustc_builtin_macros/src/format_foreign/shell/mod.ts",
       "./rustc_builtin_macros/src/format_foreign/shell/tests.ts",
       "./rustc_builtin_macros/src/global_allocator.ts",
@@ -26323,6 +26379,7 @@
       "./rustc_metadata/src/rmeta/def_path_hash_map.ts",
       "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/dep_graph/edges.ts",
+      "./rustc_middle/src/dep_graph/serialized/tests.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
@@ -26842,6 +26899,8 @@
       "./rustc_windows_rc/src/lib.ts"
     ],
     "flowUsers": [
+      "./rustc_builtin_macros/src/format_foreign.ts",
+      "./rustc_builtin_macros/src/format_foreign/printf/mod.ts",
       "./rustc_builtin_macros/src/format_foreign/shell/mod.ts",
       "./rustc_codegen_llvm/src/debuginfo/namespace.ts",
       "./rustc_codegen_llvm/src/debuginfo/utils.ts",
@@ -26928,7 +26987,14 @@
       "./rustc_type_ir/src/transmute.ts"
     ],
     "rangeUsers": [
+      "./rustc_data_structures/src/transitive_relation/tests.ts",
       "./rustc_index/src/interval.ts"
+    ],
+    "edgeUsers": [
+      "./rustc_data_structures/src/transitive_relation.ts"
+    ],
+    "wordUsers": [
+      "./rustc_data_structures/src/transitive_relation.ts"
     ],
     "sliceUsers": [
       "./rustc_codegen_cranelift/example/subslice-patterns-const-eval.ts",
@@ -27113,6 +27179,7 @@
       "./rustc_metadata/src/diagnostics.ts",
       "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/dep_graph/retained.ts",
+      "./rustc_middle/src/dep_graph/serialized/tests.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
       "./rustc_next_trait_solver/src/delegate.ts",
@@ -27220,6 +27287,7 @@
       "./rustc_lint/src/utils.ts",
       "./rustc_middle/src/dep_graph/edges.ts",
       "./rustc_middle/src/dep_graph/retained.ts",
+      "./rustc_middle/src/dep_graph/serialized/tests.ts",
       "./rustc_middle/src/middle/dead_code.ts",
       "./rustc_middle/src/mir/coverage.ts",
       "./rustc_middle/src/mir/generic_graph.ts",

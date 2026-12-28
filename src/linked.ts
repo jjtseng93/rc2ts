@@ -8,6 +8,8 @@ export {DenseBitSet} from "./bit_set";
 import {HashMap} from "./hash-storage";
 export {HashMap,HashSet} from "./hash-storage";
 export {should_panic} from "./c-bytes";
+export {panic} from "./c-bytes";
+export {HashTable} from "./collection-hash-entry";
 export {type Borrow,type BorrowMut,PhantomData,clone,FxHashMap,Snapshot,type Rollback,type UndoLogs,VecLog} from "./undo-log";
 export {u32} from "./compat";
 export {quoted} from "./host-numbers";

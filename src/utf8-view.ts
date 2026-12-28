@@ -18,6 +18,7 @@ export class ScalarChar {
   constructor(readonly value:string,private readonly width:number){}
   as_u8(){return this.value.codePointAt(0)!&255;}
   len_utf8(){return this.width;}
+  static is_ascii_digit(c:ScalarChar){return c.is_ascii_digit();}
   is_ascii_digit(){return this.value>="0"&&this.value<="9";}
   is_ascii_alphabetic(){
     return this.value>="a"&&this.value<="z"||this.value>="A"&&this.value<="Z";

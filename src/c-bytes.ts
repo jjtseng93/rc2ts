@@ -3,14 +3,17 @@
 export type usize=number;
 export type bool=boolean;
 export type u8=number;
-const panics=new WeakSet<object>();
+const panics=new WeakMap<object,string>();
 export function panic(message:string):never {
   const error=Error(message);
-  panics.add(error);
+  panics.set(error,message);
   throw error;
 }
-export function should_panic(check:()=>void){
-  try{check();}catch(e){if(e instanceof Error&&panics.has(e))return;throw e;}
+export function should_panic(check:()=>void,expected?:string){
+  try{check();}catch(e){
+    if(e instanceof Error&&panics.has(e)&&(expected===undefined||String(panics.get(e)).includes(expected)))return;
+    throw e;
+  }
   throw Error("test did not panic as expected");
 }
 export class Str {

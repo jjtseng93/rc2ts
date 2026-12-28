@@ -1,3 +1,4 @@
+import {reverseIndexTests} from "./reverse-index-tests";
 import {toolCommandTests} from "./tool-command";
 import {enumParseTests} from "./enum-parse-tests";
 import {internTests} from "./intern-tests";
@@ -225,6 +226,7 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(symbols)return symbols;
   const lineSuite=lineTests(tokens,resolver,compat);
   if(lineSuite)return lineSuite;
+  const reverse=reverseIndexTests(tokens,resolver);if(reverse)return reverse;
   const indices=indexSerializationTests(tokens,resolver);if(indices)return indices;
   const snapshots=snapshotTests(tokens,resolver,compat);
   if(snapshots)return snapshots;

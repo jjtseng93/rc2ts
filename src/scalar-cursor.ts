@@ -157,14 +157,14 @@ export function impl(methods: Methods) {
 `,a).replaceAll("$rc2ts","@rc2ts");
 }
 
-export function cursorProjection(ctx:RecordIndex,scope:RecordScope,a:Capture){
+function cursorCode(ctx:RecordIndex,scope:RecordScope,a:Capture,tokens:Row,key:string){
   scalarTypes(scope,["str","bool","char","usize"],["Option","Some","None","Copy","Clone","write"]);
   for(const [path,kind,owner] of [["std::cmp::max","fn","core::cmp"],["std::cmp::min","fn","core::cmp"],
     ["std::fmt::Debug","trait","core::fmt"]]){
     const item=scope.find(path.split("::"));
     need(item&&item.kind===kind&&item.owner.id===owner&&!item.owner.local,"cursor dependency "+path);
   }
-  const tokens=testProviderTokens(scope),{items,imports}=sections(tokens);
+  const {items,imports}=sections(tokens);
   need(!imports.length&&items.length===4,"expected a cursor, inherent methods, formatter, and equality predicate");
   const [record,operations,display,equality]=items;
   requireShape(record.body,"#[derive(Clone,Copy)]struct @cursor<'@life>{@s:&'@life str,pub @at:usize,}",a);
@@ -182,7 +182,7 @@ export function cursorProjection(ctx:RecordIndex,scope:RecordScope,a:Capture){
   const debugFns=members(display.body,"impl std::fmt::Debug for @cursor<'_>",a);
   need(debugFns.length===1,"cursor Debug");
   methods.push(debug(debugFns[0],a));
-  const ts=substitute(`import { impl, Impl, match, str, char, bool, usize, Option, Some, None, std, write } from ${JSON.stringify(localModule(scope,"cursor_api"))};
+  const ts=substitute(`import { impl, Impl, match, str, char, bool, usize, Option, Some, None, std, write } from ${JSON.stringify(localModule(scope,key?key+"_api":"api"))};
 
 export interface @cursor extends Impl {
     @s: str,
@@ -199,7 +199,40 @@ function @same(@left: str, @right: str): bool {
 }
 `,a);
   checkSimilarity(scope.id+"::"+a.cursor,tokens.join(" "),ts);
-  ctx.provide(scope,"cursor_api",cursorApi(a,methods,localModule(scope,"cursor")));
-  ctx.provide(scope,"cursor",ts);
-  return ctx.relative(scope,"cursor");
+  if(scope===ctx.scope||key)ctx.provide(scope,key?key+"_api":"api",cursorApi(a,methods,localModule(scope,key)));
+  return ts;
+}
+
+export function cursorProjection(ctx:RecordIndex,scope:RecordScope,a:Capture){
+  // An active parent is an ordinary ES module cycle. The index returns an
+  // empty string in that case. Only use a projection if the parent cannot
+  // be emitted, e.g. when translating just a child into a new directory.
+  const active=ctx.load(scope);
+  const key=active===undefined?"cursor":"";
+  const ts=cursorCode(ctx,scope,a,testProviderTokens(scope),key);
+  if(active===undefined)ctx.provide(scope,key,ts);
+  else need(!active||active.includes("export const "+a.cursor+" = impl({"),"incompatible scalar provider");
+  return ctx.relative(scope,key);
+}
+
+export function scalarNamespace(input:Row,ctx:RecordIndex){
+  const {items,imports,header,footer}=sections(input),scope=ctx.scope;
+  const modules:Row=[],body:Row=[],names=new Set<string>(),notes:Row=[];
+  need(!imports.length,"cursor namespace imports");
+  for(const item of items){
+    const a:Capture={};
+    if(shape(item.body,"pub(crate) mod @name;",a)){
+      const name=typeName(a.name),child=scope.child(name);
+      need(child?.local&&!names.has(name)&&ctx.load(child)!==undefined,"scalar child "+name);
+      names.add(name);
+      modules.push(...item.docs,...item.comments,"export * as "+name+" from "+JSON.stringify(ctx.relative(child))+";");
+    }else{
+      body.push(...item.body);
+      notes.push(...item.docs,...item.comments);
+    }
+  }
+  const a:Capture={};
+  const ts=cursorCode(ctx,scope,a,body,"");
+  need(!names.has(a.cursor),"cursor name collision");
+  return [...header,...modules,"",...notes,ts.trimEnd(),...footer,""].join("\n");
 }
