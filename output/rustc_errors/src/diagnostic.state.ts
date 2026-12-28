@@ -57,11 +57,19 @@ export class Diag<$a> {
         return new Diag(dcx, Some(Box.new(diag)));
     }
     span_label(span: Span, label: Into<DiagMessage>) {
-        MultiSpan.push_span_label(this.diag!.span, span, label);
+        this.diag!.span.push_span_label(span, label);
         return this;
     }
     with_span_label(span: Span, label: Into<DiagMessage>) {
         this.span_label(span, label);
+        return this;
+    }
+    span_context(span: Span) {
+        this.diag!.span.push_span_context(span);
+        return this;
+    }
+    with_span_context(span: Span) {
+        this.span_context(span);
         return this;
     }
     private push_suggestion(suggestion: CodeSuggestion) {

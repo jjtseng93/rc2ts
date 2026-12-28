@@ -544,6 +544,11 @@ export type Variant<T> = Value<T[keyof T]>;
 export function variant<const N extends number>(tag:N){
   return <T>(v0:T)=>({tag,v0,v1:undefined,input:undefined} as const);
 }
+// A family of single-field variants has no second tuple slot. Keep its
+// payload separate from the heterogeneous pairs used by attribute data.
+export function single<const N extends number>(tag:N){
+  return <T>(v0:T)=>({tag,v0,input:undefined} as const);
+}
 // Vector-bearing records never store tuple scalars. Omitting the absent
 // slots keeps their payload separate from tuple variants in Native AOT.
 export function fields<const N extends number>(tag:N){

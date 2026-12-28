@@ -67,3 +67,10 @@ export function token_vec(trees:Tree[]){
   for(const t of trees)values.push(t);
   return values;
 }
+export {Vec as BorrowedVec,utf8_compare} from "./borrowed-vector";
+export {AttrStyle} from "../output/rustc_ast/src/ast.partial";
+export {identity} from "./collection-ordered";
+export * as builder from "./attr-build-input";
+export {Const,Extern,TyKind,type FnHeader,type Generics} from "../output/rustc_ast/src/ast.partial";
+export {Mutability} from "./ast";
+export {DUMMY_SP} from "./token-compat";

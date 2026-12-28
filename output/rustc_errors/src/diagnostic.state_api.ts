@@ -7,7 +7,10 @@ export type {Span} from "types/rustc_span";
 export {MultiSpan};
 export {type Vec,type PathBuf,type Location as Loc,type DiagMessage,type DiagArgMap,Default} from "@rc2ts/host";
 export type * as panic from "@rc2ts/host";
-export {type u32,type str,Option,None,Some,Box} from "@rc2ts/compat";
+export {type u32,type str,Option,None} from "@rc2ts/compat";
+export type Box<T> = T;
+export const Box = { new<T>(value: T): Box<T> { return value; } };
+export function Some<T extends {}>(value: T): import("@rc2ts/compat").Option<T> { return value; }
 export {debug} from "@rc2ts/linked";
 export type Cow<R extends "static",T> = T;
 import type {Span} from "types/rustc_span";

@@ -1,3 +1,5 @@
+import {packedEntry} from "./packed-entry";
+import {shape} from "./record-repetitions";
 import {CountIntrinsics} from "./host-word-control";
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
@@ -76,12 +78,16 @@ function entryCrate(ctx:RecordIndex,uses:Directives["uses"],compat:string){
   const ffi=(name:string)=>cFunction(scope.find([...glob.path,"libc",name]))===name;
   const libc=provides("libc")&&(ffi("exit")||ffi("printf"));
   const intrinsics=provides("intrinsics")&&abortIntrinsic(scope.find([...glob.path,"intrinsics","abort_immediate"]));
-  if(!libc&&!intrinsics)return;
+  const box=scope.find([...glob.path,"intrinsics","black_box"]);
+  const boxed=provides("intrinsics")&&box?.intrinsic&&shape(box.intrinsic,
+    "#[rustc_intrinsic] pub const fn black_box<@t>(@x:@t)->@t;")?box:undefined;
+  if(!libc&&!intrinsics&&!boxed)return;
   const names=["extern",...(libc?["libc"]:[]),...(intrinsics?["intrinsics"]:[]),"b","index","cast","match","u8",
     "type $const","type $mut","type u16","type u32","type u64","type u128","type usize",
     "type i8","type i16","type i32","type i64","type i128","type isize","type str"];
+  if(boxed)names.push("black_box","packed","start");
   const ts="export { "+names.join(", ")+" } from "+JSON.stringify(compat)+";\n";
-  return {libc,intrinsics,name:root.local,register:()=>ctx.provide(mod.owner,"c",ts,root.local)};
+  return {libc,intrinsics,boxed,name:root.local,register:()=>ctx.provide(mod.owner,"c",ts,root.local)};
 }
 
 export class CEntry {
@@ -97,6 +103,12 @@ export class CEntry {
   constructor(readonly g:Groups,private scope:RecordScope,private compat:string,
               private identifiers:ReadonlySet<string>,readonly counts:CountIntrinsics,
               private crate?:ReturnType<typeof entryCrate>){}
+  packed(){
+    if(!this.crate?.boxed)return;
+    const code=packedEntry(this.g.flat(),this.scope,this.counts,this.crate.name);
+    this.crate.register();
+    return code;
+  }
   private local(name:string){
     const taken=name!=="match"&&this.identifiers.has(name)||this.identifiers.has("r#"+name);
     return taken?"$"+name:name;
@@ -300,6 +312,8 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
   g.regroup(items);
   // A public or referenced symbol must stay accessible to the other items.
   const crate=privateMain&&tokens.filter(t=>t==="main"||t==="r#main").length===1
-    ?entryCrate(ctx,directives.uses,resolve.cRuntimePath):undefined;
+    ?entryCrate(ctx,directives.uses.filter(u=>!counts.isBox(u.local)),resolve.cRuntimePath):undefined;
+  if(crate?.boxed&&directives.uses.some(u=>counts.isBox(u.local)&&scope.find(u.path)?.owner!==crate.boxed!.owner))
+    throw SyntaxError("black_box resolved outside the entry crate");
   return new CEntry(g,scope,resolve.cRuntimePath,new Set(items),counts,crate);
 }

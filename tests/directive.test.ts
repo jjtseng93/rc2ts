@@ -9,7 +9,7 @@ import {hostCfg} from "../src/rust";
 import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
 import {directiveProvider} from "../src/directive-provider";
-import {buildProbe} from "./native-audit";
+import {buildProbe,auditProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,".."),src=join(root,"compiler");
 const moduleDir="rustc_attr_parsing/src/attributes/diagnostic";
@@ -30,6 +30,25 @@ test("named and two-glob callbacks resolve the shared parser, verified trait and
 }`);
     for(const arch of ["arm64","x64"] as const){
       const index=moduleIndex(src,dir,hostCfg(arch),await deriveRegistration(dir),undefined,[dep],undefined,undefined,new Map([["CFG_RELEASE","測試"]]));
+      {
+        const file=join(src,moduleDir,"../doc_comment.rs"),rs=read(file);
+        const out=index.target(file),resolver=index.resolver(file,out,f=>{try{return code(f);}catch{return;}},true);
+        const run=(text:string)=>translate(text,out,resolver);
+        const ts=run(rs);
+        expect(ts).toBe(code(file));
+        expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+        expect(run(rs.replaceAll("target_check_doc_comment","check_comment")
+          .replace("Warn(Target::ForLoop)","Allow(Target::ForLoop)"))).toContain("Allow(Target.ForLoop),");
+        for(const [before,after] of [
+          ["mem::replace","mem::swap"],["Target::from_ast_target","Target::from_ast_item"],
+          ["Warn(Target::Arm)","Warn(Target::Missing)"],["emit_err(diag)","emit_err(diag.clone())"],
+          ["attr.span.ctxt() ==","attr.span.ctxt() !="],["CommentKind::Block","CommentKind::Unknown"],
+          ["body: false","body: unknown"],["UNUSED_DOC_COMMENTS","UNKNOWN_LINT"]
+        ]){
+          expect(rs).toContain(before);
+          expect(()=>run(rs.replaceAll(before,after)),before).toThrow();
+        }
+      }
       for(const name of ["on_unknown","on_const","on_unmatched_args","on_move","on_type_error","on_unimplemented","opaque","mod"]){
         const file=join(src,moduleDir,name+".rs"),rs=read(file);
         const out=index.target(file),resolver=index.resolver(file,out,f=>{try{return code(f);}catch{return;}},true);
@@ -144,3 +163,30 @@ test("the projection is independent until a matching parent has actually compile
     await expect(write()).rejects.toThrow();
   }finally{rmSync(out,{recursive:true,force:true});}
 });
+
+test("AST metadata, recursive expressions, checked-once flags, hygiene and buffered diagnostics agree in Native",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-comment-native-"));
+  try{
+    const solo=auditProbe(dir,join(root,"tests","doc-target-aot.ts"));
+    expect(solo.causes,solo.log).toBe(0);
+    const entry=join(root,"tests","doc-diagnostics-aot.ts"),{probe,causes,log}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    const runs=[[process.execPath,entry],[probe]].map(cmd=>{
+      const run=Bun.spawnSync(cmd,{cwd:dir});
+      expect(run.exitCode,run.stderr.toString()).toBe(0);
+      return run.stdout.toString();
+    });
+    expect(runs[0]).toBe(runs[1]);
+    const lines=runs[0].trim().split("\n");
+    expect(lines).toContain("implementation block trait impl blocks");
+    expect(lines).toContain("provided trait method provided trait methods");
+    expect(lines).toContain("trait method in an impl block trait methods in impl blocks");
+    const label="unused doc comment rustdoc does not generate documentation for {$target} ";
+    expect(lines.slice(-4)).toEqual([
+      label+"for loops use `//` for a plain comment 58",
+      label+"type parameters use `/* */` for a plain comment 58",
+      label+"delegations use `//` for a plain comment 62",
+      label+"function params use `//` for a plain comment 62",
+    ]);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120000);

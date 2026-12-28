@@ -31,29 +31,41 @@ export function multispan(ctx:RecordIndex,s:RecordScope,span:string,key="labels"
   const b=binding(s,"MultiSpan","struct"),d=record(s,b.name,{
     primary_spans:"Vec<Span>",span_labels:"Vec<(Span,DiagMessage)>",span_context:"Vec<Span>"
   });
-  const make=api(b,"new"),push=api(b,"push_span_label"),from=api(b,"from_span");
+  const make=api(b,"new"),push=api(b,"push_span_label"),from=api(b,"from_span"),context=api(b,"push_span_context");
+  requireShape(context,"fn push_span_context(&mut self,span:Span){self.span_context.push(span);}",{});
   requireShape(from,"fn from_span(primary_span:Span)->MultiSpan{MultiSpan{primary_spans:vec![primary_span],span_labels:vec![],span_context:vec![]}}",{});
   const convert="impl From<Span> for MultiSpan{fn from(span:Span)->MultiSpan{MultiSpan::from_span(span)}}";
   signature(s,convert);
   requireShape(make,"fn new()->MultiSpan{MultiSpan{primary_spans:vec![],span_labels:vec![],span_context:vec![]}}",{});
   requireShape(push,"fn push_span_label(&mut self,span:Span,label:impl Into<DiagMessage>){self.span_labels.push((span,label.into()));}",{});
   signature(s,"use rustc_span::Span;");
-  const source=["use rustc_span::Span;",d.source,"impl MultiSpan { pub",...make,"pub",...from,"pub",...push,"}",convert].join(" ");
+  const contexts=api(b,"span_context"),primary=api(b,"push_primary_span");
+  requireShape(primary,"fn push_primary_span(&mut self,primary_span:Span){self.primary_spans.push(primary_span);}",{});
+  requireShape(contexts,"fn span_context(&self)->&[Span]{&self.span_context}",{});
+  const source=["use rustc_span::Span;",d.source,"impl MultiSpan { pub",...make,"pub",...from,"pub",...primary,"pub",...push,"pub",...context,"pub",...contexts,"}",convert].join(" ");
   const ts=[
     'import {Span} from '+quote(span)+';',
     'import {Vec, DiagMessage, Into} from "@rc2ts/host";',
-    d.ts,
-    'export const MultiSpan = {',
-    '    new(): MultiSpan { return { '+[...d.fields.keys()].map(k=>k+": []").join(", ")+' }; },',
-    '    from_span(primary_span: Span): MultiSpan {',
-    '        return { primary_spans: [primary_span], span_labels: [], span_context: [] };',
-    '    },',
-    '    push_span_label(self: MultiSpan, span: Span, label: Into<DiagMessage>) {',
-    '        if (!("span_labels" in self)) throw TypeError();',
-    '        self.span_labels.push([span, label]);',
-    '    },',
-    '    from(span: Span): MultiSpan { return MultiSpan.from_span(span); }',
-    '};',''
+    'export class MultiSpan {',
+    ...d.ts.split("\n").slice(1,-1).map(field=>field.replace(":","!:").replace(/,$/,";")),
+    '    private constructor() {}',
+    '    static new(): MultiSpan {',
+    '        return Object.assign(new MultiSpan, {primary_spans: [], span_labels: [], span_context: []});',
+    '    }',
+    '    static from_span(primary_span: Span): MultiSpan {',
+    '        return Object.assign(new MultiSpan, {primary_spans: [primary_span], span_labels: [], span_context: []});',
+    '    }',
+    '    push_primary_span(primary_span: Span) { this.primary_spans.push(primary_span); }',
+    '    push_span_label(span: Span, label: Into<DiagMessage>) {',
+    '        this.span_labels.push([span, label]);',
+    '    }',
+    '    push_span_context(span: Span) {',
+    '        this.span_context.push(span);',
+    '    }',
+    '    static span_context(self: MultiSpan): readonly Span[] { return self.span_context; }',
+    '    static from(span: Span): MultiSpan { return MultiSpan.from_span(span); }',
+    '}',
+    ''
   ].join("\n");
   checkSimilarity(s.id+"::MultiSpan",source,ts);
   return ctx.provide(s,key,ts);
@@ -157,6 +169,8 @@ export function diagnosticState(ctx:RecordIndex){
   const diagnostic=extraOperations(s),suggestions=suggestionMethods(s);
   const forwarded=forwarding(s,"Diag","with_span_label",
     "pub fn span_label(&mut self,span:Span,label:impl Into<DiagMessage>)->&mut Self {self.span.push_span_label(span,label.into());self}");
+  const context=forwarding(s,"Diag","with_span_context",
+    "pub fn span_context(&mut self,span:Span)->&mut Self {self.span.push_span_context(span);self}");
   const child=record(s,"Subdiag",{level:"Sublevel",messages:"Vec<(DiagMessage,Style)>",span:"MultiSpan"});
   const sublevel=ctx.typeImport(s,["Sublevel"]);
   const {owner:messages}=binding(s,"MultiSpan","struct");
@@ -203,7 +217,13 @@ export function diagnosticState(ctx:RecordIndex){
     'export {MultiSpan};',
     'export {type Vec,type PathBuf,type Location as Loc,type DiagMessage,type DiagArgMap,Default} from "@rc2ts/host";',
     'export type * as panic from "@rc2ts/host";',
-    'export {type u32,type str,Option,None,Some,Box} from "@rc2ts/compat";',
+    // The same identity representation as compat, with the two wrappers
+    // instantiated locally so a mixed build cannot widen DiagInner to
+    // every other value that has passed through Some or Box.new.
+    'export {type u32,type str,Option,None} from "@rc2ts/compat";',
+    'export type Box<T> = T;',
+    'export const Box = { new<T>(value: T): Box<T> { return value; } };',
+    'export function Some<T extends {}>(value: T): import("@rc2ts/compat").Option<T> { return value; }',
     'export {debug} from "@rc2ts/linked";',
     'export type Cow<R extends "static",T> = T;',
     'import type {Span} from '+quote(span)+';',
@@ -217,7 +237,7 @@ export function diagnosticState(ctx:RecordIndex){
     'export type IntoDiagArg = string | boolean;',''
   ].join("\n"));
   const source=[...imports,loc.source,child.source,inner.source,diag.row.join(" "),"impl<'a> Diag<'a> { pub",...make,
-    ...funcs[0].row,forwarded,...suggestions.source,...diagnostic.source,"}"].join(" ");
+    ...funcs[0].row,forwarded,context,...suggestions.source,...diagnostic.source,"}"].join(" ");
   const leaf=s.file.split("/").at(-1)!.slice(0,-3);
   const ts=[
     'import {'+bindings.join(",")+',SuggestionSpan,Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
@@ -232,11 +252,19 @@ export function diagnosticState(ctx:RecordIndex){
     '        return new Diag(dcx, Some(Box.new(diag)));',
     '    }',
     '    span_label(span: Span, label: Into<DiagMessage>) {',
-    '        MultiSpan.push_span_label(this.diag!.span, span, label);',
+    '        this.diag!.span.push_span_label(span, label);',
     '        return this;',
     '    }',
     '    with_span_label(span: Span, label: Into<DiagMessage>) {',
     '        this.span_label(span, label);',
+    '        return this;',
+    '    }',
+    '    span_context(span: Span) {',
+    '        this.diag!.span.push_span_context(span);',
+    '        return this;',
+    '    }',
+    '    with_span_context(span: Span) {',
+    '        this.span_context(span);',
     '        return this;',
     '    }',
     ...suggestions.lines,

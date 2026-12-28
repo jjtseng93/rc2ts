@@ -107,7 +107,7 @@ export function inputs(ctx:RecordIndex,owner:RecordScope,k:Keys,features:Row,eve
   const span=ctx.typeImport(owner,["rustc_span","Span"],true);
   const accept=ctx.typeImport(owner,["crate","context","AcceptContext"]);
   return `import type { Event } from ${q(events)};
-export { type Option, type bool, type usize, Box, type Result, Ok, Err, Some, None, MutableOption as Slot } from "@rc2ts/compat";
+export { type Option, type bool, type usize, Box, type Result, Ok, Some, None, MutableOption as Slot } from "@rc2ts/compat";
 export { type Vec } from "@rc2ts/collections";
 export type Range<T> = { start: T, end: T };
 export type Span = import(${q(span)}).Span;
@@ -173,6 +173,7 @@ export class ParseFailed<E> { readonly ok = false; constructor(readonly error: E
 export type ParseResult<T, E> = Parsed<T> | ParseFailed<E>;
 export class Success<T> { readonly ok = true; constructor(readonly value: T) {} }
 export class Failure<E> { readonly ok = false; constructor(readonly error: E) {} }
+export function Err<E extends Event>(error: E) { return new Failure(error); }
 export type Outcome<T, E> = Success<T> | Failure<E>;
 `;
 }

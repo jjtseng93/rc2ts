@@ -473,6 +473,24 @@
       "rustc_ast::expand::allocator::SpecialAllocatorMethod": [
         "./rustc_ast/src/expand/allocator.ts"
       ],
+      "rustc_ast::expand::autodiff_attrs": [
+        "./rustc_ast/src/expand/autodiff_attrs.ts"
+      ],
+      "rustc_ast::expand::autodiff_attrs::DiffActivity": [
+        "./rustc_ast/src/expand/autodiff_attrs.ts"
+      ],
+      "rustc_ast::expand::autodiff_attrs::DiffMode": [
+        "./rustc_ast/src/expand/autodiff_attrs.ts"
+      ],
+      "rustc_ast::expand::autodiff_attrs::valid_input_activity": [
+        "./rustc_ast/src/expand/autodiff_attrs.ts"
+      ],
+      "rustc_ast::expand::autodiff_attrs::valid_ret_activity": [
+        "./rustc_ast/src/expand/autodiff_attrs.ts"
+      ],
+      "rustc_ast::expand::autodiff_attrs::valid_ty_for_activity": [
+        "./rustc_ast/src/expand/autodiff_attrs.ts"
+      ],
       "rustc_ast::expand::typetree": [
         "./rustc_ast/src/expand/typetree.ts"
       ],
@@ -541,6 +559,12 @@
       ],
       "rustc_ast/attr/version": [
         "./@deps/compiler/rustc_ast/attr/version.exports.d.ts"
+      ],
+      "rustc_ast/expand/allocator": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast/expand/autodiff_attrs/@imports": [
+        "./rustc_ast/src/expand/autodiff_attrs.imports.ts"
       ],
       "rustc_ast/token/@units-CommentKind": [
         "./rustc_ast/src/token.units-CommentKind.ts"
@@ -617,6 +641,12 @@
       "rustc_attr_ir::target::Target": [
         "./rustc_attr_ir/src/target.Target.ts"
       ],
+      "rustc_attr_ir/attr/@AttrPath": [
+        "./rustc_attr_ir/src/attr.AttrPath.ts"
+      ],
+      "rustc_attr_ir/attr/@path": [
+        "./rustc_attr_ir/src/attr.path.ts"
+      ],
       "rustc_attr_ir/canonical_symbols": [
         "./rustc_attr_ir/src/canonical_symbols.ts"
       ],
@@ -649,6 +679,12 @@
       ],
       "rustc_attr_ir/target": [
         "./rustc_attr_ir/src/target.Target.ts"
+      ],
+      "rustc_attr_ir/target/@classify": [
+        "./rustc_attr_ir/src/target.classify.ts"
+      ],
+      "rustc_attr_ir/target/@classify_input": [
+        "./rustc_attr_ir/src/target.classify_input.ts"
       ],
       "rustc_attr_ir/weak_lang_items/@slice": [
         "./rustc_attr_ir/src/weak_lang_items.slice.ts"
@@ -740,6 +776,9 @@
       "rustc_attr_parsing/attributes/diagnostic/opaque/@imports": [
         "./rustc_attr_parsing/src/attributes/diagnostic/opaque.imports.ts"
       ],
+      "rustc_attr_parsing/attributes/doc_comment/@imports": [
+        "./rustc_attr_parsing/src/attributes/doc_comment.imports.ts"
+      ],
       "rustc_attr_parsing/attributes/dummy/@imports": [
         "./rustc_attr_parsing/src/attributes/dummy.imports.ts"
       ],
@@ -782,8 +821,20 @@
       "rustc_attr_parsing/stability/@unstable": [
         "./rustc_attr_parsing/src/stability.unstable.ts"
       ],
+      "rustc_attr_parsing/target_checking/@allowed": [
+        "./rustc_attr_parsing/src/target_checking.allowed.ts"
+      ],
       "rustc_attr_parsing/target_checking/@Policy": [
         "./rustc_attr_parsing/src/target_checking.Policy.ts"
+      ],
+      "rustc_attr_parsing/target_checking/@policy_input": [
+        "./rustc_attr_parsing/src/target_checking.policy_input.ts"
+      ],
+      "rustc_attr_parsing/validate_attr/@error": [
+        "./rustc_attr_parsing/src/validate_attr.error.ts"
+      ],
+      "rustc_attr_parsing/validate_attr/@imports": [
+        "./rustc_attr_parsing/src/validate_attr.imports.ts"
       ],
       "rustc_borrowck/session_diagnostics/@imports": [
         "./rustc_borrowck/src/session_diagnostics.imports.ts"
@@ -791,8 +842,23 @@
       "rustc_borrowck/type_check/liveness/local_use_map/@imports": [
         "./rustc_borrowck/src/type_check/liveness/local_use_map.imports.ts"
       ],
+      "rustc_builtin_macros/alloc_error_handler/@imports": [
+        "./rustc_builtin_macros/src/alloc_error_handler.imports.ts"
+      ],
+      "rustc_builtin_macros/cfg_accessible/@imports": [
+        "./rustc_builtin_macros/src/cfg_accessible.imports.ts"
+      ],
+      "rustc_builtin_macros/global_allocator/@imports": [
+        "./rustc_builtin_macros/src/global_allocator.imports.ts"
+      ],
       "rustc_builtin_macros/rustdoc_skip_body/@imports": [
         "./rustc_builtin_macros/src/rustdoc_skip_body.imports.ts"
+      ],
+      "rustc_builtin_macros/util/@check_builtin_macro_attribute": [
+        "./rustc_builtin_macros/src/util.check_builtin_macro_attribute.ts"
+      ],
+      "rustc_builtin_macros/util/@word": [
+        "./rustc_builtin_macros/src/util.word.ts"
       ],
       "rustc_codegen_cranelift::BackendConfig": [
         "./rustc_codegen_cranelift/src/config.ts"
@@ -1849,6 +1915,9 @@
       ],
       "rustc_lint_defs::builtin::X86_SOFTFLOAT_SSE": [
         "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs/@Applicability": [
+        "./rustc_lint_defs/src/lib.Applicability.ts"
       ],
       "rustc_lint_defs/@declare_lint": [
         "./rustc_lint_defs/src/lib.declare_lint.ts"
@@ -4403,6 +4472,14 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/doc_comment.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_session::session::Session",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_attr_parsing/src/attributes/dummy.ts": [
         "rustc_attr_parsing::context::FinalizeCheckContext",
@@ -7588,6 +7665,50 @@
           "source": "rustc_ast::attr::version::RustcVersion",
           "name": "RustcVersion",
           "local": "RustcVersion"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/doc_comment.ts": [
+        {
+          "module": "types/rustc_session",
+          "pkg": "compiler",
+          "source": "type:rustc_session::session::Session",
+          "name": "Session",
+          "local": "Session"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
         }
       ],
       "./rustc_attr_parsing/src/attributes/dummy.ts": [
@@ -15772,6 +15893,10 @@
       "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
+      "./rustc_attr_parsing/src/attributes/doc_comment.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_attr_parsing/src/attributes/dummy.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
@@ -16062,6 +16187,9 @@
       "./rustc_abi/src/extern_abi/tests.ts": [
         "rustc_abi/extern_abi/@lookup"
       ],
+      "./rustc_ast/src/expand/autodiff_attrs.ts": [
+        "rustc_ast/expand/autodiff_attrs/@imports"
+      ],
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
       ],
@@ -16253,6 +16381,20 @@
         "rustc_attr_parsing::AttributeTemplate",
         "rustc_attr_parsing::attributes::@traits.CombineAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
+      "./rustc_attr_parsing/src/attributes/doc_comment.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target/@classify",
+        "rustc_attr_ir/target/@classify_input",
+        "rustc_attr_ir::target::AstTarget",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/doc_comment/@imports",
+        "rustc_attr_parsing/target_checking/@allowed",
+        "rustc_attr_parsing/target_checking/@policy_input",
+        "rustc_attr_parsing::target_checking::AllowedTargets",
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api"
       ],
       "./rustc_attr_parsing/src/attributes/dummy.ts": [
         "rustc_ast::visit::AssocCtxt",
@@ -16479,6 +16621,34 @@
         "@/rustc_middle/mir/walk",
         "rustc_borrowck/type_check/liveness/local_use_map/@imports"
       ],
+      "./rustc_builtin_macros/src/alloc_error_handler.ts": [
+        "rustc_attr_ir/attr/@AttrPath",
+        "rustc_attr_ir/attr/@path",
+        "rustc_attr_parsing/validate_attr/@error",
+        "rustc_attr_parsing/validate_attr/@imports",
+        "rustc_builtin_macros/alloc_error_handler/@imports",
+        "rustc_builtin_macros/util/@check_builtin_macro_attribute",
+        "rustc_builtin_macros/util/@word",
+        "rustc_lint_defs/@Applicability"
+      ],
+      "./rustc_builtin_macros/src/cfg_accessible.ts": [
+        "rustc_attr_ir/attr/@AttrPath",
+        "rustc_attr_ir/attr/@path",
+        "rustc_attr_parsing/validate_attr/@error",
+        "rustc_attr_parsing/validate_attr/@imports",
+        "rustc_builtin_macros/cfg_accessible/@imports",
+        "rustc_lint_defs/@Applicability"
+      ],
+      "./rustc_builtin_macros/src/global_allocator.ts": [
+        "rustc_attr_ir/attr/@AttrPath",
+        "rustc_attr_ir/attr/@path",
+        "rustc_attr_parsing/validate_attr/@error",
+        "rustc_attr_parsing/validate_attr/@imports",
+        "rustc_builtin_macros/global_allocator/@imports",
+        "rustc_builtin_macros/util/@check_builtin_macro_attribute",
+        "rustc_builtin_macros/util/@word",
+        "rustc_lint_defs/@Applicability"
+      ],
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts": [
         "rustc_builtin_macros/rustdoc_skip_body/@imports"
       ],
@@ -16496,6 +16666,9 @@
         "mini_core"
       ],
       "./rustc_codegen_gcc/tests/run/custom_abort.ts": [
+        "mini_core"
+      ],
+      "./rustc_codegen_gcc/tests/run/packed_u128.ts": [
         "mini_core"
       ],
       "./rustc_codegen_gcc/tests/run/slice.ts": [
@@ -19127,6 +19300,7 @@
       "./rustc_abi/src/canon_abi.ts",
       "./rustc_ast/src/attr/version.ts",
       "./rustc_ast/src/expand/allocator.ts",
+      "./rustc_ast/src/expand/autodiff_attrs.ts",
       "./rustc_ast/src/expand/typetree.ts",
       "./rustc_ast/src/util/comments.ts",
       "./rustc_ast/src/util/comments/tests.ts",
@@ -19149,6 +19323,7 @@
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unknown.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/on_unmatched_args.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/opaque.ts",
+      "./rustc_attr_parsing/src/attributes/doc_comment.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",
       "./rustc_attr_parsing/src/attributes/instruction_set.ts",
       "./rustc_attr_parsing/src/attributes/lint_helpers.ts",
@@ -19174,6 +19349,9 @@
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
+      "./rustc_builtin_macros/src/alloc_error_handler.ts",
+      "./rustc_builtin_macros/src/cfg_accessible.ts",
+      "./rustc_builtin_macros/src/global_allocator.ts",
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts",
       "./rustc_codegen_cranelift/example/dst-field-align.ts",
       "./rustc_codegen_cranelift/src/linkage.ts",
@@ -19741,8 +19919,11 @@
       "./rustc_parse/src/parser/token_type.ts"
     ],
     "expansionUsers": [
+      "./rustc_builtin_macros/src/alloc_error_handler.ts",
+      "./rustc_builtin_macros/src/cfg_accessible.ts",
       "./rustc_builtin_macros/src/define_opaque.ts",
       "./rustc_builtin_macros/src/edition_panic.ts",
+      "./rustc_builtin_macros/src/global_allocator.ts",
       "./rustc_builtin_macros/src/iter.ts",
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts",
       "./rustc_builtin_macros/src/test_binder_constraints.ts",
@@ -19775,6 +19956,7 @@
       "./rustc/build.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
+      "./rustc_attr_parsing/src/attributes/doc_comment.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/unroll.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
@@ -19798,9 +19980,11 @@
       "./rustc_codegen_gcc/example/track-caller-attribute.ts",
       "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
       "./rustc_codegen_gcc/tests/run/compare_bytes_signed_len.ts",
+      "./rustc_codegen_gcc/tests/run/core-float.ts",
       "./rustc_codegen_gcc/tests/run/float.ts",
       "./rustc_codegen_gcc/tests/run/int.ts",
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
+      "./rustc_codegen_gcc/tests/run/saturating_i128_underaligned.ts",
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
       "./rustc_codegen_ssa/src/back/apple/tests.ts",
@@ -19835,6 +20019,7 @@
     ],
     "linkedUsers": [
       "./rustc_attr_parsing/src/attributes/diagnostic/mod.ts",
+      "./rustc_attr_parsing/src/attributes/doc_comment.ts",
       "./rustc_borrowck/src/polonius/legacy/location.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_data_structures/src/graph/linked_graph/mod.ts",
@@ -19947,6 +20132,7 @@
       "./rustc_codegen_gcc/tests/run/int_intrinsics.ts",
       "./rustc_codegen_gcc/tests/run/mut_ref.ts",
       "./rustc_codegen_gcc/tests/run/operations.ts",
+      "./rustc_codegen_gcc/tests/run/packed_u128.ts",
       "./rustc_codegen_gcc/tests/run/ptr_cast.ts",
       "./rustc_codegen_gcc/tests/run/return-tuple.ts",
       "./rustc_codegen_gcc/tests/run/slice.ts",

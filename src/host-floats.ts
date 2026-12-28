@@ -1,3 +1,4 @@
+import type {Integer} from "./host-arithmetic";
 import {black_box} from "./std-checked";
 import type {Word} from "./host-words";
 
@@ -31,3 +32,21 @@ class FloatExpr {
   as(to:Word):Expr {return ()=>floatCast(black_box(this.value),to);}
 }
 export function box(x:number){return new FloatExpr(x);}
+
+// Use the binary32 representation at every arithmetic boundary. Comparison
+// macros that operate on the encoding distinguish signed zero from +0.
+export function round(n:f32){return Math.fround(n);}
+export function exp(n:f32){return Math.fround(Math.exp(Math.fround(n)));}
+export function abs(n:f32){return Math.abs(Math.fround(n));}
+export function is_nan(n:f32){return Number.isNaN(n);}
+export function to_bits(n:f32){
+  const data=new DataView(new ArrayBuffer(4));
+  data.setFloat32(0,n);
+  return data.getUint32(0);
+}
+export const consts={E:Math.fround(Math.E),PI:Math.fround(Math.PI)};
+export const intrinsics={
+  fabs:abs,
+  saturating_add(x:Integer,y:bigint){return x.saturating_add(y);},
+  saturating_sub(x:Integer,y:bigint){return x.saturating_sub(y);},
+};

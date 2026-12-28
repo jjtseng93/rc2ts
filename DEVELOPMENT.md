@@ -1753,3 +1753,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 呼叫慣例與可變輸入
 
 `tests/payload-chain.test.ts` 涵蓋 AArch64 的 Darwin、ARM64EC、softfloat 分支及追蹤例外。`tests/product-aot.ts` 同時載入完整工廠與共用投影，應以它檢查物件形狀改動。切片、診斷與巨集的輸入和錯誤案例分別在 slice-pattern、query-diagnostic、lint-token-walker、diagnostic-methods、attr-body。這批 58 項測試通過，189 個 Native AOT 入口均為 0 causes。
+
+### 屬性建構與數值邊界
+
+`tests/attr-access.test.ts`、`tests/attr-builder.test.ts` 驗證來源符號、配置方法表與診斷重試。更新文件型別要連同 doc-diagnostics、doc-target、lint-token-walker 等入口測試，以確認共用型別仍能一起編譯。enum-predicate、float-program、slot-program 和 packed-entry 涵蓋解析失敗、捨入、位元順序和非對齊欄位。這批 44 項回歸通過，20 個重點原生入口均為 0 causes。

@@ -52,6 +52,7 @@ export type Option<T> = T | null;
 // Keep Option values nullable at module boundaries. The method view
 // survives only for the duration of a chain, including the None case.
 class OptionMethods<T> {
+  is_some():boolean {return this.value!==null;}
   is_none():boolean {return this.value===null;}
   is_none_or(test:(value:T)=>boolean){return this.value===null||test(this.value);}
   is_some_and(fn:(value:T)=>boolean):boolean{return this.value!==null&&fn(this.value);}

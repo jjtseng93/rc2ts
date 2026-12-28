@@ -64,7 +64,7 @@ function projection(g:Plan):TypedProjection{
   if(g.tagged){
     const pair=[...g.parts.values()].some(p=>p.ts.includes(": taggedPair("));
     const fields=[...g.parts.values()].some(p=>p.ts.includes(": fields("));
-    imports.push('import { variant as tag, '+(fields?"fields, ":"")+(pair?"taggedPair, ":"")+'type Variant } from "@rc2ts/compat";');
+    imports.push('import { '+(fields||pair?"variant":"single")+' as tag, '+(fields?"fields, ":"")+(pair?"taggedPair, ":"")+'type Variant } from "@rc2ts/compat";');
   }
   const body=[...g.owner.source().items.keys()].flatMap(id=>g.parts.get(id)??[]);
   const source=[...lines,...body.map(d=>d.source)].join("\n");

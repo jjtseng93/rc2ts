@@ -243,7 +243,8 @@ export {processApi as process};
 export const std={env,process:processApi,path};
 
 export {FxIndexMap} from "./host-index";
-export {f32,f64,box,type Expr} from "./host-floats";
+export {Slot,type Make,type Op} from "./host-slot";
+export {f32,f64,box,type Expr,consts,intrinsics,round,exp,abs,is_nan,to_bits} from "./host-floats";
 export {Atomic,Word,NonZero,black_box,assert_eq,transmute,SeqCst,type $const,
   AtomicI8,AtomicI16,AtomicI32,AtomicI64,AtomicIsize,AtomicU8,AtomicU16,AtomicU32,AtomicU64,AtomicUsize,
   i8,i16,i32,i64,i128,isize,u8,u16,u32,u64,u128,usize} from "./host-words";

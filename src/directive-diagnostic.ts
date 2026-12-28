@@ -30,26 +30,51 @@ function derive(scope:RecordScope,a:Captures){
     stringToken(c.code[0])==="{"+a.replacement[0]+"}","unsupported suggestion formatting");
   return {message,note,diag,sub};
 }
-function caller(ctx:RecordIndex,source:string){
-  const offsets:number[]=[],tokens=rustTokens(source,false,offsets),i=tokens.indexOf("into_diag");
-  need(ctx.sourcePath&&i>0&&tokens.lastIndexOf("into_diag")===i,"ambiguous diagnostic call site");
+export function caller(ctx:RecordIndex,source:string,method="into_diag"){
+  const offsets:number[]=[],tokens=rustTokens(source,false,offsets),i=tokens.indexOf(method);
+  need(ctx.sourcePath&&i>0&&tokens.lastIndexOf(method)===i,"ambiguous diagnostic call site");
   const rows=source.slice(0,offsets[i]).split("\n");
   return "Location.caller("+q(ctx.sourcePath)+", "+rows.length+", "+(Array.from(rows.at(-1)!).length+1)+")";
 }
-export function attributeDiagnostics(ctx:RecordIndex,source:string,parser:RecordScope,a:Captures){
-  const {scope}=ctx,{diag,sub,message,note}=derive(scope,a);
+export function emitAttribute(ctx:RecordIndex,parser:RecordScope){
+  const {scope}=ctx;
   const lint=binding(scope,"LintId","struct"),session=ctx.typeImport(parser,["rustc_session","Session"],true);
   signature(lint.owner,"pub struct LintId{pub lint:&'static Lint,}");
   signature(lint.owner,"pub fn of(lint:&'static Lint)->LintId{LintId{lint}}");
   signature(parser,`pub struct EmitAttribute(pub Box<dyn for<'a> FnOnce(DiagCtxtHandle<'a>,Level,&Session)->Diag<'a>+DynSend+DynSync+'static,>,);`);
-  signature(parser,"pub(crate) features:Option<&'sess Features>,");
-  signature(binding(parser,"Features").owner,"pub fn enabled(&self,feature:Symbol)->bool");
-  signature(binding(scope,"PathSegment").owner,"pub fn span(&self)->Span");
   for(const n of ["Span","LintId","Diagnostic","MultiSpan","EmitAttribute"])
     need(sameBinding(scope.find([n]),binding(parser,n)),"inconsistent attribute input "+n);
   const {origin,multi,provider}=diagnosticState({...ctx,scope:parser});
   const errors=binding(parser,"Diag").owner;
   signature(errors,`pub trait Diagnostic<'a>{#[must_use] #[track_caller] fn into_diag(self,dcx:DiagCtxtHandle<'a>,level:Level)->Diag<'a>;}`);
+  return {origin,multi,provider,session,errors,emit:`export type LintId = { readonly lint: typeof lint };
+export const LintId = { of(lint: LintId["lint"]): LintId { return { lint }; } };
+
+type Callback = <a>(dcx: DiagCtxtHandle<a>, level: Level, sess: Session) => Diag<a>;
+class Emission {
+    readonly v0: Callback;
+    constructor(callback: Callback) {
+        let used = false;
+        this.v0 = (dcx, level, sess) => {
+            if (used) throw Error("FnOnce already consumed");
+            used = true;
+            return callback(dcx, level, sess);
+        };
+    }
+}
+export type EmitAttribute = { readonly v0: Callback };
+export function EmitAttribute(callback: Callback): EmitAttribute {
+    return new Emission(callback);
+}
+
+`};
+}
+export function attributeDiagnostics(ctx:RecordIndex,source:string,parser:RecordScope,a:Captures){
+  const {scope}=ctx,{diag,sub,message,note}=derive(scope,a);
+  const {origin,multi,provider,session,errors,emit}=emitAttribute(ctx,parser);
+  signature(parser,"pub(crate) features:Option<&'sess Features>,");
+  signature(binding(parser,"Features").owner,"pub fn enabled(&self,feature:Symbol)->bool");
+  signature(binding(scope,"PathSegment").owner,"pub fn span(&self)->Span");
   const search=binding(scope,"find_best_match_for_name","fn").owner;
   signature(search,"pub fn find_best_match_for_name(candidates:&[Symbol],lookup:Symbol,dist:Option<usize>,)->Option<Symbol>");
   need(ctx.load(search)?.includes("export function find_best_match_for_name(candidates: readonly Symbol[], lookup: Symbol, dist: Option<usize>): Option<Symbol>"),"missing verified edit-distance provider");
@@ -66,21 +91,7 @@ export { find_best_match_for_name } from ${q(path)};
 
 export interface PathSegment { ident: { name: string }; span(): SuggestionSpan }
 export interface Features { enabled(feature: string): boolean }
-export type LintId = { readonly lint: typeof lint };
-export const LintId = { of(lint: LintId["lint"]): LintId { return { lint }; } };
-
-type Callback = <a>(dcx: DiagCtxtHandle<a>, level: Level, sess: Session) => Diag<a>;
-export type EmitAttribute = { readonly v0: Callback };
-export function EmitAttribute(callback: Callback): EmitAttribute {
-    let used = false;
-    return { v0(dcx, level, sess) {
-        if (used) throw Error("FnOnce already consumed");
-        used = true;
-        return callback(dcx, level, sess);
-    }};
-}
-
-type Replacement = { span: SuggestionSpan; typo_name: string };
+${emit}type Replacement = { span: SuggestionSpan; typo_name: string };
 class ${diag} {
     constructor(readonly typo: Replacement | null) {}
     into_diag<a>(dcx: DiagCtxtHandle<a>, level: Level) {

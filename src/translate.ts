@@ -151,6 +151,10 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     const configured=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
     if(!configured.inactive){
       const host=cEntry(configured.tokens,resolveUse);
+      if(host&&tokens.includes("packed")&&tokens.includes("u128")){
+        const packed=host.packed();
+        if(packed)return packed;
+      }
       if(host)return new SourceProgram(host.g,dispatch,true,host).run(source);
     }
   }

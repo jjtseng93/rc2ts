@@ -1,3 +1,5 @@
+import {slotProgram} from "./slot-program";
+import {floatProgram} from "./float-program";
 import {integerMacros} from "./host-int-macros";
 import {portableSimd} from "./host-portable-program";
 import {reprSimd} from "./host-repr-simd";
@@ -163,6 +165,14 @@ function render(tokens:Row,index:RecordIndex,cfg:ReadonlySet<string>){
 export function wordProgram(tokens:Row,index:()=>RecordIndex,cfg:ReadonlySet<string>){
   try{
     if(tokens.includes("simd"))return tokens.includes("repr")?reprSimd(tokens,index().scope):portableSimd(tokens,index().scope,cfg);
+    if(["repr","i128","macro_rules","to_ne_bytes"].every(k=>tokens.includes(k))){
+      try{return slotProgram(tokens,index().scope);}
+      catch(error){if(!(error instanceof SyntaxError))throw error;}
+    }
+    if(["f32","macro_rules","to_bits"].every(k=>tokens.includes(k))){
+      try{return floatProgram(tokens,index().scope);}
+      catch(error){if(!(error instanceof SyntaxError))throw error;}
+    }
     if(!tokens.includes("macro_rules")&&(tokens.includes("type")||tokens.includes("intrinsics")||
        tokens.some((t,i)=>t==="fn"&&tokens[i+1]!=="main")))
       return wordFunctions(tokens,index(),cfg);

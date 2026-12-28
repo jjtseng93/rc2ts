@@ -49,8 +49,8 @@ export class Integer{
   wrapping_sub(n:bigint){return narrow(this.type,this.n-n);}
   wrapping_mul(n:bigint){return narrow(this.type,this.n*n);}
   wrapping_div(n:bigint){return narrow(this.type,this.n/n);}
-  saturating_add(n:bigint){return this.saturating(this.n+n);}
-  saturating_sub(n:bigint){return this.saturating(this.n-n);}
+  saturating_add(n:bigint){if(typeof n!=="bigint")throw TypeError("integer required");return this.saturating(this.n+n);}
+  saturating_sub(n:bigint){if(typeof n!=="bigint")throw TypeError("integer required");return this.saturating(this.n-n);}
   saturating_mul(n:bigint){return this.saturating(this.n*n);}
   saturating_div(n:bigint){return this.saturating(this.n/n);}
   overflowing_add(n:bigint){return this.overflowing(this.n+n);}

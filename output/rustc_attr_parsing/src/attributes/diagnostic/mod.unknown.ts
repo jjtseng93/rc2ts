@@ -14,14 +14,20 @@ export type LintId = { readonly lint: typeof lint };
 export const LintId = { of(lint: LintId["lint"]): LintId { return { lint }; } };
 
 type Callback = <a>(dcx: DiagCtxtHandle<a>, level: Level, sess: Session) => Diag<a>;
+class Emission {
+    readonly v0: Callback;
+    constructor(callback: Callback) {
+        let used = false;
+        this.v0 = (dcx, level, sess) => {
+            if (used) throw Error("FnOnce already consumed");
+            used = true;
+            return callback(dcx, level, sess);
+        };
+    }
+}
 export type EmitAttribute = { readonly v0: Callback };
 export function EmitAttribute(callback: Callback): EmitAttribute {
-    let used = false;
-    return { v0(dcx, level, sess) {
-        if (used) throw Error("FnOnce already consumed");
-        used = true;
-        return callback(dcx, level, sess);
-    }};
+    return new Emission(callback);
 }
 
 type Replacement = { span: SuggestionSpan; typo_name: string };
