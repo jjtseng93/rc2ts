@@ -54,7 +54,7 @@ export namespace ty {
     | { tag:"InherentImpl"; def_id:I["InherentAssocConstId"] }
     | { tag:"Free"; def_id:I["FreeConstAliasId"] }
     | { tag:"Anon"; def_id:I["AnonConstId"] };
-    interface AliasConst<I extends Interner<I>> { kind:AliasConstKind<I>;args:I["GenericArgs"] }
+    interface AliasConst<I extends Interner<I>> { kind:AliasConstKind<I>;args:I["GenericArgs"];_use_alias_new_instead?:undefined }
     interface Term<I extends Interner<I>> { kind:AliasTermKind<I>;args:I["GenericArgs"] }
     interface AliasTerm<I extends Interner<I>> extends Term<I> {
         expect_inherent_def_id():I["InherentAssocTermId"];

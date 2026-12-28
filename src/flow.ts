@@ -156,7 +156,7 @@ class Iter<T>{
     return null;
   }
 }
-export {instrument,onSpan,onSpanTransition,type SpanEvent} from "./host-spans";
+export {instrument,instrument_ret,onSpan,onSpanTransition,type SpanEvent} from "./host-spans";
 export {type Option} from "./std-checked";
 export {f64,implDisplay,write,matchOption,Ok} from "./display-record";
 export declare namespace std.fmt {

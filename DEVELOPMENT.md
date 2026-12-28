@@ -1881,3 +1881,9 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 `type-folder-deref` 檢查左右長度、取值順序和失敗後的回退，`higher-ranked` 驗證 binder 的替換及 leak check。以 `type-folder-collector` 驗證循環、alias、閉包和 coroutine，再以 `region-walk` 驗證區域約束傳播及中止時保留的資料。另以 `type-folder-transmute` 確認實際呼叫端、獨立輸出和單檔產生的匯入設定。
 
 兩個 Linux 設定各通過 860 份，291 個入口的 Native AOT 均為 0 causes。Bun 嚴格型別檢查通過 3,192 檔，16 個測試檔共 46 項、2,037 個斷言通過。11 個範例在 JIT 與 Native 產生的 TS 和 LLVM IR 逐位元組相同，兩種路徑產生的 UTF-8 範例均可執行。
+
+### 泛型參數與投影目標回歸驗證
+
+`parameter-walk` 檢查排序、環及自身 trait 的排除，`type-folder-required` 檢查重複鍵與來源位置，`projection-dispatch` 覆蓋九個標籤、三個已翻譯的子實作及外部接收者的失敗傳播。更動既有欄位或分派種類的負例也要拒絕。
+
+兩個 Linux 設定各通過 863 份。294 個 Native AOT 入口均為 0 causes，嚴格型別檢查通過 3,211 檔，16 個測試檔共 49 項、2,246 個斷言。11 個範例的 JIT 與 Native TS、LLVM IR 逐位元組相同，兩條路徑的 UTF-8 測試成功。

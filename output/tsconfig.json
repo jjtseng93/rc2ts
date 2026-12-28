@@ -1583,6 +1583,9 @@
       "rustc_hir_analysis/check_unused/@imports": [
         "./rustc_hir_analysis/src/check_unused.imports.ts"
       ],
+      "rustc_hir_analysis/outlives/utils/@types": [
+        "./rustc_hir_analysis/src/outlives/utils.types.ts"
+      ],
       "rustc_hir_typeck/autoderef/@types": [
         "./rustc_hir_typeck/src/autoderef.types.ts"
       ],
@@ -3395,6 +3398,9 @@
       "rustc_type_ir::UpcastFrom": [
         "./rustc_type_ir/src/upcast.ts"
       ],
+      "rustc_type_ir/@goal": [
+        "./rustc_type_ir/src/lib.goal.ts"
+      ],
       "rustc_type_ir/@Variance": [
         "./rustc_type_ir/src/lib.Variance.ts"
       ],
@@ -3440,6 +3446,9 @@
       "rustc_type_ir/opaque_ty/@imports": [
         "./rustc_type_ir/src/opaque_ty.imports.ts"
       ],
+      "rustc_type_ir/outlives": [
+        "./rustc_type_ir/src/outlives.ts"
+      ],
       "rustc_type_ir/outlives/@types": [
         "./rustc_type_ir/src/outlives.types.ts"
       ],
@@ -3466,6 +3475,9 @@
       ],
       "rustc_type_ir/solve": [
         "./@deps/compiler/rustc_type_ir/solve.exports.d.ts"
+      ],
+      "rustc_type_ir/solve/@certainty": [
+        "./rustc_type_ir/src/solve/mod.certainty.ts"
       ],
       "rustc_type_ir/solve/@NoSolution": [
         "./rustc_type_ir/src/solve/mod.NoSolution.ts"
@@ -3928,6 +3940,9 @@
       ],
       "type:rustc_hir_analysis::coherence::unsafety::@inputs": [
         "./rustc_hir_analysis/src/coherence/@unsafety.d.ts"
+      ],
+      "type:rustc_hir_analysis::constrained_generic_params::@inputs": [
+        "./rustc_hir_analysis/src/@constrained_generic_params.d.ts"
       ],
       "type:rustc_hir_analysis::outlives::dump::@inputs": [
         "./rustc_hir_analysis/src/outlives/@dump.d.ts"
@@ -4405,6 +4420,9 @@
       ],
       "type:rustc_next_trait_solver::solve::eval_ctxt::EvalCtxt::@input": [
         "./rustc_next_trait_solver/src/solve/eval_ctxt/mod.EvalCtxt.input.d.ts"
+      ],
+      "type:rustc_next_trait_solver::solve::project_goals::@inputs": [
+        "./rustc_next_trait_solver/src/solve/project_goals/@mod.d.ts"
       ],
       "type:rustc_next_trait_solver::solve::project_goals::anon_const::@inputs": [
         "./rustc_next_trait_solver/src/solve/project_goals/@anon_const.d.ts"
@@ -6280,6 +6298,9 @@
       "./rustc_hir_analysis/src/coherence/unsafety.ts": [
         "type:rustc_hir_analysis::coherence::unsafety::@inputs"
       ],
+      "./rustc_hir_analysis/src/constrained_generic_params.ts": [
+        "type:rustc_hir_analysis::constrained_generic_params::@inputs"
+      ],
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
         "rustc_errors::E0799",
         "type:rustc_span::span_encoding::Span",
@@ -7026,6 +7047,9 @@
       "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts": [
         "type:rustc_next_trait_solver::solve::project_goals::inherent::@inputs",
         "type:rustc_type_ir::term_kind::@inputs"
+      ],
+      "./rustc_next_trait_solver/src/solve/project_goals/mod.ts": [
+        "type:rustc_next_trait_solver::solve::project_goals::@inputs"
       ],
       "./rustc_passes/src/canonical_symbols.ts": [
         "type:rustc_middle::ty::generic_args::@inputs",
@@ -20032,6 +20056,9 @@
       "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts": [
         "enum:rustc_type_ir::solve::GoalSource"
       ],
+      "./rustc_next_trait_solver/src/solve/project_goals/mod.ts": [
+        "enum:rustc_type_ir::solve::GoalSource"
+      ],
       "./rustc_passes/src/diagnostics.ts": [
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel",
@@ -20789,6 +20816,14 @@
       "./rustc_hir_analysis/src/coherence/unsafety.ts": [
         "rustc_attr_ir/lang_items/@LangItem"
       ],
+      "./rustc_hir_analysis/src/constrained_generic_params.ts": [
+        "rustc_ast_ir/visit/@unit",
+        "rustc_type_ir/visit/@inputs",
+        "rustc_type_ir/visit/@visitor"
+      ],
+      "./rustc_hir_analysis/src/outlives/utils.ts": [
+        "rustc_hir_analysis/outlives/utils/@types"
+      ],
       "./rustc_hir_analysis/src/variance/constraints.ts": [
         "rustc_type_ir/@Variance",
         "rustc_type_ir/@xform"
@@ -21255,6 +21290,10 @@
       "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts": [
         "rustc_type_ir/term_kind/@alias",
         "rustc_type_ir/unnormalized/@constructors"
+      ],
+      "./rustc_next_trait_solver/src/solve/project_goals/mod.ts": [
+        "rustc_type_ir/@goal",
+        "rustc_type_ir/solve/@certainty"
       ],
       "./rustc_parse/src/lexer/unicode_chars.ts": [
         "rustc_parse/diagnostics/@data.TokenSubstitution"
@@ -23764,6 +23803,7 @@
       "./rustc_hir/src/target_impls.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
+      "./rustc_hir_analysis/src/constrained_generic_params.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_hir_analysis/src/outlives/dump.ts",
       "./rustc_hir_analysis/src/variance/constraints.ts",
@@ -23852,6 +23892,7 @@
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_mir_transform/src/strip_debuginfo.ts",
       "./rustc_monomorphize/src/diagnostics.ts",
+      "./rustc_next_trait_solver/src/solve/project_goals/mod.ts",
       "./rustc_parse/src/parser/token_type.ts",
       "./rustc_parse_format/src/tests.ts",
       "./rustc_passes/src/canonical_symbols.ts",
@@ -24337,6 +24378,7 @@
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_mir_transform/src/strip_debuginfo.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts",
+      "./rustc_next_trait_solver/src/solve/project_goals/mod.ts",
       "./rustc_span/src/analyze_source_file.ts",
       "./rustc_span/src/analyze_source_file/tests.ts"
     ],
@@ -24441,6 +24483,8 @@
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
+      "./rustc_hir_analysis/src/constrained_generic_params.ts",
+      "./rustc_hir_analysis/src/outlives/utils.ts",
       "./rustc_hir_analysis/src/variance/constraints.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
@@ -24590,6 +24634,8 @@
       "./rustc_hir/src/lints.ts",
       "./rustc_hir/src/stable_hash_impls.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
+      "./rustc_hir_analysis/src/constrained_generic_params.ts",
+      "./rustc_hir_analysis/src/outlives/utils.ts",
       "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",

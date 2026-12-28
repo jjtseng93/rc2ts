@@ -11,6 +11,11 @@ function bounds(begin:number,end:number,length:number){
 class SliceIter<T>{
   constructor(private readonly data:readonly T[],private readonly back:boolean){}
   rev(){return new SliceIter(this.data,!this.back);}
+  all(test:(item:T)=>boolean){
+    const {data,back}=this;
+    for(let i=0;i<data.length;i++)if(!test(data.at(back?data.length-1-i:i)!))return false;
+    return true;
+  }
   *flat_map<U>(f:(item:T)=>Iterable<U>){
     const {data,back}=this;
     for(let i=0;i<data.length;i++){
@@ -161,4 +166,13 @@ class IndexItems<T extends number>{
       return value;
     }};
   }
+}
+
+export function swap_slice<T>(items:T[],a:number,b:number){
+  bounds(a,a+1,items.length);
+  bounds(b,b+1,items.length);
+  if(a===b)return;
+  const saved=items.at(a)!;
+  items.splice(a,1,items.at(b)!);
+  items.splice(b,1,saved);
 }

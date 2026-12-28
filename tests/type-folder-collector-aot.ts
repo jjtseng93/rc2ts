@@ -16,6 +16,8 @@ class Clause {
 }
 class Cx {
     declare readonly Ty:Term;
+    declare readonly Region:Lt;
+    declare readonly AliasTy:Alias;
     declare readonly Clauses:Term;
     declare readonly ParamTy:{index:number};
     declare readonly DefId:{index:number};

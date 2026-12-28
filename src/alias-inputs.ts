@@ -143,7 +143,7 @@ export namespace ty {
     type AliasTermKind<I extends Interner<I>> =${ctor?' import("'+ctor.spec+'").AliasTermKind<I>':"\n"+terms};
     type AliasConstKind<I extends Interner<I>> =
 ${consts};
-    interface AliasConst<I extends Interner<I>> { kind:AliasConstKind<I>;args:I["GenericArgs"] }
+    interface AliasConst<I extends Interner<I>> { kind:AliasConstKind<I>;args:I["GenericArgs"]${ctor?";_use_alias_new_instead?:undefined":""} }
     interface Term<I extends Interner<I>> { kind:AliasTermKind<I>;args:I["GenericArgs"] }
     interface AliasTerm<I extends Interner<I>> extends Term<I> {
 ${ctor?`        expect_inherent_def_id():I["InherentAssocTermId"];

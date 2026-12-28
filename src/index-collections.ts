@@ -7,6 +7,12 @@ function checkedIndex(n:number){
 export class IndexSet<K> {
   private readonly indices = new Set<number>();
   constructor(private readonly member:(key:K)=>number) {}
+  static collect<K>(values:readonly K[],member:(key:K)=>number){
+    const result=new IndexSet(member);
+    result.extend(values);
+    return result;
+  }
+  extend(values:readonly K[]){for(const value of values)this.insert(value);}
   insert(key:K){
     const size=this.indices.size;
     this.indices.add(checkedIndex(this.member(key)));

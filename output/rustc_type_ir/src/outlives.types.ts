@@ -8,8 +8,10 @@ export { TypeVisitor };
 export { InternedSet as SsoHashSet, small_rows as smallvec, VectorList as SmallVec } from "@rc2ts/collections";
 export interface Vec<T> extends Array<T>{}
 export interface Iterator<T> extends Iterable<T>{next():T|null}
-export interface Region<I extends Interner<I>> extends R<I>{is_bound():boolean}
+export type Region<I extends Interner<I>>=I["Region"];
 export interface Interner<I extends Interner<I>> extends IR{
+    readonly Region:R<I>&{is_bound():boolean};
+    readonly AliasTy:ty.AliasFields<I>;
     readonly ParamTy:object;
     readonly Ty:Ty<I>;
     readonly DefId:object;
@@ -32,7 +34,8 @@ export namespace ty{
     export const Bivariant=3;
     export type GenericArgKind=0|1|2;export const GenericArgKind={Lifetime:0,Type:1,Const:2} as const
     export const Bool=0, Char=1, Int=2, Uint=3, Float=4, Adt=5, Foreign=6, Str=7, Array=8, Pat=9, Slice=10, RawPtr=11, Ref=12, FnDef=13, FnPtr=14, UnsafeBinder=15, Dynamic=16, Closure=17, CoroutineClosure=18, Coroutine=19, CoroutineWitness=20, Never=21, Tuple=22, View=23, Alias=24, Param=25, Bound=26, Placeholder=27, Infer=28, Error=29;
-    export interface AliasTy<I extends Interner<I>>{
+    export type AliasTy<I extends Interner<I>>=I["AliasTy"];
+    export interface AliasFields<I extends Interner<I>>{
         has_escaping_bound_vars():boolean;
         readonly kind:AliasKind<I>;
         readonly args:Args<I>;

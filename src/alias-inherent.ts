@@ -74,48 +74,48 @@ export function inherentAlias(h:Captures,convert:Row,api:Inputs,notes:(n:number)
   const second=at+a.body.length;
   const before=(pos:number,n=4)=>notes(pos).map(line=>" ".repeat(n)+line);
   return [
-    print(a,`    const @cx = self.cx();
-    const @item = @goal.predicate.projection_term.expect_inherent_def_id();
-    const c = @convert(self, @goal.param_env, @goal.predicate.projection_term);
+    print(a,`    let @cx = self.cx();
+    let @item = @goal.predicate.projection_term.expect_inherent_def_id();
+    let c = @convert(self, @goal.param_env, @goal.predicate.projection_term);
     if (c.e) return c.e;
-    const { k: @kind, a: @args } = c;`),
+    let { k: @kind, a: @args } = c;`),
     ...before(at+a.body.indexOf("add_goals")),
     obligations(a,api,"@item","@args"),
     print(t,`    let @normalized: @I["Term"];
     switch (@kind.tag) {
         case "InherentTy": {
-            const { def_id } = @kind;
-            const @ty = @cx.type_of(def_id.into()).instantiate(@cx, @args);
-            const r = self.normalize(@goal.param_env, @ty);
+            let { def_id } = @kind;
+            let @ty = @cx.type_of(def_id.into()).instantiate(@cx, @args);
+            let r = self.normalize(@goal.param_env, @ty);
             if (!r.ok) return r;
             @normalized = r.value.into();
             break;
         }`),
     print(c,`        case "InherentConstImpl": {
-            const { def_id } = @kind;
-            const v = @cx.const_of_item({ tag: "InherentImpl", def_id });
+            let { def_id } = @kind;
+            let v = @cx.const_of_item({ tag: "InherentImpl", def_id });
             if (v) {
-                const @ct = v.instantiate(@cx, @args);
-                const @result = self.normalize(@goal.param_env, @ct);
+                let @ct = v.instantiate(@cx, @args);
+                let @result = self.normalize(@goal.param_env, @ct);
                 if (!@result.ok) return @result;
                 @normalized = @result.value.into();
-                const @term = new_from_args(@cx, @kind, @args);
-                const p = self.push_const_arg_has_type_goal(@goal.param_env, @term, @normalized);
+                let @term = new_from_args(@cx, @kind, @args);
+                let p = self.push_const_arg_has_type_goal(@goal.param_env, @term, @normalized);
                 if (!p.ok) return p;
                 break;
             }`),
     ...before(at+a.body.indexOf("try_evaluate_added_goals"),12),
-    print(e,`            const r = self.try_evaluate_added_goals();
+    print(e,`            let r = self.try_evaluate_added_goals();
             if (!r.ok) return r;
-            const @fallback = new_from_args(@cx, @kind, @args);`),
+            let @fallback = new_from_args(@cx, @kind, @args);`),
     ...before(at+a.body.indexOf("evaluate_const"),12),
     print(e,`            return self.evaluate_const(
-                @goal.param_env, @fallback, @goal.predicate.term, { ...@fallback, kind: { tag: "InherentImpl", def_id } }
+                @goal.param_env, @fallback, @goal.predicate.term, { kind: { tag: "InherentImpl", def_id }, args: @fallback.args, _use_alias_new_instead: undefined }
             );
         }
         default: throw Error("expected inherent alias, found " + debug(@kind));
     }
-    const q = self.eq(@goal.param_env, @goal.predicate.term, @normalized);
+    let q = self.eq(@goal.param_env, @goal.predicate.term, @normalized);
     if (!q.ok) return q;
     return self.evaluate_added_goals_and_make_canonical_response({ tag: "Yes" })
 }`),"",...before(second,0),
@@ -125,27 +125,27 @@ export function inherentAlias(h:Captures,convert:Row,api:Inputs,notes:(n:number)
     switch (@alias.kind.tag) {
         case "InherentTy":
         case "InherentConstSelf": {
-            const @cx = self.cx();
-            const @id = @alias.expect_inherent_def_id();
-            const @parent = @cx.inherent_alias_term_parent(@id);
-            const @implArgs = self.fresh_args_for_item(@parent.into());`),
+            let @cx = self.cx();
+            let @id = @alias.expect_inherent_def_id();
+            let @parent = @cx.inherent_alias_term_parent(@id);
+            let @implArgs = self.fresh_args_for_item(@parent.into());`),
     ...before(second+convert.indexOf("eq"),12),
-    print(r,`            const e = self.eq(
+    print(r,`            let e = self.eq(
                 @env, @alias.self_ty(),
                 @cx.type_of(@parent.into()).instantiate(@cx, @implArgs).${field}
             );
             if (!e.ok) return { e, k: null, a: null };`),
     ...before(second+convert.indexOf("rebase_inherent_args_onto_impl"),12),
-    print(r,`            const @args = @alias.rebase_inherent_args_onto_impl(@implArgs, @cx);
+    print(r,`            let @args = @alias.rebase_inherent_args_onto_impl(@implArgs, @cx);
             let @kind;
             switch (@alias.kind.tag) {
                 case "InherentTy": {
-                    const { def_id } = @alias.kind;
+                    let { def_id } = @alias.kind;
                     @kind = { tag: "InherentTy", def_id } as const;
                     break;
                 }
                 case "InherentConstSelf": {
-                    const { def_id } = @alias.kind;
+                    let { def_id } = @alias.kind;
                     @kind = { tag: "InherentConstImpl", def_id } as const;
                     break;
                 }

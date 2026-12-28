@@ -88,8 +88,10 @@ export { TypeVisitor };
 export { InternedSet as SsoHashSet, small_rows as smallvec, VectorList as SmallVec } from "@rc2ts/collections";
 export interface Vec<T> extends Array<T>{}
 export interface Iterator<T> extends Iterable<T>{next():T|null}
-export interface Region<I extends Interner<I>> extends R<I>{is_bound():boolean}
+export type Region<I extends Interner<I>>=I["Region"];
 export interface Interner<I extends Interner<I>> extends IR{
+    readonly Region:R<I>&{is_bound():boolean};
+    readonly AliasTy:ty.AliasFields<I>;
     readonly ParamTy:object;
     readonly Ty:Ty<I>;
     readonly DefId:object;
@@ -112,7 +114,8 @@ export namespace ty{
     export const Bivariant=3;
     export type GenericArgKind=0|1|2;export const GenericArgKind={Lifetime:0,Type:1,Const:2} as const
     export const ${names.map((id,i)=>id+"="+i).join(", ")};
-    export interface AliasTy<I extends Interner<I>>{
+    export type AliasTy<I extends Interner<I>>=I["AliasTy"];
+    export interface AliasFields<I extends Interner<I>>{
         has_escaping_bound_vars():boolean;
         readonly kind:AliasKind<I>;
         readonly args:Args<I>;

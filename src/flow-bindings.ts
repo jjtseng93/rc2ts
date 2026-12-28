@@ -76,7 +76,7 @@ export function traceOperation(scope:RecordScope,key:string,args:Row,imports?:Pr
   if(!expanded||!/^\$crate:tracing-/.test(expanded[0]))throw SyntaxError("missing trace expansion");
   const crate=expanded[0],c=new MethodSyntax(expanded);
   c.need(crate,"::","event","!","(","target",":","module_path","!","(",")",",",crate,"::","Level","::","TRACE",",");
-  if(args[1]==="=")c.need("{",...args,"}");
+  if(args[1]==="="||args[0]==="?"&&c.peek()==="{")c.need("{",...args,"}");
   else c.need(...args);
   c.need(")");
   c.done();

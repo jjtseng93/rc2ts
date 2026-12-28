@@ -13,11 +13,11 @@ export function normalize_inherent_associated_term<D extends SolverDelegate<I>, 
     self: EvalCtxt<I, D>,
     goal: Goal<I, ty.ProjectionClause<I>>,
 ): QueryResultOrRerunNonErased<I> {
-    const cx = self.cx();
-    const def_id = goal.predicate.projection_term.expect_inherent_def_id();
-    const c = convert_inherent_self_to_impl(self, goal.param_env, goal.predicate.projection_term);
+    let cx = self.cx();
+    let def_id = goal.predicate.projection_term.expect_inherent_def_id();
+    let c = convert_inherent_self_to_impl(self, goal.param_env, goal.predicate.projection_term);
     if (c.e) return c.e;
-    const { k: inherent_kind, a: inherent_args } = c;
+    let { k: inherent_kind, a: inherent_args } = c;
     // Check both where clauses on the impl and IAT
     //
     // FIXME(-Znext-solver=coinductive): I think this should be split
@@ -38,40 +38,40 @@ export function normalize_inherent_associated_term<D extends SolverDelegate<I>, 
     let normalized: I["Term"];
     switch (inherent_kind.tag) {
         case "InherentTy": {
-            const { def_id } = inherent_kind;
-            const inherent = cx.type_of(def_id.into()).instantiate(cx, inherent_args);
-            const r = self.normalize(goal.param_env, inherent);
+            let { def_id } = inherent_kind;
+            let inherent = cx.type_of(def_id.into()).instantiate(cx, inherent_args);
+            let r = self.normalize(goal.param_env, inherent);
             if (!r.ok) return r;
             normalized = r.value.into();
             break;
         }
         case "InherentConstImpl": {
-            const { def_id } = inherent_kind;
-            const v = cx.const_of_item({ tag: "InherentImpl", def_id });
+            let { def_id } = inherent_kind;
+            let v = cx.const_of_item({ tag: "InherentImpl", def_id });
             if (v) {
-                const inherent = v.instantiate(cx, inherent_args);
-                const normalized_ct = self.normalize(goal.param_env, inherent);
+                let inherent = v.instantiate(cx, inherent_args);
+                let normalized_ct = self.normalize(goal.param_env, inherent);
                 if (!normalized_ct.ok) return normalized_ct;
                 normalized = normalized_ct.value.into();
-                const term = new_from_args(cx, inherent_kind, inherent_args);
-                const p = self.push_const_arg_has_type_goal(goal.param_env, term, normalized);
+                let term = new_from_args(cx, inherent_kind, inherent_args);
+                let p = self.push_const_arg_has_type_goal(goal.param_env, term, normalized);
                 if (!p.ok) return p;
                 break;
             }
             // It is invalid to call CTFE if the clauses do not hold. Bail if they don't.
-            const r = self.try_evaluate_added_goals();
+            let r = self.try_evaluate_added_goals();
             if (!r.ok) return r;
-            const term = new_from_args(cx, inherent_kind, inherent_args);
+            let term = new_from_args(cx, inherent_kind, inherent_args);
             // NOTE: we intentionally pass in the `InherentConstImpl` form as the term to
             // instantiate to upon too-generic CTFE failure, as we ought to consistently compare
             // identities via `InherentConstImpl` rather than `InherentConstSelf`.
             return self.evaluate_const(
-                goal.param_env, term, goal.predicate.term, { ...term, kind: { tag: "InherentImpl", def_id } }
+                goal.param_env, term, goal.predicate.term, { kind: { tag: "InherentImpl", def_id }, args: term.args, _use_alias_new_instead: undefined }
             );
         }
         default: throw Error("expected inherent alias, found " + debug(inherent_kind));
     }
-    const q = self.eq(goal.param_env, goal.predicate.term, normalized);
+    let q = self.eq(goal.param_env, goal.predicate.term, normalized);
     if (!q.ok) return q;
     return self.evaluate_added_goals_and_make_canonical_response({ tag: "Yes" })
 }
@@ -82,27 +82,27 @@ function convert_inherent_self_to_impl<I extends Interner<I>>(
     switch (term.kind.tag) {
         case "InherentTy":
         case "InherentConstSelf": {
-            const cx = self.cx();
-            const def_id = term.expect_inherent_def_id();
-            const impl_def_id = cx.inherent_alias_term_parent(def_id);
-            const impl_args = self.fresh_args_for_item(impl_def_id.into());
+            let cx = self.cx();
+            let def_id = term.expect_inherent_def_id();
+            let impl_def_id = cx.inherent_alias_term_parent(def_id);
+            let impl_args = self.fresh_args_for_item(impl_def_id.into());
             // Equate impl header and add impl where clauses
-            const e = self.eq(
+            let e = self.eq(
                 param_env, term.self_ty(),
                 cx.type_of(impl_def_id.into()).instantiate(cx, impl_args).value
             );
             if (!e.ok) return { e, k: null, a: null };
             // Equate IAT with the RHS of the project goal
-            const inherent_args = term.rebase_inherent_args_onto_impl(impl_args, cx);
+            let inherent_args = term.rebase_inherent_args_onto_impl(impl_args, cx);
             let kind;
             switch (term.kind.tag) {
                 case "InherentTy": {
-                    const { def_id } = term.kind;
+                    let { def_id } = term.kind;
                     kind = { tag: "InherentTy", def_id } as const;
                     break;
                 }
                 case "InherentConstSelf": {
-                    const { def_id } = term.kind;
+                    let { def_id } = term.kind;
                     kind = { tag: "InherentConstImpl", def_id } as const;
                     break;
                 }

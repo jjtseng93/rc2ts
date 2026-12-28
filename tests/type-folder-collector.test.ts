@@ -49,6 +49,8 @@ test("collecting visitors consume real type discriminants and keep all source co
 test("shallow function lifetimes are skipped while nested free regions and constants are visited",()=>{
   class Cx {
     declare readonly Ty:Term;
+    declare readonly Region:{is_bound():boolean;kind():{tag:0|1;node:number}};
+    declare readonly AliasTy:never;
     declare readonly Clauses:Term;
     declare readonly ParamTy:{id:number};
     declare readonly DefId:{index:number};

@@ -9,7 +9,7 @@ import {typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
 import {regionInputs} from "./region-inputs";
 import {need} from "./traversal-model";
-import {readDirective,type Directives} from "./use";
+import {visitorSource} from "./visitor-source";
 
 const quote=(s:string)=>JSON.stringify(s);
 function message(t:Row){
@@ -148,28 +148,8 @@ function grammar(row:Row){
 
 export function regionWalk(tokens:Row,get:()=>RecordIndex){
   if(!["TypeVisitor","ConstraintSccIndex","into_flat_iter","outlives","opt_alias_variances","reduce"].every(k=>tokens.includes(k)))return;
-  const row:Row=[],comments:{at:number;text:string}[]=[],d:Directives={uses:[],modules:[]};
-  for(const t of tokens){
-    if(t.startsWith("//"))comments.push({at:row.length,text:t});
-    else row.push(t);
-  }
-  let pos=0;
-  while(row[pos]==="use"){
-    const end=readDirective(row,pos,d);
-    need(end>pos,"missing use");pos=end;
-  }
-  const {a,tags}=grammar(row.slice(pos));
+  const {a,tags,d,notes,emit}=visitorSource(tokens,grammar);
   const {spec,variance,visitor,flags,regions}=regionInputs(get(),d,a.bit[0]);
-  let cursor=0;
-  const notes=(level:number,...ts:string[])=>{
-    const at=ts.length?row.findIndex((_,i)=>i>=cursor&&ts.every((x,j)=>row[i+j]===(a[x]?.[0]??x))):row.length;
-    need(at>=0,"visitor comment anchor");
-    cursor=at+1;
-    let out="";
-    while(comments.length&&comments[0].at<=at)out+=" ".repeat(level)+comments.shift()!.text+"\n";
-    return out;
-  };
-  const emit=(code:TemplateStringsArray,...args:string[])=>code.map((part,i)=>print(a,part)+(args[i]??"")).join("");
   return `import { RecordVecMap as FxHashMap, RecordVec as Vec, IndexValues, min } from "@rc2ts/collections";
 import { bug, debug, instrument } from "@rc2ts/host";
 import type { DefId, GenericArgs, Region, RegionVid, Ty, TyCtxt, Context, DefiningUse, RegionCtxt, ConstraintSccIndex } from ${quote(spec)};

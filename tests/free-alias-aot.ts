@@ -5,12 +5,12 @@ import type {Certainty,EvalCtxt,Goal,Interner,ty} from "../output/rustc_next_tra
 import {Unnormalized} from "../output/rustc_type_ir/src/unnormalized.constructors";
 import {GoalSource} from "../output/rustc_type_ir/src/solve/mod.GoalSource.enum";
 
-class Id {
+export class Id {
   constructor(readonly id:number){}
   into(){return this.id;}
   debug(){return String(this.id);}
 }
-class Term {
+export class Term {
   constructor(readonly value:string){}
   into(){return this.value;}
 }
@@ -21,7 +21,7 @@ class Binder {
     return Unnormalized.new<Cx,Term>(new Term(this.value+args));
   }
 }
-class Clause { constructor(readonly name:string){} }
+export class Clause { constructor(readonly name:string){} }
 class Clauses {
   constructor(readonly id:number){}
   iter_instantiated(cx:Cx,args:string){
@@ -31,7 +31,7 @@ class Clauses {
     return [Unnormalized.new_wip<Cx,Clause>(a),Unnormalized.new_wip<Cx,Clause>(b)];
   }
 }
-class Cx implements Interner<Cx> {
+export class Cx implements Interner<Cx> {
   declare readonly Predicate:Clause;
   declare readonly Span:number;
   declare readonly GenericArg:string;
@@ -69,16 +69,21 @@ class Cx implements Interner<Cx> {
     return alias.def_id.id===0?null:new Binder("const"+alias.def_id.id);
   }
 }
-class Alias implements ty.AliasTerm<Cx> {
+import type {AliasConst} from "../output/rustc_type_ir/src/ty/alias.AliasConst.input";
+export interface Constant extends AliasConst<Cx> {}
+export class Constant {
+  constructor(readonly args:string,readonly kind:ty.AliasConstKind<Cx>){}
+}
+export class Alias implements ty.AliasTerm<Cx> {
   args="蟹🦀";
   constructor(readonly kind:ty.AliasTermKind<Cx>){}
   expect_inherent_def_id(){return this.kind.def_id;}
   self_ty(){return new Term("type"+(this.kind.def_id.id+10)+"I");}
   rebase_inherent_args_onto_impl(args:string,cx:Cx){cx.trace+="r";return args+this.args.slice(1);}
   expect_free_def_id(){return this.kind.def_id;}
-  expect_ct():ty.AliasConst<Cx>{return {args:this.args,kind:{tag:"Free",def_id:this.kind.def_id}};}
+  expect_ct(){return new Constant(this.args,{tag:this.kind.tag==="AnonConst"?"Anon":"Free",def_id:this.kind.def_id});}
 }
-class Request implements Goal<Cx,ty.ProjectionClause<Cx>> {
+export class Request implements Goal<Cx,ty.ProjectionClause<Cx>> {
   param_env="param";
   constructor(readonly predicate:{projection_term:Alias;term:string}){}
   with(cx:Cx,clause:Clause):Predicate{
@@ -89,7 +94,7 @@ class Request implements Goal<Cx,ty.ProjectionClause<Cx>> {
     return goal;
   }
 }
-class Predicate implements Goal<Cx,Clause> {
+export class Predicate implements Goal<Cx,Clause> {
   param_env="param";
   constructor(readonly predicate:Clause){}
   with(cx:Cx,clause:Clause):Predicate{return new Predicate(clause);}
@@ -98,7 +103,7 @@ class Inference {
   constructor(readonly value:Cx){}
   cx(){return this.value;}
 }
-class Delegate {
+export class Delegate {
   declare readonly Interner:Cx;
   declare readonly Infcx:Inference;
   constructor(readonly inner:Inference){}
@@ -106,7 +111,7 @@ class Delegate {
 }
 type Fallible<T>={ok:true;value:T}|{ok:false;error:{tag:"NoSolution";data:{tag:"NoSolution"}}};
 const failure={ok:false,error:{tag:"NoSolution",data:{tag:"NoSolution"}}} as const;
-class Solver implements EvalCtxt<Delegate,Cx>,Inherent<Cx,Delegate>{
+export class Solver implements EvalCtxt<Delegate,Cx>,Inherent<Cx,Delegate>{
   delegate=new Delegate(new Inference(new Cx()));
   constructor(readonly fail:string){}
   cx(){return this.delegate.deref().cx();}
@@ -141,7 +146,7 @@ class Solver implements EvalCtxt<Delegate,Cx>,Inherent<Cx,Delegate>{
   }
   evaluate_const(env:string,alias:ih.Term<Cx>,expected:string,ct:ty.AliasConst<Cx>){
     if(ct.args!==alias.args||env!=="param"||expected!=="ctfe"||ct.kind.def_id.id!==0)throw Error("bad CTFE");
-    if(ct.kind.tag!==(alias.kind.tag==="FreeConst"?"Free":"InherentImpl"))throw Error("wrong CTFE kind");
+    if(ct.kind.tag!==(alias.kind.tag==="FreeConst"?"Free":alias.kind.tag==="AnonConst"?"Anon":"InherentImpl"))throw Error("wrong CTFE kind");
     this.cx().trace+="t";
     return this.evaluate_added_goals_and_make_canonical_response({tag:"Yes"});
   }

@@ -9,6 +9,33 @@ import {need} from "./traversal-model";
 import {typeVisitor} from "./type-visitation";
 import type {Directives} from "./use";
 
+// Resolve the concrete type aliases separately from value constructors.
+export function visitorKinds(ctx:RecordIndex){
+  const s=ctx.scope,ty=binding(s,"Ty","struct").owner;
+  const typeKind=find(s,"ty::TyKind"),regionKind=find(s,"ty::RegionKind");
+  signature(typeKind.owner,"pub fn kind(self)->TyKind<'tcx>");
+  signature(typeKind.owner,"pub type TyKind<'tcx>=ir::TyKind<TyCtxt<'tcx>>;");
+  signature(regionKind.owner,"pub type RegionKind<'tcx>=IrRegionKind<TyCtxt<'tcx>>;");
+  const k=find(typeKind.owner,"ir::TyKind"),r=find(regionKind.owner,"IrRegionKind");
+  const tags=[...entries(k).keys()],regions=[...entries(r).keys()];
+  signature(k.owner,"Alias(IsRigid,AliasTy<I>),");
+  // Alias in the type namespace is an explicit use. The tuple pattern
+  // resolves in the value namespace through the IR variant glob.
+  const alias=find(s,"ty::Alias");
+  need(alias.owner===typeKind.owner&&alias.kind==="type","Alias type name");
+  signature(alias.owner,"pub type Alias<'tcx,K>=ir::Alias<TyCtxt<'tcx>,K>;");
+  signature(ty,"pub use rustc_type_ir::*;");
+  signature(k.owner.parent?.(),"pub use TyKind::*;");
+  const aliasTy=find(s,"ty::AliasTy");
+  need(aliasTy.owner===alias.owner,"alias type wrapper");
+  signature(alias.owner,"pub type AliasTy<'tcx>=ir::AliasTy<TyCtxt<'tcx>>;");
+  same(alias.owner,"ir::AliasTy",find(k.owner,"AliasTy"));
+  const path=find(k.owner,"AliasTy").owner;
+  signature(path,"pub type AliasTy<I>=Alias<I,AliasTyKind<I>>;");
+  signature(path,"pub struct Alias<I:Interner,K>{pub kind:K,pub args:I::GenericArgs,");
+  for(const tag of ["Projection","Inherent","Opaque","Free"])need(entries(find(k.owner,"AliasTyKind")).has(tag),"alias kind");
+  return {tags,regions,k,r,ty};
+}
 const quote=(s:string)=>JSON.stringify(s);
 export function regionInputs(ctx:RecordIndex,d:Directives,bit:string){
   const s=ctx.scope,names=new Set(["FxHashMap","DefId","ty","Flags","GenericArgs","Region","RegionVid","Ty","TyCtxt",
@@ -72,38 +99,17 @@ export function regionInputs(ctx:RecordIndex,d:Directives,bit:string){
   for(const name of ["Flags","TypeSuperVisitable","TypeVisitable"])need(binding(s,name).owner===visit,"visitor trait");
   signature(visit,"fn flags(&self)->TypeFlags;");
   same(visit,"TypeFlags",find(s,"ty::TypeFlags"));
-  const typeKind=find(s,"ty::TyKind"),regionKind=find(s,"ty::RegionKind");
-  signature(typeKind.owner,"pub fn kind(self)->TyKind<'tcx>");
-  signature(typeKind.owner,"pub type TyKind<'tcx>=ir::TyKind<TyCtxt<'tcx>>;");
-  signature(regionKind.owner,"pub type RegionKind<'tcx>=IrRegionKind<TyCtxt<'tcx>>;");
-  const k=find(typeKind.owner,"ir::TyKind"),r=find(regionKind.owner,"IrRegionKind");
-  const tags=[...entries(k).keys()],regions=[...entries(r).keys()];
+  const {k,r,tags,regions}=visitorKinds(ctx);
   for(const name of ["Closure","Coroutine","CoroutineClosure"]){
     signature(k.owner,name+"(I::"+name+"Id,I::GenericArgs),");
     signature(tcx.owner.child("impl_interner"),"type "+name+"Id=DefId;");
   }
-  signature(k.owner,"Alias(IsRigid,AliasTy<I>),");
   signature(r.owner,"ReVar(RegionVid),");
   for(const [enumType,names] of [[k,["Closure","Coroutine","CoroutineClosure"]],[r,["ReBound","ReVar"]],[find(s,"ty::Variance"),["Bivariant"]]] as const)
     for(const name of names){
       const v=s.variant(["ty",name]);
       need(v?.name===enumType.name&&v.owner===enumType.owner&&v.variant===name,"ty::"+name);
     }
-  // Alias in the type namespace is an explicit use. The tuple pattern
-  // resolves in the value namespace through the IR variant glob.
-  const alias=find(s,"ty::Alias");
-  need(alias.owner===typeKind.owner&&alias.kind==="type","Alias type name");
-  signature(alias.owner,"pub type Alias<'tcx,K>=ir::Alias<TyCtxt<'tcx>,K>;");
-  signature(ty,"pub use rustc_type_ir::*;");
-  signature(k.owner.parent?.(),"pub use TyKind::*;");
-  const aliasTy=find(s,"ty::AliasTy");
-  need(aliasTy.owner===alias.owner,"alias type wrapper");
-  signature(alias.owner,"pub type AliasTy<'tcx>=ir::AliasTy<TyCtxt<'tcx>>;");
-  same(alias.owner,"ir::AliasTy",find(k.owner,"AliasTy"));
-  const path=find(k.owner,"AliasTy").owner;
-  signature(path,"pub type AliasTy<I>=Alias<I,AliasTyKind<I>>;");
-  signature(path,"pub struct Alias<I:Interner,K>{pub kind:K,pub args:I::GenericArgs,");
-  for(const tag of ["Projection","Inherent","Opaque","Free"])need(entries(find(k.owner,"AliasTyKind")).has(tag),"alias kind");
   const variance=ctx.typeImport(s,["ty","Variance"]),visitor=typeVisitor(ctx,visit);
   const flags=flagConstants({...ctx,scope:ty},"TypeFlags",[bit]);
   const spec=ctx.inputs(s,`import type {Index,IndexValues} from "@rc2ts/collections";
