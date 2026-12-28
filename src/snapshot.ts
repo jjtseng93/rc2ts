@@ -94,3 +94,5 @@ export class SlotVec<T>{
   }
   iter_from(i:usize){return new Tail(this,checked(i));}
 }
+export {Range,IndexKey} from "./snapshot-range";
+export {OkValue} from "./compat";

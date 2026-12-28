@@ -36,6 +36,12 @@ export class Word {
     return this.cast(x<<n);
   }
   wrapping_shl(x:bigint,n:bigint){return this.cast(x<<(n&BigInt(this.BITS-1)));}
+  to_le_bytes(value:bigint){
+    let n=this.check(value);
+    const bytes:number[]=[];
+    for(let i=0;i<this.BITS;i+=8){bytes.push(Number(n&255n));n>>=8n;}
+    return bytes;
+  }
   from_le_bytes(bytes:import("./host-byte-ptr").Bytes){
     if(bytes.end-bytes.start!==this.BITS/8)throw RangeError("wrong byte length");
     let x=0n;

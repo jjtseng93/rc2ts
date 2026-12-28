@@ -1,0 +1,12 @@
+import {Bytes} from "../src/host-byte-ptr";
+import {llvm_pointer_auth_stable_siphash,siphash_2_4_64_with_key} from "../output/rustc_middle/src/ptrauth/llvm_siphash/mod";
+import {TEST_KEY} from "../output/rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors";
+import {siphash24_reference_vectors_64,pointer_auth_stable_siphash} from "../output/rustc_middle/src/ptrauth/llvm_siphash/tests";
+siphash24_reference_vectors_64();
+pointer_auth_stable_siphash();
+const key=Bytes.array(TEST_KEY);
+const text=Buffer.from("🦀中文 UTF-8 🌱".repeat(19));
+const whole=new Bytes(new Uint8Array(text));
+const borrowed=new Bytes(new Uint8Array(Buffer.concat([Buffer.from("xxx"),text,Buffer.from("yy")]))).slice(3n,whole.len()+3n);
+console.log(whole.len()>256n,siphash_2_4_64_with_key(whole,key)===siphash_2_4_64_with_key(borrowed,key));
+console.log(llvm_pointer_auth_stable_siphash(Bytes.from("+strlen-").slice(1n,7n)).toString(16));

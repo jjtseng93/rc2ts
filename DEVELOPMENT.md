@@ -1899,3 +1899,7 @@ ARM64 及 x64 設定各有 853 個完整檔通過，無退步，284 個入口的
 ### 約束查詢與可變枚舉回歸驗證
 
 `bound-queries` 同時呼叫七個 trait 查詢、結構匹配、子型別檢查與關係比較，覆蓋新舊求解器、失敗傳遞和參數改名。`type-folder-cell` 檢查多次寫入、相等判斷及中斷後的狀態。兩個 Linux 設定各通過 872 個完整檔，303 個 Native AOT 入口均為 0 causes。PRoot 嚴格型別檢查通過 3,262 檔，19 個測試檔共通過 52 項、2,418 個斷言。11 個範例的 TS 和 LLVM IR 在 JIT 與 Native AOT 間逐位元組相同，UTF-8 執行通過。
+
+### 推論回滾、解碼與固定寬度運算回歸驗證
+
+`infer-snapshot` 覆蓋 probe、rollback、commit 與變數來源。`reference-lists` 串接十組解碼呼叫。`word-block` 和 `records-fixed` 驗證 64 組公開向量、九個上游常值、非零位移與 UTF-8 長輸入。兩個 Linux 設定各通過 877 個完整檔，305 個 Native AOT 入口全數 0 causes。PRoot 嚴格檢查通過 3,282 個檔案，15 個測試檔共 48 項、2,293 個斷言。11 個範例在兩種入口產生的 TS、LLVM IR 相同，UTF-8 執行通過。

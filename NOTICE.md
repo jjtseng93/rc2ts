@@ -11,12 +11,12 @@ Copyright (c) The Rust Project Contributors. The Rust Project Developers (see ht
 - `output/@deps/sysroot-*/` 含來自 Rust 標準函式庫的型別、匯出資訊和 Rust 巨集原文。
 - 除個別標示外，以上上游內容可選 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE) 或 [MIT](LICENSE-RUST/LICENSE-MIT)。詳見 [COPYRIGHT](LICENSE-RUST/COPYRIGHT) 及上游 [REUSE.toml](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/REUSE.toml)。
 
-## LLVM（僅 Git 原始碼）
+## LLVM
 
 Copyright (c) 2003-2019 University of Illinois at Urbana-Champaign.
 The Rust Project Developers (see https://thanks.rust-lang.org).
 
-以下兩個檔案未納入 npm 套件。它們含 LLVM 衍生程式碼，依上游 REUSE 註記適用 `(Apache-2.0 WITH LLVM-exception) AND (Apache-2.0 OR MIT)`。請一併參閱 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE)、[LLVM 例外](LICENSE-RUST/LLVM-exception.txt) 和各檔案開頭的來源說明。
+下列兩個上游檔案含 LLVM 衍生程式碼，原始碼保留於 Git。npm 套件另收錄第二個檔案的 TypeScript 翻譯 `output/rustc_middle/src/ptrauth/llvm_siphash/tests.ts`，保留上游來源與授權註記。依上游 REUSE 註記適用 `(Apache-2.0 WITH LLVM-exception) AND (Apache-2.0 OR MIT)`。請一併參閱 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE)、[LLVM 例外](LICENSE-RUST/LLVM-exception.txt) 和各檔案開頭的來源說明。
 
 - [SymbolWrapper.cpp](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler/rustc_llvm/llvm-wrapper/SymbolWrapper.cpp)
 - [llvm_siphash/tests.rs](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler/rustc_middle/src/ptrauth/llvm_siphash/tests.rs)

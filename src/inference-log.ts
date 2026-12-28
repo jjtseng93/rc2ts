@@ -138,9 +138,10 @@ function stackOperations(row:Row,s:RecordScope){
   }
   return print(h,`export function rollback_to<tcx>(self: InferCtxtInner<tcx>, @r: Snapshot<tcx>) {
 ${trace(h.undo,h.r)}
-    impl(self.undo_log).assert_open_snapshot(@r);
-    while (self.undo_log.logs.len() > @r.undo_len) {
-        let @value = self.undo_log.logs.pop_back();
+    const log = self.undo_log;
+    impl(log).assert_open_snapshot(@r);
+    while (log.logs.len() > @r.undo_len) {
+        let @value = log.logs.pop_back();
         reverse(self, @value);
     }
     self.type_variable_storage.finalize_rollback();

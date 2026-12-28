@@ -95,9 +95,10 @@ export class InferCtxtUndoLogs<tcx> {
 // to.
 export function rollback_to<tcx>(self: InferCtxtInner<tcx>, snapshot: Snapshot<tcx>) {
     debug("rollback_to({})")?.(snapshot.undo_len);
-    impl(self.undo_log).assert_open_snapshot(snapshot);
-    while (self.undo_log.logs.len() > snapshot.undo_len) {
-        let undo = self.undo_log.logs.pop_back();
+    const log = self.undo_log;
+    impl(log).assert_open_snapshot(snapshot);
+    while (log.logs.len() > snapshot.undo_len) {
+        let undo = log.logs.pop_back();
         reverse(self, undo);
     }
     self.type_variable_storage.finalize_rollback();

@@ -43,14 +43,20 @@ export class Bytes{
   exact(len:bigint){
     if(len!==BigInt(this.#end-this.#start))throw RangeError("wrong fixed array length");
   }
+  static array(data:readonly number[]){return new Bytes(new Uint8Array(data));}
   static zero(len:bigint){return new Bytes(new Uint8Array(Number(len)));}
   static from(text:string){return new Bytes(new Uint8Array(Buffer.from(text,"latin1")));}
   static from_raw_parts(p:ConstPtr<bigint>,len:bigint){
     return new Bytes(p.data(),p.position(),p.add(len).position());
   }
-  slice(n:bigint){
-    if(n<0n||n>BigInt(this.#end-this.#start))throw RangeError("invalid subslice");
-    return new Bytes(this.#bytes,this.#start+Number(n),this.#end);
+  len(){return BigInt(this.#end-this.#start);}
+  byte(i:number){
+    if(!Number.isSafeInteger(i)||i<0||i>=this.#end-this.#start)throw RangeError("invalid byte index");
+    return BigInt(this.#bytes[this.#start+Number(i)]);
+  }
+  slice(n:bigint,end=this.len()){
+    if(n<0n||end<n||end>this.len())throw RangeError("invalid subslice");
+    return new Bytes(this.#bytes,this.#start+Number(n),this.#start+Number(end));
   }
   strip_suffix(suffix:Bytes){
     const n=suffix.#end-suffix.#start;

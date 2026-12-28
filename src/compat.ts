@@ -1105,6 +1105,7 @@ export class MutU32 {
 }
 
 export class MutU64 {
+  wrapping_add(rhs:u64){return BigInt.asUintN(64,this.#value+rhs);}
   #value:u64;
   constructor(value:u64,private readonly checked=true){this.#value=u64.check(value);}
   get v(){return this.#value;}
