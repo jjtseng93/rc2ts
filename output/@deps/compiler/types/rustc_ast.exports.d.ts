@@ -3,5 +3,5 @@ export type { AsmMacro } from "enum:rustc_ast::ast::AsmMacro";
 export type { AttrStyle } from "enum:rustc_ast::ast::AttrStyle";
 export type { InlineAsmOptions } from "type:rustc_ast::ast::InlineAsmOptions";
 export type { InlineAsmTemplatePiece } from "type:rustc_ast::ast::InlineAsmTemplatePiece";
-export type { Mutability } from "enum:rustc_ast_ir::Mutability";
+export type { Mutability } from "rustc_ast_ir::Mutability";
 export type { Path } from "type:rustc_ast::ast::Path";

@@ -212,15 +212,6 @@
       "enum:rustc_abi::Signedness": [
         "./rustc_abi/src/lib.Signedness.enum.ts"
       ],
-      "enum:rustc_ast_ir::Movability": [
-        "./rustc_ast_ir/src/lib.Movability.enum.ts"
-      ],
-      "enum:rustc_ast_ir::Mutability": [
-        "./rustc_ast_ir/src/lib.Mutability.enum.ts"
-      ],
-      "enum:rustc_ast_ir::Pinnedness": [
-        "./rustc_ast_ir/src/lib.Pinnedness.enum.ts"
-      ],
       "enum:rustc_ast::ast::AsmMacro": [
         "./rustc_ast/src/ast.AsmMacro.enum.ts"
       ],
@@ -428,10 +419,37 @@
       "rustc_arena": [
         "./@deps/compiler/rustc_arena.exports.d.ts"
       ],
+      "rustc_ast_ir": [
+        "./rustc_ast_ir/src/lib.ts"
+      ],
+      "rustc_ast_ir::FloatTy": [
+        "./rustc_ast_ir/src/lib.ts"
+      ],
+      "rustc_ast_ir::IntTy": [
+        "./rustc_ast_ir/src/lib.ts"
+      ],
+      "rustc_ast_ir::Movability": [
+        "./rustc_ast_ir/src/lib.ts"
+      ],
+      "rustc_ast_ir::Mutability": [
+        "./rustc_ast_ir/src/lib.ts"
+      ],
+      "rustc_ast_ir::Pinnedness": [
+        "./rustc_ast_ir/src/lib.ts"
+      ],
+      "rustc_ast_ir::UintTy": [
+        "./rustc_ast_ir/src/lib.ts"
+      ],
       "rustc_ast_ir::visit": [
         "./rustc_ast_ir/src/visit.ts"
       ],
       "rustc_ast_ir::visit::VisitorResult": [
+        "./rustc_ast_ir/src/visit.ts"
+      ],
+      "rustc_ast_ir/@sym": [
+        "./rustc_ast_ir/src/lib.sym.ts"
+      ],
+      "rustc_ast_ir/visit": [
         "./rustc_ast_ir/src/visit.ts"
       ],
       "rustc_ast_ir/visit/@unit": [
@@ -883,6 +901,12 @@
       ],
       "rustc_borrowck/place_ext/@imports": [
         "./rustc_borrowck/src/place_ext.imports.ts"
+      ],
+      "rustc_borrowck/polonius/@ConstraintDirection": [
+        "./rustc_borrowck/src/polonius/mod.ConstraintDirection.ts"
+      ],
+      "rustc_borrowck/polonius/liveness/@imports": [
+        "./rustc_borrowck/src/polonius/liveness.imports.ts"
       ],
       "rustc_borrowck/prefixes/@imports": [
         "./rustc_borrowck/src/prefixes.imports.ts"
@@ -4371,6 +4395,9 @@
       "rustc_type_ir::UpcastFrom": "./rustc_type_ir/src/lib.ts"
     },
     "deriveUsers": {
+      "./rustc_ast_ir/src/lib.ts": [
+        "rustc_macros"
+      ],
       "./rustc_ast_lowering/src/diagnostics.ts": [
         "derive:rustc_macros"
       ],
@@ -13731,7 +13758,7 @@
         {
           "module": "types/rustc_hir",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -13780,7 +13807,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -13815,7 +13842,7 @@
         {
           "module": "types/rustc_hir",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Movability",
+          "source": "rustc_ast_ir::Movability",
           "name": "Movability",
           "local": "Movability"
         },
@@ -13878,7 +13905,7 @@
         {
           "module": "types/rustc_hir",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Pinnedness",
+          "source": "rustc_ast_ir::Pinnedness",
           "name": "Pinnedness",
           "local": "Pinnedness"
         },
@@ -14147,7 +14174,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -14799,7 +14826,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -15055,7 +15082,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -15612,7 +15639,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -15852,7 +15879,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -16078,7 +16105,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -16269,7 +16296,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -16474,7 +16501,7 @@
         {
           "module": "types/rustc_ast",
           "pkg": "compiler",
-          "source": "enum:rustc_ast_ir::Mutability",
+          "source": "rustc_ast_ir::Mutability",
           "name": "Mutability",
           "local": "Mutability"
         },
@@ -18232,9 +18259,6 @@
         "enum:rustc_middle::ty::instance::ReifyReason",
         "enum:rustc_type_ir::Variance"
       ],
-      "./rustc_borrowck/src/place_ext.ts": [
-        "enum:rustc_ast_ir::Mutability"
-      ],
       "./rustc_borrowck/src/session_diagnostics.ts": [
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
@@ -18281,9 +18305,6 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
       ],
-      "./rustc_lint/src/disallowed_pass_by_ref.ts": [
-        "enum:rustc_ast_ir::Mutability"
-      ],
       "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
         "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds"
       ],
@@ -18296,9 +18317,6 @@
       ],
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "enum:rustc_ast::ast::AsmMacro",
-        "enum:rustc_ast_ir::Movability",
-        "enum:rustc_ast_ir::Mutability",
-        "enum:rustc_ast_ir::Pinnedness",
         "enum:rustc_hir::hir::RangeEnd",
         "enum:rustc_middle::mir::syntax::AssignOp",
         "enum:rustc_middle::mir::syntax::BinOp",
@@ -18309,7 +18327,6 @@
         "enum:rustc_middle::mir::syntax::PlaceWrapperTy"
       ],
       "./rustc_mir_dataflow/src/impls/borrowed_locals.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/check_inline.ts": [
@@ -18335,13 +18352,11 @@
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/cleanup_post_borrowck.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
@@ -18365,31 +18380,26 @@
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/lower_slice_len.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/multiple_return_terminators.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/remove_place_mention.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/remove_storage_markers.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_mir_transform/src/strip_debuginfo.ts": [
-        "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
@@ -18435,6 +18445,9 @@
       ],
       "./rustc_abi/src/extern_abi/tests.ts": [
         "rustc_abi/extern_abi/@lookup"
+      ],
+      "./rustc_ast_ir/src/lib.ts": [
+        "rustc_ast_ir/@sym"
       ],
       "./rustc_ast/src/expand/autodiff_attrs.ts": [
         "rustc_ast/expand/autodiff_attrs/@imports"
@@ -18939,6 +18952,10 @@
       ],
       "./rustc_borrowck/src/polonius/legacy/location.ts": [
         "rustc_middle/mir/@Locations"
+      ],
+      "./rustc_borrowck/src/polonius/liveness.ts": [
+        "rustc_borrowck/polonius/@ConstraintDirection",
+        "rustc_borrowck/polonius/liveness/@imports"
       ],
       "./rustc_borrowck/src/prefixes.ts": [
         "rustc_borrowck/prefixes/@imports"
@@ -21799,6 +21816,8 @@
       "./rustc_ast/src/util/comments.ts",
       "./rustc_ast/src/util/comments/tests.ts",
       "./rustc_ast/src/util/unicode.ts",
+      "./rustc_ast_ir/src/lib.ts",
+      "./rustc_ast_ir/src/visit.ts",
       "./rustc_ast_lowering/src/diagnostics.ts",
       "./rustc_ast_passes/src/diagnostics.ts",
       "./rustc_attr_ir/src/canonical_symbols.ts",
@@ -21849,6 +21868,7 @@
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/place_ext.ts",
+      "./rustc_borrowck/src/polonius/liveness.ts",
       "./rustc_borrowck/src/prefixes.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
@@ -22488,7 +22508,6 @@
     ],
     "hostUsers": [
       "./rustc/build.ts",
-      "./rustc_ast_ir/src/visit.ts",
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts",
       "./rustc_attr_parsing/src/attributes/autodiff.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
@@ -22586,7 +22605,6 @@
     ],
     "collectionUsers": [
       "./rustc_abi/src/extern_abi/tests.ts",
-      "./rustc_ast_ir/src/visit.ts",
       "./rustc_attr_ir/src/diagnostic_items.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts",
@@ -22632,6 +22650,7 @@
       "./rustc_borrowck/src/constraints/graph.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
       "./rustc_borrowck/src/polonius/legacy/location.ts",
+      "./rustc_borrowck/src/polonius/liveness.ts",
       "./rustc_borrowck/src/region_infer/reverse_sccs.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_data_structures/src/graph/dominators/mod.ts",

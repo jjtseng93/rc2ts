@@ -79,3 +79,38 @@ export class Rows<I extends number,T>{
 export function join<T>(items:readonly T[],f:(v:T)=>string,sep:string){
   const out:string[]=[];for(let v of items)out.push(f(v));return out.join(sep);
 }
+
+// The outer Option is undefined for an unallocated row. The inner Option
+// is null for an allocated empty slot. Only Copy elements use copied().
+class BorrowedOption<T extends {}>{
+  constructor(private value:T|null|undefined){}
+  copied(){return this;}
+  flatten(){return new FlatOption(this.value??null);}
+}
+class FlatOption<T extends {}>{
+  constructor(private value:T|null){}
+  unwrap_or(other:T){return this.value??other;}
+}
+
+export class OptionalRows<I extends number,T extends {}>{
+  private data=new Map<I,T>();
+  private length=0;
+  static default<I extends number,T extends {}>(){return new OptionalRows<I,T>();}
+  get(i:I){
+    if(!Number.isInteger(i)||i<0)throw RangeError("invalid index");
+    return new BorrowedOption(i<this.length?this.data.get(i)??null:undefined);
+  }
+  insert(i:I,value:T){
+    if(!Number.isInteger(i)||i<0||i>=0xffffffff)throw RangeError("invalid index");
+    const old=this.data.get(i);
+    this.data.set(i,value);
+    this.length=Math.max(this.length,Number(i)+1);
+    return old??null;
+  }
+  remove(i:I){
+    if(!Number.isInteger(i)||i<0)throw RangeError("invalid index");
+    const old=this.data.get(i);
+    this.data.delete(i);
+    return old??null;
+  }
+}

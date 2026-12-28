@@ -1,3 +1,4 @@
+import {itemVariants} from "./ast-variants";
 import {select} from "./projection";
 import {resolve} from "node:path";
 import {item,matchArms,parts,top} from "./fragment";
@@ -261,7 +262,7 @@ export async function astFragment(input?:string) {
     }
     out.push("};","");
   }
-  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["Normal","DocComment"]],["AttrArgs",["Empty","Delimited"]],["LitKind",["Str","ByteStr","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Closure","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs","Err"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn","TestBinderConstraints"]]] as const) {
+  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["Normal","DocComment"]],["AttrArgs",["Empty","Delimited"]],["LitKind",["Str","ByteStr","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Closure","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs","Err"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",Object.keys(itemVariants)]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);

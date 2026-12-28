@@ -1,7 +1,7 @@
-import {FloatTy,FloatTyImpl,IntTy,IntTyImpl,UintTy,UintTyImpl} from "../output/rustc_ast_ir/src/lib.partial";
+import {FloatTy,FloatTyImpl,IntTy,IntTyImpl,UintTy,UintTyImpl} from "../output/rustc_ast_ir/src/lib";
 
-// All current targets (aarch64 and x86_64) use 64-bit pointers.
-export const pointer_width=64;
+import {pointer_width} from "./target-width";
+export {pointer_width};
 export class ScalarType {
   constructor(readonly tag:"Int"|"Uint"|"Float"|"Bool"|"Other",readonly value:number,width:number){this.width=Number(width);}
   readonly width:number;

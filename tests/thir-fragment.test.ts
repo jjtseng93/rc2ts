@@ -71,7 +71,7 @@ test("follow scopes from main to the actual THIR string argument",async()=>{
 });
 
 import {thirPatternFragment} from "../src/thir-pattern-fragment";
-import {Mutability} from "../output/rustc_ast_ir/src/lib.partial";
+import {Mutability} from "../output/rustc_ast_ir/src/lib";
 import {parse} from "../output/rustc_interface/src/passes.partial";
 import {CompilerInput,Session} from "../src/interface";
 import {lowerParsed} from "../src/driver";

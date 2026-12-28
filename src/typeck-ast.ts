@@ -1,6 +1,6 @@
 export * from "../output/rustc_hir/src/hir.partial";
 export {BinOpKind,AssignOpKind,UnOp,bin_as_str,assign_as_str,from_assign,bin_is_comparison} from "../output/rustc_ast/src/ast.partial";
-export {Mutability} from "../output/rustc_ast_ir/src/lib.partial";
+export {Mutability} from "../output/rustc_ast_ir/src/lib";
 export type {BinOp,AssignOp} from "../output/rustc_ast/src/ast.partial";
 export type {HirId} from "./lowering-hir";
 

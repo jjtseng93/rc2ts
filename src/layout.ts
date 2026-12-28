@@ -1,4 +1,4 @@
-import {pointer_width} from "./scalar";
+import {pointer_width} from "./target-width";
 import {LayoutCalculator} from "../output/rustc_abi/src/layout.partial";
 import {discr_range_of_repr} from "../output/rustc_middle/src/ty/layout.partial";
 import {layout_of_uncached} from "../output/rustc_ty_utils/src/layout.partial";

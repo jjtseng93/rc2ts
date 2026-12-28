@@ -4,26 +4,15 @@
 import {bind,print,type Captures} from "./choice-head";
 import {binding} from "./flow-bindings";
 import {indexedConstModel} from "./indexed-const";
-import {members} from "./receiver-types";
 import {collections} from "./collection-types";
 import {signature} from "./lint-handler";
-import {same} from "./query-contract";
-import {testProviderTokens,type RecordScope,type RecordIndex} from "./record-index";
+import {same,inputMethod} from "./query-contract";
+import {testProviderTokens,type RecordIndex} from "./record-index";
 import type {Row} from "./item-syntax";
 import {typeName} from "./record-fields";
 import {traversalAdapter} from "./traversal-forward";
 import {need} from "./traversal-model";
 import {readDirective,type Directives} from "./use";
-
-function inputMethod(ctx:RecordIndex,owner:RecordScope,header:string,method:string){
-  const found=owner.source().implementations.filter(({row,start})=>{
-    const open=row.indexOf("{",start);
-    if(!bind(row.slice(start,open),header))return false;
-    return [...members(row,open)].some(({row,start,vis})=>ctx.scope.accessible(owner,vis)&&
-      bind(row.slice(start,row.indexOf("{",start)),method));
-  });
-  need(found.length===1,"unresolved graph input "+method);
-}
 
 function resolve(ctx:RecordIndex,d:Directives,a:Captures){
   const {scope}=ctx;

@@ -3,7 +3,7 @@ import {expand as iter} from "../output/rustc_builtin_macros/src/iter";
 import {expand as binder} from "../output/rustc_builtin_macros/src/test_binder_constraints";
 import {Const,CoroutineMarker,CoroutineKind,Expr,ExprKind,FnRetTy,VisibilityKind,
   Closure,type TestBinderConstraints,type ItemKind,type Item,type AttrVec} from "../output/rustc_ast/src/ast.partial";
-import {Movability} from "../output/rustc_ast_ir/src/lib.Movability.enum";
+import {Movability} from "../output/rustc_ast_ir/src/lib";
 import {TokenStream} from "../output/rustc_ast/src/tokenstream.partial";
 import {Token,TokenKind} from "../output/rustc_ast/src/token.partial";
 import {DUMMY_NODE_ID,functionItem} from "../src/ast";

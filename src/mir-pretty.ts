@@ -4,7 +4,7 @@ import {SourceInfo} from "./mir-cfg";
 import {ByteSymbol} from "./format-bytes";
 import {BinOp,UnOp,WithRetag,type AssertMessage,type Place,type Operand,type Rvalue,type TerminatorKind} from "../output/rustc_middle/src/mir/syntax.partial";
 import {fmt_assert_args as assert_template} from "../output/rustc_middle/src/mir/terminator.partial";
-import {Mutability,MutabilityImpl} from "../output/rustc_ast_ir/src/lib.partial";
+import {Mutability,MutabilityImpl} from "../output/rustc_ast_ir/src/lib";
 export {OUTERMOST_SOURCE_SCOPE} from "./mir";
 export type {BasicBlock,SourceScope};
 export const RETURN_PLACE=0;

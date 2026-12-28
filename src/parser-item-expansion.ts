@@ -1,6 +1,7 @@
 // Item-producing expanders. Resolve payloads and diagnostic templates in
 // their declaring modules instead of inventing a diagnostic from the name.
 import type {RecordIndex,RecordScope} from "./record-index";
+import {itemVariants} from "./ast-variants";
 import {decl} from "./receiver-types";
 import {stringToken} from "./record-code";
 import {rustTokens} from "./rust";
@@ -54,8 +55,7 @@ export function itemExpansion(ctx:RecordIndex,r:ReturnType<typeof sections>,
     "ExpandResult::Ready(Box::new(MacEager{expr:None,items:Some(SmallVec::from_buf([@item])),ty:None,}))}",a);
   const {cx,tt,p,guar,kind,item,parse}=a;
   distinct(["ExtCtxt","Span","ItemKind","MacroExpanderResult","DummyResult","ExpandResult","MacEager","TokenStream","token",a.entry,"span","diagnostics","named","result","Some","None","SmallVec","Box","AttrVec",cx,tt,p,a.name,item,guar]);
-  const {ItemKind}:typeof import("../output/rustc_ast/src/ast.partial")=require("../output/rustc_ast/src/ast.partial");
-  need(name!==undefined&&s.prelude("None")&&Object.hasOwn(ItemKind,kind),"item result");
+  need(name!==undefined&&s.prelude("None")&&Object.hasOwn(itemVariants,kind),"item result");
   signature(ast,kind+"(Box<"+kind+">),");
   signature(parser.child("item"),"pub fn "+parse+"(&mut self)->PResult<'a,Box<"+kind+">>");
   const message=namedDiagnostic(s,span,a);

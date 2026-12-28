@@ -1,7 +1,7 @@
 import {own_existential_vtable_entries,vtable_entries} from "../output/rustc_trait_selection/src/traits/vtable.partial";
 import {vtable_allocation_provider} from "../output/rustc_middle/src/ty/vtable.partial";
 import {LayoutCx,LayoutTy} from "./layout";
-import {pointer_width} from "./scalar";
+import {pointer_width} from "./target-width";
 
 // Symbolic allocation. A slot contains a null pointer, byte count or symbol.
 // The two backends materialize these independently.

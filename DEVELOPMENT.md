@@ -1811,3 +1811,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### LLVM 借用與反向圖的整合檢查
 
 兩種 Linux 目標設定都通過 808 份整檔稽核。Native 的 241 個入口都是 0 causes。主專案嚴格檢查涵蓋 2,871 份檔案。原生 Termux、PRoot 分別跑過 46 項回歸、1,823 次斷言。11 個範例在 JIT 與 Native 的 TS 及 LLVM IR 逐位元組一致，Hello World 經 Bun 和 clang 執行均保留中文和 emoji。
+
+### 數字型別和訪客的冷啟動驗證
+
+刪除測試副本內的舊數值片段和訪客再從 Rust 產生。兩種 Linux 架構設定分別通過 810 份，先前的 808 份全部保留。主專案嚴格檢查通過 2,879 份檔案。59 項回歸、1,771 次斷言在 Termux 和 PRoot 皆通過，243 個原生入口皆為 0 causes。11 個範例在 JIT 與 AOT 產生相同的 TypeScript 和 LLVM IR，兩條 Hello World 路徑皆保留 `測試🦀`。

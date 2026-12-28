@@ -69,8 +69,8 @@ export function visitResults(source:string,tokens:Row,get?:()=>RecordIndex){
   need(expected.length===unit.at+unit.d.row.length&&expected.every((x,i)=>active[i]===x)&&
     ["Result","Ok","Err"].every(n=>scope.prelude(n)),"unit visitor source");
   const out=[
-    'import { expr, ident, extra, Result, Ok, Err } from "@rc2ts/host";',
-    base.ts.split("\n")[0],"",...notes(expected.length),base.ts.slice(base.ts.indexOf("export interface")).trimEnd(),""
+    'import { ControlFlow, expr, ident, extra, Result, Ok, Err } from "@rc2ts/compat";',
+    "",...notes(expected.length),base.ts.slice(base.ts.indexOf("export interface")).trimEnd(),""
   ];
   const ids=new Set(["Unit","VisitorResult","ControlFlow","Result","Ok","Err","extra","ident","expr"]);
   while(rest[0]?.kind==="impl"){

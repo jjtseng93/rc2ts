@@ -5,7 +5,7 @@ import {lateFragment} from "../src/late-fragment";
 import {lowerParsed} from "../src/driver";
 import {CompilerInput,Session} from "../src/interface";
 import {parse} from "../output/rustc_interface/src/passes.partial";
-import {Mutability} from "../output/rustc_ast_ir/src/lib.partial";
+import {Mutability} from "../output/rustc_ast_ir/src/lib";
 import {PrimTy,type Expr} from "../output/rustc_hir/src/hir.partial";
 
 test("regenerate late resolution and detect a changed binding order",async()=>{

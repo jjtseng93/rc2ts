@@ -3,7 +3,7 @@ import type {HirId} from "./hir";
 import type {Span} from "./parse-compat";
 import {scalarType,pointer_width,floatValue} from "./scalar";
 export type {HirId,Span};
-export * as ty from "../output/rustc_ast_ir/src/lib.partial";
+export * as ty from "../output/rustc_ast_ir/src/lib";
 export * as hir from "./typeck-ast";
 export * as ast from "./typeck-ast";
 export {Scalar} from "./ast";

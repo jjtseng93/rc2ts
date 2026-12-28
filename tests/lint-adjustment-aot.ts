@@ -1,7 +1,7 @@
 import {ImplicitAutorefs} from "../output/rustc_lint/src/autorefs";
 import {Adjust,AutoBorrow,BorrowKind,DerefAdjustKind,ExprKind,LintNoImplicitAutorefs,UnOp,
   type Expr,type Adjustment,type LateContext,type ImplicitUnsafeAutorefsDiag} from "../output/rustc_lint/src/autorefs.imports";
-import {Mutability,MutabilityImpl} from "../output/rustc_ast_ir/src/lib.partial";
+import {Mutability,MutabilityImpl} from "../output/rustc_ast_ir/src/lib";
 class Span {
   constructor(readonly id:number){}
   shrink_to_lo(){return this;}

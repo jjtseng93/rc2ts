@@ -72,7 +72,7 @@ export function triple<A,B,C>(){
 }
 // Only by-value identifier patterns are projected. BindingMode's remaining
 // discriminant is the mutability of the binding.
-export {Mutability,IntTyImpl,UintTyImpl,FloatTyImpl} from "../output/rustc_ast_ir/src/lib.partial";
+export {Mutability,IntTyImpl,UintTyImpl,FloatTyImpl} from "../output/rustc_ast_ir/src/lib";
 
 export function inner<T>(){
   return <K extends string>(tag:K)=>(inner:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,inner,null,null,null);
@@ -134,7 +134,7 @@ export function requiresSemi(expr:import("../output/rustc_ast/src/ast.partial").
   return id!=="$if" && id!=="$loop" && id!=="$while";
 }
 export type {ErrorGuaranteed} from "./builtin";
-export type {Movability} from "../output/rustc_ast_ir/src/lib.Movability.enum";
+export type {Movability} from "../output/rustc_ast_ir/src/lib";
 
 // Paths which only lower functions must reject other item payloads before
 // reading a signature or a body.

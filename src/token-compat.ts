@@ -118,12 +118,8 @@ export function utf8(text:string,start:number,end?:number) {
   return new Utf8(text).slice(start,end);
 }
 
-// Only the second member of each pair belongs to the destination enum.
-type Outputs<T> = T extends readonly [number,infer V,...infer R] ? V | Outputs<R> : never;
-export function lookup<const T extends readonly (number|string|null)[]>(key:number,entries:T):Outputs<T> {
-  for (let i=0;i<entries.length;i+=2) if (entries[i]===key) return entries[i+1] as Outputs<T>;
-  throw new Error("unsupported token "+key);
-}
+import type {Outputs} from "./enum-match";
+export {lookup} from "./enum-match";
 
 export { cases, Some, None } from "./compat";
 type Tagged = number | { tag:number };
