@@ -1,3 +1,4 @@
+import {modifierRecords} from "./modifier-records";
 import {libpathRecords} from "./libpath-records";
 import {clockRecords} from "./clock-records";
 import {jitBuiltins} from "./jit-builtins";
@@ -59,6 +60,10 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.recordIndex&&["split_at_checked","opt_strs","map_or","split_once"].every(key=>tokens.includes(key))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)return modifierRecords(ready.tokens,resolveUse.recordIndex());
+  }
   if(resolveUse?.recordIndex&&resolveUse.cfg?.has("unix")&&tokens.includes("strip_prefix")&&tokens.includes("Arc")&&
       tokens.includes("PathBuf")&&tokens.includes("enum")&&tokens.includes("as_os_str")){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);

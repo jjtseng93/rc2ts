@@ -13,7 +13,7 @@ import {shape} from "./record-repetitions";
 import {need} from "./traversal-model";
 import type {Use} from "./use";
 
-function inputs(s:RecordScope,uses:Use[]){
+export function queryInputs(s:RecordScope,uses:Use[]){
   const names=new Map<string,RecordBinding>();
   let attr=false;
   for(const u of uses){
@@ -37,9 +37,7 @@ function inputs(s:RecordScope,uses:Use[]){
   const ty=take("TyCtxt","rustc_middle::ty::context","struct");
   const def=take("DefId","rustc_span::def_id","struct");
   take("LOCAL_CRATE",def.id,"const");
-  const record=[...names.values()].find(b=>b.kind==="struct"&&b.owner.id==="rustc_attr_ir::data_structures");
-  need(attr&&record&&names.size===2&&names.has("sym")&&s.prelude("Vec")&&
-    queries.find(["DefId"])?.owner===def&&queries.find(["CrateNum"])?.owner===def,"attribute query imports");
+  need(attr&&names.has("sym")&&queries.find(["DefId"])?.owner===def&&queries.find(["CrateNum"])?.owner===def,"attribute query imports");
   signature(def,"pub const LOCAL_CRATE:CrateNum=CrateNum::ZERO;");
   signature(def,"pub struct DefId {pub index:DefIndex,pub krate:CrateNum,}");
   signature(local,"impl QueryKey for CrateNum {type Cache<V>=VecCache<Self,V,DepNodeIndex>;type LocalQueryKey=LocalCrate;");
@@ -49,27 +47,37 @@ function inputs(s:RecordScope,uses:Use[]){
     features?.owner.id==="rustc_feature::unstable","query values");
   signature(ty,"pub fn features(self)->&'tcx rustc_feature::Features{");
   signature(features.owner,"pub fn enabled_features(&self)->&FxHashSet<Symbol>{");
+  signature(s.find(["rustc_middle","ty","util"])?.owner.child("util"),"pub fn is_user_visible_dep(self,key:CrateNum)->bool{");
+  return {names,take,queries,ty,def,hir,id};
+}
+
+function inputs(s:RecordScope,uses:Use[]){
+  const {names,queries,hir,id,ty}=queryInputs(s,uses);
+  const record=[...names.values()].find(b=>b.kind==="struct"&&b.owner.id==="rustc_attr_ir::data_structures");
+  need(record&&names.size===2&&s.prelude("Vec"),"attribute query imports");
   signature(s.find(["rustc_middle","hir","map"])?.owner.child("map"),"pub fn hir_root_module(self)->&'tcx Mod<'tcx>{");
   signature(hir.owner,"pub item_ids:&'hir [ItemId],");
   signature(hir.owner,"impl ItemId {#[inline] pub fn hir_id(&self)->HirId{");
   signature(id.owner,"pub fn expect_owner(self)->OwnerId{");
   signature(id.owner,"pub fn to_def_id(self)->DefId{");
   signature(ty.parent?.(),"impl<'tcx> rustc_attr_ir::HasAttrs<'tcx,TyCtxt<'tcx>> for hir::HirId {fn get_attrs(self,tcx:&TyCtxt<'tcx>)->&'tcx [rustc_attr_ir::Attribute]");
-  signature(s.find(["rustc_middle","ty","util"])?.owner.child("util"),"pub fn is_user_visible_dep(self,key:CrateNum)->bool{");
   return {record,queries};
 }
 
-function collect(entry:Entry,queries:RecordScope,local:boolean){
+export function collect(entry:Entry,queries:RecordScope,local:boolean,table="Vec"){
   const c=new MethodSyntax(entry.d.row);
   c.need("fn");
   const fn=typeName(c.take());c.need("(");
   const cx=typeName(c.take());c.need(":","TyCtxt","<","'","_",">",",");
   if(local)c.need("_",":","LocalCrate");
   else c.need("(",")",":","(",")");
-  c.need(")","->","Vec","<","DefId",">","{","let","mut");
+  const output=table==="Vec"?"Vec<DefId>":table;
+  c.need(")","->",table);
+  if(table==="Vec")c.need("<","DefId",">");
+  c.need("{","let","mut");
   const vec=typeName(c.take());
-  c.need("=","Vec","::","new","(",")",";");
-  signature(queries,"query "+fn+"(_:"+(local?"CrateNum":"()")+")->&'tcx Vec<DefId>{"+
+  c.need("=",table,"::",table==="Vec"?"new":"default","(",")",";");
+  signature(queries,"query "+fn+"(_:"+(local?"CrateNum":"()")+")->&'tcx "+output+"{"+
     (local?"arena_cache":""));
   if(local){
     const keys=queries.source().tokens,i=keys.findIndex((v,i)=>v===fn&&keys[i-1]==="query");
@@ -77,8 +85,8 @@ function collect(entry:Entry,queries:RecordScope,local:boolean){
     need(input.group("{").includes("separate_provide_extern"),"local query key");
   }
   return {fn,cx,vec,c,lines:[
-    `function ${fn}(${cx}: TyCtxt${local?", _: LocalCrate":""}): Vec<DefId> {`,
-    `    let ${vec} = Vec.new<DefId>();`]};
+    `function ${fn}(${cx}: TyCtxt${local?", _: LocalCrate":""}): ${output} {`,
+    `    let ${vec} = ${table==="Vec"?"Vec.new<DefId>()":"new "+table+"()"};`]};
 }
 
 function localItems(s:RecordScope,entry:Entry,m:ReturnType<typeof inputs>){
@@ -115,16 +123,21 @@ function localItems(s:RecordScope,entry:Entry,m:ReturnType<typeof inputs>){
   return {fn,match,lines};
 }
 
-function chain(entry:Entry,queries:RecordScope,source:string){
-  const {fn,cx,vec,c,lines}=collect(entry,queries,false);
+export function visibleChain(c:MethodSyntax,cx:string,vec:string){
   c.need("for");
   const item=typeName(c.take());
   c.need("in",cx,".","crates","(","(",")",")",".","iter","(",")",".","copied","(",")",".","filter","(","|");
   const arg=typeName(c.take());
-  c.need("|",cx,".","is_user_visible_dep","(","*",arg,")",")",".","chain","(","std","::","iter","::","once","(","LOCAL_CRATE",")",")",
-    "{",vec,".","extend_from_slice","(",cx,".",source,"(",item,")",")","}",vec,"}");
-  c.done();
+  c.need("|",cx,".","is_user_visible_dep","(","*",arg,")",")",".","chain","(","std","::","iter","::","once","(","LOCAL_CRATE",")",")");
   need(new Set([cx,vec,item,"LOCAL_CRATE","iter","Vec"]).size===6&&arg!==cx,"iterator shadowing");
+  return {item,arg};
+}
+
+function chain(entry:Entry,queries:RecordScope,source:string){
+  const {fn,cx,vec,c,lines}=collect(entry,queries,false);
+  const {item,arg}=visibleChain(c,cx,vec);
+  c.need("{",vec,".","extend_from_slice","(",cx,".",source,"(",item,")",")","}",vec,"}");
+  c.done();
   lines.push("",`    for (let ${item} of ${cx}.crates().iter().copied()`,
     `        .filter(${arg} => ${cx}.is_user_visible_dep(${arg}))`,
     "        .chain(iter.once(LOCAL_CRATE))) {",

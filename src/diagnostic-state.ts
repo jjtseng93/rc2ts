@@ -243,7 +243,7 @@ export function diagnosticState(ctx:RecordIndex){
     ...diagnostic.free,
   ].join("\n");
   checkSimilarity(s.id+"::Diag",source,ts);
-  return {origin,provider:ctx.provide(s,"state",ts)};
+  return {origin,multi,provider:ctx.provide(s,"state",ts)};
 }
 
 // Shared mutable builder operations. Each forwarder is verified at the

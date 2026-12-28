@@ -5354,7 +5354,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const associatedImports:string[]=[];
       const paired=new Set<string>();
       const compactTypes=resolved.some(({u,item})=>item.def.derive && directives.derives?.has(u.local)) &&
-        resolved.some(({u})=>u.group!==undefined && directives.typeUses?.has(u.local));
+        (directives.runtimeGroup||resolved.some(({u})=>u.group!==undefined && directives.typeUses?.has(u.local)));
       if (aliases && managed && !nested.length && !block) for (const {u,item} of resolved) {
         if (u.vis || u.glob || !item.def.derive || !directives.derives?.has(u.local) ||
             directives.valueUses?.has(u.local) || directives.typeUses?.has(u.local)) continue;

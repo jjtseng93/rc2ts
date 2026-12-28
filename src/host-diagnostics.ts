@@ -22,9 +22,8 @@ export class EarlyDiagCtxt{
 // The session uses a local subset of options. Explicit namespace support
 // on a parsed option does not enable unstable switches in the CLI.
 export class UnstableOptions {
-  constructor(readonly namespaced_crates=false){}
+  constructor(readonly namespaced_crates=false,readonly unstable_options=false){}
   readonly parse_crate_root_only=false;
-  readonly unstable_options=false;
   readonly crate_attr:string[]=[];
   readonly ub_checks:boolean|null=null;
   readonly contract_checks:boolean|null=null;
@@ -53,3 +52,9 @@ export type DiagArgMap=Map<string,string|number>;
 export const Default={default():DiagArgMap{return new Map();}};
 export type Suggestions={tag:"Enabled";data:never[]};
 export const Suggestions={Enabled(data:never[]):Suggestions{return {tag:"Enabled",data};}};
+
+// Callers provide the already-parsed getopts collection. Preserve duplicates
+// and the order of repeated options (no new argument parsing in this layer).
+export declare namespace getopts {
+  interface Matches { opt_strs(name:string):string[] }
+}

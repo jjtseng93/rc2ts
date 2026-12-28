@@ -117,7 +117,7 @@ export function functionComments(scope:RecordScope,fn:Row){
   return {docs,notes};
 }
 
-function splitFunction(scope:RecordScope,fn:Row,record:string,fields:Fields){
+export function splitFunction(scope:RecordScope,fn:Row,record:string,fields:Fields){
   const start=fn.indexOf("{"),h=shape(fn.slice(0,start),"fn @id(@arg:&str)->@record<'_>",{record});
   check(h&&groupEnd(fn,start)===fn.length&&h.id!==h.arg);
   const {docs,notes}=functionComments(scope,fn),lines:Row=[],vars:SplitLocals=new Map();

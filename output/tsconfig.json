@@ -578,6 +578,9 @@
       "rustc_attr_ir/data_structures/@DocAttribute.defaults": [
         "./rustc_attr_ir/src/data_structures.DocAttribute.defaults.ts"
       ],
+      "rustc_attr_ir/diagnostic_items": [
+        "./rustc_attr_ir/src/diagnostic_items.ts"
+      ],
       "rustc_attr_ir/lang_items": [
         "./rustc_attr_ir/src/lang_items.ts"
       ],
@@ -837,7 +840,7 @@
         "./rustc_data_structures/src/base_n.ts"
       ],
       "rustc_data_structures::fx::{FxIndexMap}": [
-        "./rustc_data_structures/src/fx.types.d.ts"
+        "./rustc_data_structures/src/fx.FxIndexMap_tables.ts"
       ],
       "rustc_data_structures::graph::dominators": [
         "./rustc_data_structures/src/graph/dominators/mod.ts"
@@ -1130,6 +1133,9 @@
       "rustc_errors::timings::TimingSectionHandler": [
         "./rustc_errors/src/timings.ts"
       ],
+      "rustc_errors/decorate_diag/@imports": [
+        "./rustc_errors/src/decorate_diag.imports.ts"
+      ],
       "rustc_errors/diagnostic/@state": [
         "./rustc_errors/src/diagnostic.state.ts"
       ],
@@ -1165,6 +1171,15 @@
       ],
       "rustc_hir": [
         "./@deps/compiler/rustc_hir.exports.d.ts"
+      ],
+      "rustc_hir::lints": [
+        "./rustc_hir/src/lints.ts"
+      ],
+      "rustc_hir::lints::DelayedLint": [
+        "./rustc_hir/src/lints.ts"
+      ],
+      "rustc_hir::lints::DelayedLints": [
+        "./rustc_hir/src/lints.ts"
       ],
       "rustc_hir/def": [
         "./@deps/compiler/rustc_hir/def.exports.d.ts"
@@ -2019,7 +2034,7 @@
         "./rustc_span/src/symbol.types.d.ts"
       ],
       "rustc_span::def_id::{DefId, DefIdMap}": [
-        "./rustc_span/src/def_id.types.d.ts"
+        "./rustc_span/src/def_id.DefId_DefIdMap_tables.ts"
       ],
       "rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
@@ -2104,6 +2119,9 @@
       ],
       "rustc_structures/collapse_macro_debug_info": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
+      ],
+      "rustc_structures/native_lib_kind": [
+        "./rustc_structures/src/native_lib_kind.ts"
       ],
       "rustc_structures/sanitizer_set": [
         "./rustc_structures/src/sanitizer_set.ts"
@@ -2645,6 +2663,9 @@
       "type:rustc_errors::codes::ErrCode": [
         "./rustc_errors/src/codes.types.d.ts"
       ],
+      "type:rustc_errors::decorate_diag::@inputs": [
+        "./rustc_errors/src/@decorate_diag.d.ts"
+      ],
       "type:rustc_errors::DiagCtxtHandle": [
         "./rustc_errors/src/lib.types.d.ts"
       ],
@@ -2665,6 +2686,9 @@
       ],
       "type:rustc_errors::Level": [
         "./rustc_errors/src/lib.types.d.ts"
+      ],
+      "type:rustc_feature::UnstableFeatures::@input": [
+        "./rustc_feature/src/lib.UnstableFeatures.input.d.ts"
       ],
       "type:rustc_hashes::Hash64": [
         "./rustc_hashes/src/lib.types.d.ts"
@@ -2711,6 +2735,9 @@
       "type:rustc_hir::intravisit::NestedFilter": [
         "./rustc_hir/src/intravisit.NestedFilter.trait.d.ts"
       ],
+      "type:rustc_hir::lints::@inputs": [
+        "./rustc_hir/src/@lints.d.ts"
+      ],
       "type:rustc_hir::stable_hash_impls::@inputs": [
         "./rustc_hir/src/@stable_hash_impls.d.ts"
       ],
@@ -2731,6 +2758,9 @@
       ],
       "type:rustc_interface::diagnostics::@use": [
         "./rustc_interface/src/@diagnostics.d.ts"
+      ],
+      "type:rustc_lint_defs::Lint": [
+        "./rustc_lint_defs/src/lib.types.d.ts"
       ],
       "type:rustc_lint_defs::ToolOptions": [
         "./rustc_lint_defs/src/lib.types.d.ts"
@@ -3065,6 +3095,9 @@
       "type:rustc_passes::delegation::@inputs": [
         "./rustc_passes/src/@delegation.d.ts"
       ],
+      "type:rustc_passes::diagnostic_items::@inputs": [
+        "./rustc_passes/src/@diagnostic_items.d.ts"
+      ],
       "type:rustc_passes::fake_doc_items::@inputs": [
         "./rustc_passes/src/@fake_doc_items.d.ts"
       ],
@@ -3091,6 +3124,9 @@
       ],
       "type:rustc_session::session::Session": [
         "./rustc_session/src/session.types.d.ts"
+      ],
+      "type:rustc_session::utils::NativeLib::@input": [
+        "./rustc_session/src/utils.NativeLib.input.d.ts"
       ],
       "type:rustc_span::BytePos": [
         "./rustc_span/src/lib.types.d.ts"
@@ -3655,8 +3691,6 @@
         "type:rustc_span::symbol::Symbol::@input"
       ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
-        "rustc_data_structures::fx::{FxIndexMap}",
-        "rustc_span::def_id::{DefId, DefIdMap}",
         "rustc_span::{Symbol}"
       ],
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
@@ -4413,6 +4447,15 @@
         "type:sysroot-std::path::Path",
         "type:sysroot-std::path::PathBuf"
       ],
+      "./rustc_errors/src/decorate_diag.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::decorate_diag::@inputs",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_lint_defs::Lint",
+        "type:rustc_span::span_encoding::Span"
+      ],
       "./rustc_errors/src/timings.ts": [
         "type:rustc_errors::DiagCtxtHandle::@input"
       ],
@@ -4435,6 +4478,15 @@
       ],
       "./rustc_hir_analysis/src/outlives/dump.ts": [
         "type:rustc_hir_analysis::outlives::dump::@inputs"
+      ],
+      "./rustc_hir/src/lints.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_hir::lints::@inputs",
+        "type:rustc_lint_defs::Lint",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_hir/src/stable_hash_impls.ts": [
         "type:rustc_hir::stable_hash_impls::@inputs"
@@ -4907,6 +4959,9 @@
       "./rustc_passes/src/delegation.ts": [
         "type:rustc_passes::delegation::@inputs"
       ],
+      "./rustc_passes/src/diagnostic_items.ts": [
+        "type:rustc_passes::diagnostic_items::@inputs"
+      ],
       "./rustc_passes/src/diagnostics.ts": [
         "rustc_errors::DiagSymbolList",
         "rustc_errors::codes::E0137",
@@ -4972,6 +5027,11 @@
       ],
       "./rustc_resolve/src/late/weak_lang_items.ts": [
         "type:rustc_resolve::late::weak_lang_items::@inputs"
+      ],
+      "./rustc_session/src/config/native_libs.ts": [
+        "type:rustc_feature::UnstableFeatures::@input",
+        "type:rustc_session::session::EarlyDiagCtxt::@input",
+        "type:rustc_session::utils::NativeLib::@input"
       ],
       "./rustc_session/src/search_paths.ts": [
         "type:rustc_session::session::EarlyDiagCtxt::@input",
@@ -9648,6 +9708,50 @@
           "local": "Error"
         }
       ],
+      "./rustc_errors/src/decorate_diag.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
+          "module": "types/rustc_lint_defs",
+          "pkg": "compiler",
+          "source": "type:rustc_lint_defs::Lint",
+          "name": "Lint",
+          "local": "Lint"
+        }
+      ],
       "./rustc_expand/src/diagnostics.ts": [
         {
           "module": "sysroot-alloc/borrow",
@@ -9699,6 +9803,50 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_hir/src/lints.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
+          "module": "types/rustc_lint_defs",
+          "pkg": "compiler",
+          "source": "type:rustc_lint_defs::Lint",
+          "name": "Lint",
+          "local": "Lint"
         }
       ],
       "./rustc_incremental/src/diagnostics.ts": [
@@ -13376,6 +13524,14 @@
         "enum:rustc_abi::Integer",
         "enum:rustc_abi::Signedness"
       ],
+      "./rustc_errors/src/decorate_diag.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
+      "./rustc_hir/src/lints.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
         "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds"
       ],
@@ -13485,6 +13641,10 @@
       "./rustc_attr_ir/src/canonical_symbols.ts": [
         "rustc_attr_ir/canonical_symbols/@map",
         "rustc_data_structures/fx/@FxIndexMap"
+      ],
+      "./rustc_attr_ir/src/diagnostic_items.ts": [
+        "rustc_data_structures::fx::{FxIndexMap}",
+        "rustc_span::def_id::{DefId, DefIdMap}"
       ],
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
         "rustc_attr_ir/data_structures/@AttributeKind.variants"
@@ -13796,6 +13956,12 @@
       "./rustc_driver/build.ts": [
         "dep:text:rustc_windows_rc/rustc.rc.in"
       ],
+      "./rustc_errors/src/decorate_diag.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/decorate_diag/@imports",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api"
+      ],
       "./rustc_expand/src/diagnostics.ts": [
         "rustc_lexer/@char"
       ],
@@ -13810,6 +13976,11 @@
       ],
       "./rustc_feature/src/tests.ts": [
         "rustc_feature/@values-UnstableFeatures"
+      ],
+      "./rustc_hir/src/lints.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api"
       ],
       "./rustc_lint_defs/src/builtin.ts": [
         "rustc_lint_defs/@Lint.statics"
@@ -16340,10 +16511,12 @@
       "./rustc_data_structures/src/thousands/tests.ts",
       "./rustc_data_structures/src/unhash.ts",
       "./rustc_driver_impl/src/diagnostics.ts",
+      "./rustc_errors/src/decorate_diag.ts",
       "./rustc_expand/src/diagnostics.ts",
       "./rustc_feature/src/accepted.ts",
       "./rustc_feature/src/builtin_attrs.ts",
       "./rustc_feature/src/removed.ts",
+      "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_hir_analysis/src/outlives/dump.ts",
       "./rustc_incremental/src/diagnostics.ts",
@@ -16389,6 +16562,7 @@
       "./rustc_mir_transform/src/strip_debuginfo.ts",
       "./rustc_monomorphize/src/diagnostics.ts",
       "./rustc_parse/src/parser/token_type.ts",
+      "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_passes/src/fake_doc_items.ts",
       "./rustc_pattern_analysis/src/diagnostics.ts",
@@ -16903,8 +17077,10 @@
       "./rustc_codegen_ssa/src/back/rpath.ts",
       "./rustc_codegen_ssa/src/back/rpath/tests.ts",
       "./rustc_driver/build.ts",
+      "./rustc_errors/src/decorate_diag.ts",
       "./rustc_errors/src/timings.ts",
       "./rustc_feature/src/tests.ts",
+      "./rustc_hir/src/lints.ts",
       "./rustc_macros/src/diagnostics/msg_macro.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_passes/src/delegation.ts",
@@ -16914,6 +17090,7 @@
       "./rustc_serialize/src/leb128/tests.ts",
       "./rustc_session/src/config/externs.ts",
       "./rustc_session/src/config/externs/tests.ts",
+      "./rustc_session/src/config/native_libs.ts",
       "./rustc_session/src/config/native_libs/tests.ts",
       "./rustc_session/src/macros.ts",
       "./rustc_session/src/search_paths.ts",
@@ -16924,10 +17101,13 @@
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_data_structures/src/graph/linked_graph/mod.ts",
       "./rustc_data_structures/src/graph/linked_graph/tests.ts",
+      "./rustc_errors/src/decorate_diag.ts",
+      "./rustc_hir/src/lints.ts",
       "./rustc_passes/src/diagnostics.ts"
     ],
     "collectionUsers": [
       "./rustc_abi/src/extern_abi/tests.ts",
+      "./rustc_attr_ir/src/diagnostic_items.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
@@ -16968,6 +17148,8 @@
       "./rustc_data_structures/src/range_set.ts",
       "./rustc_data_structures/src/union_find.ts",
       "./rustc_data_structures/src/union_find/tests.ts",
+      "./rustc_errors/src/decorate_diag.ts",
+      "./rustc_hir/src/lints.ts",
       "./rustc_hir/src/stable_hash_impls.ts",
       "./rustc_index/src/vec/tests.ts",
       "./rustc_lint/src/expect.ts",
@@ -16990,6 +17172,7 @@
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_mir_transform/src/strip_debuginfo.ts",
+      "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/fake_doc_items.ts"
     ],
     "bitSetUsers": [

@@ -13,8 +13,9 @@ export type Vec<T> = T[];
 export {Pairs,type Metric} from "./collection-pairs";
 export {MetricFamily} from "./collection-metric";
 
-export {iter,CopySlice} from "./collection-chain";
+export {iter,CopySlice,Chainable,CRATE_OWNER_ID,type RawOwnerId,type HirId} from "./collection-chain";
 export {PairSet,ClonePairs,slice_index} from "./collection-pair-set";
+export {type DefId,DefIdMap,SymbolIdMap} from "./collection-symbols";
 
 // Vec, ThinVec and the optional buffer use separate retain loops.
 // A single generic loop mixes all three element types in Bun AOT,
@@ -200,6 +201,7 @@ export {expect,iter_nodes,assert_strings_eq,index,Slots,Rows,join} from "./colle
 export function variant<K extends string>(tag:K){
   return <T>(data:T)=>({tag,data});
 }
+export {FxIndexMap,FnOnce,type FnSlot} from "./collection-buckets";
 export type Payloads<F> = { [K in keyof F]: F[K] extends [infer T] ? {tag:K,payload:T} : never }[keyof F];
 export {Lists,successors} from "./collection-lists";
 export {SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";

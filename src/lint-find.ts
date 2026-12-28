@@ -40,8 +40,20 @@ export function attributePatterns(scope:RecordScope,macro:string,args:Row,cx:str
   }
   check(next,`{crate::find_attr!(crate::HasAttrs::get_attrs(${id},&${cx}),${pattern}=>${result})}`);
   const last=owner.expand([def.name],next!.slice(6,-2));
-  check(last,`{ 'done: {
-    for i in crate::HasAttrs::get_attrs(${id},&${cx}) {
+  return listCases(owner,last,`crate::HasAttrs::get_attrs(${id},&${cx})`,pattern,result);
+}
+
+export function listedPatterns(scope:RecordScope,macro:string,args:Row,id:string,pattern:string,result:string){
+  const def=scope.macro([macro]),last=scope.expand([macro],args);
+  const root="$crate:rustc_attr_ir";
+  if(!last||!def||def.owner.id!=="rustc_attr_ir"||def.name!=="find_attr"||
+    scope.macro([root,macro])?.owner!==def.owner||last.includes("crate"))throw SyntaxError("attribute list expansion");
+  return listCases(def.owner,last.map(t=>t===root?"crate":t),id,pattern,result);
+}
+
+function listCases(owner:RecordScope,last:Row|undefined,list:string,pattern:string,result:string){
+  if(!last||!shape(last,`{ 'done: {
+    for i in ${list} {
       #[allow(unused_imports)] use crate::AttributeKind::*;
       let i:&crate::Attribute=i;
       match i {
@@ -50,7 +62,7 @@ export function attributePatterns(scope:RecordScope,macro:string,args:Row,cx:str
         #[deny(unreachable_patterns)] _=>{}
       }
     } None
-  }}`);
+  }}`))throw SyntaxError("attribute expansion");
   function cases(id:string){
     const b=owner.find([id]),d=b?.owner.source().items.get(id);
     if(!b||b.name!==id||b.kind!=="enum"||!d||d.vis!=="pub"||d.row[d.start+2]!=="{")

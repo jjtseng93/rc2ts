@@ -1701,3 +1701,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 重測詞元流巨集與函式庫路徑
 
 改動 AST 形狀時先執行 `bun src/ast-fragment.ts` 並重建 output。執行 `bun test ./tests/{parser-expansion,edition-expansion,query-expectations,libpath-records,ast-fragment,attr-fragment,expand-fragment,format-fragment,item-fragment,parser-fragment,passes-fragment,result-fragment,transcribe-fragment}.test.ts --timeout 300000`。Termux 與 PRoot 各通過 67 項、655 次斷言。原生編譯器與所有探針共 152 個入口為 0 causes。PRoot 再驗 11 個範例的 JIT 與 AOT 輸出。
+
+### 驗證延後診斷、名稱查詢與原生函式庫選項
+
+執行 `bun test ./tests/{deferred-diagnostics,libmod,libpath-records,option-parser,split-record,query-tables,query-chain,query-expectations}.test.ts --timeout 300000`。Termux 與 PRoot 都通過 24 項測試、429 次斷言。執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,query-expectations,query-tables,deferred-diagnostics,libmod,libpath-records,split-record,parser-expansion}-aot.ts` 確認十個入口均為 0 causes。另測 11 個範例的 JIT 與 Native AOT 輸出，以及 Hello 的 TS 和 LLVM 執行。

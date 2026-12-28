@@ -17,6 +17,7 @@ export type Directives = {
   enclosingModules?:Map<string,Use>;
   compat?:Set<string>;
   mixedImport?:boolean;
+  runtimeGroup?:boolean;
   markerBounds?:boolean;
   signatureOnly?:boolean;
   signatureGroup?: (body:string)=>{path:string; write:()=>void};

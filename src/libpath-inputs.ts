@@ -111,7 +111,7 @@ export function targetPath(ctx:RecordIndex,helper:RecordBinding){
   return ctx.relative(scope,"paths");
 }
 
-export function callback(ctx:RecordIndex,b:RecordBinding,key:string,fatal:boolean){
+export function callback(ctx:RecordIndex,b:RecordBinding,key:string,fatal:boolean,owned=false){
   const found:Declaration[]=[];
   for(const d of b.owner.source().implementations){
     const i=d.row.indexOf("{",d.start);
@@ -132,6 +132,11 @@ export function callback(ctx:RecordIndex,b:RecordBinding,key:string,fatal:boolea
           [...members(d.row,i)].some(fn=>shape(fn.row.slice(fn.start,fn.row.indexOf("{",fn.start)),
             "fn from(@s:&'static str)->Self"));
       }),"invalid diagnostic callback");
+    if(owned)ensure(message.owner.prelude("String")&&message.owner.source().implementations.some(d=>{
+      const i=d.row.indexOf("{",d.start);
+      return shape(d.row.slice(d.start,i),"impl From<String> for @name",{name:message.name})&&
+        [...members(d.row,i)].some(fn=>shape(fn.row.slice(fn.start,fn.row.indexOf("{",fn.start)),"fn from(@s:String)->Self"));
+    }),"missing owned diagnostic conversion");
   }else ensure(shape(head,"fn @key(&self)->&str",{key})&&b.owner.primitive("str")&&b.kind==="enum",
     "invalid tuple callback");
   return ctx.contractType(b,"export interface "+b.name+" { "+binding(key)+"("+(fatal?"msg: string): never":"): string")+"; }\n");

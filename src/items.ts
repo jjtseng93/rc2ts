@@ -6,6 +6,8 @@ import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
 import {queryNotes} from "./query-notes";
 import {queryChain} from "./query-chain";
+import {tableQueries} from "./query-tables";
+import {defaultTables} from "./default-maps";
 import {queryExpectations} from "./query-expectations";
 import {lookupMethods} from "./lookup-methods";
 import {lookupChecks} from "./lookup-checks";
@@ -40,6 +42,7 @@ import {analysisRecord} from "./analysis-record";
 import {analysisCursor} from "./analysis-cursor";
 import {analysisVisitor} from "./analysis-visitor";
 import {filterVisitor} from "./filter-visitors";
+import {deferredDiagnostics} from "./deferred-diagnostics";
 import {diagnosticMethods} from "./diagnostic-methods";
 import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
@@ -307,6 +310,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(mapping)return mapping;
     const values=traitValuesModule(tokens,resolveUse.recordIndex,source);
     if(values)return values;
+    const deferred=deferredDiagnostics(tokens,resolveUse.recordIndex);
+    if(deferred)return deferred;
     const diagnostic=diagnosticMethods(tokens,resolveUse.recordIndex,(rows,classes)=>
       renderItems(rows,resolveUse.compatPath??compatPath,resolveUse,[],[],new Set(),source,undefined,undefined,undefined,undefined,classes));
     if(diagnostic)return diagnostic;
@@ -374,6 +379,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(expansion)return expansion;
     const notes=queryNotes(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(notes)return notes;
+    const pairQueries=tableQueries(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(pairQueries)return pairQueries;
+    const defaults=defaultTables(tokens,resolveUse);
+    if(defaults)return defaults;
     const chain=queryChain(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(chain)return chain;
     const expected=queryExpectations(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

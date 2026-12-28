@@ -15,7 +15,7 @@ export {unwrap} from "./compat";
 export {gen,type Iterator} from "./host-gen";
 export {Ops,type Ty,type Self} from "./host-trait-ops";
 export {option_env,panic,assert,Vec,Some,None,unwrapOption,Option,type bool} from "./compat";
-export {unwrap_diag,Diag,EarlyDiagCtxt,UnstableOptions,is_ascii_alphabetic,is_ascii_alphanumeric} from "./host-diagnostics";
+export {type getopts,unwrap_diag,Diag,EarlyDiagCtxt,UnstableOptions,is_ascii_alphabetic,is_ascii_alphanumeric} from "./host-diagnostics";
 export {Chars} from "./compat";
 export {Struct} from "./compat";
 export type IntoIterator<T>=Iterable<T>;

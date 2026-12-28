@@ -79,3 +79,14 @@ export function find_value_attr<C,A extends {readonly tag:number},V extends {}>(
   }
   return new Found<V>(null);
 }
+
+export function find_list_attr<A extends {readonly tag:number},V extends {}>(
+  attrs:readonly ({readonly tag:0;readonly v0:number|A}|{readonly tag:1|2})[],
+  project:(attribute:A)=>V|null){
+  for(const attr of attrs){
+    if(attr.tag!==0||typeof attr.v0==="number")continue;
+    const field=project(attr.v0);
+    if(field!==null)return field;
+  }
+  return null;
+}
