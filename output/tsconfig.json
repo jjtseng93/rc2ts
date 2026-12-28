@@ -914,6 +914,12 @@
       "rustc_codegen_gcc::builder::Builder": [
         "./rustc_codegen_gcc/src/builder.types.d.ts"
       ],
+      "rustc_codegen_llvm/back/owned_mc_subtarget_info/@ffi": [
+        "./rustc_codegen_llvm/src/back/owned_mc_subtarget_info.ffi.ts"
+      ],
+      "rustc_codegen_llvm/back/owned_target_machine/@ffi": [
+        "./rustc_codegen_llvm/src/back/owned_target_machine.ffi.ts"
+      ],
       "rustc_codegen_llvm/llvm/ffi": [
         "./rustc_codegen_llvm/src/llvm/ffi.enums.ts"
       ],
@@ -1186,6 +1192,9 @@
       ],
       "rustc_data_structures/profiling/@display": [
         "./rustc_data_structures/src/profiling.display.ts"
+      ],
+      "rustc_data_structures/small_c_str": [
+        "./rustc_data_structures/src/small_c_str.ts"
       ],
       "rustc_driver_impl::args": [
         "./rustc_driver_impl/src/args.ts"
@@ -2009,6 +2018,9 @@
       "rustc_lint/disallowed_pass_by_ref/@imports": [
         "./rustc_lint/src/disallowed_pass_by_ref.imports.ts"
       ],
+      "rustc_lint/drop_forget_useless/@imports": [
+        "./rustc_lint/src/drop_forget_useless.imports.ts"
+      ],
       "rustc_lint/enum_intrinsics_non_enums/@imports": [
         "./rustc_lint/src/enum_intrinsics_non_enums.imports.ts"
       ],
@@ -2041,6 +2053,9 @@
       ],
       "rustc_lint/redundant_semicolon/@imports": [
         "./rustc_lint/src/redundant_semicolon.imports.ts"
+      ],
+      "rustc_lint/reference_casting/@imports": [
+        "./rustc_lint/src/reference_casting.imports.ts"
       ],
       "rustc_lint/shadowed_into_iter/@imports": [
         "./rustc_lint/src/shadowed_into_iter.imports.ts"
@@ -2272,6 +2287,9 @@
       ],
       "rustc_middle/ty/predicate/@Upcast": [
         "./rustc_middle/src/ty/predicate.Upcast.ts"
+      ],
+      "rustc_middle/ty/print/pretty/@thread_flags": [
+        "./rustc_middle/src/ty/print/pretty.thread_flags.ts"
       ],
       "rustc_mir_dataflow::debuginfo": [
         "./rustc_mir_dataflow/src/debuginfo.ts"
@@ -2753,6 +2771,12 @@
       "rustc_trait_selection::traits::query::type_op::outlives": [
         "./rustc_trait_selection/src/traits/query/type_op/outlives.ts"
       ],
+      "rustc_trait_selection::traits::query::type_op::prove_predicate": [
+        "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts"
+      ],
+      "rustc_trait_selection::traits::query::type_op::prove_predicate::type_op_prove_predicate_with_cause": [
+        "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts"
+      ],
       "rustc_trait_selection/error_reporting/traits/suggestions/@desugar": [
         "./rustc_trait_selection/src/error_reporting/traits/suggestions.desugar.ts"
       ],
@@ -2767,6 +2791,15 @@
       ],
       "rustc_trait_selection/traits/query/type_op/outlives/@imports": [
         "./rustc_trait_selection/src/traits/query/type_op/outlives.imports.ts"
+      ],
+      "rustc_trait_selection/traits/query/type_op/prove_predicate/@imports": [
+        "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.imports.ts"
+      ],
+      "rustc_trait_selection/traits/util/@implicit_fast_path": [
+        "./rustc_trait_selection/src/traits/util.implicit_fast_path.ts"
+      ],
+      "rustc_trait_selection/traits/util/@ty": [
+        "./rustc_trait_selection/src/traits/util.ty.ts"
       ],
       "rustc_type_ir": [
         "./@deps/compiler/rustc_type_ir.exports.d.ts"
@@ -3923,6 +3956,9 @@
       "type:rustc_type_ir::term_kind::AliasTermKind": [
         "./rustc_type_ir/src/term_kind.types.d.ts"
       ],
+      "type:rustc_type_ir::ty_info::@inputs": [
+        "./rustc_type_ir/src/@ty_info.d.ts"
+      ],
       "type:rustc_type_ir::ty_kind::AliasTyKind": [
         "./rustc_type_ir/src/ty_kind.types.d.ts"
       ],
@@ -4332,6 +4368,9 @@
         "rustc_type_ir_macros"
       ],
       "./rustc_type_ir/src/solve/inspect.ts": [
+        "rustc_type_ir_macros"
+      ],
+      "./rustc_type_ir/src/ty_info.ts": [
         "rustc_type_ir_macros"
       ],
       "./rustc_type_ir/src/ty/alias.ts": [
@@ -5534,6 +5573,9 @@
       "./rustc_lint/src/disallowed_pass_by_ref.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
+      "./rustc_lint/src/drop_forget_useless.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::enum_intrinsics_non_enums::@inputs"
@@ -5584,6 +5626,9 @@
         "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
       "./rustc_lint/src/redundant_semicolon.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
+      "./rustc_lint/src/reference_casting.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
       "./rustc_lint/src/shadowed_into_iter.ts": [
@@ -6453,6 +6498,9 @@
       "./rustc_trait_selection/src/traits/query/type_op/outlives.ts": [
         "type:rustc_middle::traits::query::@inputs"
       ],
+      "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts": [
+        "type:rustc_infer::traits::@inputs"
+      ],
       "./rustc_ty_utils/src/diagnostics.ts": [
         "rustc_errors::codes::E0792",
         "rustc_span::Span",
@@ -6493,6 +6541,9 @@
         "type:rustc_type_ir::solve::Goal",
         "type:rustc_type_ir::solve::QueryResult",
         "type:rustc_type_ir::solve::inspect::@inputs"
+      ],
+      "./rustc_type_ir/src/ty_info.ts": [
+        "type:rustc_type_ir::ty_info::@inputs"
       ],
       "./rustc_type_ir/src/ty/alias.ts": [
         "derive_where",
@@ -12950,6 +13001,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/drop_forget_useless.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
         {
           "module": "rustc_ast/attr/version",
@@ -13075,6 +13135,15 @@
         }
       ],
       "./rustc_lint/src/redundant_semicolon.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
+      "./rustc_lint/src/reference_casting.ts": [
         {
           "module": "rustc_ast/attr/version",
           "pkg": "compiler",
@@ -18799,6 +18868,12 @@
       "./rustc_codegen_gcc/tests/run/tuple.ts": [
         "mini_core"
       ],
+      "./rustc_codegen_llvm/src/back/owned_mc_subtarget_info.ts": [
+        "rustc_codegen_llvm/back/owned_mc_subtarget_info/@ffi"
+      ],
+      "./rustc_codegen_llvm/src/back/owned_target_machine.ts": [
+        "rustc_codegen_llvm/back/owned_target_machine/@ffi"
+      ],
       "./rustc_codegen_ssa/src/back/apple/tests.ts": [
         "rustc_codegen_ssa/back/apple/@command",
         "rustc_codegen_ssa/diagnostics/@command"
@@ -18898,6 +18973,12 @@
         "rustc_lint_defs/@Lint.pass",
         "rustc_lint_defs/@declare_lint"
       ],
+      "./rustc_lint/src/drop_forget_useless.ts": [
+        "rustc_lint/drop_forget_useless/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint",
+        "rustc_middle/ty/print/pretty/@thread_flags"
+      ],
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
         "rustc_lint/enum_intrinsics_non_enums/@imports",
         "rustc_lint_defs/@Lint.pass"
@@ -18970,6 +19051,11 @@
       "./rustc_lint/src/redundant_semicolon.ts": [
         "rustc_ast/ast/@Block",
         "rustc_lint/redundant_semicolon/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint"
+      ],
+      "./rustc_lint/src/reference_casting.ts": [
+        "rustc_lint/reference_casting/@imports",
         "rustc_lint_defs/@Lint.pass",
         "rustc_lint_defs/@declare_lint"
       ],
@@ -21485,6 +21571,13 @@
         "rustc_trait_selection/traits/query/type_op/outlives/@imports",
         "rustc_trait_selection::traits::query::dropck_outlives::trivial_dropck_outlives"
       ],
+      "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts": [
+        "rustc_attr_ir/lang_items/@LangItem",
+        "rustc_infer/traits/@Obligation",
+        "rustc_trait_selection/traits/query/type_op/prove_predicate/@imports",
+        "rustc_trait_selection/traits/util/@implicit_fast_path",
+        "rustc_trait_selection/traits/util/@ty"
+      ],
       "./rustc_type_ir/src/error.ts": [
         "rustc_type_ir/error/@variants",
         "rustc_type_ir/solve/@NoSolution"
@@ -21578,6 +21671,8 @@
       "./rustc_codegen_gcc/src/intrinsic/old_archs.ts",
       "./rustc_codegen_gcc/tests/run/nonzero_div_ceil.ts",
       "./rustc_codegen_gcc/tests/run/unwind_through_cleanups.ts",
+      "./rustc_codegen_llvm/src/back/owned_mc_subtarget_info.ts",
+      "./rustc_codegen_llvm/src/back/owned_target_machine.ts",
       "./rustc_codegen_llvm/src/coverageinfo/ffi.ts",
       "./rustc_codegen_llvm/src/debuginfo/dwarf_const.ts",
       "./rustc_codegen_llvm/src/llvm/metadata_kind.ts",
@@ -21617,6 +21712,7 @@
       "./rustc_lint/src/autorefs.ts",
       "./rustc_lint/src/c_void_returns.ts",
       "./rustc_lint/src/disallowed_pass_by_ref.ts",
+      "./rustc_lint/src/drop_forget_useless.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",
       "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
@@ -21633,6 +21729,7 @@
       "./rustc_lint/src/ptr_nulls.ts",
       "./rustc_lint/src/raw_borrows_via_references.ts",
       "./rustc_lint/src/redundant_semicolon.ts",
+      "./rustc_lint/src/reference_casting.ts",
       "./rustc_lint/src/shadowed_into_iter.ts",
       "./rustc_lint/src/tests.ts",
       "./rustc_lint/src/traits.ts",
@@ -22124,6 +22221,7 @@
       "./rustc_thread_pool/src/unwind.ts",
       "./rustc_trait_selection/src/traits/query/type_op/normalize.ts",
       "./rustc_trait_selection/src/traits/query/type_op/outlives.ts",
+      "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_ty_utils/src/diagnostics.ts",
       "./rustc_type_ir/src/generic_arg.ts",
       "./rustc_type_ir/src/opaque_ty.ts",
@@ -22263,8 +22361,10 @@
       "./rustc_session/src/config/native_libs/tests.ts",
       "./rustc_session/src/macros.ts",
       "./rustc_session/src/search_paths.ts",
+      "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_type_ir/src/error.ts",
       "./rustc_type_ir/src/predicate_kind.ts",
+      "./rustc_type_ir/src/ty_info.ts",
       "./rustc_windows_rc/src/lib.ts"
     ],
     "linkedUsers": [
@@ -22402,6 +22502,8 @@
       "./rustc_codegen_gcc/tests/run/structs.ts",
       "./rustc_codegen_gcc/tests/run/switchint_128bit.ts",
       "./rustc_codegen_gcc/tests/run/tuple.ts",
+      "./rustc_codegen_llvm/src/back/owned_mc_subtarget_info.ts",
+      "./rustc_codegen_llvm/src/back/owned_target_machine.ts",
       "./rustc_data_structures/src/small_c_str.ts",
       "./rustc_data_structures/src/small_c_str/tests.ts"
     ]

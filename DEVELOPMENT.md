@@ -1788,3 +1788,8 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 
 - `mir-inline` 涵蓋拒絕順序、跳過查詢、尾端呼叫和 Unicode 診斷。`lint-adjustment` 與 `lint-pointer` 驗證借用、符號、引數位置及零大小布局。`debug-variants`、`variant-conditions` 核對格式化錯誤和變體轉換，`query-type-op`、`query-default` 檢查正規化分派與遞迴。
 - 原生 Termux 與 PRoot 各跑 64 項測試、2,070 個斷言。原生 222 個入口都是 0 causes。Linux arm64、x64 兩組設定各通過 786 份完整翻譯，原有 779 份全部保留。11 個範例在 PRoot 的 JIT 與 Native AOT 各自輸出相同的 TS 及 LLVM IR，Hello 範例經 Bun 和 Clang 執行皆印出 `Hello, 測試🦀!`。
+
+### LLVM 所有權、守衛和型別轉送回歸
+
+- `owned-ffi` 比對 UTF-8 特徵長度、結尾 NUL、錯誤回傳、逆序釋放和重入。測試注入具型別的 LLVM 回呼以記錄實參及釋放順序，尚未連結外部 LLVM 函式庫。`lint-reference`、`lint-ownership`、`field-delegates`、`query-proof` 覆蓋非空輸入、錯誤分支與守衛還原。
+- 原生 Termux 與 PRoot 各通過 50 項測試、1,840 個斷言。原生 227 個入口均為 0 causes。Linux arm64、x64 設定各通過 792 份，保留全部 786 份。11 個範例在 JIT 與 Native AOT 產生逐位元組一致的 TS 及 LLVM IR，兩條 Hello 路徑執行結果均為 `Hello, 測試🦀!`。

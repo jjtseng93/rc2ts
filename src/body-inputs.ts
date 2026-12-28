@@ -118,6 +118,12 @@ export class BodyInputs{
     ensure(!v.contract||v.contract===def,"conflicting trait signatures");
     v.contract=def;
   }
+  shared(b:RecordBinding,params:string[],module:string,path:string){
+    const v=this.view(b),args=types(params);
+    const def="export type "+v.name+args+" = import("+JSON.stringify(module)+")."+path+args+";";
+    ensure(!v.contract||v.contract===def,"conflicting shared input");
+    v.contract=def;
+  }
   member(b:RecordBinding,key:string,signature:string){
     const v=this.view(b);
     ensure(!v.members.has(key)||v.members.get(key)===signature,"overlapping operation "+key);

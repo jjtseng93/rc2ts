@@ -45,7 +45,7 @@ function rules(cursor:MethodSyntax,symbol:(name:string)=>void){
   return [...lines,"else return;"];
 }
 
-function diagnostic(s:RecordScope,name:string,fields:Record<string,Record<string,string>>){
+export function diagnostic(s:RecordScope,name:string,fields:Record<string,Record<string,string>>){
   const b=binding(s,name,"enum");
   need(b.owner.id==="rustc_lint::diagnostics"&&decl(b).attrs.some(r=>r.join("")==="derive(Diagnostic)"),"diagnostic enum");
   const all=variants(decl(b).row.slice(formals(b).end+1,-1),r=>["diag","help","note","label"].includes(r[0]));
@@ -60,13 +60,18 @@ function diagnostic(s:RecordScope,name:string,fields:Record<string,Record<string
   return ids;
 }
 
-function inputs(ctx:RecordIndex,a:Capture){
+export function pointerInputs(ctx:RecordIndex,a:Capture){
   const s=ctx.scope,hir=binding(s,"Expr","struct").owner,cx=binding(s,"LateContext","struct").owner;
   const helper=binding(s,a.peel_casts,"fn"),src=ctx.load(helper.owner);
   const item=decl(helper);
   requireShape(item.row.slice(item.start,item.row.indexOf("{")),"fn @name<'@t>(@cx:&LateContext<'@t>,mut @e:&'@t Expr<'@t>,)->&'@t Expr<'@t>",{name:helper.name});
   need(helper.owner.find(["LateContext"])?.owner===cx&&helper.owner.find(["Expr"])?.owner===hir&&
     src?.includes("export function "+helper.name+"<")&&src.includes(".peel_blocks();"),"translated expression walker");
+  return {helper,hir,cx};
+}
+
+function inputs(ctx:RecordIndex,a:Capture){
+  const s=ctx.scope,{helper,hir,cx}=pointerInputs(ctx,a);
   const ast=definition(s,"LitKind","enum","rustc_ast::ast");
   definition(s,"BinOpKind","enum",ast.id);
   definition(s,"TyKind","enum",hir.id);

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 786／2,277 檔通過，其中 785 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 792／2,277 檔通過，其中 791 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 786 份（34.52%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 736 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 41 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 28 份、`rustc_codegen_cranelift` 20 份、`rustc_data_structures` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 13 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_type_ir` 8 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_hir_analysis` 6 份、`rustc_span` 6 份、`rustc_ast` 5 份、`rustc_codegen_ssa` 5 份、`rustc_passes` 5 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_serialize` 3 份、`rustc_driver_impl` 3 份、`rustc_errors` 3 份、`rustc_abi` 3 份、`rustc_structures` 3 份、`rustc_parse` 2 份、`rustc_trait_selection` 2 份、`rustc_parse_format` 2 份、`rustc_mir_build` 2 份、`rustc_lexer` 2 份、`rustc_hir` 2 份、`rustc_ast_lowering` 1 份、`rustc_resolve` 1 份、`rustc_driver` 1 份、`rustc_next_trait_solver` 1 份、`rustc_lint_defs` 1 份、`rustc_const_eval` 1 份、`rustc_incremental` 1 份、`rustc_expand` 1 份、`rustc_pattern_analysis` 1 份、`rustc_ast_passes` 1 份、`rustc_error_codes` 1 份、`rustc_thread_pool` 1 份、`rustc_interface` 1 份、`rustc_metadata` 1 份、`rustc_index` 1 份、`rustc_infer` 1 份、`rustc` 1 份、`rustc_codegen_llvm` 1 份、`rustc_windows_rc` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 792 份（34.78%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 742 份包含 `rustc_target` 431 份、`rustc_attr_parsing` 41 份、`rustc_codegen_gcc` 37 份、`rustc_lint` 30 份、`rustc_data_structures` 20 份、`rustc_codegen_cranelift` 20 份、`rustc_middle` 17 份、`rustc_mir_transform` 13 份、`rustc_builtin_macros` 11 份、`rustc_macros` 10 份、`rustc_type_ir` 9 份、`rustc_mir_dataflow` 8 份、`rustc_session` 7 份、`rustc_hir_analysis` 6 份、`rustc_span` 6 份、`rustc_codegen_ssa` 5 份、`rustc_ast` 5 份、`rustc_passes` 5 份、`rustc_borrowck` 4 份、`rustc_attr_ir` 4 份、`rustc_feature` 4 份、`rustc_abi` 3 份、`rustc_codegen_llvm` 3 份、`rustc_structures` 3 份、`rustc_trait_selection` 3 份、`rustc_serialize` 3 份、`rustc_driver_impl` 3 份、`rustc_errors` 3 份、`rustc_mir_build` 2 份、`rustc_parse_format` 2 份、`rustc_parse` 2 份、`rustc_hir` 2 份、`rustc_lexer` 2 份、`rustc_pattern_analysis` 1 份、`rustc_index` 1 份、`rustc_infer` 1 份、`rustc_resolve` 1 份、`rustc_driver` 1 份、`rustc_ast_passes` 1 份、`rustc_lint_defs` 1 份、`rustc_const_eval` 1 份、`rustc_interface` 1 份、`rustc_error_codes` 1 份、`rustc_expand` 1 份、`rustc` 1 份、`rustc_metadata` 1 份、`rustc_ast_lowering` 1 份、`rustc_next_trait_solver` 1 份、`rustc_thread_pool` 1 份、`rustc_incremental` 1 份、`rustc_windows_rc` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4747,6 +4747,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 變異性限制、巨集屬性與具名匯入優先順序 | 2 | 775 |
 | MIR 借用檢查、強制內聯屬性、GPU ABI 和迭代器 lint | 4 | 779 |
 | MIR 強制內聯、指標 lint、泛型約束與型別查詢 | 7 | 786 |
+| LLVM 外部資源、型別轉送、查詢證明和作用域守衛 | 6 | 792 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6994,3 +6995,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - `autorefs.rs` 60.06%，`ptr_nulls.rs` 61.16%。保留多種借用調整、剝除轉型、指標運算元索引、布局與零大小型別的檢查。限回傳布林、預設值無副作用的組合才把 `.map(...).unwrap_or(true)` 合成標準庫 `map_or`。
 - `predicate_kind.rs` 61.57%，`error.rs` 65.27%。以原始變體順序產生具型別的靜態分派，檢查逐次寫入、失敗傳播、數值寬度和 `From` 轉換。動態索引和逐變體閉包在原型分別有 16 和 2 個 causes。外部格式化與型別仍透過介面傳入。
 - `normalize.rs` 60.98%，`outlives.rs` 66.55%。保留五個已知型別及自訂實作的分派、遞迴和選用輸入的短路行為。依賴的 `trivial_dropck_outlives` 與 `DropckOutlivesResult` 仍為片段。`TypeOp` 的 `fully_perform_into` 預設方法尚未整合，額外增加帶私有計數器的接收者時仍可能出現多種物件形狀的 AOT 限制。
+
+### LLVM 資源與查詢輸入
+
+- `owned_mc_subtarget_info.rs` 60.41%、`owned_target_machine.rs` 76.89%。沿著 `NonNull` 的建立、使用和釋放解析 ABI、列舉序號、指標和解構次序。對照實際宣告產生具名外部介面，呼叫端在建構時傳入 LLVM 函式。以 `using` 管理生命期，在釋放前先取走控制權，避免巢狀釋放。原型共用多種回呼有 42 個 causes，改由各自的指標型別產生具體操作，保留原本的呼叫鏈。
+- `reference_casting.rs` 61.05%、`drop_forget_useless.rs` 70.97%。檢查轉型、記憶體布局和所有權診斷。從 `define_helper!` 與 `thread_local!` 展開同步作用域的布林守衛，巢狀呼叫與例外都還原原值。`pretty.thread_flags.ts` 是片段，不涵蓋全部列印狀態。
+- `ty_info.rs` 60.21%。依 trait bound 轉送原始欄位操作，排序和雜湊仍由實際輸入實作。`prove_predicate.rs` 63.04%。接上 `Obligation.new`、`with_depth`、呼叫端界限迭代與 `implicit_fast_path`。被引用的片段不另計整檔。

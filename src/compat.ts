@@ -3,7 +3,7 @@ import {split_once} from "./host-numbers";
 export {is_ascii_alphabetic} from "./host-numbers";
 export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
-export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_crate_attr,record_ne,find_data_attr,has_list_attr,find_list_attr,find_value_attr,$freeze} from "./lint-runtime";
+export {Cell,MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_crate_attr,record_ne,find_data_attr,has_list_attr,find_list_attr,find_value_attr,$freeze} from "./lint-runtime";
 import {Option,None,type $Result} from "./std-checked";
 import {Components,writeNumbers} from "./host-components";
 import {formatText} from "./host-token-stream";
@@ -462,6 +462,10 @@ class SliceIter<T extends {}> {
     const value=this.items[this.index++];
     if(value==null)throw TypeError("invalid slice element");
     return value;
+  }
+  all(test:(value:T)=>boolean){
+    for(let value=this.next();value!==null;value=this.next())if(!test(value))return false;
+    return true;
   }
   any(test:(value:T)=>boolean){
     for(let value=this.next();value!==null;value=this.next())if(test(value))return true;

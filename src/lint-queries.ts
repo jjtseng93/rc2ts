@@ -131,7 +131,7 @@ export function diagnosticAlternatives(c:MethodSyntax,collect:(name:string)=>voi
 export function diagnosticGroups(plain:Row,collect:(name:string)=>void){
   // Extract each Some(sym::A | sym::B | ...) independently. Reject input
   // containing the placeholder token so no arm can bypass the parser.
-  need(!plain.includes("#"),"unexpected attributes in diagnostic guard");
+  need(plain.every((t,i)=>t!=="#"||plain[i+1]==="["),"unexpected attributes in diagnostic guard");
   const c=new MethodSyntax(plain),out:Row=[],groups:string[]=[];
   while(c.peek()!==undefined){
     if(c.peek()==="Some"&&c.rest()[1]==="("&&c.rest()[2]==="sym"&&c.rest()[3]==="::"){

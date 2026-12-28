@@ -20,8 +20,8 @@ function one(row:Row,wanted:string){
   verify(row.length===1&&row[0]===wanted,wanted);
 }
 type Value={code:string;type:string};
-export function languageTable(index:RecordIndex,id:string,expected:string){
-  const b=index.scope.find([id]);
+export function languageTable(index:RecordIndex,id:string,expected:string,scope=index.scope){
+  const b=scope.find([id]);
   verify(b?.expandedDeclaration&&b.name===expected,"language enum");
   const {row,start}=b.expandedDeclaration;
   verify(b.owner.id==="rustc_attr_ir::lang_items"&&row[start]==="enum"&&row[start+2]==="{","language table");

@@ -1,3 +1,4 @@
+import {ownedForeign} from "./owned-foreign";
 import {inlineLint} from "./inline-lint";
 import {borrowLint} from "./borrow-lint";
 import {syntaxDerives} from "./syn-derive";
@@ -18,6 +19,7 @@ import {visitorQuery} from "./query-visitor";
 import {solveQuery} from "./query-solve";
 import {debugVariants} from "./debug-variants";
 import {variantConditions} from "./variant-conditions";
+import {fieldDelegates} from "./field-delegates";
 import {termQuery} from "./query-terms";
 import {varianceQuery} from "./query-variance";
 import {queryNotes} from "./query-notes";
@@ -373,6 +375,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(filtered)return filtered;
     const loweredCall=callFold(tokens,resolveUse.recordIndex);
     if(loweredCall)return loweredCall;
+    const owned=ownedForeign(tokens,resolveUse.recordIndex);
+    if(owned)return owned;
     const inline=inlineLint(tokens,resolveUse.recordIndex);
     if(inline)return inline;
     const packed=borrowLint(tokens,resolveUse.recordIndex);
@@ -451,6 +455,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(tupleDebug)return tupleDebug;
     const conditions=variantConditions(tokens,resolveUse);
     if(conditions)return conditions;
+    const delegates=fieldDelegates(tokens,resolveUse);
+    if(delegates)return delegates;
     const terms=termQuery(tokens,resolveUse.recordIndex);
     if(terms)return terms;
     const dump=varianceQuery(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

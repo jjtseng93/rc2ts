@@ -1,3 +1,5 @@
+import {ownershipLint} from "./lint-ownership";
+import {referenceLint} from "./lint-reference";
 import {pointerLint} from "./lint-pointer";
 import {adjustmentLint} from "./lint-adjustment";
 import {iteratorLint} from "./lint-iterator";
@@ -172,6 +174,18 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     const late=scope.find(["LateLintPass"]);
     requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===2&&!native.size&&!table.freezes,"pointer lint");
     return pointerLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,keys,statics,notes},d.uses,c.rest(),
+      fn=>traitMethod(late.owner,fn,owner,"Expr",false));
+  }
+  if(c.peek()==="impl"&&c.rest().includes("get_or_insert_with")&&c.rest().includes("layout_of")){
+    const late=scope.find(["LateLintPass"]);
+    requireMatch(late?.kind==="trait"&&late.owner.local&&keys.length===1&&table.used.size===2&&!native.size&&!table.freezes,"layout lint");
+    return referenceLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,key,def,docs,notes},d.uses,c.rest(),
+      fn=>traitMethod(late.owner,fn,owner,"Expr",false));
+  }
+  if(c.peek()==="impl"&&c.rest().includes("type_is_copy_modulo_regions")&&c.rest().includes("def_path_str")){
+    const late=scope.find(["LateLintPass"]);
+    requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===2&&!native.size&&!table.freezes,"ownership lint");
+    return ownershipLint(index,compat,owner,()=>table.publish("pass",false).spec,{name,keys,statics,notes},d.uses,c.rest(),
       fn=>traitMethod(late.owner,fn,owner,"Expr",false));
   }
   const symbols=c.peek()==="const"?symbolTable(c):undefined;

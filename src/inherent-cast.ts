@@ -8,7 +8,7 @@ import {sameBinding} from "./input-shapes";
 import {parts,type Row} from "./item-syntax";
 import {derivedVisit} from "./inherent-bindings";
 import {recordFields} from "./record-fields";
-import type {RecordBinding,RecordScope} from "./record-index";
+import type {RecordBinding,RecordIndex,RecordScope} from "./record-index";
 import {shape} from "./record-repetitions";
 import {decl,formals,members,ty,type Type} from "./receiver-types";
 import {checkSimilarity} from "./similarity";
@@ -132,6 +132,24 @@ export class FromProjection<$tcx> implements UpcastFrom<TyCtxt<$tcx>, Projection
     }
 }
 `;
+  checkSimilarity(base.id,binderRs,binderTs);
+  checkSimilarity(middle.id,predicateRs,predicateTs);
+  ctx.provide(base,"Binder",binderTs);
+  const cast=ctx.provide(middle,"Upcast",predicateTs),{ctor,inputs:common}=obligationConstructor(ctx,b,key,upcast);
+  view.shared(c,["$tcx"],common,c.name);
+  view.shared(p,["$tcx"],common,"ty."+p.name);
+  const result=ty(predicate.name,cx.args,predicate);
+  view.contract(b,["$tcx","T"],"cause: ObligationCause<$tcx>;\nparam_env: ParamEnv<$tcx>;\npredicate: T;\nrecursion_depth: usize;");
+  view.member(tcx,"BoundVarKinds","readonly BoundVarKinds: readonly [];");
+  view.member(tcx,"mk_predicate",'mk_predicate(from: import("'+binderSpec+'").Binder<TyCtxt<$tcx>, import("'+cast+'").PredicateKind<$tcx>>): '+view.internal(result)+";");
+  return {ctor,cast,result:ty(b.name,[cx.args[0],result],b)};
+}
+
+// Both callers supply checked Rust types for the compiler context,
+// cause and environment. Keep the exact input types in the returned
+// record without depending on a particular consumer's private view.
+export function obligationConstructor(ctx:RecordIndex,b:RecordBinding,key:string,upcast:string){
+  const s=b.owner;
   const d=decl(b),outer=required(s,"impl<'tcx,O> "+b.name+"<'tcx,O>");
   const fn=[...members(outer.row,outer.open)].find(m=>m.row[m.start+1]===key);
   ensure(shape(d.row.slice(d.start).slice(0,9),"struct "+b.name+"<'tcx,T>{"),"struct header");
@@ -141,10 +159,24 @@ export class FromProjection<$tcx> implements UpcastFrom<TyCtxt<$tcx>, Projection
     tcx:TyCtxt<'tcx>,cause:ObligationCause<'tcx>,recursion_depth:usize,param_env:ty::ParamEnv<'tcx>,
     predicate:impl Upcast<TyCtxt<'tcx>,O>,)->${b.name}<'tcx,O>{
     let predicate=predicate.upcast(tcx);${b.name}{cause,param_env,recursion_depth,predicate}}`),"constructor operation");
+  const make=[...members(outer.row,outer.open)].find(m=>m.row[m.start+1]==="new");
+  ensure(make?.vis==="pub"&&shape(make.row.slice(make.start),`fn new(
+    tcx:TyCtxt<'tcx>,cause:ObligationCause<'tcx>,param_env:ty::ParamEnv<'tcx>,
+    predicate:impl Upcast<TyCtxt<'tcx>,O>,)->${b.name}<'tcx,O>{
+    Self::${key}(tcx,cause,0,param_env,predicate)}`),"default recursion depth");
   const ctorRs="pub use rustc_middle::traits::*;use rustc_middle::ty::{self,TyCtxt,Upcast};"+
-    d.row.join(" ")+outer.row.slice(0,outer.open+1).join(" ")+fn.row.join(" ")+"}";
-  const local=ctx.inputs(s,'export type { ObligationCause, ty, TyCtxt, usize } from "'+input(view,s)+'";\n');
-  const ctorTs=`import type { ObligationCause, ty, TyCtxt, usize } from "${local}";
+    d.row.join(" ")+outer.row.slice(0,outer.open+1).join(" ")+make.row.join(" ")+fn.row.join(" ")+"}";
+  const cause=definition(s,"ObligationCause"),env=definition(s,"ty::ParamEnv");
+  const local=ctx.inputs(s,`export type { usize } from "@rc2ts/compat";
+declare const identity: unique symbol;
+export type ObligationCause<tcx> = { readonly [identity]: readonly ["${cause.owner.id}::${cause.name}", tcx] };
+export namespace ty {
+    export type ParamEnv<tcx> = { readonly [identity]: readonly ["${env.owner.id}::${env.name}", tcx] };
+}
+`);
+  const dir=relative(dirname(ctx.scope.file),dirname(s.file)).split(sep).join("/");
+  const inputs=(dir.startsWith(".")?dir:"./"+dir)+local.slice(1);
+  const ctorTs=`import type { ObligationCause, ty, usize } from "${local}";
 import { Upcast, UpcastFrom } from "${upcast}";
 export interface ${b.name}<$tcx, T> {
     cause: ObligationCause<$tcx>,
@@ -154,27 +186,29 @@ export interface ${b.name}<$tcx, T> {
 }
 
 export class ${b.name}<$tcx, T> {
-    static ${key}<$tcx, O, P>(
-        tcx: TyCtxt<$tcx>,
+    static new<$tcx, O, P, TyCtxt>(
+        tcx: TyCtxt,
+        cause: ObligationCause<$tcx>,
+        param_env: ty.ParamEnv<$tcx>,
+        predicate: P,
+        cast: UpcastFrom<TyCtxt, P, O>,
+    ): ${b.name}<$tcx, O> {
+        return this.${key}(tcx, cause, 0, param_env, predicate, cast);
+    }
+
+    static ${key}<$tcx, O, P, TyCtxt>(
+        tcx: TyCtxt,
         cause: ObligationCause<$tcx>,
         recursion_depth: usize,
         param_env: ty.ParamEnv<$tcx>,
         predicate: P,
-        cast: UpcastFrom<TyCtxt<$tcx>, P, O>,
+        cast: UpcastFrom<TyCtxt, P, O>,
     ): ${b.name}<$tcx, O> {
         let $predicate = Upcast(cast).upcast(predicate, tcx);
         return { cause, param_env, recursion_depth, predicate: $predicate };
     }
 }
 `;
-  checkSimilarity(base.id,binderRs,binderTs);
-  checkSimilarity(middle.id,predicateRs,predicateTs);
   checkSimilarity(s.id,ctorRs,ctorTs);
-  ctx.provide(base,"Binder",binderTs);
-  const cast=ctx.provide(middle,"Upcast",predicateTs),ctor=ctx.provide(s,b.name,ctorTs);
-  const result=ty(predicate.name,cx.args,predicate);
-  view.contract(b,["$tcx","T"],"cause: ObligationCause<$tcx>;\nparam_env: ParamEnv<$tcx>;\npredicate: T;\nrecursion_depth: usize;");
-  view.member(tcx,"BoundVarKinds","readonly BoundVarKinds: readonly [];");
-  view.member(tcx,"mk_predicate",'mk_predicate(from: import("'+binderSpec+'").Binder<TyCtxt<$tcx>, import("'+cast+'").PredicateKind<$tcx>>): '+view.internal(result)+";");
-  return {ctor,cast,result:ty(b.name,[cx.args[0],result],b)};
+  return {ctor:ctx.provide(s,b.name,ctorTs),inputs};
 }

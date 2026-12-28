@@ -17,29 +17,12 @@ import {substitute} from "./visitor-walker";
 const quote=(s:string)=>JSON.stringify(s);
 type Pass={name:string;keys:Row;statics:{key:string;docs:Row;def:string}[];notes:Row};
 
-function folder(s:RecordScope,c:MethodSyntax,a:Capture,types:RecordScope){
-  c.need("struct");
-  a.folder=typeName(c.take());
-  c.need("<","'");a.lt=typeName(c.take());c.need(">");
-  requireShape(c.group("{"),"tcx:TyCtxt<'@lt>,@flag:bool,",a);
-  const head=(pattern:string)=>{
-    const row:Row=[];
-    while(c.peek()!=="{")row.push(c.take());
-    requireShape(row,pattern,a);
-  };
-  head("impl<'@lt>TypeFolder<TyCtxt<'@lt>>for @folder<'@lt>");
-  const body=new MethodSyntax(c.group("{"));
-  body.need("fn","cx","(","&","self",")","->","TyCtxt","<","'",a.lt,">");
-  requireShape(body.group("{"),"self.tcx",a);
-  body.need("fn","fold_ty");
-  requireShape(body.group("("),"&mut self,@t:Ty<'@lt>",a);
-  body.need("->","Ty","<","'",a.lt,">");
-  const f=new MethodSyntax(body.group("{"));body.done();
-  f.need("match",a.t,".","kind","(",")");
-  const match=new MethodSyntax(f.group("{"));f.need(a.t);f.done();
+// Validate ignored variants against both the tuple arity and the value
+// namespace. Multiple independent arms must not consume the same tag.
+export function ignoredTypes(s:RecordScope,types:RecordScope,match:MethodSyntax,seen=new Set<string>()){
   const d=types.source().items.get("TyKind")!;
   const variants=parts(d.row.slice(d.row.indexOf("{")+1,-1),true);
-  const seen=new Set<string>();
+
   function cases(){
     const names:Row=[];
     do{
@@ -65,8 +48,33 @@ function folder(s:RecordScope,c:MethodSyntax,a:Capture,types:RecordScope){
       seen.add(name);names.push("ty."+name);
     }while(match.accept("|"));
     match.need("=>");
-    return names.join(", ");
+    return names;
   }
+  return {cases,count:variants.length};
+}
+
+function folder(s:RecordScope,c:MethodSyntax,a:Capture,types:RecordScope){
+  c.need("struct");
+  a.folder=typeName(c.take());
+  c.need("<","'");a.lt=typeName(c.take());c.need(">");
+  requireShape(c.group("{"),"tcx:TyCtxt<'@lt>,@flag:bool,",a);
+  const head=(pattern:string)=>{
+    const row:Row=[];
+    while(c.peek()!=="{")row.push(c.take());
+    requireShape(row,pattern,a);
+  };
+  head("impl<'@lt>TypeFolder<TyCtxt<'@lt>>for @folder<'@lt>");
+  const body=new MethodSyntax(c.group("{"));
+  body.need("fn","cx","(","&","self",")","->","TyCtxt","<","'",a.lt,">");
+  requireShape(body.group("{"),"self.tcx",a);
+  body.need("fn","fold_ty");
+  requireShape(body.group("("),"&mut self,@t:Ty<'@lt>",a);
+  body.need("->","Ty","<","'",a.lt,">");
+  const f=new MethodSyntax(body.group("{"));body.done();
+  f.need("match",a.t,".","kind","(",")");
+  const match=new MethodSyntax(f.group("{"));f.need(a.t);f.done();
+  const ignored=ignoredTypes(s,types,match);
+  const cases=()=>ignored.cases().join(", ");
   const valid=cases();match.need("{","}");
   const ptr=cases();need(ptr==="ty.RawPtr","metadata pointer");
   requireShape(match.group("{"),"if !@t.pointee_metadata_ty_or_projection(self.tcx).is_unit(){self.@flag=true;}",a);

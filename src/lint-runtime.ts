@@ -41,6 +41,13 @@ export function $freeze<T extends object>(record:T):Readonly<T>{
 // before the first early return so it cannot be reported twice.
 export class MutableOption<T extends {}>{
   static None<T extends {}>(){return new MutableOption<T>();}
+  get_or_insert_with(initialize:()=>T):T{
+    if(this.value!==null)return this.value;
+    const fresh=initialize();
+    if(fresh==null)throw TypeError("null Option payload");
+    this.value=fresh;
+    return fresh;
+  }
   value:T|null=null;
   is_some(){return this.value!==null;}
   map<U extends {}>(f:(value:T)=>U):U|null{return this.value===null?null:f(this.value);}
@@ -106,3 +113,17 @@ export function find_crate_attr(tcx:{hir_krate_attrs():readonly Attribute[]},tar
 
 // Derived PartialEq on borrowed integer records is structural.
 export function record_ne(a:unknown,b:unknown){return !Bun.deepEquals(a,b);}
+
+// A constant-initialized thread_local! Cell is private to the current Bun
+// worker. These reads and swaps never cross a yield point.
+export class Cell<T> {
+  private constructor(private value:T){}
+  static new<T>(value:T){return new Cell(value);}
+  get(){return this.value;}
+  set(value:T){this.value=value;}
+  replace(next:T){
+    const previous=this.value;
+    this.value=next;
+    return previous;
+  }
+}

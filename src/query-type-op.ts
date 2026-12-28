@@ -1,3 +1,4 @@
+import {proofQuery} from "./query-proof";
 import {defaultVectorPair,recursiveDrop} from "./query-drop";
 // Static calls on a trait bound still dispatch through the selected impl.
 // Keep the type argument and its runtime method table together.
@@ -188,7 +189,7 @@ export interface InferCtxt<tcx> {
 `;
 }
 
-function commonInputs(scope:RecordScope,types=""){
+function commonInputs(scope:RecordScope,types="",paramEnv?:string){
   const ty=binding(scope,"ParamEnvAnd").owner;
   const id=(key:string)=>{
     const b=find(scope,key);
@@ -201,7 +202,7 @@ export type NoSolution = Input<${id("NoSolution")}, never>;
 export type CanonicalQueryInput<tcx, T> = Input<${id("CanonicalQueryInput")}, tcx, T>;
 export type CanonicalQueryResponse<tcx, T> = Input<${id("CanonicalQueryResponse")}, tcx, T>;
 ${types}export interface ParamEnvAnd<tcx, T> {
-    readonly param_env: Input<${JSON.stringify(find(ty,"ParamEnv").owner.id+"::ParamEnv")}, tcx>;
+    readonly param_env: ${paramEnv??"Input<"+JSON.stringify(find(ty,"ParamEnv").owner.id+"::ParamEnv")+", tcx>"};
     readonly value: T;
 }
 `;
@@ -269,9 +270,10 @@ export function @trait<@l>() {
 }
 
 export function queryOperation(tokens:Row,get:()=>RecordIndex){
+  const proof=tokens.includes("register_obligation")&&tokens.includes("WellFormed");
   const defaults=tokens.includes("then")&&tokens.includes("default")&&!tokens.includes("trait");
   if(!tokens.includes("try_fast_path")||!tokens.includes("perform_query")||!tokens.includes("impl")||
-    !defaults&&(!tokens.includes("skip_normalization")||!tokens.includes("has_aliases")||!tokens.includes("trait")))return;
+    !defaults&&!proof&&(!tokens.includes("skip_normalization")||!tokens.includes("has_aliases")||!tokens.includes("trait")))return;
   const imports:Directives={uses:[],modules:[]},items:Row[]=[],notes:Row[]=[];
   let pending:Row=[];
   for(let at=0;at<tokens.length;){
@@ -284,6 +286,18 @@ export function queryOperation(tokens:Row,get:()=>RecordIndex){
     const raw=tokens.slice(at,end);
     items.push(raw.filter(t=>!t.startsWith("//")));
     notes.push([...pending,...raw.filter(t=>t.startsWith("//"))]);pending=[];at=end;
+  }
+  if(proof&&items.length===2&&!imports.modules.length){
+    const ctx=get(),s=ctx.scope;
+    const result=proofQuery(ctx,items,notes,a=>{
+      const q=common(s,a.trait[0]),seen=checkImports(s,imports.uses,a.op[0]);
+      for(const id of ["Obligation","ObligationCause","NoSolution",a.op[0],"ty","ParamEnvAnd","TyCtxt",
+        "InferCtxt","CanonicalQueryInput","CanonicalQueryResponse","ObligationCtxt",a.helper[0]])need(seen.delete(id),"missing query import "+id);
+      for(const key of ["fast","perform","output"] as const)need(q[key][0]===a[key][0],"wrong trait member "+key);
+      need(!seen.size,"unused proof import");
+      return {queries:q.queries,types:commonInputs(s,"","ty.ParamEnv<tcx>")};
+    });
+    return [result,...pending,""].join("\n");
   }
   if(defaults&&items.length===1&&!imports.modules.length)return [...notes[0],defaultQuery(get(),imports.uses,items[0]),...pending,""].join("\n");
   need(items.length>=3&&!imports.modules.length,"associated query items");

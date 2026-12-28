@@ -1,6 +1,9 @@
 // C entry points need the shared types, without loading an unrelated host
 // API or changing the hot Option match function used by the TS compiler.
 export type {i128,u128} from "./abi-integer";
+export {Pointer,Strings} from "./c-owners";
+export type {CStr} from "./c-bytes";
+export type {$Result as Result} from "./std-checked";
 export {ffi,Str,Deref,SmallVec,IntoIterator,Vec,u8,type bool,panic,should_panic} from "./c-bytes";
 export type {u16,u32,u64,usize,i8,i16,i32,i64,isize,str,ref,mut} from "./compat";
 

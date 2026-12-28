@@ -7,13 +7,13 @@ export interface InferCtxt<$tcx> {
     next_ty_var(span: Span): Ty<$tcx>;
     next_const_var(span: Span): Const<$tcx>;
 }
-export type ParamEnv<$tcx> = { readonly [$rust]: readonly ["rustc_middle::ty::ParamEnv", $tcx] };
+export type ParamEnv<$tcx> = import("../traits/@mod").ty.ParamEnv<$tcx>;
 export interface AliasTerm<$tcx> {
     expect_projection_def_id(): DefId;
     readonly kind: AliasTermKind<TyCtxt<$tcx>>;
     has_escaping_bound_vars(): boolean;
 }
-export type ObligationCause<$tcx> = { readonly [$rust]: readonly ["rustc_middle::traits::ObligationCause", $tcx] };
+export type ObligationCause<$tcx> = import("../traits/@mod").ObligationCause<$tcx>;
 export interface PredicateObligations<$tcx> {
     push(value: Obligation<$tcx, Predicate<$tcx>>): void;
 }

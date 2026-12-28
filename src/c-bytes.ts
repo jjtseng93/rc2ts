@@ -17,6 +17,7 @@ export class Str {
   constructor(private readonly text:string){}
   len(){return Buffer.byteLength(this.text);}
   as_bytes():Uint8Array{return TextEncoder.prototype.encode.call(new TextEncoder(),this.text);}
+  as_ptr(){return this.as_bytes();}
   toString(){return this.text;}
   to_string(){return this.text;}
 }
@@ -113,6 +114,7 @@ export namespace ffi {
       return new CStr(bytes);
     }
     to_bytes_with_nul(){return this.raw;}
+    as_ptr(){return this.raw;}
     equals(other:CStr){return Bun.deepEquals(this.raw,other.raw,true);}
   }
 }
@@ -134,3 +136,4 @@ export class IntoIterator<T>{
   into_iter(){return this;}
   flat_map(f:(s:T)=>Uint8Array){return new Chunks(this.values.map(f));}
 }
+export type CStr=ffi.CStr;
