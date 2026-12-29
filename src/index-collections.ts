@@ -87,3 +87,58 @@ export class DefIndexSet<K extends {krate:number;index:number}>{
   }
   iter():readonly K[]{return this.values}
 }
+
+// HIR identity is the pair (owner, item-local id), never JS object
+// identity. Maps of maps avoid precision loss from packing into a number.
+interface HirKey{
+  readonly owner:{readonly def_id:{readonly local_def_index:number}};
+  readonly local_id:{index():number};
+}
+export class HirIdSet<K extends HirKey>{
+  private readonly owners=new Map<number,Set<number>>();
+  insert(id:K){
+    const owner=checkedIndex(id.owner.def_id.local_def_index),local=checkedIndex(id.local_id.index());
+    let keys=this.owners.get(owner);
+    if(!keys)this.owners.set(owner,keys=new Set());
+    if(keys.has(local))return false;
+    keys.add(local);
+    return true;
+  }
+  contains(id:K){
+    const owner=checkedIndex(id.owner.def_id.local_def_index),local=checkedIndex(id.local_id.index());
+    return this.owners.get(owner)?.has(local)??false;
+  }
+}
+
+export class HirIdMap<K extends HirKey,V>{
+  private readonly owners=new Map<number,Map<number,V>>();
+  private readonly entries:HirPair<K,V>[]=[];
+  static default<K extends HirKey,V>(){return new HirIdMap<K,V>()}
+  is_empty(){return this.entries.length===0}
+  get(id:K){
+    const owner=checkedIndex(id.owner.def_id.local_def_index),local=checkedIndex(id.local_id.index());
+    return this.owners.get(owner)?.get(local);
+  }
+  entry(id:K){
+    const owner=checkedIndex(id.owner.def_id.local_def_index),local=checkedIndex(id.local_id.index());
+    let byId=this.owners.get(owner);
+    if(!byId)this.owners.set(owner,byId=new Map());
+    return new HirEntry(byId,local,id,this.entries);
+  }
+  iter():readonly HirPair<K,V>[]{return this.entries}
+  [Symbol.iterator](){return this.iter().values()}
+}
+class HirEntry<K,V>{
+  constructor(private readonly byId:Map<number,V>,private readonly index:number,private readonly id:K,private readonly entries:HirPair<K,V>[]){}
+  or_insert(value:V){
+    if(this.byId.has(this.index))return this.byId.get(this.index)!;
+    this.byId.set(this.index,value);
+    this.entries.push(new HirPair(this.id,value));
+    return value;
+  }
+}
+
+// Keep the key and value types distinct when iterating captured uses.
+class HirPair<K,V>{
+  constructor(readonly key:K,readonly value:V){}
+}

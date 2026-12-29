@@ -98,7 +98,7 @@ export type Kind=
     |{tag:ExprKind.AddrOf|ExprKind.Unary;expr:Expr}
     |{tag:ExprKind.Cast|ExprKind.Type;expr:Expr;ty:TypeNode}
     |{tag:ExprKind.DropTemps;expr:Expr}
-    |{tag:ExprKind.Let;data:Pat;ty:TypeNode|null;expr:Expr}
+    |{tag:ExprKind.Let;pat:Pat;ty:TypeNode|null;expr:Expr}
     |{tag:ExprKind.If;expr:Expr;rhs:Expr;else_opt:Expr|null}
     |{tag:ExprKind.Loop;block:Block;opt_label:Label|null}
     |{tag:ExprKind.Match;expr:Expr;list:readonly Arm[]}
@@ -121,42 +121,42 @@ export type Kind=
     |{tag:ExprKind.Lit;data:Lit}
     |{tag:ExprKind.Err};
 export const Kind={
-    Array(subexpressions:readonly Expr[]){return {tag:ExprKind.Array,list:subexpressions,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    ConstBlock(const_block:ConstBlock){return {tag:ExprKind.ConstBlock,list:null,const_block,expr:null,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Repeat(element:Expr,count:ConstArg){return {tag:ExprKind.Repeat,list:null,const_block:null,expr:element,data:count,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Struct(qpath:QPath,fields:readonly ExprField[],optional_base:StructTail){return {tag:ExprKind.Struct,list:fields,const_block:null,expr:null,data:qpath,detail:optional_base,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Tup(subexpressions:readonly Expr[]){return {tag:ExprKind.Tup,list:subexpressions,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Call(callee_expression:Expr,arguments_:readonly Expr[]){return {tag:ExprKind.Call,list:arguments_,const_block:null,expr:callee_expression,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    MethodCall(segment:PathSegment,receiver:Expr,arguments_:readonly Expr[]){return {tag:ExprKind.MethodCall,list:arguments_,const_block:null,expr:receiver,data:segment,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Use(expr:Expr){return {tag:ExprKind.Use,list:null,const_block:null,expr,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Binary(left_expression:Expr,right_expression:Expr){return {tag:ExprKind.Binary,list:null,const_block:null,expr:left_expression,data:null,detail:null,rhs:right_expression,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    AddrOf(subexpression:Expr){return {tag:ExprKind.AddrOf,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Unary(subexpression:Expr){return {tag:ExprKind.Unary,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Cast(subexpression:Expr,typ:TypeNode){return {tag:ExprKind.Cast,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:typ,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Type(subexpression:Expr,typ:TypeNode){return {tag:ExprKind.Type,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:typ,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    DropTemps(subexpression:Expr){return {tag:ExprKind.DropTemps,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Let(pat:Pat,ty:TypeNode|null,init:Expr){return {tag:ExprKind.Let,list:null,const_block:null,expr:init,data:pat,detail:null,rhs:null,ty,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    If(cond:Expr,then:Expr,else_opt:Expr|null){return {tag:ExprKind.If,list:null,const_block:null,expr:cond,data:null,detail:null,rhs:then,ty:null,else_opt,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Loop(block:Block,opt_label:Label|null){return {tag:ExprKind.Loop,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,else_opt:null,block,opt_label,def_id:null,body:null,pe:null} as const},
-    Match(subexpression:Expr,arms:readonly Arm[]){return {tag:ExprKind.Match,list:arms,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Closure(def_id:LocalDefId,bound_generic_params:readonly GenericParam[],fn_decl:FnDecl,body:BodyId){return {tag:ExprKind.Closure,list:bound_generic_params,const_block:null,expr:null,data:fn_decl,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id,body,pe:null} as const},
-    Block(block:Block,opt_label:Label|null){return {tag:ExprKind.Block,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,else_opt:null,block,opt_label,def_id:null,body:null,pe:null} as const},
-    Assign(lhs:Expr,rhs:Expr){return {tag:ExprKind.Assign,list:null,const_block:null,expr:lhs,data:null,detail:null,rhs,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    AssignOp(left_expression:Expr,right_expression:Expr){return {tag:ExprKind.AssignOp,list:null,const_block:null,expr:left_expression,data:null,detail:null,rhs:right_expression,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Field(subexpression:Expr,ident:Ident){return {tag:ExprKind.Field,list:null,const_block:null,expr:subexpression,data:null,detail:ident,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Index(main_expression:Expr,index_expression:Expr){return {tag:ExprKind.Index,list:null,const_block:null,expr:main_expression,data:null,detail:null,rhs:index_expression,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Path(qpath:QPath){return {tag:ExprKind.Path,list:null,const_block:null,expr:null,data:qpath,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Break(destination:Destination,opt_expr:Expr|null){return {tag:ExprKind.Break,list:null,const_block:null,expr:opt_expr,data:null,detail:destination,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Continue(destination:Destination){return {tag:ExprKind.Continue,list:null,const_block:null,expr:null,data:null,detail:destination,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Ret(optional_expression:Expr|null){return {tag:ExprKind.Ret,list:null,const_block:null,expr:optional_expression,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Become(expr:Expr){return {tag:ExprKind.Become,list:null,const_block:null,expr,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    InlineAsm(asm:InlineAsm){return {tag:ExprKind.InlineAsm,list:null,const_block:null,expr:null,data:asm,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    OffsetOf(container:TypeNode,fields:readonly Ident[]){return {tag:ExprKind.OffsetOf,list:fields,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:container,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    RawHandle(pe:PlaceExpr){return {tag:ExprKind.RawHandle,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe} as const},
-    Yield(subexpression:Expr){return {tag:ExprKind.Yield,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    UnsafeBinderCast(expr:Expr,ty:TypeNode|null){return {tag:ExprKind.UnsafeBinderCast,list:null,const_block:null,expr,data:null,detail:null,rhs:null,ty,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Lit(lit:Lit){return {tag:ExprKind.Lit,list:null,const_block:null,expr:null,data:lit,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
-    Err(){return {tag:ExprKind.Err,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Array(subexpressions:readonly Expr[]){return {tag:ExprKind.Array,list:subexpressions,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    ConstBlock(const_block:ConstBlock){return {tag:ExprKind.ConstBlock,list:null,const_block,expr:null,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Repeat(element:Expr,count:ConstArg){return {tag:ExprKind.Repeat,list:null,const_block:null,expr:element,data:count,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Struct(qpath:QPath,fields:readonly ExprField[],optional_base:StructTail){return {tag:ExprKind.Struct,list:fields,const_block:null,expr:null,data:qpath,detail:optional_base,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Tup(subexpressions:readonly Expr[]){return {tag:ExprKind.Tup,list:subexpressions,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Call(callee_expression:Expr,arguments_:readonly Expr[]){return {tag:ExprKind.Call,list:arguments_,const_block:null,expr:callee_expression,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    MethodCall(segment:PathSegment,receiver:Expr,arguments_:readonly Expr[]){return {tag:ExprKind.MethodCall,list:arguments_,const_block:null,expr:receiver,data:segment,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Use(expr:Expr){return {tag:ExprKind.Use,list:null,const_block:null,expr,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Binary(left_expression:Expr,right_expression:Expr){return {tag:ExprKind.Binary,list:null,const_block:null,expr:left_expression,data:null,detail:null,rhs:right_expression,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    AddrOf(subexpression:Expr){return {tag:ExprKind.AddrOf,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Unary(subexpression:Expr){return {tag:ExprKind.Unary,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Cast(subexpression:Expr,typ:TypeNode){return {tag:ExprKind.Cast,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:typ,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Type(subexpression:Expr,typ:TypeNode){return {tag:ExprKind.Type,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:typ,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    DropTemps(subexpression:Expr){return {tag:ExprKind.DropTemps,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Let(pat:Pat,ty:TypeNode|null,init:Expr){return {tag:ExprKind.Let,list:null,const_block:null,expr:init,data:null,detail:null,rhs:null,ty,pat,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    If(cond:Expr,then:Expr,else_opt:Expr|null){return {tag:ExprKind.If,list:null,const_block:null,expr:cond,data:null,detail:null,rhs:then,ty:null,pat:null,else_opt,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Loop(block:Block,opt_label:Label|null){return {tag:ExprKind.Loop,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block,opt_label,def_id:null,body:null,pe:null} as const},
+    Match(subexpression:Expr,arms:readonly Arm[]){return {tag:ExprKind.Match,list:arms,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Closure(def_id:LocalDefId,bound_generic_params:readonly GenericParam[],fn_decl:FnDecl,body:BodyId){return {tag:ExprKind.Closure,list:bound_generic_params,const_block:null,expr:null,data:fn_decl,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id,body,pe:null} as const},
+    Block(block:Block,opt_label:Label|null){return {tag:ExprKind.Block,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block,opt_label,def_id:null,body:null,pe:null} as const},
+    Assign(lhs:Expr,rhs:Expr){return {tag:ExprKind.Assign,list:null,const_block:null,expr:lhs,data:null,detail:null,rhs,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    AssignOp(left_expression:Expr,right_expression:Expr){return {tag:ExprKind.AssignOp,list:null,const_block:null,expr:left_expression,data:null,detail:null,rhs:right_expression,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Field(subexpression:Expr,ident:Ident){return {tag:ExprKind.Field,list:null,const_block:null,expr:subexpression,data:null,detail:ident,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Index(main_expression:Expr,index_expression:Expr){return {tag:ExprKind.Index,list:null,const_block:null,expr:main_expression,data:null,detail:null,rhs:index_expression,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Path(qpath:QPath){return {tag:ExprKind.Path,list:null,const_block:null,expr:null,data:qpath,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Break(destination:Destination,opt_expr:Expr|null){return {tag:ExprKind.Break,list:null,const_block:null,expr:opt_expr,data:null,detail:destination,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Continue(destination:Destination){return {tag:ExprKind.Continue,list:null,const_block:null,expr:null,data:null,detail:destination,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Ret(optional_expression:Expr|null){return {tag:ExprKind.Ret,list:null,const_block:null,expr:optional_expression,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Become(expr:Expr){return {tag:ExprKind.Become,list:null,const_block:null,expr,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    InlineAsm(asm:InlineAsm){return {tag:ExprKind.InlineAsm,list:null,const_block:null,expr:null,data:asm,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    OffsetOf(container:TypeNode,fields:readonly Ident[]){return {tag:ExprKind.OffsetOf,list:fields,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:container,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    RawHandle(pe:PlaceExpr){return {tag:ExprKind.RawHandle,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe} as const},
+    Yield(subexpression:Expr){return {tag:ExprKind.Yield,list:null,const_block:null,expr:subexpression,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    UnsafeBinderCast(expr:Expr,ty:TypeNode|null){return {tag:ExprKind.UnsafeBinderCast,list:null,const_block:null,expr,data:null,detail:null,rhs:null,ty,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Lit(lit:Lit){return {tag:ExprKind.Lit,list:null,const_block:null,expr:null,data:lit,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
+    Err(){return {tag:ExprKind.Err,list:null,const_block:null,expr:null,data:null,detail:null,rhs:null,ty:null,pat:null,else_opt:null,block:null,opt_label:null,def_id:null,body:null,pe:null} as const},
 };
 
 export type VResult=void;
@@ -423,7 +423,7 @@ export function walk_expr<v,V extends Visitor<v>>(visitor:V,expression:Expr):VRe
             break;
         }
         case ExprKind.Let:{
-            let {data:pat,ty,expr:init}=kind;
+            let {pat,ty,expr:init}=kind;
             try_visit(visitor.visit_expr(init));
             try_visit(visitor.visit_pat(pat));
             visit_opt.visit_ty_unambig(visitor,ty);

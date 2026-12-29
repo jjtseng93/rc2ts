@@ -7,7 +7,7 @@ import type {RecordIndex,RecordScope} from "./record-index";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
-function primitive(owner:RecordScope,width:"u8"|"usize"){
+export function hashPrimitive(owner:RecordScope,width:string){
   const {tokens,macros}=owner.source();
   const method="write_"+width;
   const at=tokens.findIndex((x,i)=>x==="!"&&tokens[i+1]==="("&&tokens[i+2]===width&&tokens[i+3]===","&&
@@ -87,7 +87,7 @@ where
 }`,
   ];
   for(const method of methods)signature(owner,method);
-  const rust=["pub trait StableHashCtxt{"+ctl+"}",trait,primitive(owner,"u8"),primitive(owner,"usize"),
+  const rust=["pub trait StableHashCtxt{"+ctl+"}",trait,hashPrimitive(owner,"u8"),hashPrimitive(owner,"usize"),
     ...methods,controls].join("\n");
   const stem="./"+basename(owner.file,".rs"),ops=stem+".ops",model=stem+".elements";
   const ts=`import {impl,StableHasher,bool,Triple,T} from "${ops}"

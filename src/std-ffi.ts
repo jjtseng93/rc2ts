@@ -235,3 +235,10 @@ export function at(data:Uint32Array,i:number){
   if(n===undefined)throw RangeError("index out of bounds");
   return n;
 }
+export {Offset32,i64,i32,MemFlagsData,ScalarEntries} from "./clif-offset";
+
+// Tuple and scalar Options retain separate unwrapping types in Native Bun.
+export function unwrapRef<T extends object>(value:Option<T>):T{
+  if(value===null)throw Error("called `Option::unwrap()` on a `None` value");
+  return value;
+}

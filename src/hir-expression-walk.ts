@@ -11,6 +11,9 @@ import {groupEnd} from "./rust";
 import {need} from "./traversal-model";
 
 const fields=new Map([
+  ["HirId","HirId"],["&'hir[Pat<'hir>]","readonly Pat[]"],["&'hir[PatField<'hir>]","readonly PatField[]"],
+  ["&'hirPat<'hir>","Pat"],["Option<&'hirPat<'hir>>","Pat|null"],["&'hirPatExpr<'hir>","PatExpr"],
+  ["Option<&'hirPatExpr<'hir>>","PatExpr|null"],
   ["ConstBlock","ConstBlock"],["&'hir[Expr<'hir>]","readonly Expr[]"],["&'hir[Arm<'hir>]","readonly Arm[]"],
   ["&'hir[Ident]","readonly Ident[]"],["&'hir[ExprField<'hir>]","readonly ExprField[]"],
   ["&'hirExpr<'hir>","Expr"],["Option<&'hirExpr<'hir>>","Expr|null"],["&'hirBlock<'hir>","Block"],
@@ -20,13 +23,14 @@ const fields=new Map([
   ["Lit","Lit"],["QPath<'hir>","QPath"],["&'hirQPath<'hir>","QPath"],["StructTailExpr<'hir>","StructTail"],
 ]);
 const methods=new Map([
-  ["Pat","pat"],
+  ["Pat","pat"],["PatField","pat_field"],["PatExpr","pat_expr"],
   ["ConstBlock","inline_const"],["Expr","expr"],["Arm","arm"],["Ident","ident"],["ExprField","expr_field"],
   ["Block","block"],["TypeNode","ty_unambig"],["ConstArg","const_arg_unambig"],["PathSegment","path_segment"],
   ["Label","label"],["InlineAsm","inline_asm"],["GenericParam","generic_param"],["QPath","qpath"],["Lit","lit"],
 ]);
 const safe=(name:string)=>name==="arguments"?"arguments_":typeName(name);
 function payload(fields:Row,params:Row){
+  if(!fields.length&&!params.length)return new Map<string,string>();
   const args=parts(inside(params,"(")),types=parts(inside(fields,"(")),active=new Map<string,string>();
   need(args.length===types.length,"tuple arity");
   for(let i=0;i<args.length;i++){
@@ -55,6 +59,7 @@ function expressionType(name:string){
 }
 
 function statements(group:Row,a:Captures,variables:Map<string,string>){
+  if(bind(group,"()")&&!variables.size)return [];
   const used=new Map(variables),visitor=a.visitor[0],lines:Row=[];
   const use=(path:Row,type:string)=>{
     const id=path[0];
@@ -133,6 +138,9 @@ function slot(type:string){
   const value=type.replace("|null","");
   if(value.startsWith("readonly "))return "list";
   switch(value){
+    case "HirId":return "hir_id";
+    case "Pat":return "pat";
+    case "PatExpr":return "bound";
     case "Expr":return "expr";
     case "Block":return "block";
     case "ConstBlock":return "const_block";
@@ -146,20 +154,17 @@ function slot(type:string){
   }
 }
 
-export function walkExpression(hir:RecordScope,row:Row){
-  const decl=hir.source().items.get("ExprKind");
+// Both walks match a discriminant, bind borrowed fields, visit them in
+// order and return the visitor's output. Check each alternative against
+// the payload declared in the selected HIR enum.
+function matchArms(hir:RecordScope,a:Captures,kind:"ExprKind"|"PatKind"){
+  const decl=hir.source().items.get(kind);
   need(decl,"expression enum");
-  const variants=new Map(parts(inside(read(decl.row.slice(decl.start),"enum ExprKind<'hir>@@variants").variants))
+  const variants=new Map(parts(inside(read(decl.row.slice(decl.start),"enum "+kind+"<'hir>@@variants").variants))
     .map(variant=>[typeName(variant[0]),variant.slice(1)]));
-  const a=read(row,`pub fn walk_expr<'@v,@V:Visitor<'@v>>(@visitor:&mut @V,@expr:&'@v Expr<'@v>)->@V::Result{
-    let Expr{hir_id,kind,span}=@expr;
-    try_visit!(@visitor.visit_id(*hir_id));
-    match *kind @@arms
-    @V::Result::output()
-  }`);
   const arms=inside(a.arms),lines:Row=[],types:Row=[],ctors:{key:string,args:Row,values:Map<string,string>,tag:string}[]=[];
   const keys=new Set<string>();
-  const fixed=[a.visitor[0],a.expr[0],"kind","hir_id","span","ExprKind","StructTailExpr","PlaceExprKind","FnKind","try_visit","walk_list","visit_opt","Result"];
+  const fixed=[a.visitor[0],a.expr[0],"kind","hir_id","span",kind,"StructTailExpr","PlaceExprKind","FnKind","try_visit","walk_list","visit_opt","Result"];
   for(let i=0;i<arms.length;){
     const pos=top(arms,"=>",i),start=pos+1;
     need(pos<arms.length,"expression arm");
@@ -167,13 +172,13 @@ export function walkExpression(hir:RecordScope,row:Row){
     let bindings:Map<string,string>|undefined;
     const tags:Row=[];
     for(let n=i;n<pos;){
-      const last=Math.min(pos,top(arms,"|",n)),p=read(arms.slice(n,last),"ExprKind::@name@@payload");
+      const last=Math.min(pos,top(arms,"|",n)),p=read(arms.slice(n,last),kind+"::@name"+(last===n+3?"":"@@payload"));
       const name=typeName(p.name[0]),fields=variants.get(name);
       need(fields,"unknown or repeated expression "+name);
       variants.delete(name);
-      const vars=payload(fields,p.payload);
+      const vars=payload(fields,p.payload??[]);
       if(bindings)need(JSON.stringify([...vars])===JSON.stringify([...bindings]),"inconsistent or-pattern");
-      tags.push("ExprKind."+name);
+      tags.push(kind+"."+name);
       bindings=vars;
       n=last+1;
     }
@@ -184,6 +189,8 @@ export function walkExpression(hir:RecordScope,row:Row){
     const fields=[...bindings].map(([name,ty])=>{
       let key=slot(ty);
       if(key==="expr"&&values.has(key))key=values.has("rhs")?"else_opt":"rhs";
+      if(key==="list"&&values.has(key))key="after";
+      if(key==="bound"&&values.has(key))key="upper";
       need(!values.has(key),"conflicting HIR payload "+key);
       keys.add(key);
       values.set(key,safe(name));
@@ -191,8 +198,14 @@ export function walkExpression(hir:RecordScope,row:Row){
       return ";"+key+":"+ty;
     });
     const args=[...bindings].map(([name,ty])=>safe(name)+":"+ty);
-    for(const tag of tags)ctors.push({key:tag.slice("ExprKind.".length),values,args,tag});
+    for(const tag of tags)ctors.push({key:tag.slice(kind.length+1),values,args,tag});
     types.push("    |{tag:"+tags.join("|")+fields.join("")+"}");
+    // A binding's canonical id is used by visitors even though the
+    // default walker only visits the pattern id and the identifier.
+    if(tags[0]==="PatKind.Binding"){
+      need(bindings.get("_hir_id")==="HirId","binding HirId");
+      bindings.delete("_hir_id");
+    }
     const body=statements(arms.slice(start,end),a,bindings);
     const head=tags.map(tag=>"case "+tag+":").join("");
     if(!names.length&&!body.length)lines.push(head+"break;");
@@ -200,6 +213,22 @@ export function walkExpression(hir:RecordScope,row:Row){
     i=end+(arms[end]===","?1:0);
   }
   need(!variants.size,"incomplete expression match");
+  const constructors:Row=[];
+  for(const {key,tag,values,args} of ctors){
+    const slots=[...keys].map(k=>values.get(k)===k?k:k+":"+(values.get(k)??"null"));
+    constructors.push("    "+key+"("+args.join(",")+"){return {tag:"+tag+","+slots.join(",")+"} as const},");
+  }
+  return {lines,types,constructors};
+}
+
+export function walkExpression(hir:RecordScope,row:Row){
+  const a=read(row,`pub fn walk_expr<'@v,@V:Visitor<'@v>>(@visitor:&mut @V,@expr:&'@v Expr<'@v>)->@V::Result{
+    let Expr{hir_id,kind,span}=@expr;
+    try_visit!(@visitor.visit_id(*hir_id));
+    match *kind @@arms
+    @V::Result::output()
+  }`);
+  const {lines,types,constructors}=matchArms(hir,a,"ExprKind");
   signature(hir,"pub enum StructTailExpr<'hir>{None,Base(&'hir Expr<'hir>),DefaultFields(Span),NoneWithError(ErrorGuaranteed),}");
   signature(hir,"pub enum PlaceExprKind{Field(Ident,Span),Deref(Span),}");
   signature(hir,"pub struct PlaceExpr<'hir>{pub path:QPath<'hir>,pub path_span:Span,pub projections:&'hir[PlaceExprKind],}");
@@ -207,11 +236,6 @@ export function walkExpression(hir:RecordScope,row:Row){
   signature(hir,"pub struct LetExpr<'hir>{pub span:Span,pub pat:&'hir Pat<'hir>,pub ty:Option<&'hir Ty<'hir>>,pub init:&'hir Expr<'hir>,pub recovered:ast::Recovered,}");
   signature(hir,"pub struct Closure<'hir>{pub def_id:LocalDefId,pub binder:ClosureBinder,pub constness:Constness,pub capture_clause:CaptureBy,pub bound_generic_params:&'hir[GenericParam<'hir>],pub fn_decl:&'hir FnDecl<'hir>,pub body:BodyId,");
   signature(hir,"pub kind:ExprKind<'hir>,pub span:Span,");
-  const constructors:Row=[];
-  for(const {key,tag,values,args} of ctors){
-    const slots=[...keys].map(k=>values.get(k)===k?k:k+":"+(values.get(k)??"null"));
-    constructors.push("    "+key+"("+args.join(",")+"){return {tag:"+tag+","+slots.join(",")+"} as const},");
-  }
   const api=`${variantTags(hir,"ExprKind")}
 ${variantTags(hir,"StructTailExpr")}
 ${variantTags(hir,"PlaceExprKind")}
@@ -226,6 +250,35 @@ ${constructors.join("\n")}
 };`;
   const code=print(a,`export function walk_expr<v,V extends Visitor<v>>(@visitor:V,@expr:Expr):VResult{
     if(!(@expr instanceof Expr))throw TypeError("HIR expression");
+    let {hir_id,kind,span}=@expr;
+    try_visit(@visitor.visit_id(hir_id));
+    switch(kind.tag){
+        ${lines.join("\n        ")}
+    }
+    return Result.output();
+}`);
+  return {api,code};
+}
+
+export function walkPattern(hir:RecordScope,row:Row){
+  const a=read(row,`pub fn walk_pat<'@v,@V:Visitor<'@v>>(@visitor:&mut @V,@expr:&'@v Pat<'@v>)->@V::Result{
+    let Pat{hir_id,kind,span,default_binding_modes:_}=@expr;
+    try_visit!(@visitor.visit_id(*hir_id));
+    match *kind @@arms
+    @V::Result::output()
+  }`);
+  signature(hir,"pub struct Pat<'hir>{#[stable_hash(ignore)] pub hir_id:HirId,pub kind:PatKind<'hir>,pub span:Span,pub default_binding_modes:bool,}");
+  signature(hir,"Binding(BindingMode,HirId,Ident,Option<&'hir Pat<'hir>>),");
+  const {lines,types,constructors}=matchArms(hir,a,"PatKind");
+  const api=`${variantTags(hir,"PatKind")}
+export class Pat<v=unknown>{constructor(readonly hir_id:HirId,readonly kind:Kind,readonly span:Span){}}
+export type Kind=
+${types.join("\n")};
+export const Kind={
+${constructors.join("\n")}
+};`;
+  const code=print(a,`export function walk_pat<v,V extends Visitor<v>>(@visitor:V,@expr:Pat<v>):VResult{
+    if(!(@expr instanceof Pat))throw TypeError("HIR pattern");
     let {hir_id,kind,span}=@expr;
     try_visit(@visitor.visit_id(hir_id));
     switch(kind.tag){

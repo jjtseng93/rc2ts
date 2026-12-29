@@ -11,6 +11,7 @@ export const T=C
 export const u64={size_of(){return 8},trailing_zeros(x:bigint){let n=0;while(n<64&&(x&1n)===0n){n++;x>>=1n}return n}}
 export type Vec<T>=T[]
 export class WordVec{
+ into_boxed_slice(){return this}
  private storage:bigint[]=[]
  iter(){return new WordIter(this)}
  static zero(n:number){if(n<0||!Number.isSafeInteger(n))throw RangeError();const v=new WordVec();for(let i=0;i<n;i++)v.storage.push(0n);return v}
@@ -23,6 +24,7 @@ export const PhantomData=undefined
 export type PhantomData<T>=undefined
 export function assert(x:boolean){if(!x)throw RangeError()}
 export class WordIter{
+ for_each(f:(x:bigint)=>void){for(let x=this.next();x!==null;x=this.next())f(x)}
  private i=0
  constructor(private raw:WordVec){}
  next(){return this.i<this.raw.length?this.raw.at(this.i++):null}
