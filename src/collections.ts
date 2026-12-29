@@ -206,7 +206,7 @@ export {type GraphIndex,view,nodes,into_flat_iter} from "./collection-node-view"
 export {Vector,Stack,Lifo,Flags,IndexSlice,ControlFlow,fmt} from "./collection-traversal";
 export {type NextCursor,type SizedCursor,type DoubleCursor,SliceView} from "./collection-bi";
 export {assert,None,Some,type Option as Optional} from "./compat";
-export {debug_fmt,write_debug} from "./debug-format";
+export {debug_fmt,write_debug,write_record} from "./debug-format";
 export {check,format} from "./collection-traversal";
 export {type Key,IndexedRows,retainRows,repeat_n,iter_enumerated,I,Usize,U32,Indices,type Cursor,List,checkIndexed} from "./collection-indexed";
 export {ObjectIndexVec} from "./collection-stack";

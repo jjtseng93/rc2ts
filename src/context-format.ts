@@ -36,7 +36,7 @@ function members(item:Input){
   return {fields,head};
 }
 
-function writer(item:Input,tokens:Row){
+function writer(item:Input,tokens:Row,call="write"){
   const m=read(tokens,"write!@@args"),[out,literal,...args]=parts(inside(m.args,"("));
   need(out?.length===1&&out[0]===item.out&&literal?.length===1,"write! target");
   const text=stringToken(literal[0]);
@@ -48,7 +48,7 @@ function writer(item:Input,tokens:Row){
     values.push(print(a,"self.@field"));return "";
   });
   need(values.length===args.length&&!/[{}]/.test(rest),"format arguments in declaration order");
-  return "return write("+[item.out,JSON.stringify(text),...values].join(", ")+");";
+  return "return "+call+"("+[item.out,JSON.stringify(text),...values].join(", ")+");";
 }
 
 function inputs(ctx:RecordIndex,direct:Input,conditional:Input,plain:Input){
@@ -71,7 +71,7 @@ function inputs(ctx:RecordIndex,direct:Input,conditional:Input,plain:Input){
     owner.primitive("usize")&&shape(single[0].type,"ty::error::TypeError<'"+c.head.l[0]+">")&&
     project.find(["ty","error","TypeError"]),"external formatted fields");
   const imports='import type { debug_fmt as fmt } from "@rc2ts/collections";';
-  ctx.provide(owner,"fmt",[imports,'export { debug_fmt as fmt, write_debug as write } from "@rc2ts/collections";',
+  ctx.provide(owner,"fmt",[imports,'export { debug_fmt as fmt, write_debug as write, write_record } from "@rc2ts/collections";',
     'export type '+conditional.b.name+'<tcx, T> = {',
     ...record.map((v,i)=>"    "+v.name+": "+["fmt.Debug","fmt.Debug","T","number | bigint"][i]+";"),
     '};','export type { '+plain.b.name+' } from "'+ctx.relative(project,"fmt")+'";',""].join("\n"));
@@ -117,7 +117,7 @@ export function contextFormat(tokens:Row,get?:()=>RecordIndex){
     need(b?.kind==="struct"&&b.name===id&&(qualified?a.ns[0]===ns.local:id===value.local),"Debug receiver");
     const f=read(inside(a.body),"fn fmt(&self,@out:&mut fmt::Formatter<'_>)->fmt::Result @@body");
     const out=typeName(f.out[0]),args=typeName(a.l[0]),param=a.T?typeName(a.T[0]):"";
-    need(!["self","write","fmt",ty.local].includes(out)&&param!==args,"formatter name");
+    need(!["self","write","write_record","fmt",ty.local].includes(out)&&param!==args,"formatter name");
     const params=param?", "+param+" extends fmt.Debug":"";
     const head=namespace+id+"<"+args+(param?", "+param:"")+">";
     plans.push({b,namespace,name,head,params,args,out,body:inside(f.body),notes:p.notes(at+d.row.length)});
@@ -126,13 +126,13 @@ export function contextFormat(tokens:Row,get?:()=>RecordIndex){
   need(plans.length===3&&direct?.params&&conditional?.params&&conditional.namespace&&plain?.namespace,"nested structural Debug family");
   const dep=context(ctx,ty.local,conditional.body);
   const code=plans.flatMap(v=>{
-    const body=v===conditional?["if ("+dep.test+") {","    "+writer(v,dep.yes),"} else {","    "+writer(v,dep.no),"}"]:[writer(v,v.body)];
+    const body=v===conditional?["if ("+dep.test+") {","    "+writer(v,dep.yes,"write_record"),"} else {","    "+writer(v,dep.no,"write_record"),"}"]:[writer(v,v.body)];
     return ["",...v.notes,"export class "+v.name+"<"+v.args+v.params+"> extends fmt.For<"+v.head+"> {",
       "    fmt(self: this[\"Self\"], "+v.out+": fmt.Formatter<'_'>): fmt.Result {",...body.map(s=>"        "+s),"    }","}"];
   });
   inputs(ctx,direct,conditional,plain);
   const view=JSON.stringify(ctx.relative(conditional.b.owner,"fmt"));
-  return [...lead,'import { fmt, write } from '+view+';', 'import * as '+ty.local+' from "'+dep.spec+'";',
+  return [...lead,'import { fmt, write, write_record } from '+view+';', 'import * as '+ty.local+' from "'+dep.spec+'";',
     'import * as '+ns.local+' from '+view+';','import { '+value.local+' } from "'+ctx.relative(direct.b.owner,"fmt")+'";',
     ...code,...p.notes(Infinity),""].join("\n");
 }

@@ -2,7 +2,7 @@
 export type { Span, Symbol } from "types/rustc_span";
 export type { ConvertFn } from "./mod.traits.CombineAttributeParser";
 export type { ArgParser } from "types/rustc_attr_parsing/parser";
-export type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+export type { AttributeTemplate } from "rustc_attr_parsing::@AttributeTemplate";
 export type { AllowedTargets } from "../target_checking.AllowedTargets";
 type Ident = import("types/rustc_span/symbol").Ident & {
     readonly name: import("types/rustc_span/symbol").Symbol;

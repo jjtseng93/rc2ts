@@ -1,3 +1,4 @@
+import {groupEnd} from "./rust";
 import {readDirective,type Directives} from "./use";
 // Compile the owned diagnostic state used by hand-written Diagnostic
 // implementations. Span labels and the primary span are separate in Rust.
@@ -99,7 +100,7 @@ function forwarding(s:RecordScope,receiver:string,key:string,expected:string){
       const t=m.row;if(t[0]!=="with_fn"||t[3]!==key)continue;
       const head=t.slice(5,-1);
       requireShape(head,expected,{});
-      const args=parts(head.slice(4,head.indexOf(")"))).slice(1),names=args.map(x=>x[0]);
+      const args=parts(head.slice(4,groupEnd(head,3)-1)).slice(1),names=args.map(x=>x[0]);
       return head.join(" ")+" pub fn "+key+"(mut self,"+args.map(x=>x.join(" ")).join(",")+
         ")->Self{self."+head[2]+"("+names.join(",")+");self}";
     }
@@ -251,7 +252,7 @@ export function diagnosticState(ctx:RecordIndex){
     ...funcs[0].row,forwarded,context,...suggestions.source,...diagnostic.source,"}"].join(" ");
   const leaf=s.file.split("/").at(-1)!.slice(0,-3);
   const ts=[
-    'import {'+bindings.join(",")+',SuggestionSpan,Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
+    'import {'+bindings.join(",")+',SuggestionSpan,MultipartSpan,Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
     loc.ts,child.ts,inner.ts,
     'export class Diag<$a> {',
     '    constructor(readonly dcx: DiagCtxtHandle<$a>, public diag: Option<Box<DiagInner>>) {}',
@@ -427,5 +428,52 @@ function suggestionMethods(s:RecordScope){
     lines.push("        return this;","    }","    with_"+name+"("+params+extra+") {",
       "        this."+name+"(sp, msg, suggestion, applicability"+(style?", style":"")+");","        return this;","    }");
   }
+  for(const method of ["lo(self)->BytePos","hi(self)->BytePos","overlaps(self,other:Span)->bool"])
+    signature(lib,"pub fn "+method);
+  types.push('export type MultipartSpan = SuggestionSpan & { lo(): number; hi(): number; overlaps(other: Span): boolean };');
+  const multipart=forwarding(s,"Diag","with_multipart_suggestion",`pub fn multipart_suggestion(
+    &mut self,msg:impl Into<DiagMessage>,suggestion:Vec<(Span,String)>,applicability:Applicability,
+  )->&mut Self{self.multipart_suggestion_with_style(msg,suggestion,applicability,SuggestionStyle::ShowAlways,)}`);
+  const styled=`pub fn multipart_suggestion_with_style(&mut self,msg:impl Into<DiagMessage>,mut suggestion:Vec<(Span,String)>,
+    applicability:Applicability,style:SuggestionStyle,)->&mut Self{
+    let mut seen=crate::FxHashSet::default();
+    suggestion.retain(|(span,msg)|seen.insert((span.lo(),span.hi(),msg.clone())));
+    let parts=suggestion.into_iter().map(|(span,snippet)|SubstitutionPart{snippet,span}).collect::<Vec<_>>();
+    assert!(!parts.is_empty());
+    debug_assert_eq!(parts.iter().find(|part|part.span.is_empty()&&part.snippet.is_empty()),None,"Span must not be empty and have no suggestion",);
+    debug_assert_eq!(parts.array_windows().find(|[a,b]|a.span.overlaps(b.span)),None,"suggestion must not have overlapping parts",);
+    self.push_suggestion(CodeSuggestion{substitutions:vec![Substitution{parts}],msg:msg.into(),style,applicability,});
+    self
+  }`;
+  signature(s,styled);
+  source.push(multipart,styled);
+  const parameters="msg: Into<DiagMessage>, suggestion: {span: MultipartSpan; snippet: string}[], applicability: Applicability";
+  lines.push(`    multipart_suggestion(${parameters}) {
+        return this.multipart_suggestion_with_style(msg, suggestion, applicability, SuggestionStyle.ShowAlways);
+    }
+    with_multipart_suggestion(${parameters}) {
+        this.multipart_suggestion(msg, suggestion, applicability);
+        return this;
+    }
+    multipart_suggestion_with_style(${parameters}, style: SuggestionStyle) {
+        let seen = new Set<string>();
+        let parts: {span: MultipartSpan; snippet: string}[] = [];
+        for (const {span, snippet} of suggestion) {
+            const key = span.lo() + ":" + span.hi() + ":" + snippet;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            parts.push({ snippet, span });
+        }
+        if (!parts.length) throw Error("empty suggestion");
+        for (const part of parts) if (part.span.is_empty() && !part.snippet.length)
+            throw Error("Span must not be empty and have no suggestion");
+        for (let i=1; i<parts.length; i++) if (parts[i-1].span.overlaps(parts[i].span))
+            throw Error("suggestion must not have overlapping parts");
+        this.push_suggestion({
+            substitutions: [{ parts }],
+            msg, style, applicability,
+        });
+        return this;
+    }`);
   return {source,lines,types};
 }

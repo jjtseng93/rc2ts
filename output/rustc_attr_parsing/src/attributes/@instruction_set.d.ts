@@ -2,7 +2,7 @@
 export type { Symbol } from "types/rustc_span";
 export type { ArgParser } from "types/rustc_attr_parsing/parser";
 export type { AllowedTargets } from "../target_checking.AllowedTargets";
-export type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+export type { AttributeTemplate } from "rustc_attr_parsing::@AttributeTemplate";
 type Span = import("types/rustc_span/span_encoding").Span;
 type TargetTuple = import("types/rustc_target/spec/tuple").TargetTuple & {
     debug_tuple(): string;

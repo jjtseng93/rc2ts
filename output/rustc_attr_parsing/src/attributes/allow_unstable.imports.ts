@@ -8,7 +8,7 @@ export { AttributeKind };
 export type AllowedTargets = import("../target_checking.AllowedTargets").AllowedTargets;
 import { Target } from "rustc_attr_ir::target::Target";
 export { Target };
-export type AttributeTemplate = import("rustc_attr_parsing::AttributeTemplate").AttributeTemplate;
+export type AttributeTemplate = import("rustc_attr_parsing::@AttributeTemplate").AttributeTemplate;
 import { AttributeStability } from "rustc_feature::AttributeStability";
 export { AttributeStability };
 export type MethodKind = import("rustc_attr_ir::target::Target").MethodKind;

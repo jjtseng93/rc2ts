@@ -2,7 +2,7 @@
 import { AttributeParser } from "./mod.traits.CombineAttributeParser";
 export { AttributeParser };
 export type Symbol = import("types/rustc_span").Symbol;
-export type AttributeTemplate = import("rustc_attr_parsing::AttributeTemplate").AttributeTemplate;
+export type AttributeTemplate = import("rustc_attr_parsing::@AttributeTemplate").AttributeTemplate;
 import { AttributeStability } from "rustc_feature::AttributeStability";
 export { AttributeStability };
 export type Span = import("types/rustc_span").Span;

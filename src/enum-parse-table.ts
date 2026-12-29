@@ -100,5 +100,5 @@ export function eq(self: Self, ${other}: Self): bool {
 `;
   const source=[ordering,errors,view,parser,row,...order].flat().join(" ");
   checkSimilarity(owner.id+"::"+name+".lookup",source,ts);
-  return {n,err,spec,ts};
+  return {n,err,spec,ts,arms};
 }

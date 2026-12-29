@@ -4,7 +4,7 @@ export type { Symbol } from "types/rustc_span";
 export type { ConvertFn } from "./mod.traits.CombineAttributeParser";
 export type { ArgParser } from "types/rustc_attr_parsing/parser";
 export type { AllowedTargets } from "../target_checking.AllowedTargets";
-export type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+export type { AttributeTemplate } from "rustc_attr_parsing::@AttributeTemplate";
 type Span = import("types/rustc_span/span_encoding").Span & {
     to(end: Span): Span;
 };

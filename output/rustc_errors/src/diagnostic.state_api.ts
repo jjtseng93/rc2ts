@@ -37,5 +37,6 @@ export type CodeSuggestion = {
 export type Suggestions = import("@rc2ts/host").Suggestions<CodeSuggestion>;
 import { Suggestions as HostSuggestions } from "@rc2ts/host";
 export const Suggestions = HostSuggestions;
+export type MultipartSpan = SuggestionSpan & { lo(): number; hi(): number; overlaps(other: Span): boolean };
 export type DiagArgName = string;
 export type IntoDiagArg = string | boolean;

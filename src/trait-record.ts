@@ -10,10 +10,15 @@ import type {RecordBinding,RecordIndex} from "./record-index";
 import {projectionUses,type Projection} from "./record-projection";
 import {associatedType,type AssociatedType} from "./trait-constants";
 
-export type RecordProjection=Projection&{declarations:string;fields:Map<string,AssociatedType>};
+export type RecordProjection=Projection&{shape:string;declarations:string;fields:Map<string,AssociatedType>};
 export function constantRecord(ctx:RecordIndex,b:RecordBinding,spec:string):RecordProjection|undefined{
   const {owner,name}=b,decl=owner.source().items.get(name);
-  if(!decl||decl.vis!=="pub"||ctx.load(owner))return;
+  if(!decl||decl.vis!=="pub")return;
+  // Callers can be compiled before and after the owner in one tree. Keep
+  // their type-only projection on a single alias in both cases, checking
+  // that a complete owner really exports the same record layout.
+  const full=owner===ctx.scope?undefined:ctx.load(owner);
+  if(full&&!full.includes("export interface "+name+" {"))return;
   const fields=structure(decl);
   if(!fields?.size)return;
   const members=new Map<string,AssociatedType>(),builtins=new Set<string>(),opaque=new Map<string,RecordBinding>();
@@ -72,9 +77,11 @@ export function constantRecord(ctx:RecordIndex,b:RecordBinding,spec:string):Reco
     block.push("export type { "+id+" } from "+JSON.stringify(from)+";");
   }
   const dest="./@"+basename(owner.file,".rs");
+  const shape=["export interface "+typeName(name)+" {",...body.map(indent),"}"].join("\n");
+  if(full&&!full.includes(shape))throw SyntaxError("incompatible constant record "+spec);
   const ts=["import { "+[...names,...order].join(", ")+" } from "+JSON.stringify(dest)+";","",
     ...decl.attrs.map(a=>attributeComment(["#","[",...a,"]"])),
-    "export interface "+typeName(name)+" {",...body.map(indent),"}",""].join("\n");
-  return {fields:members,declarations:block.join("\n")+"\n",scope:owner,key:name,spec,ts,
+    shape,""].join("\n");
+  return {shape,fields:members,declarations:block.join("\n")+"\n",scope:owner,key:name,spec,ts,
     source:[...lines,decl.row.join(" ")].join("\n"),reexports:new Set()};
 }

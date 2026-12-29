@@ -19,7 +19,7 @@ function enumModel(b:RecordBinding){
   return {ts:model.ts,names:new Set(model.discriminants.keys())};
 }
 
-function strategy(ctx:RecordIndex){
+export function strategy(ctx:RecordIndex){
   const b=ctx.scope.find(["PanicStrategy"]),target=b?.owner.find(["Target"]);
   need(b?.kind==="enum"&&b.owner.id==="rustc_target::spec"&&target?.owner===b.owner,"strategy provider");
   const model=enumModel(b);

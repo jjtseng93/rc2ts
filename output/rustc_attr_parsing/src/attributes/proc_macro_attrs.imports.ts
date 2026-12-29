@@ -12,7 +12,7 @@ import { AttributeKind } from "rustc_attr_ir::AttributeKind";
 export { AttributeKind };
 import { SingleAttributeParser } from "./mod.traits";
 export { SingleAttributeParser };
-export type AttributeTemplate = import("rustc_attr_parsing::AttributeTemplate").AttributeTemplate;
+export type AttributeTemplate = import("rustc_attr_parsing::@AttributeTemplate").AttributeTemplate;
 import { AMBIGUOUS_DERIVE_HELPERS } from "rustc_lint_defs/builtin";
 export { AMBIGUOUS_DERIVE_HELPERS };
 export const sym = { proc_macro: "proc_macro", proc_macro_attribute: "proc_macro_attribute", proc_macro_derive: "proc_macro_derive", rustc_builtin_macro: "rustc_builtin_macro", attributes: "attributes" } as const;

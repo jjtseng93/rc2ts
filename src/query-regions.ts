@@ -18,11 +18,15 @@ function method(s:RecordScope,head:string,body:string){
   throw SyntaxError("missing implementation "+head);
 }
 
-export function queryRegions(ctx:RecordIndex,debug:boolean){
+// Not every consumer imports the whole constraint family. Resolve the
+// selected symbols in the caller, then check the group's other definitions
+// at their original owner just as for a direct import.
+type CanonicalName="OriginalQueryValues"|"QueryRegionConstraints"|"QueryRegionConstraint";
+export function queryRegions(ctx:RecordIndex,debug:boolean,imports?:readonly CanonicalName[]){
   const s=ctx.scope,id="rustc_middle::infer::canonical";
   const owner=definition(s,"OriginalQueryValues","struct",id);
-  function record(name:string,source:string){
-    definition(s,name,"struct",id);
+  function record(name:CanonicalName,source:string){
+    definition(imports&&!imports.includes(name)?owner:s,name,"struct",id);
     const d=decl(owner.find([name])!);
     read(d.row.slice(d.start),source);
     return d;

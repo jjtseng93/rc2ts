@@ -7,6 +7,7 @@ import {ffiBuffers} from "./ffi-buffers";
 import {ownedForeign} from "./owned-foreign";
 import {foreignBuilder} from "./foreign-builder";
 import {deriveBuilders} from "./derive-builders";
+import {predicateEvaluation} from "./predicate-evaluation";
 import {canonicalProviders} from "./canonical-providers";
 import {boundQueries} from "./bound-queries";
 import {patternColumns} from "./pattern-columns";
@@ -22,6 +23,7 @@ import {paramUsage} from "./param-usage";
 import {switchVariants} from "./switch-variants";
 import {tailCopies} from "./tail-copies";
 import {machineQuery} from "./machine-query";
+import {unwindPass} from "./unwind-pass";
 import {fieldRestriction} from "./field-restriction";
 import {pruneReturnEdges} from "./return-edges";
 import {dropMoves} from "./drop-moves";
@@ -116,6 +118,7 @@ import {byteWrapper} from "./byte-wrapper";
 import {inherentBodies} from "./inherent-module";
 import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
+import {templateModule} from "./template-module";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
@@ -193,6 +196,7 @@ import {scalarProduct} from "./receiver-product";
 import {receiverModule} from "./receiver-module";
 import {directiveModule} from "./directive-module";
 import {docTarget} from "./doc-target";
+import {attributeSafety} from "./attribute-safety";
 import {enumPredicateModule} from "./enum-predicate-module";
 import {mappingModule} from "./trait-mapping";
 import {queryOperation} from "./query-type-op";
@@ -477,6 +481,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     return byteWrapper(tokens,resolveUse.recordIndex().scope,resolveUse.cRuntimePath).ts;
   if(!inactive){
     if(resolveUse.recordIndex){
+      const templates=templateModule(tokens,resolveUse.recordIndex,!!resolveUse.cfg?.has("debug_assertions"));
+      if(templates)return templates;
       const proc=literalMacro(tokens,resolveUse.recordIndex);
       if(proc)return proc;
     }
@@ -604,6 +610,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
       return directiveModule(tokens,resolveUse.recordIndex(),source);
     const predicate=enumPredicateModule(tokens,resolveUse.recordIndex);
     if(predicate)return predicate;
+    const safetyCheck=attributeSafety(tokens,resolveUse.recordIndex,source);
+    if(safetyCheck)return safetyCheck;
     const check=docTarget(tokens,resolveUse.recordIndex,source);
     if(check)return check;
     const queryOp=queryOperation(tokens,resolveUse.recordIndex);
@@ -739,6 +747,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(ffiOwner)return ffiOwner;
     const derives=deriveBuilders(tokens,resolveUse.recordIndex);
     if(derives)return derives;
+    const predicates=predicateEvaluation(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
+    if(predicates)return predicates;
     const canonicalQuery=canonicalProviders(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
     if(canonicalQuery)return canonicalQuery;
     const boundChecks=boundQueries(tokens,resolveUse.recordIndex);
@@ -761,6 +771,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(tailCopiesOutput)return tailCopiesOutput;
     const machineOutput=machineQuery(tokens,resolveUse.recordIndex);
     if(machineOutput)return machineOutput;
+    const unwindOutput=unwindPass(tokens,resolveUse.recordIndex);
+    if(unwindOutput)return unwindOutput;
     const restriction=fieldRestriction(tokens,resolveUse.recordIndex);
     if(restriction)return restriction;
     const pruned=pruneReturnEdges(tokens,resolveUse.recordIndex);

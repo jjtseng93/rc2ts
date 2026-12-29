@@ -25,7 +25,6 @@ export function selectionInputs(ctx:RecordIndex,query:string,debug:boolean){
   definition(s,"DUMMY_SP","const","rustc_span::span_encoding");
   const queries=definition(s,"Providers","struct","rustc_middle::queries");
   const goal=definition(s,"CanonicalPredicateGoal","type","rustc_middle::traits::query");
-  const freshener=definition(select,"TypeFreshener","struct","rustc_infer::infer::freshen");
   const ob=binding(s,"Obligation","struct");
   const helper=binding(s,"implicit_fast_path","fn");
   need(helper.owner.id==="rustc_trait_selection::traits::util"&&ob.owner.id==="rustc_infer::traits","predicate bindings");
@@ -37,11 +36,28 @@ export function selectionInputs(ctx:RecordIndex,query:string,debug:boolean){
   signature(tcx,"pub fn next_trait_solver_globally(self)->bool{");
   signature(tcx,"pub fn disable_trait_solver_fast_paths(self)->bool{");
   signature(infer,"fn infer_ctxt(self)->InferCtxtBuilder<'tcx>{");
+  const {ctor,cast,api}=predicatePath(ctx,ob,helper.name,"rustc_middle::ty::Predicate");
+  const core=selectionCore(ctx,debug,infer,select,result,traits,api.spec,ctor);
+  ctx.provide(s,"inputs",`export * from "${core}";
+export { DUMMY_SP } from "${ctx.relative(cause,"cause.inputs")}";
+export { ObligationCause } from "${ctx.relative(cause,"cause")}";
+export { UpcastFrom } from "${cast}";
+export { implicit_fast_path } from "${api.helper}";
+`);
+  return ctx.relative(s,"inputs");
+}
+
+// Both query modes use the same SelectionContext class. Keep the source
+// projection in the crate that defines it, independent of the first caller.
+export function selectionCore(ctx:RecordIndex,debug:boolean,infer:RecordScope,select:RecordScope,
+    result:RecordScope,traits:RecordScope,ty:string,ctor:string){
+  need(infer.id==="rustc_infer::infer"&&select.id==="rustc_trait_selection::traits::select"&&
+    traits.id==="rustc_trait_selection::traits"&&result.id==="rustc_middle::traits::select","solver inputs");
+  const freshener=definition(select,"TypeFreshener","struct","rustc_infer::infer::freshen");
   signature(select,"fn evaluate_predicate_recursively<'o>(&mut self,previous_stack:TraitObligationStackList<'o,'tcx>,obligation:PredicateObligation<'tcx>,)->Result<EvaluationResult,OverflowError>{");
   signature(select,"struct ProvisionalEvaluationCache<'tcx>{dfn:Cell<usize>,map:RefCell<FxIndexMap<ty::PolyTraitClause<'tcx>,ProvisionalEvaluation>>,wf_args:RefCell<Vec<(ty::Term<'tcx>,usize)>>,}");
   verifyEvent(select,"debug",["?","query_mode",",",'"with_query_mode"']);
   const modeEnum=variantTags(traits,"TraitQueryMode");
-  const {ctor,cast,api}=predicatePath(ctx,ob,helper.name,"rustc_middle::ty::Predicate");
   need(ctx.recordExport?.(result,"EvaluationResult","export enum EvaluationResult {")&&
     ctx.recordExport(result,"OverflowError","export const OverflowError = {"),"selection result types");
   const values=ctx.link(result);
@@ -226,19 +242,14 @@ export function selectionInputs(ctx:RecordIndex,query:string,debug:boolean){
         return { cache, head: None };
     },`);
   for(const [owner,g] of groups)checkSimilarity(owner.id+"::canonical",g.rs.join("\n"),g.ts.join("\n"));
-  ctx.provide(s,"inputs",`import { Result, Ok, Some, None, debug_assert, usize } from "@rc2ts/compat";
+  return ctx.provide(select,"evaluation",`import { Result, Ok, Some, None, debug_assert, usize } from "@rc2ts/compat";
 import { debug } from "@rc2ts/host";
-import * as ty from "${api.spec}";
+import * as ty from "${ty}";
 import { EvaluationResult, OverflowError } from "${values}";
 import { Obligation } from "${ctor}";
-import { Span } from "${ctx.relative(cause,"cause.inputs")}";
+import type { Span } from "rustc_middle/traits/@cause.inputs";
 export { EvaluationResult, OverflowError, Obligation, ty, type Result, Ok, debug };
 export { assert } from "@rc2ts/compat";
-export { DUMMY_SP } from "${ctx.relative(cause,"cause.inputs")}";
-export { ObligationCause } from "${ctx.relative(cause,"cause")}";
-export { UpcastFrom } from "${cast}";
-export { implicit_fast_path } from "${api.helper}";
-
 ${modeEnum}
 const {EvaluatedToAmbig, EvaluatedToErr, EvaluatedToOkModuloOpaqueTypes, EvaluatedToOkModuloRegions} = EvaluationResult;
 export interface Providers<tcx> {
@@ -335,5 +346,4 @@ ${evaluate}
 ${probe}
 }
 `);
-  return ctx.relative(s,"inputs");
 }

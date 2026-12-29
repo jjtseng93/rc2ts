@@ -36,7 +36,7 @@ export function caller(ctx:RecordIndex,source:string,method="into_diag"){
   const rows=source.slice(0,offsets[i]).split("\n");
   return "Location.caller("+q(ctx.sourcePath)+", "+rows.length+", "+(Array.from(rows.at(-1)!).length+1)+")";
 }
-export function emitAttribute(ctx:RecordIndex,parser:RecordScope){
+export function emitAttribute(ctx:RecordIndex,parser:RecordScope,sites:readonly string[]=[]){
   const {scope}=ctx;
   const lint=binding(scope,"LintId","struct"),session=ctx.typeImport(parser,["rustc_session","Session"],true);
   signature(lint.owner,"pub struct LintId{pub lint:&'static Lint,}");
@@ -47,11 +47,41 @@ export function emitAttribute(ctx:RecordIndex,parser:RecordScope){
   const {origin,multi,provider}=diagnosticState({...ctx,scope:parser});
   const errors=binding(parser,"Diag").owner;
   signature(errors,`pub trait Diagnostic<'a>{#[must_use] #[track_caller] fn into_diag(self,dcx:DiagCtxtHandle<'a>,level:Level)->Diag<'a>;}`);
-  return {origin,multi,provider,session,errors,emit:`export type LintId = { readonly lint: typeof lint };
+  const header=`export type LintId = { readonly lint: typeof ${sites[0]??"lint"} };
 export const LintId = { of(lint: LintId["lint"]): LintId { return { lint }; } };
 
 type Callback = <a>(dcx: DiagCtxtHandle<a>, level: Level, sess: Session) => Diag<a>;
-class Emission {
+`;
+  // Distinct move closures capture different payloads. Keep one slot per
+  // call site and dispatch through the same FnOnce entry point.
+  if(sites.length){
+    need(new Set(sites).size===sites.length,"duplicate attribute emission site");
+    const fields=sites.map((_,i)=>"slot"+i);
+    const emit=header+`class Emission {
+    readonly v0: Callback;
+${fields.map(n=>"    "+n+": Callback | null = null;").join("\n")}
+    constructor() {
+        let used = false;
+        this.v0 = (dcx, level, sess) => {
+            if (used) throw Error("FnOnce already consumed");
+            used = true;
+${fields.map(n=>"            if (this."+n+") return this."+n+"(dcx, level, sess);").join("\n")}
+            throw Error("empty attribute emission");
+        };
+    }
+}
+export type EmitAttribute = { readonly v0: Callback };
+export const EmitAttribute = {
+${sites.map((site,i)=>`    ${site}(callback: Callback): EmitAttribute {
+        const value = new Emission();
+        value.${fields[i]} = callback;
+        return value;
+    },`).join("\n")}
+};
+`;
+    return {origin,multi,provider,session,errors,emit};
+  }
+  return {origin,multi,provider,session,errors,emit:header+`class Emission {
     readonly v0: Callback;
     constructor(callback: Callback) {
         let used = false;

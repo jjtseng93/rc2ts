@@ -45,3 +45,24 @@ export function write_debug(f:debug_fmt.Formatter,s:string,...args:(debug_fmt.De
   }
   return i<s.length?f.write_str(s.slice(i)):{ok:true,value:undefined};
 }
+
+// Conditional formats may alternate between two and four arguments. Keeping
+// the first four typed slots direct lets Native see their Debug implementations
+// even when the caller also runs the selection engine.
+type Value=debug_fmt.Debug|number|bigint|ThinVec<debug_fmt.Debug>
+export function write_record(f:debug_fmt.Formatter,s:string,a?:Value,b?:Value,c?:Value,d?:Value,...rest:Value[]):debug_fmt.Result{
+  let i=0;
+  function part(value:Value):debug_fmt.Result{
+    const start=s.indexOf("{",i);
+    if(start>i){const r=f.write_str(s.slice(i,start));if(!r.ok)return r;}
+    const r=typeof value==="number"||typeof value==="bigint"?f.write_str(String(value)):value instanceof ThinVec?list(f,value):value.debug(f);
+    i=s.indexOf("}",start)+1;
+    return r;
+  }
+  if(a!==undefined){const r=part(a);if(!r.ok)return r;}
+  if(b!==undefined){const r=part(b);if(!r.ok)return r;}
+  if(c!==undefined){const r=part(c);if(!r.ok)return r;}
+  if(d!==undefined){const r=part(d);if(!r.ok)return r;}
+  for(const value of rest){const r=part(value);if(!r.ok)return r;}
+  return i<s.length?f.write_str(s.slice(i)):{ok:true,value:undefined};
+}

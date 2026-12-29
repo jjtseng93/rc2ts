@@ -9,12 +9,12 @@ import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
 import {passSources} from "./pass-sources";
 
-export async function verifyPass(name:string,probe:(source:string,gen:(text:string)=>string)=>void){
+export async function verifyPass(name:string,probe:(source:string,gen:(text:string)=>string)=>void,library?:string,extra:string[]=[]){
   const root=resolve(import.meta.dir,".."),compiler=join(root,"compiler");
   const file=join(compiler,"rustc_mir_transform/src/"+name+".rs"),source=readFileSync(file,"utf8");
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-queue-"));
   try{
-    const options=sourceOptions(["--compiler-targets"]),vec=join(dir,"thin-vec-0.2.21");
+    const options=sourceOptions(["--compiler-targets",...(library?["--library="+library]:[])]),vec=join(dir,"thin-vec-0.2.21");
     const [tracing,hash,attr]=await passSources(dir);
     const hashTypes=join(hash,"src/lib.rs");
     await Bun.write(hashTypes,readFileSync(hashTypes,"utf8")+"\npub type FxHashSet<V> = std::collections::HashSet<V, FxBuildHasher>;");
@@ -42,7 +42,7 @@ macro_rules! debug {
         pub fn push(&mut self,val:T){self.0.push(val)}
       }
     `);
-    options.crateSources=[tracing,hash,attr,vec];
+    options.crateSources=[tracing,hash,attr,vec,...extra];
     for(const arch of ["arm64","x64"]){
       const index=translationIndex(compiler,join(root,"output"),hostCfg(arch,"linux"),options);
       const target=index.target(file);

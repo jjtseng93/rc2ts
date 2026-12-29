@@ -10,7 +10,7 @@ export { AttributeStability };
 export type Span = import("types/rustc_span").Span;
 import { AttributeKind } from "rustc_attr_ir::AttributeKind";
 export { AttributeKind };
-export type AttributeTemplate = import("rustc_attr_parsing::AttributeTemplate").AttributeTemplate;
+export type AttributeTemplate = import("rustc_attr_parsing::@AttributeTemplate").AttributeTemplate;
 import { Target } from "rustc_attr_ir::target::Target";
 export { Target };
 export type AssocCtxt = import("rustc_ast::visit::AssocCtxt").AssocCtxt;

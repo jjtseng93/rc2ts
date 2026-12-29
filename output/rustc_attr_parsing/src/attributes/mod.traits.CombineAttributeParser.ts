@@ -6,7 +6,7 @@ import { Span, Symbol } from "types/rustc_span";
 import { ThinVec } from "@rc2ts/collections";
 import type { AcceptContext, FinalizeCheckContext, FinalizeCheckFn, FinalizeContext, ArgParser, Option } from "./mod.callbacks";
 import { AllowedTargets } from "rustc_attr_parsing::target_checking::AllowedTargets";
-import { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+import { AttributeTemplate } from "rustc_attr_parsing::@AttributeTemplate";
 
 export type AcceptFn<T, C, A> = (self: T, cx: C, args: A) => void;
 

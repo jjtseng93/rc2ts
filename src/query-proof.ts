@@ -111,6 +111,13 @@ export type ParamEnv<tcx> = import("${inputs}").ty.ParamEnv<tcx, {
 `;
 }
 
+export function predicateTypes(ctx:RecordIndex,s:RecordScope,inputs:string){
+  need(s.id==="rustc_trait_selection::traits::util","predicate type owner");
+  const path=relative(dirname(s.file),resolve(dirname(ctx.scope.file),inputs)).split(sep).join("/");
+  const types=inputTypes(ctx,s,path.startsWith(".")?path:"./"+path);
+  return ctx.provide(s,"ty",types);
+}
+
 function fastPath(ctx:RecordIndex,api:string,inputs:string,predicate:string){
   const {owner:s,name}=binding(ctx.scope,api,"fn"),d=s.source().items.get(name);
   need(d?.vis==="pub"&&!d.attrs.length&&s.prelude("Some")&&s.prelude("matches")&&!s.macro(["matches"]),"predicate helper");
@@ -145,9 +152,7 @@ function fastPath(ctx:RecordIndex,api:string,inputs:string,predicate:string){
   const uses=projectionUses(s,new Map(names.map(id=>[id,{id,value:false}])));
   need(uses.order.length===names.length&&names.every(id=>uses.order.includes(id)),"fast path imports");
   const source=[...uses.lines,d.row.join(" ")].join("\n");
-  const path=relative(dirname(s.file),resolve(dirname(ctx.scope.file),inputs)).split(sep).join("/");
-  const types=inputTypes(ctx,s,path.startsWith(".")?path:"./"+path);
-  const spec=ctx.provide(s,"ty",types);
+  const spec=predicateTypes(ctx,s,inputs);
   const local="./"+ctx.relative(s,"ty").split("/").at(-1);
   const ts=`import * as ty from "${local}";
 import { LangItem, SizedTraitKind, TyCtxt } from "${local}";

@@ -7,7 +7,7 @@ export { AttributeStability };
 export type AllowedTargets = import("../target_checking.AllowedTargets").AllowedTargets;
 import { Target } from "rustc_attr_ir::target::Target";
 export { Target };
-export type AttributeTemplate = import("rustc_attr_parsing::AttributeTemplate").AttributeTemplate;
+export type AttributeTemplate = import("rustc_attr_parsing::@AttributeTemplate").AttributeTemplate;
 import { AttributeKind } from "rustc_attr_ir::AttributeKind";
 export { AttributeKind };
 import { MirDialect } from "rustc_attr_ir::AttributeKind";

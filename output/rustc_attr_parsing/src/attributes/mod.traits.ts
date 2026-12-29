@@ -5,7 +5,7 @@ import { Edition } from "rustc_span::edition::Edition";
 import { Span, Symbol } from "types/rustc_span";
 import type { AcceptContext, FinalizeCheckContext, ArgParser, Option } from "./@mod";
 import { AllowedTargets } from "rustc_attr_parsing::target_checking::AllowedTargets";
-import { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+import { AttributeTemplate } from "rustc_attr_parsing::@AttributeTemplate";
 
 export abstract class SingleAttributeParser {
     abstract readonly PATH: readonly Symbol[];

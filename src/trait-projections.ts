@@ -160,8 +160,8 @@ export class TraitProjections{
       const spec=same?id:route(g.owner,u!);
       if(b.kind==="struct"){
         if(same)throw SyntaxError("local opaque dependency "+id);
-        const record=constant?constantRecord(this.ctx,b,spec):undefined;
-        link=record?{spec,record}:{spec:this.ctx.typeImport(g.owner,u!.path)};
+        const record=constant?constantRecord(this.ctx,b,spec.replace(/::([^:]+)$/,"::@$1")):undefined;
+        link=record?{spec:record.spec,record}:{spec:this.ctx.typeImport(g.owner,u!.path)};
         this.links.set(id,link);
       }else{
         const model=choices(b,payload);

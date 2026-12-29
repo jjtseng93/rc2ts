@@ -4,7 +4,7 @@ export type { Span, Symbol } from "types/rustc_span";
 export type { FinalizeContext } from "rustc_attr_parsing::context::FinalizeContext";
 export type { ArgParser } from "types/rustc_attr_parsing/parser";
 export type { AllowedTargets } from "../target_checking.AllowedTargets";
-export type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+export type { AttributeTemplate } from "rustc_attr_parsing::@AttributeTemplate";
 type MetaItemOrLitParser = import("types/rustc_attr_parsing/parser").MetaItemOrLitParser;
 type MetaItemListParser = import("types/rustc_attr_parsing/parser").MetaItemListParser & {
     is_empty(): boolean;

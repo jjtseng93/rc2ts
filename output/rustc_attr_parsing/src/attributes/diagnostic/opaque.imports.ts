@@ -2,7 +2,7 @@
 export { AttributeParser } from "./opaque.base";
 import type { AcceptMapping as Table } from "../mod.traits.CombineAttributeParser";
 import type { AcceptContext as Context, ArgParser, Span } from "./mod.arguments";
-import type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+import type { AttributeTemplate } from "rustc_attr_parsing::@AttributeTemplate";
 import { Target } from "rustc_attr_ir::target::Target";
 import { AttributeStability } from "rustc_feature::AttributeStability";
 export { Target, AttributeStability };
