@@ -1,3 +1,5 @@
+import {aliasQueries} from "./alias-queries";
+import {typeOperations} from "./type-operations";
 import {dropQueries} from "./drop-query-providers";
 import {bind,read,print} from "./choice-head";
 import {distinct,sections} from "./expansion-bridge";
@@ -7,9 +9,11 @@ import type {RecordIndex} from "./record-index";
 import {need} from "./traversal-model";
 import {sameImports} from "./use-groups";
 
-export function traitQueryProviders(tokens:Row,get:()=>RecordIndex){
+export function traitQueryProviders(tokens:Row,get:()=>RecordIndex,debug:boolean){
   const source=sections(tokens);
   const {header,imports,items,footer}=source;
+  if(items.length&&imports.includes("QueryNormalizeExt"))return typeOperations(source,get);
+  if(items.length&&imports.includes("CanonicalAliasGoal"))return aliasQueries(tokens,source,get,debug);
   if(items.length===4)return dropQueries(tokens,source,get);
   if(items.length!==2)return;
   const [registration,query]=items;

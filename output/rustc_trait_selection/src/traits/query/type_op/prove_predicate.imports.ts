@@ -24,6 +24,6 @@ export interface TyCtxt<tcx> extends ty.TyCtxt<tcx> {
 }
 export interface InferCtxt<tcx> { readonly tcx: TyCtxt<tcx> }
 export interface ObligationCtxt<tcx> {
-    readonly infcx: InferCtxt<tcx>;
+    readonly infcx: { readonly tcx: ty.TyCtxt<tcx> };
     register_obligation(obligation: Obligation<tcx, ty.Predicate<tcx>>): void;
 }

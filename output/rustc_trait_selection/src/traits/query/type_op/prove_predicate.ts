@@ -39,6 +39,8 @@ export function type_op_prove_predicate_with_cause<tcx>(
     key: ParamEnvAnd<tcx, ProvePredicate<tcx>>,
     cause: ObligationCause<tcx>,
 ) {
-    let { param_env, value: { predicate } } = key;
+    let {param_env,value:$op}=key;
+    if(!("predicate" in $op))throw TypeError();
+    let {predicate}=$op;
     ocx.register_obligation(Obligation.new(ocx.infcx.tcx, cause, param_env, predicate, UpcastFrom()));
 }

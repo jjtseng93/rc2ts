@@ -167,6 +167,9 @@
       "@rc2ts/compat": [
         "./../src/compat.ts"
       ],
+      "@rc2ts/compat/niche": [
+        "./../src/niche-range.ts"
+      ],
       "@rc2ts/compat/range": [
         "./../src/compat-range.ts"
       ],
@@ -1736,6 +1739,18 @@
       "rustc_data_structures::graph::reversed::ReversedGraph": [
         "./rustc_data_structures/src/graph/reversed.ts"
       ],
+      "rustc_data_structures::graph::scc": [
+        "./rustc_data_structures/src/graph/scc/mod.ts"
+      ],
+      "rustc_data_structures::graph::scc::Annotation": [
+        "./rustc_data_structures/src/graph/scc/mod.ts"
+      ],
+      "rustc_data_structures::graph::scc::Annotations": [
+        "./rustc_data_structures/src/graph/scc/mod.ts"
+      ],
+      "rustc_data_structures::graph::scc::Sccs": [
+        "./rustc_data_structures/src/graph/scc/mod.ts"
+      ],
       "rustc_data_structures::graph::vec_graph": [
         "./rustc_data_structures/src/graph/vec_graph/mod.ts"
       ],
@@ -1858,6 +1873,9 @@
       ],
       "rustc_data_structures/graph/reversed": [
         "./rustc_data_structures/src/graph/reversed.ts"
+      ],
+      "rustc_data_structures/graph/scc/@inputs": [
+        "./rustc_data_structures/src/graph/scc/mod.inputs.ts"
       ],
       "rustc_data_structures/intern/tests/@api": [
         "./rustc_data_structures/src/intern/tests.api.ts"
@@ -3938,6 +3956,12 @@
       "rustc_middle/ptrauth/llvm_siphash": [
         "./rustc_middle/src/ptrauth/llvm_siphash/mod.ts"
       ],
+      "rustc_middle/queries/@aliases": [
+        "./rustc_middle/src/queries.aliases.ts"
+      ],
+      "rustc_middle/queries/@operations": [
+        "./rustc_middle/src/queries.operations.ts"
+      ],
       "rustc_middle/query": [
         "./@deps/compiler/rustc_middle/query.exports.d.ts"
       ],
@@ -3973,6 +3997,9 @@
       ],
       "rustc_middle/traits/query": [
         "./rustc_middle/src/traits/query.ts"
+      ],
+      "rustc_middle/traits/query/@aliases": [
+        "./rustc_middle/src/traits/query.aliases.ts"
       ],
       "rustc_middle/traits/query/@api": [
         "./rustc_middle/src/traits/query.api.ts"
@@ -5075,11 +5102,20 @@
       "rustc_trait_selection/traits/query/method_autoderef": [
         "./rustc_trait_selection/src/traits/query/method_autoderef.ts"
       ],
+      "rustc_trait_selection/traits/query/type_op/ascribe_user_type/@operations": [
+        "./rustc_trait_selection/src/traits/query/type_op/ascribe_user_type.operations.ts"
+      ],
+      "rustc_trait_selection/traits/query/type_op/normalize": [
+        "./rustc_trait_selection/src/traits/query/type_op/normalize.ts"
+      ],
       "rustc_trait_selection/traits/query/type_op/normalize/@imports": [
         "./rustc_trait_selection/src/traits/query/type_op/normalize.imports.ts"
       ],
       "rustc_trait_selection/traits/query/type_op/outlives/@imports": [
         "./rustc_trait_selection/src/traits/query/type_op/outlives.imports.ts"
+      ],
+      "rustc_trait_selection/traits/query/type_op/prove_predicate": [
+        "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts"
       ],
       "rustc_trait_selection/traits/query/type_op/prove_predicate/@imports": [
         "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.imports.ts"
@@ -10505,6 +10541,14 @@
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx"
       ],
+      "./rustc_target/src/callconv/x86_64.ts": [
+        "type:rustc_abi::BackendLaneCount",
+        "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx"
+      ],
       "./rustc_target/src/callconv/x86_win64.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
@@ -10549,6 +10593,9 @@
         "type:rustc_span::def_id::DefId"
       ],
       "./rustc_traits/src/evaluate_obligation.ts": [
+        "type:rustc_infer::traits::@inputs"
+      ],
+      "./rustc_traits/src/normalize_projection_ty.ts": [
         "type:rustc_infer::traits::@inputs"
       ],
       "./rustc_ty_utils/src/common_traits.ts": [
@@ -31585,6 +31632,64 @@
           "local": "Hash64"
         }
       ],
+      "./rustc_target/src/callconv/x86_64.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        }
+      ],
       "./rustc_target/src/callconv/x86_win64.ts": [
         {
           "module": "types/rustc_abi/layout",
@@ -33633,6 +33738,9 @@
       "./rustc_data_structures/src/graph/iterate/tests.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
+      "./rustc_data_structures/src/graph/scc/mod.ts": [
+        "rustc_data_structures/graph/scc/@inputs"
+      ],
       "./rustc_data_structures/src/graph/vec_graph/tests.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
@@ -35159,6 +35267,15 @@
         "@/rustc_abi/layout/ty",
         "@/rustc_abi/scalars",
         "@/rustc_target/callconv"
+      ],
+      "./rustc_target/src/callconv/x86_64.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/canon_abi",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_abi/scalars",
+        "@/rustc_target/callconv",
+        "@/rustc_target/spec"
       ],
       "./rustc_target/src/callconv/x86_win64.ts": [
         "@/rustc_abi",
@@ -37275,6 +37392,29 @@
         "rustc_middle/traits/@cause.inputs",
         "rustc_traits/normalize_erasing_regions/@inputs"
       ],
+      "./rustc_traits/src/normalize_projection_ty.ts": [
+        "rustc_infer/infer/@query",
+        "rustc_infer/infer/canonical/@query",
+        "rustc_infer/traits/@Obligation",
+        "rustc_middle/queries/@aliases",
+        "rustc_middle/traits/@cause",
+        "rustc_middle/traits/@cause.inputs",
+        "rustc_middle/traits/query/@aliases",
+        "rustc_middle/ty/@env",
+        "rustc_trait_selection/infer/@query",
+        "rustc_type_ir/solve/@NoSolution"
+      ],
+      "./rustc_traits/src/type_op.ts": [
+        "rustc_infer/infer/@query",
+        "rustc_infer/infer/canonical/@query",
+        "rustc_middle/queries/@operations",
+        "rustc_middle/traits/@cause",
+        "rustc_middle/traits/@cause.inputs",
+        "rustc_middle/ty/@env",
+        "rustc_trait_selection/infer/@query",
+        "rustc_trait_selection/traits/query/type_op/ascribe_user_type/@operations",
+        "rustc_type_ir/solve/@NoSolution"
+      ],
       "./rustc_ty_utils/src/common_traits.ts": [
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_infer/traits/@Obligation",
@@ -37725,6 +37865,7 @@
       "./rustc_target/src/callconv/sparc.ts",
       "./rustc_target/src/callconv/sparc64.ts",
       "./rustc_target/src/callconv/wasm.ts",
+      "./rustc_target/src/callconv/x86_64.ts",
       "./rustc_target/src/callconv/x86_win64.ts",
       "./rustc_target/src/callconv/xtensa.ts",
       "./rustc_target/src/spec/abi_map.ts",
@@ -38135,6 +38276,8 @@
       "./rustc_traits/src/evaluate_obligation.ts",
       "./rustc_traits/src/implied_outlives_bounds.ts",
       "./rustc_traits/src/normalize_erasing_regions.ts",
+      "./rustc_traits/src/normalize_projection_ty.ts",
+      "./rustc_traits/src/type_op.ts",
       "./rustc_ty_utils/src/common_traits.ts",
       "./rustc_ty_utils/src/diagnostics.ts",
       "./rustc_ty_utils/src/structural_match.ts",
@@ -38274,6 +38417,9 @@
       "./rustc_attr_parsing/src/attributes/cfg_select.ts",
       "./rustc_builtin_macros/src/cfg.ts",
       "./rustc_parse/src/parser/cfg_select.ts"
+    ],
+    "nicheUsers": [
+      "./rustc_target/src/callconv/x86_64.ts"
     ],
     "intervalCompatUsers": [
       "./rustc_abi/src/wrapping_range.ts"
@@ -38480,6 +38626,7 @@
       "./rustc_traits/src/dropck_outlives.ts",
       "./rustc_traits/src/evaluate_obligation.ts",
       "./rustc_traits/src/normalize_erasing_regions.ts",
+      "./rustc_traits/src/normalize_projection_ty.ts",
       "./rustc_ty_utils/src/common_traits.ts",
       "./rustc_ty_utils/src/structural_match.ts",
       "./rustc_ty_walk/src/lib.ts",
@@ -38736,6 +38883,8 @@
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/evaluate_obligation.ts",
       "./rustc_traits/src/dropck_outlives.ts",
+      "./rustc_traits/src/normalize_projection_ty.ts",
+      "./rustc_traits/src/type_op.ts",
       "./rustc_ty_walk/src/lib.ts",
       "./rustc_type_ir/src/ir_print.ts",
       "./rustc_type_ir/src/outlives.ts",

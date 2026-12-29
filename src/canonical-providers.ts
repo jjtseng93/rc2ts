@@ -26,7 +26,7 @@ function imports(scope:RecordScope,row:Row,required:Row){
 }
 
 export function canonicalProviders(tokens:Row,get:()=>RecordIndex,debug:boolean){
-  if(tokens.includes("enter_canonical_trait_query")&&tokens.includes("Providers"))return traitQueryProviders(tokens,get);
+  if(tokens.includes("enter_canonical_trait_query")&&tokens.includes("Providers"))return traitQueryProviders(tokens,get,debug);
   if(!tokens.includes("build_with_canonical")||!tokens.includes("Providers"))return;
   const {header,imports:uses,items,footer}=sections(tokens);
   if(items.length!==2)return;

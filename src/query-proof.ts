@@ -259,7 +259,7 @@ export interface TyCtxt<tcx> extends ty.TyCtxt<tcx> {
 }
 export interface InferCtxt<tcx> { readonly tcx: TyCtxt<tcx> }
 export interface ObligationCtxt<tcx> {
-    readonly infcx: InferCtxt<tcx>;
+    readonly infcx: { readonly tcx: ty.TyCtxt<tcx> };
     register_obligation(obligation: Obligation<tcx, ty.Predicate<tcx>>): void;
 }
 `));
@@ -299,7 +299,9 @@ export function @trait<@l>() {
     @key: ParamEnvAnd<@l, @op<@l>>,
     @cause: ObligationCause<@l>,
 ) {
-    let { param_env, value: { @field } } = @key;
+    let {param_env,value:$op}=@key;
+    if(!("@field" in $op))throw TypeError();
+    let {@field}=$op;
     @ocx.register_obligation(Obligation.new(@ocx.infcx.tcx, @cause, param_env, @field, UpcastFrom()));
 }`)].join("\n");
 }
