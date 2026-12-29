@@ -66,7 +66,7 @@ export function inlineInputs(ctx:RecordIndex,a:Capture){
   const fb=flags.flags;
   ensure(fb?.contains&&fb.values.has(a.flag),"missing flags");
   checkSimilarity(codegen.id+"::"+flags.name,fb.source,fb.ts);
-  const flagSpec=ctx.provide(codegen,flags.name+".flags",fb.ts,codegen.id+"::"+flags.name);
+  const flagSpec=ctx.provide(codegen,flags.name+".flags",fb.ts,"flags:"+codegen.id+"::"+flags.name);
   const tag=unitAttribute(s,"find_attr",[a.cx,",",a.id,",",a.key],a.cx,a.id,a.key);
   const root=s.macro(["find_attr"])!.owner,plan=new TraitProjections(ctx);
   const raw=binding(root,"Attribute","enum"),kind=binding(root,"AttributeKind","enum");

@@ -337,3 +337,4 @@ export class ThinSequence<T>{
 }
 export {IndexVec as MirRows,type IndexSlice as MirSlice,SmallVec as InlineRows,Vec as CollectVec} from "./mir-edges";
 export * as point_slice from "./point-slice";
+export {Enumerate,ExactSizeIterator,type Iterator as IterSource,IterOption,sliceIndex,None as iterNone,Some as iterSome} from "./std-enumerate";

@@ -1,3 +1,4 @@
+import {patternIterators} from "./pattern-iterators";
 import {captureCollector} from "./capture-collector";
 import {diagnosticCollections} from "./diagnostic-collections";
 import {bodyCollector} from "./body-collector";
@@ -43,6 +44,8 @@ import {hashEncoder} from "./hash-encoder";
 import {listHash} from "./hash-list";
 import {hashTests} from "./hash-tests";
 import {resolverOwners} from "./resolver-owners";
+import {codegenAttributes} from "./codegen-attributes";
+import {scopeTrees} from "./scope-trees";
 import {remapFolders} from "./remap-folders";
 import {inherentQueries} from "./coherence-queries";
 import {parentTrees} from "./parent-trees";
@@ -647,6 +650,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(blockSuite)return blockSuite;
     const regionReport=regionReports(tokens,resolveUse.recordIndex);
     if(regionReport)return regionReport;
+    const patterns=patternIterators(tokens,resolveUse.recordIndex);
+    if(patterns)return patterns;
     const captures=captureCollector(tokens,resolveUse.recordIndex);
     if(captures)return captures;
     const bodies=bodyCollector(tokens,resolveUse.recordIndex);
@@ -922,6 +927,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const hashedList=listHash(tokens,resolveUse);if(hashedList)return hashedList;
     const hashedExamples=hashTests(tokens,resolveUse);if(hashedExamples)return hashedExamples;
     const resolvedOwners=resolverOwners(tokens,resolveUse);if(resolvedOwners)return resolvedOwners;
+    const codegenAttrs=codegenAttributes(tokens,resolveUse);if(codegenAttrs)return codegenAttrs;
+    const scopes=scopeTrees(tokens,resolveUse);if(scopes)return scopes;
     const abiMap=abiMappings(tokens,resolveUse);if(abiMap)return abiMap;
     const vRegions=regionVisitors(tokens,resolveUse);if(vRegions)return vRegions;
     const fresh=freshFolders(tokens,resolveUse);if(fresh)return fresh;

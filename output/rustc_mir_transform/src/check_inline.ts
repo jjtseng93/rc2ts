@@ -3,7 +3,7 @@
 //! definition alone (irrespective of any specific caller).
 import { InlineAttr } from "rustc_attr_ir::AttributeKind";
 import { find_attr, str } from "@rc2ts/compat";
-import * as CodegenFnAttrFlags from "rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags";
+import * as CodegenFnAttrFlags from "flags:rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags";
 import { DefId, Body, ty, TyCtxt, diagnostics } from "./@check_inline";
 import { MirLint } from ".";
 import { result } from "@rc2ts/host";

@@ -15,6 +15,8 @@ import {nestedEnumDisplay} from "./nested-enum-display";
 import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
+import {staticProgram} from "./static-program";
+import {linkedEntry} from "./linked-entry";
 import {unsizedProgram} from "./host-unsize";
 import {scannerTests} from "./scalar-tests";
 import {scannerModule} from "./scalar-scanner";
@@ -167,6 +169,13 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);
     if(!ready.inactive)return buildScript(ready.tokens,resolveUse.recordIndex(),!!resolveUse.binaryRoot);
   }
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&["extern","main","link_name","static","black_box"].every(k=>tokens.includes(k))){
+    const cfg=resolveUse.cfg??hostCfg(),configured=configuredItems(itemComments(tokens),cfg);
+    if(!configured.inactive){
+      const linked=staticProgram(configured.tokens,resolveUse.recordIndex().scope,cfg);
+      if(linked)return linked;
+    }
+  }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("Drop")&&tokens.includes("catch_unwind")&&tokens.includes("main")){
     const cfg=resolveUse.cfg??hostCfg(),configured=configuredItems(itemComments(tokens),cfg);
     if(!configured.inactive){
@@ -195,6 +204,10 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   if(resolveUse?.binaryRoot&&tokens.includes("no_main")&&tokens.includes('"C"')){
     const configured=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
     if(!configured.inactive){
+      if(configured.tokens.includes("linkage")){
+        const linked=linkedEntry(configured.tokens,resolveUse);
+        if(linked)return linked;
+      }
       const host=cEntry(configured.tokens,resolveUse);
       if(host&&tokens.includes("packed")&&tokens.includes("u128")){
         const packed=host.packed();

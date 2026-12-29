@@ -24,7 +24,9 @@ export function quotedIndices(ctx:RecordIndex,path:string[],calls:string[][],enc
     const gated=encoded&&input.includes("gate_rustc_only");
     const shape=gated?'#[encodable]#[orderable]#[debug_format=@@debug]#[gate_rustc_only]'+
       (input.includes("stable_hash")?"#[stable_hash]":"")+"pub struct @name @@body":encoded?'#[stable_hash]#[encodable]'+(ordering?"#[orderable]":"")+'#[debug_format=@@debug]pub struct @name @@body':restricted?'#[debug_format=@@debug]pub(crate) struct @name{}':'#[orderable]#[debug_format=@@debug]pub struct @name{}';
-    const {debug}=read(input,shape,{name:[name]});
+    const implicit=encoded&&!gated&&!input.includes("debug_format");
+    const {debug}=implicit?{...read(input,shape.replace("#[debug_format=@@debug]",""),{name:[name]}),debug:['"{}"']}:
+      read(input,shape,{name:[name]});
     if(encoded){
       const method=rustTokens(`impl ::std::fmt::Debug for ${name} {
         fn fmt(&self,fmt:&mut ::std::fmt::Formatter<'_>)->::std::fmt::Result {
@@ -78,7 +80,7 @@ export namespace ${name} {
     const constants=[...index.constants].map(([key,value])=>"export const "+key+": "+name+" = "+value+" as "+name+";");
     if(constants.length)ts=ts.replace("export namespace",constants.join("\n")+"\nexport namespace");
     checkSimilarity(name,source,ts);
-    return {source,ts,name,debug:debug[0],constants:[...index.constants.keys()]};
+    return {source,ts,name,max,debug:debug[0],constants:[...index.constants.keys()]};
   });
   const ts='import { assert, u16, u32, usize } from "@rc2ts/compat";\n\n'+parts.map(p=>p.ts).join("\n\n")+"\n";
   checkSimilarity(origin,parts.map(p=>p.source).join("\n"),ts);

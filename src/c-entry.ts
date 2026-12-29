@@ -64,7 +64,7 @@ export function checkFormat(text:string,arity:number){
 // A private, unreferenced C main can be registered as a named function
 // expression. In an extern-crate + glob pair the crate itself is the
 // import path. Only expose host namespaces actually supplied by that crate.
-function entryCrate(ctx:RecordIndex,uses:Directives["uses"],compat:string){
+export function entryCrate(ctx:RecordIndex,uses:Directives["uses"],compat:string){
   const [root,glob]=uses;
   if(uses.length!==2||!root.extern||root.path.length!==2||root.path[0]!==""||
     root.path[1]!==root.local||!glob.glob||glob.path.length!==1||glob.path[0]!==root.local)return;

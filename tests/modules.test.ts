@@ -19572,3 +19572,29 @@ test("import positions include the fallback file-lock module when unix is disabl
     for (const row of bindings) expect(idx.resolveImportAt(fallback,row.offset)).toEqual(row.item);
   }
 });
+
+test("type-only links verify readonly record fields in the defining scope",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod index {pub struct LocalId;}
+        pub enum Kind { Node, Extra(u32) }
+        pub struct Point {pub id:index::LocalId, pub data:Kind,}`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::Point; struct Kind;",
+  },async(root,out)=>{
+    const file=join(root,"client/src/lib.rs"),dep=join(root,"library/src/lib.rs");
+    const cls=`export class Point{
+      constructor(public readonly id:index.LocalId,public readonly data:Kind){check(data)}
+    }`;
+    function get(source:string){
+      const m=moduleIndex(root,out),ctx=m.resolver(file,m.target(file),path=>path===dep?source:undefined,true).recordIndex!();
+      return ctx.typeImport(ctx.scope,["renamed","Point"]);
+    }
+    expect(get(cls)).toBe("types/library");
+    for(const bad of [
+      cls.replace("id:","other:"),cls.replace("index.LocalId","LocalId"),cls.replace("data:Kind","data:number"),
+      cls.replace("public readonly","private readonly"),cls.replace(",public readonly data:Kind",""),
+      "namespace shadow {"+cls+"}",cls+"\n"+cls,
+    ])expect(()=>get(bad)).toThrow();
+  });
+});
