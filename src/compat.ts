@@ -56,7 +56,7 @@ export function match_label<T extends number>(value:T,...arms:[T,string][]){
 
 // Format the two decimal operands in source order and propagate the first
 // failed write. A formatter supplied by the caller can fail on any piece.
-export function write_pair(out:fmt.Formatter,pattern:string,left:bigint,right:bigint):fmt.Result{
+export function write_pair(out:fmt.Formatter,pattern:string,left:bigint|number|string,right:bigint|number|string):fmt.Result{
   const parts=pattern.split("{}");
   if(parts.length!==3)throw SyntaxError("expected a decimal pair");
   if(parts[0]){

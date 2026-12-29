@@ -5,14 +5,14 @@ import {readDirective,type Directives} from "./use";
 
 // Match comments with their next source anchor. Expand captures in template
 // text only: user strings and comments can contain their own @ signs.
-export function visitorSource<T extends {a:Captures}>(tokens:Row,grammar:(items:Row)=>T){
+export function visitorSource<T extends {a:Captures}>(tokens:Row,grammar:(items:Row)=>T,publicImports=false){
   const row:Row=[],comments:{at:number;text:string}[]=[],d:Directives={uses:[],modules:[]};
   for(const t of tokens){
     if(t.startsWith("//"))comments.push({at:row.length,text:t});
     else row.push(t);
   }
   let pos=0;
-  while(row[pos]==="use"){
+  while(row[pos]==="use"||publicImports&&row[pos]==="pub"&&row[pos+1]==="use"){
     const end=readDirective(row,pos,d);
     need(end>pos,"invalid visitor use");pos=end;
   }

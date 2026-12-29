@@ -26,7 +26,12 @@ export enum Visibility {
 }
 export type FnAttribute<gcc> = {tag:"AlwaysInline"|"Inline"|"NoInline"|"Used"|"Cold"|"ReturnsTwice"|"Pure"|"Const"|"Weak"|"Retain"|"ArmCmseNonsecureCall"|"ArmCmseNonsecureEntry"|"AvrInterrupt"|"AvrNoblock"|"AvrSignal"|"GcnAmdGpuHsaKernel"|"Msp430Interrupt"|"NvptxKernel"|"X86FastCall"|"X86Interrupt"|"X86MsAbi"|"X86Stdcall"|"X86SysvAbi"|"X86ThisCall"} | {tag:"Alias";value:string} | {tag:"Target";value:string} | {tag:"Visibility";value:Visibility} | {tag:"NonNull";value:readonly number[]} | {tag:"Section";value:string} | {tag:"ArmPcs";value:string} | {tag:"RiscvInterrupt";value:string};
 export type VarAttribute = {tag:"Common"|"Retain"|"Used"|"Weak"} | {tag:"Alias";value:string} | {tag:"Section";value:string} | {tag:"Visibility";value:Visibility};
-export const FnAttribute={Weak:{tag:"Weak"}} as const;
+export const FnAttribute={
+    Weak:{tag:"Weak"}, Inline:{tag:"Inline"}, AlwaysInline:{tag:"AlwaysInline"}, NoInline:{tag:"NoInline"},
+    Cold:{tag:"Cold"}, Pure:{tag:"Pure"}, Const:{tag:"Const"},
+    Target(value:string){return {tag:"Target",value} as const;},
+    Visibility(value:Visibility){return {tag:"Visibility",value} as const;},
+} as const;
 export const VarAttribute={Section(value:string):VarAttribute{return {tag:"Section",value}}};
 export type Option<T>=T|null;
 // The lookup only passes the caller's opaque instance handle through.

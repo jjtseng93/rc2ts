@@ -4,5 +4,5 @@ declare const $rustType: unique symbol;
 export type EarlyParamRegion = { readonly [$rustType]: readonly ["rustc_middle::ty::region::EarlyParamRegion"]; readonly index: number; };
 export type LateParamRegion<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::region::LateParamRegion", $L0] };
 export type LateParamRegionKind = { readonly [$rustType]: readonly ["rustc_middle::ty::region::LateParamRegionKind"] };
-export type Region<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::region::Region", $L0] };
+export type Region<$L0 = unknown> = import("./region").Region<$L0>;
 export type RegionKind<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::region::RegionKind", $L0] };

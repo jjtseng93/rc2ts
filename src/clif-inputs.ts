@@ -1,6 +1,6 @@
 import {ensure} from "./body-inputs";
 import {source,requireCode} from "./jit-lanes";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordScope} from "./record-index";
 import {groupEnd,identifierToken} from "./rust";
 import {checkSimilarity} from "./similarity";
 
@@ -33,18 +33,11 @@ export function clifInputs(ctx:RecordIndex){
   requireCode(imm,"pub struct Imm64(i64);");
   requireCode(imm,"pub fn bits(&self)->i64{self.0}");
   requireCode(opcodes,'include!(concat!(env!("OUT_DIR"),"/opcodes.rs"));');
-  const input=data.buildInput?.("cranelift_codegen_meta");
-  ensure(input&&input.provider.registry?.startsWith("cranelift-codegen-meta-"),"unlinked instruction metadata");
-  const {script,provider}=input;
-  requireCode(script,"use cranelift_codegen_meta as meta;");
-  requireCode(script,"meta::generate(&isas,&out_dir,&isle_dir)");
-  requireCode(source(provider),'gen_inst::generate(&shared_defs.all_formats,&shared_defs.all_instructions,"opcodes.rs","inst_builder.rs",out_dir,)?;');
-  const gen=source(provider.child("gen_inst")),shared=provider.child("shared");
+  const {gen,formats,instructions}=clifInstructions(data);
   requireCode(gen,'fmt.add_block("pub enum InstructionData",');
   requireCode(gen,'fmt.line("opcode: Opcode,");');
   requireCode(gen,'fmtln!(fmt,"args: [Value; {}],",format.num_value_operands);');
   requireCode(gen,'fmt.add_block("pub enum Opcode",');
-  const formats=source(shared?.child("formats")),instructions=source(shared?.child("instructions"));
   requireCode(formats,'unary_imm:Builder::new("UnaryImm").imm(&imm.imm64).build(),');
   requireCode(formats,'int_compare:Builder::new("IntCompare").imm(&imm.intcc).value().value().build(),');
   for(const [code,format] of [["icmp","int_compare"],["iconst","unary_imm"]]){
@@ -59,4 +52,16 @@ export function clifInputs(ctx:RecordIndex){
   const ts="export enum IntCC {\n"+codes.map(c=>"    "+c+",").join("\n")+"\n}\n";
   checkSimilarity(cc.id,row.slice(start-4,end).join(" "),ts);
   return {codes,provide:()=>ctx.provide(ctx.scope,"condcodes",ts,"cranelift_codegen/ir/condcodes")};
+}
+
+export function clifInstructions(data:RecordScope){
+  const input=data.buildInput?.("cranelift_codegen_meta");
+  ensure(input&&input.provider.registry?.startsWith("cranelift-codegen-meta-"),"unlinked instruction metadata");
+  const {script,provider}=input;
+  requireCode(script,"use cranelift_codegen_meta as meta;");
+  requireCode(script,"meta::generate(&isas,&out_dir,&isle_dir)");
+  requireCode(source(provider),'gen_inst::generate(&shared_defs.all_formats,&shared_defs.all_instructions,"opcodes.rs","inst_builder.rs",out_dir,)?;');
+  const gen=source(provider.child("gen_inst")),shared=provider.child("shared");
+  const formats=source(shared?.child("formats")),instructions=source(shared?.child("instructions"));
+  return {provider,gen,formats,instructions};
 }

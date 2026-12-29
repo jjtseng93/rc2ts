@@ -17,13 +17,13 @@ function variants(s:RecordScope,id:string,params=""){
   const row=source(s),start=requireCode(row,"pub enum "+id+params+" {");
   return parts(row.slice(start,groupEnd(row,start-1)-1));
 }
-function numeric(s:RecordScope,id:string){
+export function numeric(s:RecordScope,id:string){
   return unitEnum(id,variants(s,id).map(v=>{
     need(v.length===1,"numeric attribute "+id);
     return {name:typeName(v[0]),docs:[]};
   }));
 }
-function attributes(s:RecordScope,id:string){
+export function attributes(s:RecordScope,id:string){
   const unit:string[]=[],payload:string[]=[];
   for(const row of variants(s,id,"<'a>")){
     const tag=JSON.stringify(typeName(row[0]));
@@ -104,7 +104,12 @@ export function gccSymbolInputs(ctx:RecordIndex){
   need(architectures.has("X86"),"missing x86 target");
   const api=ctx.provide(s,"api",`import type {Arch} from "${target}";
 ${tags}
-export const FnAttribute={Weak:{tag:"Weak"}} as const;
+export const FnAttribute={
+    Weak:{tag:"Weak"}, Inline:{tag:"Inline"}, AlwaysInline:{tag:"AlwaysInline"}, NoInline:{tag:"NoInline"},
+    Cold:{tag:"Cold"}, Pure:{tag:"Pure"}, Const:{tag:"Const"},
+    Target(value:string){return {tag:"Target",value} as const;},
+    Visibility(value:Visibility){return {tag:"Visibility",value} as const;},
+} as const;
 export const VarAttribute={Section(value:string):VarAttribute{return {tag:"Section",value}}};
 export type Option<T>=T|null;
 // The lookup only passes the caller's opaque instance handle through.
