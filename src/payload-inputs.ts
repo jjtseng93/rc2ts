@@ -93,6 +93,11 @@ export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<s
     if(args.length||!b.indexType&&formals(b).params.length)throw SyntaxError("unbound payload "+first);
     const projected=observed.has(id(b))?"type:"+id(b)+"::@input":undefined;
     const source=projected?undefined:ctx.load(b.owner);
+    // Resolve a named interface through the original field import when a
+    // payload enum needs a distinct Value alias. typeImport validates the
+    // whole provider (record, nested enum and payload layout).
+    if(source?.includes("export interface "+b.name+" {")&&source.includes("export const impl = (self: ")&&!completeField(b,source))
+      return imports.field(path,b);
     if(source!==undefined&&!completeField(b,source)){
       const header=setHeader(b)??recursiveChoiceHeader(b),tuple=b.kind==="struct"&&tupleExports(b.owner,b.name);
       const headers=header?[header]:tuple&&!tuple.lifetimes?tuple.headers:undefined;

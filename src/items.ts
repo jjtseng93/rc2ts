@@ -8,6 +8,7 @@ import {ownedForeign} from "./owned-foreign";
 import {foreignBuilder} from "./foreign-builder";
 import {deriveBuilders} from "./derive-builders";
 import {predicateEvaluation} from "./predicate-evaluation";
+import {tempBuilder} from "./temp-builder";
 import {canonicalProviders} from "./canonical-providers";
 import {boundQueries} from "./bound-queries";
 import {patternColumns} from "./pattern-columns";
@@ -24,6 +25,7 @@ import {switchVariants} from "./switch-variants";
 import {tailCopies} from "./tail-copies";
 import {machineQuery} from "./machine-query";
 import {unwindPass} from "./unwind-pass";
+import {ffiQueries} from "./ffi-queries";
 import {fieldRestriction} from "./field-restriction";
 import {pruneReturnEdges} from "./return-edges";
 import {dropMoves} from "./drop-moves";
@@ -119,6 +121,7 @@ import {inherentBodies} from "./inherent-module";
 import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
 import {templateModule} from "./template-module";
+import {levelRecords} from "./level-records";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
@@ -171,6 +174,7 @@ import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
 import {enumCollector} from "./enum-collector";
+import {blockCache} from "./block-cache";
 import {graphForwarding} from "./graph-forwarding";
 import {graphExtension} from "./graph-extension";
 import {labelledGraphs} from "./labelled-graphs";
@@ -481,6 +485,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     return byteWrapper(tokens,resolveUse.recordIndex().scope,resolveUse.cRuntimePath).ts;
   if(!inactive){
     if(resolveUse.recordIndex){
+      const level=levelRecords(tokens,resolveUse);if(level)return level;
       const templates=templateModule(tokens,resolveUse.recordIndex,!!resolveUse.cfg?.has("debug_assertions"));
       if(templates)return templates;
       const proc=literalMacro(tokens,resolveUse.recordIndex);
@@ -713,6 +718,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(collecting)return collecting;
     const collector=enumCollector(tokens,resolveUse.recordIndex);
     if(collector)return collector;
+    const cachedBlocks=blockCache(tokens,resolveUse.recordIndex);if(cachedBlocks)return cachedBlocks;
     const graphDelegate=graphForwarding(tokens,resolveUse.recordIndex);
     if(graphDelegate)return graphDelegate;
     const extendedGraph=graphExtension(tokens,resolveUse.recordIndex);
@@ -747,6 +753,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(ffiOwner)return ffiOwner;
     const derives=deriveBuilders(tokens,resolveUse.recordIndex);
     if(derives)return derives;
+    const tempGroup=tempBuilder(tokens,resolveUse.recordIndex);
+    if(tempGroup)return tempGroup;
     const predicates=predicateEvaluation(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
     if(predicates)return predicates;
     const canonicalQuery=canonicalProviders(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
@@ -773,6 +781,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(machineOutput)return machineOutput;
     const unwindOutput=unwindPass(tokens,resolveUse.recordIndex);
     if(unwindOutput)return unwindOutput;
+    const ffi=ffiQueries(tokens,resolveUse.recordIndex);
+    if(ffi)return ffi;
     const restriction=fieldRestriction(tokens,resolveUse.recordIndex);
     if(restriction)return restriction;
     const pruned=pruneReturnEdges(tokens,resolveUse.recordIndex);

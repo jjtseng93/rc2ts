@@ -1,6 +1,6 @@
 // The isolated tree contains complete translations only. Reach the
 // separately generated MIR projections through the compiler's API.
-export type {SourceInfo} from "../output/rustc_middle/src/mir/mod.partial";
+export {SourceInfo} from "../output/rustc_middle/src/mir/mod.partial";
 export type {Place,Operand,TerminatorKind,ConstOperand} from "../output/rustc_middle/src/mir/syntax.partial";
 export {if_} from "../output/rustc_middle/src/mir/terminator.partial";
 export {BlockAnd,LocalPlace,FnOnce,ScopeOnce} from "./host-block";
@@ -24,3 +24,4 @@ export class Vec{
  or(index:number,value:bigint){this.set(index,BigInt(this.get(index))|BigInt(value))}
  and(index:number,value:bigint){this.set(index,BigInt(this.get(index))&BigInt(value))}
 }
+export {Operand as TempOperand,IndexVec as TempLocals} from "./mir-values";

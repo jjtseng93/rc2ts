@@ -821,6 +821,12 @@
       "rustc_attr_ir::CanonicalSymbols": [
         "./rustc_attr_ir/src/canonical_symbols.ts"
       ],
+      "rustc_attr_ir::ConstStability": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
+      "rustc_attr_ir::DefaultBodyStability": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
       "rustc_attr_ir::diagnostic_items": [
         "./rustc_attr_ir/src/diagnostic_items.ts"
       ],
@@ -869,14 +875,38 @@
       "rustc_attr_ir::lint::LintCheckKind": [
         "./rustc_attr_ir/src/lint.ts"
       ],
+      "rustc_attr_ir::PartialConstStability": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
       "rustc_attr_ir::ReprAttr": [
         "./rustc_attr_ir/src/data_structures.ReprAttr.tags.ts"
+      ],
+      "rustc_attr_ir::Stability": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
+      "rustc_attr_ir::stability::DefaultBodyStability": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
+      "rustc_attr_ir::stability::PartialConstStability": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
+      "rustc_attr_ir::stability::Stability": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
+      "rustc_attr_ir::stability::StableSince": [
+        "./rustc_attr_ir/src/stability.ts"
+      ],
+      "rustc_attr_ir::StabilityLevel": [
+        "./rustc_attr_ir/src/stability.ts"
       ],
       "rustc_attr_ir::target::AstTarget": [
         "./rustc_attr_ir/src/target.AstTarget.tags.ts"
       ],
       "rustc_attr_ir::target::Target": [
         "./rustc_attr_ir/src/target.Target.ts"
+      ],
+      "rustc_attr_ir::VERSION_PLACEHOLDER": [
+        "./rustc_attr_ir/src/stability.ts"
       ],
       "rustc_attr_ir/attr/@AttrPath": [
         "./rustc_attr_ir/src/attr.AttrPath.ts"
@@ -913,6 +943,9 @@
       ],
       "rustc_attr_ir/lint": [
         "./rustc_attr_ir/src/lint.ts"
+      ],
+      "rustc_attr_ir/stability/@inputs": [
+        "./rustc_attr_ir/src/stability.inputs.ts"
       ],
       "rustc_attr_ir/stability/@PartialConstStability.levels": [
         "./rustc_attr_ir/src/stability.PartialConstStability.levels.ts"
@@ -3101,6 +3134,21 @@
       "rustc_middle::mir::AnnotationSource": [
         "./rustc_middle/src/mir/query.ts"
       ],
+      "rustc_middle::mir::basic_blocks": [
+        "./rustc_middle/src/mir/basic_blocks.ts"
+      ],
+      "rustc_middle::mir::basic_blocks::BasicBlocks": [
+        "./rustc_middle/src/mir/basic_blocks.ts"
+      ],
+      "rustc_middle::mir::basic_blocks::CfgCache": [
+        "./rustc_middle/src/mir/basic_blocks.ts"
+      ],
+      "rustc_middle::mir::basic_blocks::Predecessors": [
+        "./rustc_middle/src/mir/basic_blocks.ts"
+      ],
+      "rustc_middle::mir::BasicBlocks": [
+        "./rustc_middle/src/mir/basic_blocks.ts"
+      ],
       "rustc_middle::mir::CoroutineLayout": [
         "./rustc_middle/src/mir/query.ts"
       ],
@@ -3476,8 +3524,23 @@
       "rustc_middle/mir/@projection": [
         "./rustc_middle/src/mir/mod.projection.ts"
       ],
+      "rustc_middle/mir/@temp": [
+        "./rustc_middle/src/mir/mod.temp.ts"
+      ],
+      "rustc_middle/mir/@temporary": [
+        "./rustc_middle/src/mir/mod.temporary.ts"
+      ],
       "rustc_middle/mir/@traversal": [
         "./rustc_middle/src/mir/mod.traversal.ts"
+      ],
+      "rustc_middle/mir/basic_blocks/@graph": [
+        "./rustc_middle/src/mir/basic_blocks.graph.ts"
+      ],
+      "rustc_middle/mir/consts/@api": [
+        "./rustc_middle/src/mir/consts.api.ts"
+      ],
+      "rustc_middle/mir/consts/@bits": [
+        "./rustc_middle/src/mir/consts.bits.ts"
       ],
       "rustc_middle/mir/coverage": [
         "./@deps/compiler/rustc_middle/mir/coverage.exports.d.ts"
@@ -3496,6 +3559,12 @@
       ],
       "rustc_middle/mir/interpret/allocation/init_mask/@mask": [
         "./rustc_middle/src/mir/interpret/allocation/init_mask.mask.ts"
+      ],
+      "rustc_middle/mir/interpret/value/@u": [
+        "./rustc_middle/src/mir/interpret/value.u.ts"
+      ],
+      "rustc_middle/mir/interpret/value/@uint": [
+        "./rustc_middle/src/mir/interpret/value.uint.ts"
       ],
       "rustc_middle/mir/mut": [
         "./rustc_middle/src/mir/mod.mut.ts"
@@ -3578,11 +3647,17 @@
       "rustc_middle/ty/@projection": [
         "./rustc_middle/src/ty/mod.projection.ts"
       ],
+      "rustc_middle/ty/@queryEnv": [
+        "./rustc_middle/src/ty/mod.queryEnv.ts"
+      ],
       "rustc_middle/ty/@Ref": [
         "./rustc_middle/src/ty/mod.Ref.ts"
       ],
       "rustc_middle/ty/@restrictions": [
         "./rustc_middle/src/ty/mod.restrictions.ts"
+      ],
+      "rustc_middle/ty/@ty": [
+        "./rustc_middle/src/ty/mod.ty.ts"
       ],
       "rustc_middle/ty/abstract_const": [
         "./rustc_middle/src/ty/abstract_const.ts"
@@ -3595,6 +3670,12 @@
       ],
       "rustc_middle/ty/adjustment/@api": [
         "./rustc_middle/src/ty/adjustment.api.ts"
+      ],
+      "rustc_middle/ty/consts/int/@u": [
+        "./rustc_middle/src/ty/consts/int.u.ts"
+      ],
+      "rustc_middle/ty/consts/int/@unsigned": [
+        "./rustc_middle/src/ty/consts/int.unsigned.ts"
       ],
       "rustc_middle/ty/consts/kind/@api": [
         "./rustc_middle/src/ty/consts/kind.api.ts"
@@ -3653,6 +3734,9 @@
       "rustc_mir_build/builder/block/@api": [
         "./rustc_mir_build/src/builder/block.api.ts"
       ],
+      "rustc_mir_build/builder/cfg": [
+        "./rustc_mir_build/src/builder/cfg.ts"
+      ],
       "rustc_mir_build/builder/cfg/@api": [
         "./rustc_mir_build/src/builder/cfg.api.ts"
       ],
@@ -3670,6 +3754,9 @@
       ],
       "rustc_mir_build/builder/matches/user_ty/@api": [
         "./rustc_mir_build/src/builder/matches/user_ty.api.ts"
+      ],
+      "rustc_mir_build/builder/misc/@api": [
+        "./rustc_mir_build/src/builder/misc.api.ts"
       ],
       "rustc_mir_build/thir/cx/block/@api": [
         "./rustc_mir_build/src/thir/cx/block.api.ts"
@@ -3790,6 +3877,9 @@
       ],
       "rustc_mir_transform/deref_separator/@api": [
         "./rustc_mir_transform/src/deref_separator.api.ts"
+      ],
+      "rustc_mir_transform/ffi_unwind_calls/@api": [
+        "./rustc_mir_transform/src/ffi_unwind_calls.api.ts"
       ],
       "rustc_mir_transform/lint_and_remove_uninhabited/@api": [
         "./rustc_mir_transform/src/lint_and_remove_uninhabited.api.ts"
@@ -4987,18 +5077,6 @@
       ],
       "type:rustc_attr_ir::stability::@inputs": [
         "./rustc_attr_ir/src/@stability.d.ts"
-      ],
-      "type:rustc_attr_ir::stability::DefaultBodyStability": [
-        "./rustc_attr_ir/src/stability.types.d.ts"
-      ],
-      "type:rustc_attr_ir::stability::PartialConstStability": [
-        "./rustc_attr_ir/src/stability.types.d.ts"
-      ],
-      "type:rustc_attr_ir::stability::Stability": [
-        "./rustc_attr_ir/src/stability.types.d.ts"
-      ],
-      "type:rustc_attr_ir::stability::StableSince": [
-        "./rustc_attr_ir/src/stability.types.d.ts"
       ],
       "type:rustc_attr_parsing::attributes::@inputs": [
         "./rustc_attr_parsing/src/attributes/@mod.d.ts"
@@ -6247,9 +6325,15 @@
       "rustc_ast::FormatTrait": "./rustc_ast/src/lib.ts",
       "rustc_attr_ir::CanonicalSymbol": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::CanonicalSymbols": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::ConstStability": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::DefaultBodyStability": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::EncodeCrossCrate": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::GenericRequirement": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::LanguageItems": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::PartialConstStability": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::Stability": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::StabilityLevel": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::VERSION_PLACEHOLDER": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_parsing::AttributeTemplate": "./rustc_attr_parsing/src/lib.ts",
       "rustc_attr_parsing::is_builtin_attr": "./rustc_attr_parsing/src/lib.ts",
       "rustc_attr_parsing::parse_cfg_select": "./rustc_attr_parsing/src/lib.ts",
@@ -6304,6 +6388,7 @@
       "rustc_middle::dep_graph::EdgeFilter": "./rustc_middle/src/dep_graph/mod.ts",
       "rustc_middle::dep_graph::RetainedDepGraph": "./rustc_middle/src/dep_graph/mod.ts",
       "rustc_middle::mir::AnnotationSource": "./rustc_middle/src/mir/mod.ts",
+      "rustc_middle::mir::BasicBlocks": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::mir::CoroutineLayout": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::mir::CoroutineSavedTy": "./rustc_middle/src/mir/mod.ts",
       "rustc_middle::mir::DestructuredConstant": "./rustc_middle/src/mir/mod.ts",
@@ -6408,6 +6493,10 @@
         "derive:rustc_macros::Decodable",
         "derive:rustc_macros::Encodable",
         "derive:rustc_macros::StableHash"
+      ],
+      "./rustc_attr_ir/src/stability.ts": [
+        "@rc2ts/derive/rustc_macros",
+        "@rc2ts/derive/rustc_macros::PrintAttribute"
       ],
       "./rustc_borrowck/src/session_diagnostics.ts": [
         "@rc2ts/derive/rustc_macros::Diagnostic",
@@ -6637,9 +6726,6 @@
         "type:rustc_attr_ir::data_structures::UnstableRemovedFeature",
         "type:rustc_attr_ir::diagnostic::Directive",
         "type:rustc_attr_ir::lang_items::LangItem::@input",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_lint_defs::ToolOptions",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -6654,6 +6740,11 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_attr_ir/src/stability.ts": [
+        "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+        "type:rustc_attr_ir::pretty_printing::PrintAttribute",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts": [
         "rustc_attr_parsing::context::AttributeDiagnosticContext",
         "rustc_attr_parsing::context::FinalizeCheckContext",
@@ -6662,9 +6753,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::parser::MetaItemListParser",
@@ -6682,9 +6770,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -6702,9 +6787,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::body::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -6717,9 +6799,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::cfi_encoding::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -6736,9 +6815,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::confusables::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -6757,9 +6833,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::debugger::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -6777,9 +6850,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::diagnostic::do_not_recommend::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -6807,9 +6877,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::template::@inputs",
@@ -6823,9 +6890,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::template::@inputs",
@@ -6839,9 +6903,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::template::@inputs",
@@ -6855,9 +6916,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::template::@inputs",
@@ -6871,9 +6929,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::template::@inputs",
@@ -6887,9 +6942,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::template::@inputs",
@@ -6903,9 +6955,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::template::@inputs",
@@ -6926,9 +6975,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::dummy::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -6945,9 +6991,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::parser::MetaItemListParser",
@@ -6965,9 +7008,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::instruction_set::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -6991,9 +7031,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::attr::Attribute",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::lint_helpers::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7011,9 +7048,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::loop_match::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -7026,9 +7060,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
         "type:rustc_attr_parsing::parser::MetaItemListParser",
@@ -7047,9 +7078,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::must_not_suspend::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7068,9 +7096,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::must_use::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7087,9 +7112,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
@@ -7099,9 +7121,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::no_link::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -7112,9 +7131,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::non_exhaustive::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -7125,9 +7141,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::path::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7143,9 +7156,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
@@ -7156,9 +7166,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -7176,9 +7183,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -7195,9 +7199,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::rustc_allocator::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7216,9 +7217,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::rustc_dump::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
@@ -7235,9 +7233,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::semantics::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -7248,9 +7243,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::splat::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -7263,9 +7255,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::test_attrs::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7287,9 +7276,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::traits::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7310,9 +7296,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::transparency::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7331,9 +7314,6 @@
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
         "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::@inputs",
         "type:rustc_attr_parsing::attributes::unroll::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
@@ -7370,10 +7350,6 @@
         "type:rustc_attr_ir::diagnostic::Directive",
         "type:rustc_attr_ir::lang_items::LangItem::@input",
         "type:rustc_attr_ir::stability::@inputs",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
-        "type:rustc_attr_ir::stability::StableSince",
         "type:rustc_attr_parsing::generated::@inputs",
         "type:rustc_lint_defs::ToolOptions",
         "type:rustc_span::span_encoding::Span",
@@ -7409,9 +7385,6 @@
         "type:rustc_attr_ir::data_structures::UnstableRemovedFeature",
         "type:rustc_attr_ir::diagnostic::Directive",
         "type:rustc_attr_ir::lang_items::LangItem::@input",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::synthetic::@inputs",
         "type:rustc_lint_defs::ToolOptions",
         "type:rustc_span::span_encoding::Span",
@@ -8022,9 +7995,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
@@ -8489,9 +8459,6 @@
         "type:rustc_abi::Align",
         "type:rustc_ast::ast::Path",
         "type:rustc_attr_ir::data_structures::RustcAutodiff",
-        "type:rustc_attr_ir::stability::DefaultBodyStability",
-        "type:rustc_attr_ir::stability::PartialConstStability",
-        "type:rustc_attr_ir::stability::Stability",
         "type:rustc_middle::ty::context::TyCtxt",
         "type:rustc_mir_transform::check_inline::@inputs",
         "type:rustc_mir_transform::pass_manager::@inputs",
@@ -8781,6 +8748,10 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
+      ],
+      "./rustc_mir_transform/src/ffi_unwind_calls.ts": [
+        "type:rustc_hir_id::HirId",
+        "type:rustc_span::def_id::DefId"
       ],
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts": [
         "type:rustc_abi::layout::FieldIdx",
@@ -9769,21 +9740,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -10042,6 +10013,22 @@
           "local": "Symbol"
         }
       ],
+      "./rustc_attr_ir/src/stability.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+          "name": "AttrErrorGuaranteed",
+          "local": "AttrErrorGuaranteed"
+        }
+      ],
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts": [
         {
           "module": "types/rustc_span",
@@ -10081,21 +10068,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -10237,21 +10224,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -10365,21 +10352,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -10458,21 +10445,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -10572,21 +10559,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -10665,21 +10652,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -10828,21 +10815,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11000,21 +10987,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11093,21 +11080,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11186,21 +11173,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11279,21 +11266,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11372,21 +11359,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11465,21 +11452,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11558,21 +11545,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11695,21 +11682,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11788,21 +11775,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -11909,21 +11896,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12058,21 +12045,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12193,21 +12180,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12286,21 +12273,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12414,21 +12401,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12535,21 +12522,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12635,21 +12622,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12707,21 +12694,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12786,21 +12773,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12879,21 +12866,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -12965,21 +12952,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13037,21 +13024,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13186,21 +13173,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13293,21 +13280,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13400,21 +13387,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13535,21 +13522,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13607,21 +13594,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13700,21 +13687,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13856,21 +13843,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -13991,21 +13978,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -14105,21 +14092,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -14233,21 +14220,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -14506,7 +14493,7 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::StableSince",
+          "source": "rustc_attr_ir::stability::StableSince",
           "name": "StableSince",
           "local": "StableSince"
         }
@@ -14594,21 +14581,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -17403,21 +17390,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -20207,21 +20194,21 @@
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "source": "rustc_attr_ir::stability::DefaultBodyStability",
           "name": "DefaultBodyStability",
           "local": "DefaultBodyStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "source": "rustc_attr_ir::stability::PartialConstStability",
           "name": "PartialConstStability",
           "local": "PartialConstStability"
         },
         {
           "module": "types/rustc_attr_ir/stability",
           "pkg": "compiler",
-          "source": "type:rustc_attr_ir::stability::Stability",
+          "source": "rustc_attr_ir::stability::Stability",
           "name": "Stability",
           "local": "Stability"
         },
@@ -22608,6 +22595,22 @@
           "source": "enum:rustc_middle::mir::syntax::WithRetag",
           "name": "WithRetag",
           "local": "WithRetag"
+        }
+      ],
+      "./rustc_mir_transform/src/ffi_unwind_calls.ts": [
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "types/rustc_hir",
+          "pkg": "compiler",
+          "source": "type:rustc_hir_id::HirId",
+          "name": "HirId",
+          "local": "HirId"
         }
       ],
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts": [
@@ -28480,6 +28483,9 @@
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
+      "./rustc_mir_transform/src/ffi_unwind_calls.ts": [
+        "enum:rustc_abi::AbiFromStrErr"
+      ],
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts": [
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_middle::mir::syntax::BackwardIncompatibleDropReason",
@@ -28725,6 +28731,9 @@
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_attr_ir::target::Target"
+      ],
+      "./rustc_attr_ir/src/stability.ts": [
+        "rustc_attr_ir/stability/@inputs"
       ],
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts": [
         "rustc_ast::visit::AssocCtxt",
@@ -29866,6 +29875,9 @@
       "./rustc_middle/src/middle/resolve_bound_vars.ts": [
         "rustc_middle/middle/resolve_bound_vars/@api"
       ],
+      "./rustc_middle/src/mir/basic_blocks.ts": [
+        "rustc_middle/mir/basic_blocks/@graph"
+      ],
       "./rustc_middle/src/mir/coverage.ts": [
         "rustc_middle/mir/coverage/@api",
         "rustc_middle/mir/coverage/@rustc_index"
@@ -29977,6 +29989,19 @@
         "rustc_middle/ty/@projection",
         "rustc_middle/ty/typeck_results/@indices",
         "rustc_mir_build/builder/matches/user_ty/@api"
+      ],
+      "./rustc_mir_build/src/builder/misc.ts": [
+        "rustc_middle/mir/@temp",
+        "rustc_middle/mir/@temporary",
+        "rustc_middle/mir/consts/@api",
+        "rustc_middle/mir/consts/@bits",
+        "rustc_middle/mir/interpret/value/@u",
+        "rustc_middle/mir/interpret/value/@uint",
+        "rustc_middle/ty/@queryEnv",
+        "rustc_middle/ty/@ty",
+        "rustc_middle/ty/consts/int/@u",
+        "rustc_middle/ty/consts/int/@unsigned",
+        "rustc_mir_build/builder/misc/@api"
       ],
       "./rustc_mir_build/src/thir/cx/block.ts": [
         "rustc_mir_build/thir/cx/block/@api"
@@ -30176,6 +30201,15 @@
         "@/rustc_session/config",
         "rustc_middle/mir/mut",
         "rustc_middle/mir/visit"
+      ],
+      "./rustc_mir_transform/src/ffi_unwind_calls.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_abi/extern_abi/@lookup",
+        "rustc_middle/ty/layout/@fn_can_unwind",
+        "rustc_middle/ty/layout/@unwind",
+        "rustc_mir_transform/ffi_unwind_calls/@api",
+        "rustc_target/spec/@Target"
       ],
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts": [
         "@/rustc_middle/mir",
@@ -32909,6 +32943,7 @@
       "./rustc_attr_ir/src/canonical_symbols.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_ir/src/lang_items.ts",
+      "./rustc_attr_ir/src/stability.ts",
       "./rustc_attr_parsing/src/attributes/allow_unstable.ts",
       "./rustc_attr_parsing/src/attributes/autodiff.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
@@ -33113,6 +33148,7 @@
       "./rustc_mir_build/src/builder/expr/as_operand.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_build/src/builder/matches/user_ty.ts",
+      "./rustc_mir_build/src/builder/misc.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_dataflow/src/framework/cursor.ts",
       "./rustc_mir_dataflow/src/framework/direction.ts",
@@ -33134,6 +33170,7 @@
       "./rustc_mir_transform/src/deduce_param_attrs.ts",
       "./rustc_mir_transform/src/deref_separator.ts",
       "./rustc_mir_transform/src/erase_deref_temps.ts",
+      "./rustc_mir_transform/src/ffi_unwind_calls.ts",
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts",
       "./rustc_mir_transform/src/lower_slice_len.ts",
       "./rustc_mir_transform/src/mentioned_items.ts",
@@ -33731,7 +33768,8 @@
       "./rustc_mir_build/src/builder/coverageinfo.ts",
       "./rustc_mir_build/src/builder/expr/as_operand.ts",
       "./rustc_mir_build/src/builder/expr/as_temp.ts",
-      "./rustc_mir_build/src/builder/expr/stmt.ts"
+      "./rustc_mir_build/src/builder/expr/stmt.ts",
+      "./rustc_mir_build/src/builder/misc.ts"
     ],
     "branchParserUsers": [
       "./rustc_attr_parsing/src/attributes/cfg_select.ts",
@@ -33874,6 +33912,7 @@
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_metadata/src/rmeta/def_path_hash_map.ts",
       "./rustc_middle/src/dep_graph/debug.ts",
+      "./rustc_middle/src/mir/basic_blocks.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/mod.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/tests.ts",
       "./rustc_middle/src/ty/codec/ref_decodable.ts",
@@ -33882,6 +33921,7 @@
       "./rustc_mir_build/src/builder/expr/as_operand.ts",
       "./rustc_mir_build/src/builder/expr/as_temp.ts",
       "./rustc_mir_build/src/builder/expr/stmt.ts",
+      "./rustc_mir_build/src/builder/misc.ts",
       "./rustc_mir_build/src/thir/cx/block.ts",
       "./rustc_mir_build/src/thir/util.ts",
       "./rustc_mir_transform/src/abort_unwinding_calls.ts",
@@ -33889,6 +33929,7 @@
       "./rustc_mir_transform/src/add_moves_for_packed_drops.ts",
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
+      "./rustc_mir_transform/src/ffi_unwind_calls.ts",
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts",
       "./rustc_mir_transform/src/patch.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/free_alias.ts",
@@ -34082,6 +34123,7 @@
       "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/dep_graph/serialized/tests.ts",
       "./rustc_middle/src/middle/dead_code.ts",
+      "./rustc_middle/src/mir/basic_blocks.ts",
       "./rustc_middle/src/mir/coverage.ts",
       "./rustc_middle/src/mir/generic_graph.ts",
       "./rustc_middle/src/mir/graphviz.ts",
@@ -34121,6 +34163,7 @@
       "./rustc_mir_transform/src/deduce_param_attrs.ts",
       "./rustc_mir_transform/src/deref_separator.ts",
       "./rustc_mir_transform/src/erase_deref_temps.ts",
+      "./rustc_mir_transform/src/ffi_unwind_calls.ts",
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts",
       "./rustc_mir_transform/src/lower_slice_len.ts",
       "./rustc_mir_transform/src/mentioned_items.ts",

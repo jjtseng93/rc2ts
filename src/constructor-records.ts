@@ -165,7 +165,7 @@ type Levels = {
     },
 };`)],
     [reason.name,code(`export enum @reasonType { @none, @default, @some }
-type Reasons = { @none: [], @default: [], @some: [Symbol] };`)]
+type Reasons = { @none: [], @default: [], @some: { @some: Symbol } };`)]
   ]);
   return publish(ctx,owner,b.name+".levels",["NonZero","Symbol"],items,[
     'import { NonZero, Option, Cases, bool, u32 } from "@rc2ts/compat";',

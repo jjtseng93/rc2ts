@@ -24,4 +24,4 @@ type Levels = {
 };
 
 export enum UnstableReason { None, Default, Some }
-type Reasons = { None: [], Default: [], Some: [Symbol] };
+type Reasons = { None: [], Default: [], Some: { Some: Symbol } };

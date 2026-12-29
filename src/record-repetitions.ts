@@ -46,7 +46,7 @@ export function metadata(attrs:Row[]){
 
 // Each method must be a public, inherent, non-generic function. Reassemble
 // the item boundaries to catch shadowing and unsupported impl members.
-export function methodRows(body:Row){
+export function methodRows(body:Row,checkName=typeName){
   const members=new Map<string,Row>();
   for(let i=0;i<body.length;){
     const {attrs,end}=attributes(body,i);
@@ -55,7 +55,7 @@ export function methodRows(body:Row){
     if(!header||header.generics.length||header.predicates.length||body[header.body]!=="{"||members.has(header.name))
       throw SyntaxError("unsupported or duplicate enum method "+body[end+2]);
     const next=groupEnd(body,header.body);
-    members.set(typeName(header.name),body.slice(end+1,next));
+    members.set(checkName(header.name),body.slice(end+1,next));
     i=next;
   }
   return members;

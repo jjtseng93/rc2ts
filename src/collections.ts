@@ -276,3 +276,4 @@ export class ThinSequence<T>{
   all(f:(item:T)=>boolean){for(const value of this.items)if(!f(value))return false;return true;}
   any(f:(item:T)=>boolean){for(const value of this.items)if(f(value))return true;return false;}
 }
+export {IndexVec as MirRows,type IndexSlice as MirSlice,SmallVec as InlineRows,Vec as CollectVec} from "./mir-edges";

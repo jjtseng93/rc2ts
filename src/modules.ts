@@ -1,4 +1,5 @@
 import {recursiveChoiceHeader} from "./recursive-choices";
+import {levelExport} from "./level-records";
 import {tupleExports} from "./tuple-exports";
 import {exportedComponents} from "./numeric-component";
 import type {DependencyPins,LockWorkspace} from "./source-options";
@@ -3739,6 +3740,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return ts!==undefined&&def.kind==="enum"&&!def.unitOnly&&!def.parameters?.length&&!def.lifetimes&&
       !hasRuntimeExport(ts,def.name)&&recordHeader(ts,"export type "+def.name+" =");
   }
+  function verifiedLevelExports(def:SymbolDef,full:string){
+    return (def.kind==="enum"||def.kind==="struct")&&def.vis==="pub"&&!def.sharedName&&!def.expansion&&
+      !def.generated&&!def.inferred&&!def.foreign&&!def.parameters?.length&&!def.lifetimes&&
+      full.includes("export const impl = (self: ")&&levelExport(recordScope(def.owner),def.name,full,recordHeader);
+  }
   // Tuple structs may carry their constructor and their type through
   // separate exports. Check the public payload and the erased lifetime
   // slots before linking grouped or qualified type imports to this pair.
@@ -4334,7 +4340,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         variantAlias(viaCode,def)||def.kind==="struct"&&def.expansion&&indexType(def.name,def.expansion)&&
           viaCode.split("\n").some(line=>line.startsWith("export { ")&&line.endsWith(" }")&&
             line.slice(9,-2).split(", ").includes(def.name)));
-      if(!complete&&viaCode!==undefined)return;
+      const shared=provider===via&&viaCode!==undefined&&verifiedLevelExports(def,viaCode);
+      if(!complete&&!shared&&viaCode!==undefined)return;
       // A type re-export can refer back to the module being emitted.
       // Resolve that local brand from Rust without adding a runtime self-edge.
       // Generic enum ids can be copied by an alias while their own
@@ -4342,7 +4349,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // the declaration even if this defining module is still active.
       const enumIds=def.kind==="enum"&&def.parameters?.length===1&&aliasHeader(recordScope(provider),def.name);
       const existing=complete ? undefined : load(provider.file,provider.file===file||enumIds?"type-only":undefined);
-      if (dataAlias(existing,def) || existing!==undefined && verifiedTupleExports(def,existing)){
+      if (dataAlias(existing,def) || existing!==undefined && (verifiedTupleExports(def,existing)||
+          (provider===via?shared:verifiedLevelExports(def,existing)))){
         const source=rustPath(provider,def.name);
         const spec=(route==="public" ? "" : route+"/")+rustPath(via).replaceAll("::","/");
         register(resolve(file),source,provider.file);
@@ -10680,9 +10688,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const file=resolve(root,implementation.replace(/\.ts$/,".rs"));
         if(owner(file)&&existsSync(file)){
           const def=locate(file).names.get(name);
-          if(def&&def.owner.file===file&&rustPath(def.owner,name)===concrete&&
-             verifiedTupleExports(def,outputs.get(file)??readFileSync(resolve(out,implementation),"utf8")))
-            return "export type { "+name+(local===name?"":" as "+local)+" } from "+JSON.stringify(concrete)+";";
+          if(def&&def.owner.file===file&&rustPath(def.owner,name)===concrete){
+            const provider=outputs.get(file)??readFileSync(resolve(out,implementation),"utf8");
+            if(verifiedTupleExports(def,provider)||verifiedLevelExports(def,provider))
+              return "export type { "+name+(local===name?"":" as "+local)+" } from "+JSON.stringify(concrete)+";";
+          }
         }
       }
       const spec=module.replace(/^(?:crate-)?types\//,"").replaceAll("/","::")+"::"+local;

@@ -1,3 +1,4 @@
+import {Vec} from "../src/flow";
 import {MultipleReturnTerminators} from "../output/rustc_mir_transform/src/multiple_return_terminators";
 import {AbortUnwindingCalls} from "../output/rustc_mir_transform/src/abort_unwinding_calls";
 import type {TyCtxt,Body} from "../output/rustc_mir_transform/src/abort_unwinding_calls.api";
@@ -6,11 +7,14 @@ import {fn_can_unwind} from "../output/rustc_middle/src/ty/layout.fn_can_unwind"
 import {BasicBlock} from "../output/rustc_mir_transform/src/simplify.imports";
 import {BasicBlockData} from "../output/rustc_middle/src/mir";
 import {BasicBlocks} from "../output/rustc_middle/src/mir/basic_blocks.api";
-import {IndexedRows,Iterator,Arc} from "../src/collections";
+import {IndexedRows,Iterator,ThinVec,Arc} from "../src/collections";
 import type {UnwindAction} from "../output/rustc_middle/src/mir/syntax.variants.TerminatorKind";
 
+class CallingConvention extends ExternAbi{
+  is_rustic_abi(){return ["Rust","RustCall","RustCold","RustPreserveNone","RustTail"].includes(this.row[0]);}
+}
 export function abi(name:string){
-  for(const item of ExternAbi.ALL_VARIANTS)if(item.as_str()===name)return item;
+  for(const item of ExternAbi.ALL_VARIANTS)if(item.as_str()===name)return new CallingConvention(item.row);
   throw Error("unknown ABI "+name);
 }
 
@@ -22,7 +26,7 @@ class Flags{
   constructor(public bits:number){}
   contains(mask:number){return !!(this.bits&mask);}
 }
-const owner={index:0} as unknown as DefId,callee={index:1} as unknown as DefId;
+export const owner={index:0} as unknown as DefId,callee={index:1} as unknown as DefId;
 export class Procedure{
   constructor(readonly convention:ExternAbi,public tag="FnDef"){}
   kind(){return {tag:this.tag,def_id:callee};}
@@ -31,6 +35,13 @@ export class Procedure{
   ty(){return this;}
   debug(){return "fn("+this.tag+")";}
 }
+export function session(panic=PanicStrategy.Unwind,drop=PanicStrategy.Unwind,wasm=false){
+    return {
+      target:{is_like_wasm:wasm},
+      opts:{unstable_opts:{panic_in_drop:new Strategy(drop),mir_enable_passes:new Vec<[string,boolean]>([])}},
+      panic_strategy(){return new Strategy(panic);}
+    };
+  }
 export class Context{
   never=new Flags(0);
   foreign=false;
@@ -38,14 +49,7 @@ export class Context{
   fnLike=true;
   exceptions=false;
   constructor(public proc:Procedure,public panic=PanicStrategy.Unwind,public drop=PanicStrategy.Unwind,public wasm=false){}
-  get sess(){
-    const panic=this.panic;
-    return {
-      target:{is_like_wasm:this.wasm},
-      opts:{unstable_opts:{panic_in_drop:new Strategy(this.drop)}},
-      panic_strategy(){return new Strategy(panic);}
-    };
-  }
+  get sess(){return session(this.panic,this.drop,this.wasm);}
   is_foreign_item(id:DefId){return id===callee&&this.foreign;}
   is_lang_item(id:DefId,item:LangItem){return id===callee&&item===LangItem.DropGlue&&this.glue;}
   codegen_fn_attrs(id:DefId){return {flags:id===callee?this.never:new Flags(0)};}
@@ -65,8 +69,8 @@ export class Exit{
     if(k.tag!=="Return"&&k.tag!=="Unreachable"&&k.tag!=="UnwindTerminate")throw Error("invalid rewrite");
     this.current.tag=k.tag;this.current.data=k.data;
   }
-  constructor(tag:string,action:UnwindAction={tag:"Continue"},func=new Procedure(abi("Rust")),bits=0){
-    this.current={data:undefined as number|undefined,tag,unwind:action,func,options:new Flags(bits),target:BasicBlock.new(1)};
+  constructor(tag:string,action:UnwindAction={tag:"Continue"},func=new Procedure(abi("Rust")),bits=0,target=BasicBlock.new(1),imaginary_target=BasicBlock.ZERO){
+    this.current={data:undefined as number|undefined,tag,unwind:action,func,options:new Flags(bits),target,imaginary_target,real_target:target,loop_hint_attrs:ThinVec.new()};
   }
   debug(){return this.current.tag;}
   unwind(){
@@ -79,6 +83,7 @@ export class Exit{
   set value(v:UnwindAction){this.current.unwind=v;}
   successors(){
     const edges:BasicBlock[]=[];
+    if(this.current.tag==="FalseEdge")edges.push(this.current.real_target,this.current.imaginary_target);
     if(this.current.tag==="Goto")edges.push(this.current.target);
     const action=this.unwind().value;
     if(action!==null){
@@ -88,6 +93,10 @@ export class Exit{
     return new Iterator(edges);
   }
   successors_mut(f:(b:BasicBlock)=>BasicBlock){
+    if(this.current.tag==="FalseEdge"){
+      this.current.real_target=f(this.current.real_target);
+      this.current.imaginary_target=f(this.current.imaginary_target);
+    }
     if(this.current.tag==="Goto")this.current.target=f(this.current.target);
     const action=this.unwind().value;
     if(action!==null){
@@ -97,11 +106,16 @@ export class Exit{
   }
 }
 
+export function indexed(table:BasicBlockData<unknown>[]){
+  const cache=BasicBlocks.new(table),rows=new IndexedRows(table,BasicBlock);
+  const blocks={as_mut(){return cache.as_mut();},at(b:BasicBlock){return rows.at(b);},len(){return rows.len();},iter_enumerated(){return rows.iter_enumerated();}};
+  return {cache,blocks};
+}
+
 export function run(ctx:Context,term:Exit,fold=false){
   const exits=[term,new Exit("Return"),new Exit("UnwindResume")];
   const table=exits.map((exit,i)=>BasicBlockData.new<unknown>(exit as unknown as BasicBlockData<unknown>["terminator"],i===2));
-  const cache=BasicBlocks.new(table),rows=new IndexedRows(table,BasicBlock);
-  const blocks={as_mut(){return cache.as_mut();},at(b:BasicBlock){return rows.at(b);},len(){return rows.len();},iter_enumerated(){return rows.iter_enumerated();}};
+  const {cache,blocks}=indexed(table);
   const before=cache.cfg_cache();
   const pass=new AbortUnwindingCalls();
   try{
@@ -115,7 +129,7 @@ export function run(ctx:Context,term:Exit,fold=false){
     before.release();after.release();
     if(ctx.fnLike&&ctx.proc.tag!=="Error"&&ctx.proc.tag!=="Other"&&!changed)throw Error("stale CFG");
   }
-  return {len:table.length,last:exits[2].kind.tag,action:term.current.unwind};
+  return {len:blocks.len(),last:exits[2].kind.tag,action:term.current.unwind};
 }
 export function can(ctx:Context,a:ExternAbi){return fn_can_unwind(ctx,callee,a);}
 if(import.meta.main){

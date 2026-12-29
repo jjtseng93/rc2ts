@@ -21,16 +21,21 @@ export abstract class Iter<T extends number>{
 }
 export class Iterator<T extends number>{
   private offset=0;
-  private stop:number;
-  constructor(private readonly values:readonly T[]){this.stop=values.length;}
+  #end:number;
+  constructor(private readonly values:readonly T[]){this.#end=values.length;}
   range(start:number,end:number){
     if(usize(start)>usize(end)||end>this.values.length)throw RangeError("invalid iterator range");
-    this.offset=start;this.stop=end;return this;
+    this.offset=start;this.#end=end;return this;
   }
   by_ref(){return this;}
   *filter(test:(v:T)=>boolean){for(let v=this.next();v!==null;v=this.next())if(test(v))yield v;}
   *[Symbol.iterator](){for(let v=this.next();v!==null;v=this.next())yield v;}
   cloned(){return this;}
+  copied(){return this;}
+  next_back():T|null{
+    if(this.offset===this.#end)return null;
+    return this.values[--this.#end];
+  }
   reduce(f:(a:T,b:T)=>T):T|null{
     let acc=this.next();
     if(acc===null)return null;
@@ -39,7 +44,7 @@ export class Iterator<T extends number>{
   }
   any(fn:(v:T)=>boolean){for(let n=this.next();n!==null;n=this.next())if(fn(n))return true;return false;}
   next():T|null{
-    if(this.offset===this.stop)return null;
+    if(this.offset===this.#end)return null;
     return Number(this.values[this.offset++]) as T;
   }
 }
