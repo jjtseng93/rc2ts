@@ -30,3 +30,8 @@ export function read(bytes:Buffer|undefined):i32{
     if(bytes.length<4)throw RangeError("truncated C i32");
     return bytes.readInt32LE(0);
 }
+
+// Rust i64 as i32 discards upper bits before converting to Number.
+export function toI32(value:bigint):i32{
+    return Number(BigInt.asIntN(32,value));
+}

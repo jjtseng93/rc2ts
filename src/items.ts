@@ -1,3 +1,4 @@
+import {symbolNames} from "./symbol-names";
 import {patternIterators} from "./pattern-iterators";
 import {captureCollector} from "./capture-collector";
 import {diagnosticCollections} from "./diagnostic-collections";
@@ -81,6 +82,7 @@ import {foreignReader} from "./foreign-reader";
 import {bufferedDiagnostics} from "./buffered-diagnostics";
 import {clifAddress} from "./clif-address";
 import {clifDispatch} from "./clif-dispatch";
+import {clifConversions} from "./clif-conversions";
 import {saveArtifacts} from "./save-artifacts";
 import {backendDebugInfo} from "./backend-debug";
 import {backendAttributes,backendCallee} from "./gcc-attr-methods";
@@ -650,6 +652,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(blockSuite)return blockSuite;
     const regionReport=regionReports(tokens,resolveUse.recordIndex);
     if(regionReport)return regionReport;
+    const qualifiedNames=symbolNames(tokens,resolveUse.recordIndex,!!resolveUse.cfg?.has("debug_assertions"),resolveUse.compatPath??compatPath);
+    if(qualifiedNames)return qualifiedNames;
     const patterns=patternIterators(tokens,resolveUse.recordIndex);
     if(patterns)return patterns;
     const captures=captureCollector(tokens,resolveUse.recordIndex);
@@ -969,6 +973,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(counterQueries)return counterQueries;
     const savedArtifacts=saveArtifacts(tokens,resolveUse.recordIndex);
     if(savedArtifacts)return savedArtifacts;
+    const converted=clifConversions(tokens,resolveUse.recordIndex);
+    if(converted)return converted;
     const tableDispatch=clifDispatch(tokens,resolveUse.recordIndex);
     if(tableDispatch)return tableDispatch;
     const addressOps=clifAddress(tokens,resolveUse.recordIndex);

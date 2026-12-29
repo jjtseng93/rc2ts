@@ -40,6 +40,8 @@ export function i32(offset:bigint){return Offset32.new(Number(BigInt.asIntN(32,o
 export class MemFlagsData{
     readonly region=null;
     private constructor(readonly flags:{bits:number}){}
+    // MachMemFlags::new() traps with HEAP_OUT_OF_BOUNDS, not trusted().
+    static new(){return new MemFlagsData({bits:253<<7});}
     static trusted(){return new MemFlagsData({bits:1});}
     set_readonly(enabled:boolean){
         this.flags.bits=enabled?this.flags.bits|2:this.flags.bits&~2;

@@ -73,7 +73,21 @@ export function laneTypes(scope:RecordScope,lane:string){
     values.set(name,n);
   }
   ensure(values.has(lane),"missing scalar type "+lane);
-  return ["export class Type { constructor(readonly code:number){} }","export const types = {",
+  const scalar=[...values];
+  const matches=(kind:string)=>scalar.filter(([k])=>k.startsWith(kind)).map(([,code])=>"this.code==="+code).join("||")||"false";
+  return [`export class Type {
+    constructor(readonly code:number){}
+    eq(other:Type){return this.code===other.code;}
+    is_int():boolean{return ${matches("I")};}
+    is_float():boolean{return ${matches("F")};}
+    bits():number{
+        switch(this.code){
+${scalar.map(([name,n])=>"            case "+n+": return "+name.slice(1)+";").join("\n")}
+            default: throw RangeError("expected scalar lane");
+        }
+    }
+    wider_or_equal(other:Type){return this.bits()>=other.bits();}
+}`,"export const types = {",
     ...Array.from(values,([name,n])=>"    "+name+": new Type("+n+"),"),"} as const;",""].join("\n");
 }
 

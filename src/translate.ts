@@ -16,6 +16,8 @@ import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
 import {staticProgram} from "./static-program";
+import {compiletestProgram} from "./compiletest-entry";
+import {byValueEntry} from "./by-value-entry";
 import {linkedEntry} from "./linked-entry";
 import {unsizedProgram} from "./host-unsize";
 import {scannerTests} from "./scalar-tests";
@@ -201,12 +203,20 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     const host=hostModule(tokens,resolveUse.recordIndex,resolveUse.cfg,true,{text:source,offsets});
     if(host)return host;
   }
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&["compiletest_rs","run_tests","match","while"].every(k=>tokens.includes(k))){
+    const cfg=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
+    if(!cfg.inactive)return compiletestProgram(cfg.tokens,resolveUse.recordIndex().scope);
+  }
   if(resolveUse?.binaryRoot&&tokens.includes("no_main")&&tokens.includes('"C"')){
     const configured=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
     if(!configured.inactive){
       if(configured.tokens.includes("linkage")){
         const linked=linkedEntry(configured.tokens,resolveUse);
         if(linked)return linked;
+      }
+      if(configured.tokens.includes("repr")&&configured.tokens.includes("align")&&configured.tokens.includes("struct")){
+        const byval=byValueEntry(configured.tokens,resolveUse);
+        if(byval)return byval;
       }
       const host=cEntry(configured.tokens,resolveUse);
       if(host&&tokens.includes("packed")&&tokens.includes("u128")){

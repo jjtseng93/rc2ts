@@ -70,7 +70,7 @@ function body(block:Row,symbols:Map<string,Kind>,reserved:Set<string>,locals=new
     return out.join("\n");
 }
 
-export function linkedEntry(t:Row,resolve:ResolveUse){
+export function externProgram(t:Row,resolve:ResolveUse){
     const cfg=resolve.cfg;
     if(!resolve.recordIndex||!resolve.cRuntimePath||!cfg?.has("target_os=linux")||
         !["target_arch=aarch64","target_arch=x86_64"].some(k=>cfg.has(k)))return;
@@ -92,14 +92,21 @@ export function linkedEntry(t:Row,resolve:ResolveUse){
     need(provider&&!dirs.modules.length&&!dirs.uses.some(u=>u.vis),"unresolved extern crate");
     for(const n of ["i32","u8","usize"])need(scope.primitive(n),"shadowed primitive "+n);
     const reserved=new Set(["main","c","C","link","i32","$const","u8","read","constructor","__proto__","prototype","then"]);
+    const m=sections(row.slice(i));
+    need(!m.imports.length,"late use");
+    return {items:m.items,provider,scope,reserved,comments};
+}
+
+export function linkedEntry(t:Row,resolve:ResolveUse){
+    const m=externProgram(t,resolve);
+    if(!m)return;
+    const {reserved,comments,provider}=m;
     const symbols=new Map<string,Kind>(),defs:string[]=[],imports:string[]=[],guards:string[]=[];
     function add(name:string,kind:Kind){
         need(name===typeName(name)&&!reserved.has(name)&&!symbols.has(name),"duplicate or invalid symbol");
         symbols.set(name,kind);
     }
     let entry:Row|undefined;
-    const m=sections(row.slice(i));
-    need(!m.imports.length,"late use");
     for(const item of m.items){
         const d=declaration(item.body),r=d.row.slice(d.start);
         if(r[0]==="extern"&&r[1]==='"C"'&&r[2]==="{"){

@@ -834,6 +834,7 @@ export {str as as_str};
 class Str {
   constructor(private readonly text: str, private readonly bytes?:number) {}
 
+  to_lowercase(){return this.text.toLowerCase();}
   split_once(pattern:string){return split_once(this.text,pattern);}
   strip_prefix(prefix:string){return Option(this.text.startsWith(prefix)?this.text.slice(prefix.length):null);}
   contains(pattern:string){return this.text.includes(pattern);}

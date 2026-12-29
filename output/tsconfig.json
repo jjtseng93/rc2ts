@@ -185,6 +185,9 @@
       "@rc2ts/compat/range": [
         "./../src/compat-range.ts"
       ],
+      "@rc2ts/compiletest": [
+        "./../src/host-compiletest.ts"
+      ],
       "@rc2ts/debug-line": [
         "./../src/host-debug-lines.ts"
       ],
@@ -1514,14 +1517,32 @@
       "rustc_codegen_cranelift::BackendConfig": [
         "./rustc_codegen_cranelift/src/config.ts"
       ],
+      "rustc_codegen_cranelift/abi/@param": [
+        "./rustc_codegen_cranelift/src/abi/mod.param.ts"
+      ],
       "rustc_codegen_cranelift/allocator/@api": [
         "./rustc_codegen_cranelift/src/allocator.api.ts"
       ],
       "rustc_codegen_cranelift/analyze/@imports": [
         "./rustc_codegen_cranelift/src/analyze.imports.ts"
       ],
+      "rustc_codegen_cranelift/cast": [
+        "./rustc_codegen_cranelift/src/cast.ts"
+      ],
+      "rustc_codegen_cranelift/cast/@api": [
+        "./rustc_codegen_cranelift/src/cast.api.ts"
+      ],
+      "rustc_codegen_cranelift/codegen_f16_f128": [
+        "./rustc_codegen_cranelift/src/codegen_f16_f128.ts"
+      ],
       "rustc_codegen_cranelift/common/@wrapper": [
         "./rustc_codegen_cranelift/src/common.wrapper.ts"
+      ],
+      "rustc_codegen_cranelift/common/@zero": [
+        "./rustc_codegen_cranelift/src/common.zero.ts"
+      ],
+      "rustc_codegen_cranelift/compiler_builtins": [
+        "./rustc_codegen_cranelift/src/compiler_builtins.ts"
       ],
       "rustc_codegen_cranelift/constant/@vtable": [
         "./rustc_codegen_cranelift/src/constant.vtable.ts"
@@ -3529,6 +3550,9 @@
       ],
       "rustc_lint_defs/builtin": [
         "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs/lint_name/@api": [
+        "./rustc_lint_defs/src/lint_name.api.ts"
       ],
       "rustc_lint_defs/lint_name/@LintName.from_str": [
         "./rustc_lint_defs/src/lint_name.LintName.from_str.ts"
@@ -37119,6 +37143,21 @@
       "./rustc_codegen_cranelift/src/analyze.ts": [
         "rustc_codegen_cranelift/analyze/@imports"
       ],
+      "./rustc_codegen_cranelift/src/cast.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_codegen_cranelift/cast/@api",
+        "rustc_codegen_cranelift/common/@zero",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_codegen_cranelift/src/codegen_f16_f128.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_codegen_cranelift/abi/@param",
+        "rustc_codegen_cranelift/cast/@api",
+        "rustc_codegen_cranelift/common/@zero",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_codegen_cranelift/src/compiler_builtins.ts": [
         "cranelift_codegen/ir"
       ],
@@ -37211,6 +37250,9 @@
         "mini_core"
       ],
       "./rustc_codegen_gcc/tests/run/import_linkage.ts": [
+        "mini_core"
+      ],
+      "./rustc_codegen_gcc/tests/run/overaligned_byval_abi.ts": [
         "mini_core"
       ],
       "./rustc_codegen_gcc/tests/run/packed_u128.ts": [
@@ -37645,6 +37687,10 @@
       ],
       "./rustc_lint_defs/src/builtin.ts": [
         "rustc_lint_defs/@Lint.statics"
+      ],
+      "./rustc_lint_defs/src/lint_name.ts": [
+        "rustc_lint_defs/lint_name/@api",
+        "rustc_lint_defs/lint_name/@str"
       ],
       "./rustc_lint/src/async_closures.ts": [
         "rustc_hir/hir/@Closure",
@@ -41605,6 +41651,8 @@
       "./rustc_builtin_macros/src/rustdoc_skip_body.ts",
       "./rustc_codegen_cranelift/example/dst-field-align.ts",
       "./rustc_codegen_cranelift/src/allocator.ts",
+      "./rustc_codegen_cranelift/src/cast.ts",
+      "./rustc_codegen_cranelift/src/codegen_f16_f128.ts",
       "./rustc_codegen_cranelift/src/linkage.ts",
       "./rustc_codegen_cranelift/src/pointer.ts",
       "./rustc_codegen_cranelift/src/toolchain.ts",
@@ -41724,6 +41772,7 @@
       "./rustc_lint/src/unqualified_local_imports.ts",
       "./rustc_lint/src/utils.ts",
       "./rustc_lint_defs/src/builtin.ts",
+      "./rustc_lint_defs/src/lint_name.ts",
       "./rustc_macros/build.ts",
       "./rustc_macros/src/current_version.ts",
       "./rustc_metadata/src/diagnostics.ts",
@@ -42435,6 +42484,8 @@
       "./rustc_next_trait_solver/src/solve/eval_ctxt/fast_path.ts"
     ],
     "mirUsers": [
+      "./rustc_codegen_cranelift/src/cast.ts",
+      "./rustc_codegen_cranelift/src/codegen_f16_f128.ts",
       "./rustc_const_eval/src/interpret/intrinsics/atomic.ts",
       "./rustc_middle/src/mir/interpret/allocation/init_mask/tests.ts",
       "./rustc_mir_build/src/builder/block.ts",
@@ -42546,6 +42597,8 @@
       "./rustc_codegen_cranelift/scripts/rustc-clif.ts",
       "./rustc_codegen_cranelift/scripts/rustdoc-clif.ts",
       "./rustc_codegen_cranelift/src/abi/comments.ts",
+      "./rustc_codegen_cranelift/src/cast.ts",
+      "./rustc_codegen_cranelift/src/codegen_f16_f128.ts",
       "./rustc_codegen_cranelift/src/compiler_builtins.ts",
       "./rustc_codegen_cranelift/src/config.ts",
       "./rustc_codegen_cranelift/src/optimize/peephole.ts",
@@ -42741,8 +42794,12 @@
     ],
     "staticRuntimeUsers": [
       "./rustc_codegen_gcc/tests/run/import_linkage.ts",
+      "./rustc_codegen_gcc/tests/run/overaligned_byval_abi.ts",
       "./rustc_codegen_gcc/tests/run/same_symbol_statics.ts",
       "./rustc_codegen_gcc/tests/run/verbatim_symbol_names.ts"
+    ],
+    "compiletestRuntimeUsers": [
+      "./rustc_codegen_gcc/build_system/asm-tester/src/main.ts"
     ],
     "mangleRuntimeUsers": [
       "./rustc_codegen_cranelift/src/allocator.ts",
@@ -43026,6 +43083,8 @@
       "./rustc_mir_dataflow/src/debuginfo.ts"
     ],
     "ffiUsers": [
+      "./rustc_codegen_cranelift/src/cast.ts",
+      "./rustc_codegen_cranelift/src/codegen_f16_f128.ts",
       "./rustc_codegen_cranelift/src/pointer.ts",
       "./rustc_codegen_cranelift/src/vtable.ts",
       "./rustc_codegen_llvm/src/back/archive.ts",
@@ -43052,6 +43111,7 @@
       "./rustc_codegen_gcc/tests/run/int_intrinsics.ts",
       "./rustc_codegen_gcc/tests/run/mut_ref.ts",
       "./rustc_codegen_gcc/tests/run/operations.ts",
+      "./rustc_codegen_gcc/tests/run/overaligned_byval_abi.ts",
       "./rustc_codegen_gcc/tests/run/packed_u128.ts",
       "./rustc_codegen_gcc/tests/run/ptr_cast.ts",
       "./rustc_codegen_gcc/tests/run/return-tuple.ts",

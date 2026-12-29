@@ -1,5 +1,6 @@
 export class BufferString {
   value="";
+  static from(s:string){const text=new BufferString();text.push_str(s);return text;}
   static with_capacity(_capacity:number){return new BufferString();}
   static new(){return new BufferString();}
   pop(){

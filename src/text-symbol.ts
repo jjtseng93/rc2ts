@@ -5,6 +5,7 @@ export {InternedSymbol as Symbol};
 type Globals={edition:number;symbols:Set<string>;symbol_interner?:object};
 let active:Globals|undefined;
 const InternedSymbol={
+  as_str(s:string){return s;},
   intern(text:string){
     if(active)active.symbols.add(text);
     return text;

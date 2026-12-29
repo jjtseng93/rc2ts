@@ -54,10 +54,11 @@
 
 ```sh
 bun tests/translation-audit.ts compiler/
-bun tests/translation-audit.ts compiler/ --arch=arm64 --json \
+bun tests/translation-audit.ts compiler/ --target-os=linux --arch=arm64 --json \
   --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs \
   --library=../rust/library --registry="$cache" --lockfile=../rust/Cargo.lock \
   --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" > report.json
@@ -93,7 +94,20 @@ bun ./rustc.ts compiler/ --emit=ts --keep-going --out-dir build/preview
 
 預設遇到低於 60% 的檔案或相依投影即停止，整批不寫入。目錄模式可加 `--keep-going`。獨立檔案分批平行讀寫，模組解析共用同一份索引並依序確認相依關係。低分檔案、無法翻譯的檔案與缺少必要相依的檔案都會列在 stderr，其他通過相似度的檔案照常輸出。有任何失敗便回傳 1。完整重建會清除失效的舊產物。此選項不略過 I/O 錯誤，也不執行 AOT 驗收。發佈前仍須跑[批次檢查](tests/translation-audit.ts)。
 
-要寫入 `output/`，請確認[整樹翻譯的依賴設定](#從鎖定檔建立獨立的原始碼快取)後使用 `bun run rc2ts --keep-going` 搭配相同來源選項。完整掃描會把 `compiler/rustc_error_codes/src/error_codes/E*.md` 原樣同步到 `output/` 對應位置，供 `--explain` 和 `--build-aot` 使用。這些文件不計入翻譯成功數。局部翻譯的 `.partial.ts` 和標準庫巨集資料由各自的產生器重建。
+要寫入 `output/`，先準備[整樹翻譯的來源快取](#從鎖定檔建立獨立的原始碼快取)並設定 `cache`。下列指令與[整樹稽核](#批次驗證通用規則)使用相同的來源、測試入口和 Linux ARM64 設定。
+
+```sh
+bun run rc2ts --keep-going --target-os=linux --arch=arm64 \
+  --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs \
+  --library=../rust/library --registry="$cache" --lockfile=../rust/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)"
+```
+
+完整掃描會把 `compiler/rustc_error_codes/src/error_codes/E*.md` 原樣同步到 `output/` 對應位置，供 `--explain` 和 `--build-aot` 使用。這些文件不計入翻譯成功數。局部翻譯的 `.partial.ts` 和標準庫巨集資料由各自的產生器重建。
 
 `output/` 直接對應 `compiler/` 下的相對路徑。每個翻譯成功的 `.rs` 會產生一個同名 `.ts`。例如：
 
@@ -1059,14 +1073,16 @@ tsconfig 將路徑對應到 `output/@deps/cranelift-codegen-0.138.0/ir/condcodes
 
 ### 從鎖定檔建立獨立的原始碼快取
 
-GCC 和 Cranelift 後端有自己的鎖定檔。`--lockfile` 與 `--registry` 均可重複指定。以下範例會先做一次離線稽核，再用獨立的 [快取工具](src/cache-sources.ts) 從 crates.io 下載報告中的外部套件。`--include` 補上這版 compiler 間接使用或改名的套件。上游更新後，清單可能需要調整。
+GCC 和 Cranelift 後端有自己的鎖定檔。GCC 的 `asm-tester` 另有獨立工作區，需讀取它的鎖定檔才能核對 `compiletest_rs`。`--lockfile` 與 `--registry` 均可重複指定。以下範例會先做一次離線稽核，再用獨立的 [快取工具](src/cache-sources.ts) 從 crates.io 下載報告中的外部套件。`--include` 補上這版 compiler 間接使用或改名的套件。上游更新後，清單可能需要調整。
 
 ```sh
 cache=$(mktemp -d)
 bun src/import-audit.ts --json > "$cache/base.json"
 bun src/cache-sources.ts "$cache" "$cache/base.json" \
   ../rust/Cargo.lock compiler/rustc_codegen_gcc/Cargo.lock \
+  compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
   compiler/rustc_codegen_cranelift/Cargo.lock \
+  --include=compiletest_rs,rustc-demangle,cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift \
   --include=cranelift-control,cranelift-srcgen,cranelift-codegen-shared,cranelift-entity,cranelift-codegen-meta \
   --include=unic-langid-macros-impl,unic-langid-macros,unic-langid-impl,colorchoice,tracing-attributes \
   --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive,schemars,odht
@@ -1074,6 +1090,7 @@ bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/imports.json"
 ```
 
@@ -1216,12 +1233,14 @@ bun src/import-audit.ts --arch=x64 --crate-root=rustc_next_trait_solver \
 ```sh
 bun src/cache-sources.ts "$cache" "$cache/imports.json" \
   ../rust/Cargo.lock compiler/rustc_codegen_gcc/Cargo.lock \
+  compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
   compiler/rustc_codegen_cranelift/Cargo.lock \
-  --include=cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift,portable-atomic
+  --include=compiletest_rs,cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift,portable-atomic
 bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/architectures.json"
 ```
 
@@ -1238,6 +1257,7 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
   --published="$cache/cranelift-docs.json" \
   --shared-output=cranelift-codegen-0.138.0/opcodes.rs \
@@ -1253,6 +1273,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
   --published="$cache/cranelift-docs.json" \
   --shared-output=cranelift-codegen-0.138.0/opcodes.rs \
@@ -2205,3 +2226,9 @@ Termux、PRoot 各通過 5,007 份嚴格檢查與 19 個測試檔的 79 項測�
 Linux arm64、x64 各處理 2,277 份，新增相同 8 份，保留原有 1,120 份。1,127 份原始相似度至少 60%，1 份沿用人工核准對照。另有 1,137 份未支援、4 份未啟用、8 份低於門檻。所有通過整檔與 557 個混合和 CLI 入口均為 0 causes。
 
 Termux、PRoot 各通過 5,043 份嚴格檢查及 23 個測試檔的 89 項測試，分別執行 5,344、5,348 次斷言。另各跑 3 項模組測試共 20 次斷言，驗證泛型預設值和唯讀型別連接。兩個 Native CLI 均可還原 11 份範例。PRoot JIT、PRoot Native 及 Termux Native 輸出的 TS 與 LLVM IR 逐位元組相同，兩邊從 TS 和 LLVM IR 執行均印出 `Hello, 測試🦀!`。ARM64 為實機，x64 為目標設定。
+
+### 1,133 份完整翻譯的回歸驗證
+
+加入 `compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock` 及 `compiletest_rs` 0.11.2 的原始碼。Linux arm64、x64 各處理 2,277 份，新增相同 5 份，保留先前 1,128 份。1,132 份原始相似度至少 60%，1 份沿用人工核准對照。另有 1,132 份未支援、4 份未啟用、8 份低於門檻。所有通過整檔與 561 個混合和 CLI 入口均為 0 causes。
+
+Termux、PRoot 各通過 5,070 份嚴格檢查與 19 個測試檔的 68 項測試，分別執行 3,387、3,391 次斷言。兩個 Native CLI 均可還原 11 份範例。PRoot JIT、PRoot Native 及 Termux Native 輸出的 TS 與 LLVM IR 逐位元組相同，兩邊從 TS 和 LLVM IR 執行均印出 `Hello, 測試🦀!`。ARM64 為實機，x64 為目標設定。

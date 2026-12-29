@@ -111,6 +111,7 @@ const namedRuntimes=[
   {key:"frameRuntimeUsers",spec:"@rc2ts/frame",entry:"host-frame.ts"},
   {key:"imageRuntimeUsers",spec:"@rc2ts/image",entry:"host-image.ts"},
   {key:"staticRuntimeUsers",spec:"@rc2ts/static",entry:"host-static.ts"},
+  {key:"compiletestRuntimeUsers",spec:"@rc2ts/compiletest",entry:"host-compiletest.ts"},
   {key:"mangleRuntimeUsers",spec:"@rc2ts/mangle",entry:"host-mangle.ts"},
 ];
 const fsSpecifier="@rc2ts/fs";
