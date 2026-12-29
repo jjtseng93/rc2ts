@@ -77,6 +77,7 @@ const snapshotSpecifier="@rc2ts/snapshot";
 const mirSpecifier="@rc2ts/mir";
 const branchParserSpecifier="@rc2ts/expand/parser";
 const intervalCompatSpecifier="@rc2ts/compat/range";
+const displaySpecifier="@rc2ts/fmt";
 const sourceRuntimeSpecifier="@rc2ts/source";
 const formatAstSpecifier="@rc2ts/format-ast";
 const deriveBuilderSpecifier="@rc2ts/expand/derive";
@@ -10279,6 +10280,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const mirUsers=new Set<string>();
     const branchParserUsers=new Set<string>();
     const intervalCompatUsers=new Set<string>();
+    const displayUsers=new Set<string>();
     const sourceRuntimeUsers=new Set<string>();
     const formatAstUsers=new Set<string>();
     const deriveBuilderUsers=new Set<string>();
@@ -10351,6 +10353,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.intervalCompatUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) intervalCompatUsers.add(path);
       }
+      for (const path of old.rc2ts?.displayUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) displayUsers.add(path);
+      }
       for (const path of old.rc2ts?.sourceRuntimeUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) sourceRuntimeUsers.add(path);
       }
@@ -10420,7 +10425,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===ffiSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===tokenRuntimeSpecifier||name===fsSpecifier||name===syncSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===columnSpecifier||name===idxSpecifier||name===snapshotSpecifier||name===mirSpecifier||name===branchParserSpecifier||name===intervalCompatSpecifier||name===sourceRuntimeSpecifier||name===formatAstSpecifier||name===deriveBuilderSpecifier||name===matchSpecifier||name===rangeSpecifier||name===taggedSpecifier||name===edgeSpecifier||name===wordSpecifier||name===sliceSpecifier||name===termSpecifier||name===synSpecifier||name===argsSpecifier) continue;
+        if (name===compatSpecifier||name===ffiSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===tokenRuntimeSpecifier||name===fsSpecifier||name===syncSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===columnSpecifier||name===idxSpecifier||name===snapshotSpecifier||name===mirSpecifier||name===branchParserSpecifier||name===displaySpecifier||name===intervalCompatSpecifier||name===sourceRuntimeSpecifier||name===formatAstSpecifier||name===deriveBuilderSpecifier||name===matchSpecifier||name===rangeSpecifier||name===taggedSpecifier||name===edgeSpecifier||name===wordSpecifier||name===sliceSpecifier||name===termSpecifier||name===synSpecifier||name===argsSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -10496,6 +10501,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         branchParserUsers.add(disk(file));
       if (dependencyPaths.imports(file,intervalCompatSpecifier)||ts.includes(' from "'+intervalCompatSpecifier+'";'))
         intervalCompatUsers.add(disk(file));
+      if (dependencyPaths.imports(file,displaySpecifier)||ts.includes(' from "'+displaySpecifier+'";'))
+        displayUsers.add(disk(file));
       if (dependencyPaths.imports(file,sourceRuntimeSpecifier)||ts.includes(' from "'+sourceRuntimeSpecifier+'";'))
         sourceRuntimeUsers.add(disk(file));
       if (dependencyPaths.imports(file,formatAstSpecifier)||ts.includes(' from "'+formatAstSpecifier+'";'))
@@ -10776,6 +10783,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (mirUsers.size) paths.set(mirSpecifier,"./"+relative(out,join(import.meta.dir,"mir-inputs.ts")).split(sep).join("/"));
     if (branchParserUsers.size) paths.set(branchParserSpecifier,"./"+relative(out,join(import.meta.dir,"branch-source.ts")).split(sep).join("/"));
     if (intervalCompatUsers.size) paths.set(intervalCompatSpecifier,"./"+relative(out,join(import.meta.dir,"compat-range.ts")).split(sep).join("/"));
+    if (displayUsers.size) paths.set(displaySpecifier,"./"+relative(out,join(import.meta.dir,"host-display.ts")).split(sep).join("/"));
     if (sourceRuntimeUsers.size) paths.set(sourceRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"source.ts")).split(sep).join("/"));
     if (formatAstUsers.size) paths.set(formatAstSpecifier,"./"+relative(out,join(import.meta.dir,"format-ast.ts")).split(sep).join("/"));
     if (deriveBuilderUsers.size) paths.set(deriveBuilderSpecifier,"./"+relative(out,join(import.meta.dir,"derive-runtime.ts")).split(sep).join("/"));
@@ -10799,7 +10807,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || ffiUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || tokenRuntimeUsers.size || fsUsers.size || syncUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || columnUsers.size || idxUsers.size || snapshotUsers.size || mirUsers.size || branchParserUsers.size || intervalCompatUsers.size || sourceRuntimeUsers.size || formatAstUsers.size || deriveBuilderUsers.size || matchUsers.size || rangeUsers.size || taggedUsers.size || edgeUsers.size || wordUsers.size || sliceUsers.size || termUsers.size || argsUsers.size || synUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || ffiUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || tokenRuntimeUsers.size || fsUsers.size || syncUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || columnUsers.size || idxUsers.size || snapshotUsers.size || mirUsers.size || branchParserUsers.size || displayUsers.size || intervalCompatUsers.size || sourceRuntimeUsers.size || formatAstUsers.size || deriveBuilderUsers.size || matchUsers.size || rangeUsers.size || taggedUsers.size || edgeUsers.size || wordUsers.size || sliceUsers.size || termUsers.size || argsUsers.size || synUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
@@ -10815,6 +10823,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       mirUsers:mirUsers.size ? [...mirUsers].sort() : undefined,
       branchParserUsers:branchParserUsers.size ? [...branchParserUsers].sort() : undefined,
       intervalCompatUsers:intervalCompatUsers.size ? [...intervalCompatUsers].sort() : undefined,
+      displayUsers:displayUsers.size ? [...displayUsers].sort() : undefined,
       sourceRuntimeUsers:sourceRuntimeUsers.size ? [...sourceRuntimeUsers].sort() : undefined,
       formatAstUsers:formatAstUsers.size ? [...formatAstUsers].sort() : undefined,
       deriveBuilderUsers:deriveBuilderUsers.size ? [...deriveBuilderUsers].sort() : undefined,

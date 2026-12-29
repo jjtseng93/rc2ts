@@ -90,3 +90,50 @@ export class PatternList<T> {
   first(){return this.pats[0];}
   iter(){return new View(this.pats);}
 }
+
+// Collect a short, exact-size borrowed field iterator. Only pure filters
+// are admitted before the map so all constructor queries retain their order.
+export class Types<T>{
+  constructor(private readonly values:T[]){}
+  filter(f:(a:T)=>boolean){
+    const out:T[]=[];
+    for(const v of this.values)if(f(v))out.push(v);
+    return new Types(out);
+  }
+  map<R>(f:(a:T)=>R){
+    const out:R[]=[];
+    for(const v of this.values)out.push(f(v));
+    return new Collected(out);
+  }
+}
+class Collected<T>{
+  constructor(private values:T[]){}
+  collect(){return this.values;}
+}
+export function map<T,R>(v:T[],f:(a:T)=>R){
+  const out:R[]=[];
+  for(let i=0;i<v.length;i++){
+    const item=v.at(i);
+    if(item===undefined)throw RangeError("uninitialized field");
+    out.push(f(item));
+  }
+  return out;
+}
+
+// A copied unit constructor has no payload. Data-carrying constructors
+// come from the pattern context and retain its own Clone implementation.
+export class Terminal<K>{
+  constructor(readonly tag:K){}
+  clone(){return this;}
+}
+export function matches<K>(value:{tag:K},other:Terminal<K>){return value.tag===other.tag;}
+export function clone<T extends {clone():T}>(ctor:T):T{
+  if(ctor instanceof Terminal)return ctor.clone();
+  return ctor.clone();
+}
+class Success<T>{readonly ok=true;constructor(readonly value:T){}}
+export function Ok<T>(value:T){return new Success(value);}
+export function replace<T>(fields:T[],index:number,value:T){
+  if(index<0||index>=fields.length||!Number.isInteger(index))throw RangeError("field index");
+  fields.splice(index,1,value);
+}

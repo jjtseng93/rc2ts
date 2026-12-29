@@ -90,27 +90,7 @@ export function selectionCore(ctx:RecordIndex,debug:boolean,infer:RecordScope,se
             const_freshen_map: new Map(),
         };
     },`);
-  const builder=part(infer,
-`pub fn build_with_canonical<T>(
-    mut self,
-    span: Span,
-    input: &CanonicalQueryInput<'tcx, T>,
-    ) -> (InferCtxt<'tcx>, T, CanonicalVarValues<'tcx>)
-    where
-    T: TypeFoldable<TyCtxt<'tcx>>,
-    {
-    let infcx = self.build(input.typing_mode.0);
-    let (value, args) = infcx.instantiate_canonical(span, &input.canonical);
-    (infcx, value, args)
-}`,
-`    build_with_canonical<T>(
-        span: Span,
-        input: CanonicalQueryInput<tcx, T>,
-    ): {infcx:InferCtxt<tcx>; value:T; args:CanonicalVarValues<tcx>} {
-        const infcx = this.build(input.typing_mode[0]);
-        const {value, args} = infcx.instantiate_canonical(span, input.canonical);
-        return { infcx, value, args };
-    }`);
+  const builder=canonicalBuild(infer,part);
   const initialize=part(select,
 `pub fn new(infcx: &'cx InferCtxt<'tcx>) -> SelectionContext<'cx, 'tcx> {
     SelectionContext {
@@ -346,4 +326,28 @@ ${evaluate}
 ${probe}
 }
 `);
+}
+
+export function canonicalBuild(infer:RecordScope,part:(s:RecordScope,rs:string,ts:string)=>string){
+  return part(infer,
+`pub fn build_with_canonical<T>(
+    mut self,
+    span: Span,
+    input: &CanonicalQueryInput<'tcx, T>,
+    ) -> (InferCtxt<'tcx>, T, CanonicalVarValues<'tcx>)
+    where
+    T: TypeFoldable<TyCtxt<'tcx>>,
+    {
+    let infcx = self.build(input.typing_mode.0);
+    let (value, args) = infcx.instantiate_canonical(span, &input.canonical);
+    (infcx, value, args)
+}`,
+`    build_with_canonical<T>(
+        span: Span,
+        input: CanonicalQueryInput<tcx, T>,
+    ): {infcx:InferCtxt<tcx>; value:T; args:CanonicalVarValues<tcx>} {
+        const infcx = this.build(input.typing_mode[0]);
+        const {value, args} = infcx.instantiate_canonical(span, input.canonical);
+        return { infcx, value, args };
+    }`);
 }

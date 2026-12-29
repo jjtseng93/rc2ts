@@ -17,7 +17,12 @@ export function implDisplay(types: Bindings, impl: Display<ast.Type>) {
 
 export class TypeTree extends Vec.Box<ast.Type> {
     clone(): ast.TypeTree {
-        return this.map(bindings.TypeTree, t => bindings.Type.from_ty(t.offset, t));
+        const out: ast.Type[] = [];
+        for (const t of this.v) {
+            if (!(t instanceof bindings.Type)) throw TypeError("expected Type");
+            out.push(new bindings.Type({ offset: t.offset, size: t.size, kind: t.kind, child: t.child.clone() }));
+        }
+        return new bindings.TypeTree(out);
     }
 }
 
@@ -29,7 +34,7 @@ export class Type {
     constructor(data: { offset: isize; size: usize; kind: ast.Kind; child: ast.TypeTree; }) {
         this.offset = data.offset;
         this.size = data.size;
-        this.kind = data.kind;
+        this.kind = data.kind | 0;
         this.child = data.child;
     }
     toString(this: ast.Type) {

@@ -58,12 +58,18 @@ export function displayRecord(tokens:string[],start:number,model:DisplayRecord) 
 // not evaluate a subclass before its base. The main module supplies values
 // when it registers the trait implementation.
 export function deriveDisplay(model:DisplayRecord,source:string,imports:string[]) {
-  const {record,wrapper,fields,copy,enums}=model;
-  const declarations:string[]=[],assignments:string[]=[],debug:string[]=[];
+  const {record,wrapper,fields,enums}=model;
+  // vectorCopy checks that each field is a scalar, an ordinal enum or
+  // the recursive vector. Clone through the actual constructor so that
+  // the derived path does not require a second visit via the user method.
+  const declarations:string[]=[],assignments:string[]=[],debug:string[]=[],clone:string[]=[];
   for (const [key,type] of fields) {
     const ty=type==="isize" || type==="usize" ? type : "ast."+type;
     declarations.push(key+": "+ty+";");
-    assignments.push("        this."+key+" = data."+key+";");
+    const variants=enums.get(type);
+    const ordinal=variants&&variants.length<=0x8000_0000;
+    assignments.push("        this."+key+" = data."+key+(ordinal?" | 0":"")+";");
+    clone.push(key+": t."+key+(type===wrapper?".clone()":""));
     const label=(debug.length ? ", " : record+" { ")+key+": ";
     if (type===wrapper) {
       debug.push('        f.text += "'+label+wrapper+'([";',
@@ -92,7 +98,12 @@ export function deriveDisplay(model:DisplayRecord,source:string,imports:string[]
     "}","",
     "export class "+wrapper+" extends Vec.Box<ast."+record+"> {",
     "    clone(): ast."+wrapper+" {",
-    "        return this.map(bindings."+wrapper+", t => bindings."+record+"."+copy.method+"(t."+copy.key+", t));",
+    "        const out: ast."+record+"[] = [];",
+    "        for (const t of this.v) {",
+    '            if (!(t instanceof bindings.'+record+')) throw TypeError("expected '+record+'");',
+    "            out.push(new bindings."+record+"({ "+clone.join(", ")+" }));",
+    "        }",
+    "        return new bindings."+wrapper+"(out);",
     "    }","}","",
     "export class "+record+" {",
     ...declarations.map(line=>"    "+line),

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 1,036／2,277 檔通過，其中 1,035 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 1,041／2,277 檔通過，其中 1,040 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 1036 份（45.50%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 986 份包含 `rustc_target` 437 份、`rustc_middle` 50 份、`rustc_attr_parsing` 46 份、`rustc_codegen_gcc` 39 份、`rustc_mir_transform` 37 份、`rustc_data_structures` 35 份、`rustc_lint` 31 份、`rustc_builtin_macros` 28 份、`rustc_codegen_cranelift` 23 份、`rustc_type_ir` 22 份、`rustc_borrowck` 15 份、`rustc_infer` 15 份、`rustc_mir_build` 12 份、`rustc_hir_analysis` 11 份、`rustc_codegen_llvm` 10 份、`rustc_macros` 10 份、`rustc_span` 9 份、`rustc_passes` 8 份、`rustc_mir_dataflow` 8 份、`rustc_ast` 8 份、`rustc_session` 8 份、`rustc_trait_selection` 7 份、`rustc_abi` 7 份、`rustc_feature` 6 份、`rustc_codegen_ssa` 6 份、`rustc_next_trait_solver` 6 份、`rustc_structures` 5 份、`rustc_ast_lowering` 5 份、`rustc_attr_ir` 5 份、`rustc_const_eval` 5 份、`rustc_errors` 4 份、`rustc_public` 4 份、`rustc_index` 4 份、`rustc_metadata` 4 份、`rustc_serialize` 4 份、`rustc_pattern_analysis` 3 份、`rustc_hir` 3 份、`rustc_hir_typeck` 3 份、`rustc_driver_impl` 3 份、`rustc_parse` 3 份、`rustc_ast_pretty` 2 份、`rustc_ty_utils` 2 份、`rustc_traits` 2 份、`rustc_incremental` 2 份、`rustc_graphviz` 2 份、`rustc_lexer` 2 份、`rustc_ast_ir` 2 份、`rustc_public_bridge` 2 份、`rustc_parse_format` 2 份、`rustc_interface` 2 份、`rustc_lint_defs` 1 份、`rustc_fs_util` 1 份、`rustc_ty_walk` 1 份、`rustc_error_codes` 1 份、`rustc_error_messages` 1 份、`rustc_ast_passes` 1 份、`rustc_windows_rc` 1 份、`rustc_resolve` 1 份、`rustc_expand` 1 份、`rustc_hir_id` 1 份、`rustc_driver` 1 份、`rustc_sanitizers` 1 份、`rustc_llvm` 1 份、`rustc_hashes` 1 份、`rustc_monomorphize` 1 份、`rustc` 1 份、`rustc_thread_pool` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 1041 份（45.72%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 991 份包含 `rustc_target` 437 份、`rustc_middle` 51 份、`rustc_attr_parsing` 46 份、`rustc_codegen_gcc` 39 份、`rustc_mir_transform` 37 份、`rustc_data_structures` 35 份、`rustc_lint` 31 份、`rustc_builtin_macros` 28 份、`rustc_codegen_cranelift` 23 份、`rustc_type_ir` 22 份、`rustc_infer` 15 份、`rustc_borrowck` 15 份、`rustc_mir_build` 12 份、`rustc_hir_analysis` 11 份、`rustc_macros` 10 份、`rustc_codegen_llvm` 10 份、`rustc_span` 9 份、`rustc_passes` 8 份、`rustc_session` 8 份、`rustc_mir_dataflow` 8 份、`rustc_ast` 8 份、`rustc_trait_selection` 7 份、`rustc_abi` 7 份、`rustc_codegen_ssa` 6 份、`rustc_feature` 6 份、`rustc_next_trait_solver` 6 份、`rustc_pattern_analysis` 5 份、`rustc_const_eval` 5 份、`rustc_ast_lowering` 5 份、`rustc_attr_ir` 5 份、`rustc_structures` 5 份、`rustc_metadata` 4 份、`rustc_traits` 4 份、`rustc_index` 4 份、`rustc_errors` 4 份、`rustc_public` 4 份、`rustc_serialize` 4 份、`rustc_hir_typeck` 3 份、`rustc_driver_impl` 3 份、`rustc_hir` 3 份、`rustc_parse` 3 份、`rustc_interface` 2 份、`rustc_ty_utils` 2 份、`rustc_ast_ir` 2 份、`rustc_graphviz` 2 份、`rustc_public_bridge` 2 份、`rustc_parse_format` 2 份、`rustc_lexer` 2 份、`rustc_incremental` 2 份、`rustc_ast_pretty` 2 份、`rustc` 1 份、`rustc_error_codes` 1 份、`rustc_ty_walk` 1 份、`rustc_lint_defs` 1 份、`rustc_llvm` 1 份、`rustc_expand` 1 份、`rustc_thread_pool` 1 份、`rustc_sanitizers` 1 份、`rustc_resolve` 1 份、`rustc_windows_rc` 1 份、`rustc_error_messages` 1 份、`rustc_monomorphize` 1 份、`rustc_ast_passes` 1 份、`rustc_hir_id` 1 份、`rustc_driver` 1 份、`rustc_hashes` 1 份、`rustc_fs_util` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4804,6 +4804,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | MIR 區域變數、型別重映射和函式庫功能收集 | 3 | 1026 |
 | 區塊降階、型別更新、區域走訪、函式表及兩個 MIR 階段 | 6 | 1032 |
 | 配置橋接、常數修改檢查、合約降階與 ABI 對應 | 4 | 1036 |
+| 型別樹、樣式診斷、列印與 canonical 查詢 | 5 | 1041 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -7460,3 +7461,12 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [check_const_item_mutation.rs](compiler/rustc_mir_transform/src/check_const_item_mutation.rs) 60.30%。接收者、位置與來源查詢共用同一個 MIR 主體片段，含欄位與方法達 61.81%，只取讀取方法為 47.43%。以兩種參數宣告和統一的 MIR 索引表示消除 173 個 causes，另試普通物件參數仍有 1 個 `unknown-callee`。測試涵蓋直接寫入、重新借用、釋放與泛型等診斷，型別環境由編譯器提供。
 - [rustc_public_bridge 的 alloc.rs](compiler/rustc_public_bridge/src/alloc.rs) 67.32%。按初始化遮罩、目標位元組序和指標寬度讀取資料。遮罩和複製使用同一輪走訪，保留指標來源的邊界、相對位移與首個錯誤。值、配置與指標轉換由具型別的編譯器上下文提供。測試主體以實際回傳類別判別成功或失敗，22 個 causes 降為 0。
 - [rustc_public 的 alloc.rs](compiler/rustc_public/src/alloc.rs) 仍待處理。外層原型雖達 60.91%，串接 `map`、`map_err` 和 `unwrap_or_else` 的轉換測試仍有 causes。這一份及上述各片段都未另計完整檔案。
+
+### 型別樹、樣式列印、未涵蓋樣式與兩種 canonical 查詢
+
+- [typetree.rs](compiler/rustc_middle/src/ty/typetree.rs) 68.81%。擴充 `derive(Clone)` 的共用規則，按欄位遞迴複製擁有的內容，對無資料的列舉保留序數。用修改複製後的子樹驗證原值不受影響。原有 [rustc_ast 版本](compiler/rustc_ast/src/expand/typetree.rs) 仍達 60.20%。
+- [print.rs](compiler/rustc_pattern_analysis/src/rustc/print.rs) 60.16%，列印模式的 guard 片段 61.07%。用 `@rc2ts/fmt` 串接格式化、`Cell`、執行緒區域狀態及既有可變性前綴。測試聯集、參考、切片、UTF-8、emoji、寫入中斷及巢狀例外後的狀態還原。型別與 ADT 仍由編譯器上下文提供。
+- [lints.rs](compiler/rustc_pattern_analysis/src/lints.rs) 60.47%，`WitnessPat` 片段 60.21%。將真實的樣式欄、遞迴見證樣式與診斷建構串接後，混合入口從 143 降到 0 causes。檢查被隱藏的欄位、沒有可用值的型別、最早錯誤及個別分支的警告。
+- [implied_outlives_bounds.rs](compiler/rustc_traits/src/implied_outlives_bounds.rs) 60.03%。兩個查詢共用建立推論上下文與產生 canonical 回應的流程。`enter_canonical_trait_query` 與 `query_compute_implied_outlives_bounds` 片段分別 60.30%、73.13%。曾以 tuple 表示輸入達到 60.86%，與既有呼叫端用的具名鍵不一致，改用相同的具名鍵。串接 `implied_bounds_tys`，涵蓋兩種選項、正規化失敗、查詢失敗和 placeholder 過濾。採用具體鍵與回應類別後，混合入口從 4 降為 0。
+- [dropck_outlives.rs](compiler/rustc_traits/src/dropck_outlives.rs) 67.14%。以 JS `Set` 和 `retain` 對編譯器駐留的型別和泛型引數保序去重，保留重複的 overflow。檢查 `ManuallyDrop`、`PhantomData`、所有欄位、析構條件和查詢錯誤。單獨解析 `FxHashSet` 時可見轉匯，載入依賴鎖定資訊後則解析到真正的型別定義。現在分別核對轉匯簽名和套件標記。混合入口從 2 降為 0。
+- 兩項查詢尚須由外部提供實際的型別推論、條件求解、ADT 與 arena 操作。這次只計入上述五份完整來源，未把相關片段計入。
