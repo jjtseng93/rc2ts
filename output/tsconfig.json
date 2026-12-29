@@ -1895,6 +1895,9 @@
       "rustc_data_structures/graph/scc/@inputs": [
         "./rustc_data_structures/src/graph/scc/mod.inputs.ts"
       ],
+      "rustc_data_structures/graph/scc/tests/@inputs": [
+        "./rustc_data_structures/src/graph/scc/tests.inputs.ts"
+      ],
       "rustc_data_structures/graph/traits": [
         "./rustc_data_structures/src/graph/mod.traits.ts"
       ],
@@ -4016,6 +4019,12 @@
       "rustc_middle/traits/@fmt": [
         "./rustc_middle/src/traits/mod.fmt.ts"
       ],
+      "rustc_middle/traits/@impl": [
+        "./rustc_middle/src/traits/mod.impl.ts"
+      ],
+      "rustc_middle/traits/@impl.inputs": [
+        "./rustc_middle/src/traits/mod.impl.inputs.ts"
+      ],
       "rustc_middle/traits/@SelectionError.payload": [
         "./rustc_middle/src/traits/mod.SelectionError.payload.ts"
       ],
@@ -4348,6 +4357,9 @@
       ],
       "rustc_mir_transform/add_subtyping_projections/@api": [
         "./rustc_mir_transform/src/add_subtyping_projections.api.ts"
+      ],
+      "rustc_mir_transform/canonicalization/@api": [
+        "./rustc_mir_transform/src/canonicalization.api.ts"
       ],
       "rustc_mir_transform/check_mut_restriction/@api": [
         "./rustc_mir_transform/src/check_mut_restriction.api.ts"
@@ -5167,6 +5179,9 @@
       ],
       "rustc_trait_selection/traits/util/@ty": [
         "./rustc_trait_selection/src/traits/util.ty.ts"
+      ],
+      "rustc_traits/codegen/@inputs": [
+        "./rustc_traits/src/codegen.inputs.ts"
       ],
       "rustc_traits/dropck_outlives/@inputs": [
         "./rustc_traits/src/dropck_outlives.inputs.ts"
@@ -6224,6 +6239,9 @@
       "type:rustc_middle::mir::LocalDecl": [
         "./rustc_middle/src/mir/mod.types.d.ts"
       ],
+      "type:rustc_middle::mir::LocalDecls": [
+        "./rustc_middle/src/mir/mod.types.d.ts"
+      ],
       "type:rustc_middle::mir::MirSource": [
         "./rustc_middle/src/mir/mod.types.d.ts"
       ],
@@ -6249,6 +6267,9 @@
         "./rustc_middle/src/mir/syntax.types.d.ts"
       ],
       "type:rustc_middle::mir::syntax::CastKind": [
+        "./rustc_middle/src/mir/syntax.types.d.ts"
+      ],
+      "type:rustc_middle::mir::syntax::ConstOperand": [
         "./rustc_middle/src/mir/syntax.types.d.ts"
       ],
       "type:rustc_middle::mir::syntax::FakeReadCause": [
@@ -6764,6 +6785,9 @@
       "type:rustc_type_ir::search_graph::RequiredDepth": [
         "./rustc_type_ir/src/search_graph/mod.types.d.ts"
       ],
+      "type:rustc_type_ir::solve::BuiltinImplSource": [
+        "./rustc_type_ir/src/solve/mod.types.d.ts"
+      ],
       "type:rustc_type_ir::solve::CandidateSource": [
         "./rustc_type_ir/src/solve/mod.types.d.ts"
       ],
@@ -6949,6 +6973,9 @@
       ],
       "types/rustc_middle/thir": [
         "./@deps/compiler/types/rustc_middle/thir.exports.d.ts"
+      ],
+      "types/rustc_middle/traits": [
+        "./@deps/compiler/types/rustc_middle/traits.exports.d.ts"
       ],
       "types/rustc_middle/traits/cache": [
         "./@deps/compiler/types/rustc_middle/traits/cache.exports.d.ts"
@@ -9277,6 +9304,15 @@
         "type:rustc_mir_transform::body_is_nounwind::@providers",
         "type:rustc_span::def_id::LocalDefId"
       ],
+      "./rustc_mir_transform/src/canonicalization.ts": [
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_middle::mir::Local",
+        "type:rustc_middle::mir::LocalDecls",
+        "type:rustc_middle::mir::syntax::ConstOperand",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::context::TyCtxt"
+      ],
       "./rustc_mir_transform/src/check_alignment.ts": [
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -10665,6 +10701,13 @@
       ],
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts": [
         "type:rustc_infer::traits::@inputs"
+      ],
+      "./rustc_traits/src/codegen.ts": [
+        "type:rustc_infer::traits::@inputs",
+        "type:rustc_span::ErrorGuaranteed",
+        "type:rustc_span::def_id::DefId",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_type_ir::solve::BuiltinImplSource"
       ],
       "./rustc_traits/src/dropck_outlives.ts": [
         "type:rustc_span::def_id::DefId"
@@ -21907,6 +21950,71 @@
           "local": "SourceInfo"
         }
       ],
+      "./rustc_mir_transform/src/canonicalization.ts": [
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::Local",
+          "name": "Local",
+          "local": "Local"
+        },
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "enum:rustc_middle::mir::syntax::PlaceWrapperTy",
+          "name": "PlaceWrapperTy",
+          "local": "PlaceWrapperTy"
+        },
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::LocalDecls",
+          "name": "LocalDecls",
+          "local": "LocalDecls"
+        },
+        {
+          "module": "types/rustc_middle/mir/syntax",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::syntax::ConstOperand",
+          "name": "ConstOperand",
+          "local": "ConstOperand"
+        },
+        {
+          "module": "types/rustc_middle/mir/syntax",
+          "pkg": "compiler",
+          "source": "enum:rustc_middle::mir::syntax::RuntimeChecks",
+          "name": "RuntimeChecks",
+          "local": "RuntimeChecks"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        }
+      ],
       "./rustc_mir_transform/src/check_alignment.ts": [
         {
           "module": "types/rustc_span/def_id",
@@ -32234,6 +32342,29 @@
           "local": "Span"
         }
       ],
+      "./rustc_traits/src/codegen.ts": [
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "types/rustc_middle/traits",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::solve::BuiltinImplSource",
+          "name": "BuiltinImplSource",
+          "local": "BuiltinImplSource"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::ErrorGuaranteed",
+          "name": "ErrorGuaranteed",
+          "local": "ErrorGuaranteed"
+        }
+      ],
       "./rustc_traits/src/dropck_outlives.ts": [
         {
           "module": "types/rustc_span/def_id",
@@ -32857,6 +32988,11 @@
         "enum:rustc_middle::ty::instance::ReifyReason",
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
+      ],
+      "./rustc_mir_transform/src/canonicalization.ts": [
+        "enum:rustc_middle::mir::syntax::BinOp",
+        "enum:rustc_middle::mir::syntax::PlaceWrapperTy",
+        "enum:rustc_middle::mir::syntax::RuntimeChecks"
       ],
       "./rustc_mir_transform/src/check_alignment.ts": [
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
@@ -34142,6 +34278,9 @@
       "./rustc_data_structures/src/graph/scc/mod.ts": [
         "rustc_data_structures/graph/scc/@inputs"
       ],
+      "./rustc_data_structures/src/graph/scc/tests.ts": [
+        "rustc_data_structures/graph/scc/tests/@inputs"
+      ],
       "./rustc_data_structures/src/graph/vec_graph/tests.ts": [
         "rustc_data_structures/graph/@traversal"
       ],
@@ -34885,6 +35024,9 @@
         "rustc_middle/mir/mut",
         "rustc_middle/mir/visit",
         "rustc_mir_transform/add_subtyping_projections/@api"
+      ],
+      "./rustc_mir_transform/src/canonicalization.ts": [
+        "rustc_mir_transform/canonicalization/@api"
       ],
       "./rustc_mir_transform/src/check_alignment.ts": [
         "@/rustc_abi/scalars",
@@ -37782,6 +37924,14 @@
         "rustc_trait_selection/traits/util/@implicit_fast_path",
         "rustc_trait_selection/traits/util/@ty"
       ],
+      "./rustc_traits/src/codegen.ts": [
+        "rustc_infer/traits/@Obligation",
+        "rustc_middle/traits/@cause",
+        "rustc_middle/traits/@cause.inputs",
+        "rustc_middle/traits/@impl",
+        "rustc_middle/traits/@impl.inputs",
+        "rustc_traits/codegen/@inputs"
+      ],
       "./rustc_traits/src/dropck_outlives.ts": [
         "rustc_infer/infer/@query",
         "rustc_infer/infer/canonical/@query",
@@ -38201,6 +38351,7 @@
       "./rustc_mir_transform/src/add_call_guards.ts",
       "./rustc_mir_transform/src/add_moves_for_packed_drops.ts",
       "./rustc_mir_transform/src/add_subtyping_projections.ts",
+      "./rustc_mir_transform/src/canonicalization.ts",
       "./rustc_mir_transform/src/check_alignment.ts",
       "./rustc_mir_transform/src/check_const_item_mutation.ts",
       "./rustc_mir_transform/src/check_inline.ts",
@@ -38708,6 +38859,7 @@
       "./rustc_trait_selection/src/traits/query/type_op/normalize.ts",
       "./rustc_trait_selection/src/traits/query/type_op/outlives.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
+      "./rustc_traits/src/codegen.ts",
       "./rustc_traits/src/dropck_outlives.ts",
       "./rustc_traits/src/evaluate_obligation.ts",
       "./rustc_traits/src/implied_outlives_bounds.ts",
@@ -39062,6 +39214,7 @@
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/evaluate_obligation.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
+      "./rustc_traits/src/codegen.ts",
       "./rustc_traits/src/dropck_outlives.ts",
       "./rustc_traits/src/evaluate_obligation.ts",
       "./rustc_traits/src/normalize_erasing_regions.ts",
@@ -39273,6 +39426,7 @@
       "./rustc_mir_transform/src/add_call_guards.ts",
       "./rustc_mir_transform/src/add_moves_for_packed_drops.ts",
       "./rustc_mir_transform/src/add_subtyping_projections.ts",
+      "./rustc_mir_transform/src/canonicalization.ts",
       "./rustc_mir_transform/src/check_alignment.ts",
       "./rustc_mir_transform/src/check_const_item_mutation.ts",
       "./rustc_mir_transform/src/check_inline.ts",
@@ -39322,6 +39476,7 @@
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/evaluate_obligation.ts",
+      "./rustc_traits/src/codegen.ts",
       "./rustc_traits/src/dropck_outlives.ts",
       "./rustc_traits/src/normalize_projection_ty.ts",
       "./rustc_traits/src/type_op.ts",

@@ -1,3 +1,4 @@
+import {candidateQueries} from "./candidate-queries";
 import {traitQueryProviders} from "./trait-query-providers";
 import {bind,read,print} from "./choice-head";
 import {sections,distinct} from "./expansion-bridge";
@@ -26,6 +27,7 @@ function imports(scope:RecordScope,row:Row,required:Row){
 }
 
 export function canonicalProviders(tokens:Row,get:()=>RecordIndex,debug:boolean){
+  if(tokens.includes("CodegenObligationError")&&tokens.includes("SelectionContext"))return candidateQueries(tokens,get);
   if(tokens.includes("enter_canonical_trait_query")&&tokens.includes("Providers"))return traitQueryProviders(tokens,get,debug);
   if(!tokens.includes("build_with_canonical")||!tokens.includes("Providers"))return;
   const {header,imports:uses,items,footer}=sections(tokens);

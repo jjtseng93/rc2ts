@@ -3,6 +3,7 @@ export type { BackwardIncompatibleDropReason } from "enum:rustc_middle::mir::syn
 export type { BinOp } from "enum:rustc_middle::mir::syntax::BinOp";
 export type { CallSource } from "enum:rustc_middle::mir::syntax::CallSource";
 export type { CastKind } from "type:rustc_middle::mir::syntax::CastKind";
+export type { ConstOperand } from "type:rustc_middle::mir::syntax::ConstOperand";
 export type { FakeBorrowKind } from "enum:rustc_middle::mir::syntax::FakeBorrowKind";
 export type { FakeReadCause } from "type:rustc_middle::mir::syntax::FakeReadCause";
 export type { InlineAsmMacro } from "enum:rustc_middle::mir::syntax::InlineAsmMacro";

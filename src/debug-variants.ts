@@ -15,8 +15,8 @@ import type {ResolveUse} from "./use";
 
 type Fields={params:string[];nested?:string;guards?:Row};
 export type Family={name:string;param:string;fields:Map<string,Fields>};
-export function variantFunctions({name,param,fields}:Family,dispatch=true){
-  const generic="<"+param+" extends Interner>",target="source."+name+"<"+param+">",build:Row=[],cases:Row=[];
+export function variantFunctions({name,param,fields}:Family,dispatch=true,methodGenerics=false){
+  const generic="<"+param+(methodGenerics?"":" extends Interner")+">",target="source."+name+"<"+param+">",build:Row=[],cases:Row=[];
   for(const [key,{params,nested,guards=[]}] of fields){
     const args=params.map((t,i)=>"a"+i+": "+(nested?"source.":"")+t);
     const slots=nested?"null, null, a0":(params.length?"a0":"null")+", "+(params.length===2?"a1":"null")+", null";
@@ -25,12 +25,14 @@ export function variantFunctions({name,param,fields}:Family,dispatch=true){
     // Native. Give direct scalar tuples their own allocation site.
     const scalar=params.some(t=>t==="usize"||t==="u8"||t==="bool");
     const value=scalar?'{ tag: "'+key+'", data: a0'+(params.length===2?', other: a1':'')+' }':'variant("'+key+'", '+slots+')';
-    const signature='    '+key+'('+args.join(", ")+'): '+target+' {';
-    if(guards.length)build.push(signature,...guards.map(g=>"        "+g),"        return "+value+";","    }");
-    else build.push(signature+' return '+value+'; }');
+    const signature='    '+key+(methodGenerics?generic:'')+'('+args.join(", ")+'): '+target+' {';
+    const sep=methodGenerics?",":"";
+    if(guards.length)build.push(signature,...guards.map(g=>"        "+g),"        return "+value+";","    }"+sep);
+    else build.push(signature+' return '+value+'; }'+sep);
     cases.push('    if (self.tag === "'+key+'") return arms.'+key+'('+payload+');');
   }
-  return ["export const "+name+" = class "+generic+" {",...build,"};","",...(dispatch?[
+  const factory=methodGenerics?" = {":" = class "+generic+" {";
+  return ["export const "+name+factory,...build,"};","",...(dispatch?[
     "export function match"+name+generic.slice(0,-1)+", R>(self: "+target+", arms: Arms<"+target+", R>): R {",
     ...cases,'    throw TypeError("invalid enum variant");',"}",""]:[])];
 }

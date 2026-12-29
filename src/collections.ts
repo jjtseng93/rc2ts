@@ -1,3 +1,4 @@
+export {valueOrder,ScalarSlot,ValueSlot,ordTriple,ordPair,chooseValue,matchGroupsOfValues} from "./collection-cmp";
 export {ScanRows,ScopedSet,type ScopedKey,ScopedMap,scopedEq,PeekRows,swapPair} from "./filtered-sequence";
 export {IndexSet,IndexMap,IndexListMap} from "./index-collections";
 export {DenseBitSet,equalBits} from "./bit_set";
@@ -69,8 +70,36 @@ export class SliceIter<T extends {}>{
   next():T|null{return this.at<this.items.length?this.items[this.at++]:null;}
 }
 
+// into_iter transfers the buffer. Mapping stays lazy until collection and
+// visits each element once, even when the mapping function throws.
+class ThinIntoIter<T>{
+  constructor(private items:T[]|undefined){}
+  map<R>(f:(value:T)=>R):{collect():ThinVec<R>}{
+    if(!this.items)throw TypeError("consumed iterator");
+    const values=this.items;
+    this.items=undefined;
+    return new ThinMapped(values,f);
+  }
+}
+class ThinMapped<T,R>{
+  constructor(private items:T[]|undefined,private readonly f:(value:T)=>R){}
+  collect(){
+    if(!this.items)throw TypeError("consumed map");
+    const values=this.items,f=this.f;
+    this.items=undefined;
+    const out=ThinVec.new<R>();
+    for(const value of values)out.push(f(value));
+    return out;
+  }
+}
+
 export class ThinVec<T>{
-  private readonly items:T[]=[];
+  private items:T[]=[];
+  into_iter(){
+    const values=this.items;
+    this.items=[];
+    return new ThinIntoIter(values);
+  }
   static new<T>(){return new ThinVec<T>();}
   static collect<T>(items:readonly T[]){
     const out=ThinVec.new<T>();

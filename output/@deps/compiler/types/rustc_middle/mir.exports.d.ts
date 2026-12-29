@@ -11,6 +11,7 @@ export type { DestructuredConstant } from "rustc_middle::mir::query::Destructure
 export type { FakeReadCause } from "type:rustc_middle::mir::syntax::FakeReadCause";
 export type { Local } from "type:rustc_middle::mir::Local";
 export type { LocalDecl } from "type:rustc_middle::mir::LocalDecl";
+export type { LocalDecls } from "type:rustc_middle::mir::LocalDecls";
 export type { MirSource } from "type:rustc_middle::mir::MirSource";
 export type { Operand } from "type:rustc_middle::mir::syntax::Operand";
 export type { PassWhere } from "type:rustc_middle::mir::pretty::PassWhere";
