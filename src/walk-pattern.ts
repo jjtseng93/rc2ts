@@ -180,7 +180,7 @@ export class WalkPatterns extends WalkTypes {
     }
     need(!required.size,"missing variants "+[...required]);
     if(expression)return arms.join(" : ")+" : unreachable()";
-    const guard=tupleGuard(choices)?'if (typeof '+v.code+' !== "object" || '+v.code+' === null) throw TypeError("invalid enum");\n':"";
+    const guard=tupleGuard(choices)?'if (!'+v.code+' || typeof '+v.code+' !== "object") throw TypeError("invalid enum");\n':"";
     return guard+arms.join(" else ");
   }
 }

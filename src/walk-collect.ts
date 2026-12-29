@@ -126,5 +126,16 @@ export function publishWalkBody(c:WalkBody){
   checkSimilarity(trait.owner.id+"::walk",visit.source,visit.ts);
   ctx.provide(root,"walk",inputs.ts,spec);
   ctx.provide(trait.owner,"walk",visit.ts,visitor);
-  return {spec,visitor,methods:visit.ts,data:inputs.ts};
+  // Rust monomorphizes trait defaults for concrete receivers. Two clients
+  // requiring incompatible methods on Body/Place must not merge their shapes
+  // in the same AOT walker. Share one specialization per input contract,
+  // independent of the source path, impl name and consumer's aliases.
+  // Methods still call through this and use the original virtual overrides.
+  const forInputs=(contract:string)=>{
+    need(contract.length>0,"empty visitor contract");
+    const key=Bun.hash(contract).toString(16),path=visitor+"/"+key;
+    ctx.provide(trait.owner,"walk."+key,visit.ts,path);
+    return path;
+  };
+  return {spec,visitor,methods:visit.ts,data:inputs.ts,forInputs};
 }

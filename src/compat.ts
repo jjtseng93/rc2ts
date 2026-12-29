@@ -5,6 +5,7 @@ export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
 export {Cell,MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_crate_attr,record_ne,find_data_attr,has_list_attr,find_list_attr,find_value_attr,$freeze} from "./lint-runtime";
 import {Option,None,type $Result} from "./std-checked";
+export {Payload} from "./payload-variants";
 import {Components,writeNumbers} from "./host-components";
 import {formatText} from "./host-token-stream";
 export {none,CopyLock as OnceLock} from "./host-components";
@@ -47,7 +48,7 @@ export namespace rustc_data_structures.fx {
 }
 
 type WriteResult=Result<void,Error>;
-export {FromStr,split_once,ParseIntError,Display,from_fn,debug} from "./host-numbers";
+export {FromStr,split_once,ParseIntError,Display,from_fn,debug,quoted} from "./host-numbers";
 export function match_label<T extends number>(value:T,...arms:[T,string][]){
   for(const [tag,text] of arms)if(tag===value)return text;
   throw Error("unmatched discriminant");
@@ -980,9 +981,12 @@ export function unreachable(message?: string): never {
 }
 
 // Build once at module initialization. Calls use numeric discriminants.
-export function cases<E extends Record<string,string|number>, T extends boolean|string|number>(variants:E, arms:Record<string,T>) {
+export function cases<E extends Record<string,string|number>, T extends boolean|string|number>(variants:E, arms:Record<string,T>):(self:Extract<E[keyof E],number>)=>T {
+  return enumEntries(Object.entries(variants),arms);
+}
+export function enumEntries<K extends number,T extends boolean|string|number>(variants:[string,string|K][], arms:Record<string,T>){
   const table=new Map<number,T>();
-  const ids=new Map(Object.entries(variants));
+  const ids=new Map(variants);
   for (const [pattern,value] of Object.entries(arms)) {
     for (const name of String(pattern).split("|")) {
       const key=ids.get(String(name));
@@ -990,7 +994,7 @@ export function cases<E extends Record<string,string|number>, T extends boolean|
       table.set(key,value);
     }
   }
-  return (self:Extract<E[keyof E],number>):T=>{
+  return (self:K):T=>{
     const value=table.get(self);
     if (value===undefined) throw new RangeError("unknown enum variant");
     return value;

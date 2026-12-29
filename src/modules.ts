@@ -1,3 +1,4 @@
+import {recursiveChoiceHeader} from "./recursive-choices";
 import {tupleExports} from "./tuple-exports";
 import {exportedComponents} from "./numeric-component";
 import type {DependencyPins,LockWorkspace} from "./source-options";
@@ -72,6 +73,7 @@ const mirSpecifier="@rc2ts/mir";
 const branchParserSpecifier="@rc2ts/expand/parser";
 const intervalCompatSpecifier="@rc2ts/compat/range";
 const sourceRuntimeSpecifier="@rc2ts/source";
+const formatAstSpecifier="@rc2ts/format-ast";
 const deriveBuilderSpecifier="@rc2ts/expand/derive";
 const matchSpecifier="@rc2ts/collections/match";
 const rangeSpecifier="@rc2ts/collections/range";
@@ -82,6 +84,8 @@ const termSpecifier="@rc2ts/term";
 const argsSpecifier="@rc2ts/args";
 const synSpecifier="@rc2ts/syn";
 const hostSpecifier="@rc2ts/host";
+const tokenRuntimeSpecifier="@rc2ts/token-compat";
+const fsSpecifier="@rc2ts/fs";
 const syncSpecifier="@rc2ts/sync";
 const atomicOrders=["Relaxed","Release","Acquire","AcqRel","SeqCst"];
 const compatBindings = new Map([
@@ -7336,6 +7340,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw SyntaxError("unsupported type import "+path.join("::"));
         const id=rustPath(owner,def.name);
         if(def.kind==="trait"&&def.vis==="pub"&&item.vis==="pub")return accessorTrait(def);
+        if(def.kind==="enum"&&!def.unitOnly&&def.vis==="pub"&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
+          const local=recordScope(owner),b=local.find([def.name]);
+          const header=b?.owner===local&&b.name===def.name&&recursiveChoiceHeader(b);
+          if(header&&load(owner.file)!==undefined){
+            if(!recordExport(local,def.name,header))throw SyntaxError("unverified variant provider "+id);
+            register(resolve(file),id,owner.file);
+            if(!group)return id;
+            const module="types/"+rustPath(item.via).replaceAll("::","/");
+            externalTypes.request(resolve(file),{module,pkg:"compiler",source:id,name:def.name,local:item.name});
+            return module;
+          }
+        }
         if(def.kind==="enum"&&def.unitOnly){
           // Once a complete module is available, the type and all its
           // consumers must share its actual enum. Check the declaration,
@@ -10225,6 +10241,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const bitSetUsers=new Set<string>();
     const flowUsers=new Set<string>();
     const hostUsers=new Set<string>();
+    const tokenRuntimeUsers=new Set<string>();
+    const fsUsers=new Set<string>();
     const syncUsers=new Set<string>();
     const lexerUsers=new Set<string>();
     const expansionUsers=new Set<string>();
@@ -10235,6 +10253,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const branchParserUsers=new Set<string>();
     const intervalCompatUsers=new Set<string>();
     const sourceRuntimeUsers=new Set<string>();
+    const formatAstUsers=new Set<string>();
     const deriveBuilderUsers=new Set<string>();
     const matchUsers=new Set<string>();
     const rangeUsers=new Set<string>();
@@ -10304,6 +10323,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.sourceRuntimeUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) sourceRuntimeUsers.add(path);
       }
+      for (const path of old.rc2ts?.formatAstUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) formatAstUsers.add(path);
+      }
       for (const path of old.rc2ts?.deriveBuilderUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) deriveBuilderUsers.add(path);
       }
@@ -10334,6 +10356,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.hostUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) hostUsers.add(path);
       }
+      for (const path of old.rc2ts?.tokenRuntimeUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) tokenRuntimeUsers.add(path);
+      }
+      for (const path of old.rc2ts?.fsUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) fsUsers.add(path);
+      }
       for (const path of old.rc2ts?.syncUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) syncUsers.add(path);
       }
@@ -10358,7 +10386,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===ffiSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===syncSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===columnSpecifier||name===snapshotSpecifier||name===mirSpecifier||name===branchParserSpecifier||name===intervalCompatSpecifier||name===sourceRuntimeSpecifier||name===deriveBuilderSpecifier||name===matchSpecifier||name===rangeSpecifier||name===edgeSpecifier||name===wordSpecifier||name===sliceSpecifier||name===termSpecifier||name===synSpecifier||name===argsSpecifier) continue;
+        if (name===compatSpecifier||name===ffiSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===tokenRuntimeSpecifier||name===fsSpecifier||name===syncSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===columnSpecifier||name===snapshotSpecifier||name===mirSpecifier||name===branchParserSpecifier||name===intervalCompatSpecifier||name===sourceRuntimeSpecifier||name===formatAstSpecifier||name===deriveBuilderSpecifier||name===matchSpecifier||name===rangeSpecifier||name===edgeSpecifier||name===wordSpecifier||name===sliceSpecifier||name===termSpecifier||name===synSpecifier||name===argsSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -10434,6 +10462,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         intervalCompatUsers.add(disk(file));
       if (dependencyPaths.imports(file,sourceRuntimeSpecifier)||ts.includes(' from "'+sourceRuntimeSpecifier+'";'))
         sourceRuntimeUsers.add(disk(file));
+      if (dependencyPaths.imports(file,formatAstSpecifier)||ts.includes(' from "'+formatAstSpecifier+'";'))
+        formatAstUsers.add(disk(file));
       if (dependencyPaths.imports(file,deriveBuilderSpecifier)||ts.includes(' from "'+deriveBuilderSpecifier+'";'))
         deriveBuilderUsers.add(disk(file));
       if (dependencyPaths.imports(file,matchSpecifier)||ts.includes(' from "'+matchSpecifier+'";'))
@@ -10454,6 +10484,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         synUsers.add(disk(file));
       if (dependencyPaths.imports(file,hostSpecifier)||ts.includes(' from "'+hostSpecifier+'";'))
         hostUsers.add(disk(file));
+      if (dependencyPaths.imports(file,tokenRuntimeSpecifier)||ts.includes(' from "'+tokenRuntimeSpecifier+'";'))
+        tokenRuntimeUsers.add(disk(file));
+      if (dependencyPaths.imports(file,fsSpecifier)||ts.includes(' from "'+fsSpecifier+'";'))
+        fsUsers.add(disk(file));
       if (dependencyPaths.imports(file,syncSpecifier)||ts.includes(' from "'+syncSpecifier+'";'))
         syncUsers.add(disk(file));
       if (dependencyPaths.imports(file,linkedSpecifier)||ts.includes(' from "'+linkedSpecifier+'";'))
@@ -10668,9 +10702,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       .sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
     const enumNamespaceUsers=await enumNamespaces(out,paths,macroEnumUsers,activeNamespaces,previousNamespaces,dependencyUsers);
     projectAliases(paths,aliases);
-    if (compatUsers.size || lexerUsers.size || expansionUsers.size || mirUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
-    if (flowUsers.size || lexerUsers.size || expansionUsers.size || mirUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
-    if (lexerUsers.size || expansionUsers.size || mirUsers.size) {
+    if (compatUsers.size || lexerUsers.size || expansionUsers.size || mirUsers.size || tokenRuntimeUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
+    if (flowUsers.size || lexerUsers.size || expansionUsers.size || mirUsers.size || tokenRuntimeUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
+    if (lexerUsers.size || expansionUsers.size || mirUsers.size || tokenRuntimeUsers.size) {
       if (lexerUsers.size) paths.set(lexerSpecifier,"./"+relative(out,join(import.meta.dir,"lexer-runtime.ts")).split(sep).join("/"));
       if (expansionUsers.size) paths.set(expansionSpecifier,"./"+relative(out,join(import.meta.dir,"expansion-runtime.ts")).split(sep).join("/"));
       // The parser and MIR use span tables, flow intrinsics and generated
@@ -10702,6 +10736,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (branchParserUsers.size) paths.set(branchParserSpecifier,"./"+relative(out,join(import.meta.dir,"branch-source.ts")).split(sep).join("/"));
     if (intervalCompatUsers.size) paths.set(intervalCompatSpecifier,"./"+relative(out,join(import.meta.dir,"compat-range.ts")).split(sep).join("/"));
     if (sourceRuntimeUsers.size) paths.set(sourceRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"source.ts")).split(sep).join("/"));
+    if (formatAstUsers.size) paths.set(formatAstSpecifier,"./"+relative(out,join(import.meta.dir,"format-ast.ts")).split(sep).join("/"));
     if (deriveBuilderUsers.size) paths.set(deriveBuilderSpecifier,"./"+relative(out,join(import.meta.dir,"derive-runtime.ts")).split(sep).join("/"));
     if (matchUsers.size) paths.set(matchSpecifier,"./"+relative(out,join(import.meta.dir,"collection-match.ts")).split(sep).join("/"));
     if (rangeUsers.size) paths.set(rangeSpecifier,"./"+relative(out,join(import.meta.dir,"collection-range.ts")).split(sep).join("/"));
@@ -10712,6 +10747,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (argsUsers.size) paths.set(argsSpecifier,"./"+relative(out,join(import.meta.dir,"host-args.ts")).split(sep).join("/"));
     if (synUsers.size) paths.set(synSpecifier,"./"+relative(out,join(import.meta.dir,"host-syn.ts")).split(sep).join("/"));
     if (hostUsers.size) paths.set(hostSpecifier,"./"+relative(out,join(import.meta.dir,"host-api.ts")).split(sep).join("/"));
+    if (tokenRuntimeUsers.size) paths.set(tokenRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"token-compat.ts")).split(sep).join("/"));
+    if (fsUsers.size) paths.set(fsSpecifier,"./"+relative(out,join(import.meta.dir,"host-fs.ts")).split(sep).join("/"));
     if (syncUsers.size) paths.set(syncSpecifier,"./"+relative(out,join(import.meta.dir,"host-sync.ts")).split(sep).join("/"));
     if (linkedUsers.size) paths.set(linkedSpecifier,"./"+relative(out,join(import.meta.dir,"linked.ts")).split(sep).join("/"));
     if (collectionUsers.size) paths.set(collectionsSpecifier,"./"+relative(out,join(import.meta.dir,"collections.ts")).split(sep).join("/"));
@@ -10720,7 +10757,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || ffiUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || syncUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || columnUsers.size || snapshotUsers.size || mirUsers.size || branchParserUsers.size || intervalCompatUsers.size || sourceRuntimeUsers.size || deriveBuilderUsers.size || matchUsers.size || rangeUsers.size || edgeUsers.size || wordUsers.size || sliceUsers.size || termUsers.size || argsUsers.size || synUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || ffiUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || tokenRuntimeUsers.size || fsUsers.size || syncUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || columnUsers.size || snapshotUsers.size || mirUsers.size || branchParserUsers.size || intervalCompatUsers.size || sourceRuntimeUsers.size || formatAstUsers.size || deriveBuilderUsers.size || matchUsers.size || rangeUsers.size || edgeUsers.size || wordUsers.size || sliceUsers.size || termUsers.size || argsUsers.size || synUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
@@ -10736,6 +10773,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       branchParserUsers:branchParserUsers.size ? [...branchParserUsers].sort() : undefined,
       intervalCompatUsers:intervalCompatUsers.size ? [...intervalCompatUsers].sort() : undefined,
       sourceRuntimeUsers:sourceRuntimeUsers.size ? [...sourceRuntimeUsers].sort() : undefined,
+      formatAstUsers:formatAstUsers.size ? [...formatAstUsers].sort() : undefined,
       deriveBuilderUsers:deriveBuilderUsers.size ? [...deriveBuilderUsers].sort() : undefined,
       matchUsers:matchUsers.size ? [...matchUsers].sort() : undefined,
       rangeUsers:rangeUsers.size ? [...rangeUsers].sort() : undefined,
@@ -10746,6 +10784,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       argsUsers:argsUsers.size ? [...argsUsers].sort() : undefined,
       synUsers:synUsers.size ? [...synUsers].sort() : undefined,
       hostUsers:hostUsers.size ? [...hostUsers].sort() : undefined,
+      tokenRuntimeUsers:tokenRuntimeUsers.size ? [...tokenRuntimeUsers].sort() : undefined,
+      fsUsers:fsUsers.size ? [...fsUsers].sort() : undefined,
       syncUsers:syncUsers.size ? [...syncUsers].sort() : undefined,
       linkedUsers:linkedUsers.size ? [...linkedUsers].sort() : undefined,
       collectionUsers:collectionUsers.size ? [...collectionUsers].sort() : undefined,

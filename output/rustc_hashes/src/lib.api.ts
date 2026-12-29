@@ -22,9 +22,10 @@ class Formats {
 class HashTable {
     declare Hash_forHash128: { hash<H extends std.hash.Hasher>(self: Hash128, h: H): void };
 }
+class Std { readonly hash = new HashTable(); }
 class Table {
     readonly fmt = new Formats();
-    readonly std = { hash: new HashTable() };
+    readonly std = new Std();
     declare BitXorAssign_forHash64: { bitxor_assign(self: Hash64, rhs: u64): void };
     declare FromStableHash_forHash64: { readonly Hash: typeof SipHasher128Hash; from(value: SipHasher128Hash): Hash64 };
     declare FromStableHash_forHash128: { readonly Hash: typeof SipHasher128Hash; from(value: SipHasher128Hash): Hash128 };

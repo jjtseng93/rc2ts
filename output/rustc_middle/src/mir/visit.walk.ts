@@ -208,7 +208,7 @@ export class Visitor<$tcx> {
     }
     super_statement_debuginfo(stmt_debuginfo: StmtDebugInfo<$tcx>, location: Location) {
         let self = this;
-        if (typeof stmt_debuginfo !== "object" || stmt_debuginfo === null) throw TypeError("invalid enum");
+        if (!stmt_debuginfo || typeof stmt_debuginfo !== "object") throw TypeError("invalid enum");
         if (stmt_debuginfo.kind === "AssignRef") {
             let { 0: local, 1: place } = stmt_debuginfo.AssignRef;
             self.visit_local(local, PlaceContext.NonUse(NonUseContextKind.VarDebugInfo), location);
@@ -225,7 +225,7 @@ export class Visitor<$tcx> {
         for (let debuginfo of debuginfos) {
             self.visit_statement_debuginfo(debuginfo, location);
         }
-        if (typeof kind !== "object" || kind === null) throw TypeError("invalid enum");
+        if (!kind || typeof kind !== "object") throw TypeError("invalid enum");
         if (kind.kind === "Assign") {
             let { lhs: place, rvalue: rvalue } = kind.Assign;
             self.visit_assign(place, rvalue, location, kind.Assign);
@@ -365,7 +365,7 @@ export class Visitor<$tcx> {
     }
     super_rvalue(rvalue: Rvalue<$tcx>, location: Location) {
         let self = this;
-        if (typeof rvalue !== "object" || rvalue === null) throw TypeError("invalid enum");
+        if (!rvalue || typeof rvalue !== "object") throw TypeError("invalid enum");
         if (rvalue.kind === "Use") {
             let { 0: operand } = rvalue.Use;
             self.visit_operand(operand, location);
@@ -530,9 +530,9 @@ type NonUseContext = NonUseContextKind | { v3: Variance };
 
 const NonUseContext = { AscribeUserTy: (v3: Variance) => ({v3}) };
 
-enum MutatingUseContext { Store, SetDiscriminant, AsmOutput, Call, Yield, Drop, Borrow, RawBorrow, Projection }
+export enum MutatingUseContext { Store, SetDiscriminant, AsmOutput, Call, Yield, Drop, Borrow, RawBorrow, Projection }
 
-enum NonMutatingUseContext { Inspect, Copy, Move, SharedBorrow, FakeBorrow, RawBorrow, PlaceMention, Projection }
+export enum NonMutatingUseContext { Inspect, Copy, Move, SharedBorrow, FakeBorrow, RawBorrow, PlaceMention, Projection }
 
 export function is_borrow({tag, data}: PlaceContext): bool {
     return tag === "NonMutatingUse" && data === NonMutatingUseContext.SharedBorrow ||

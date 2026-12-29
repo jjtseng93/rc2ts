@@ -1,3 +1,4 @@
+import {CfgEntry} from "../output/rustc_ast/src/attr/data_structures";
 import {DEFAULT_EDITION} from "../output/rustc_span/src/edition";
 import {Span} from "../src/token-compat";
 import {expand_cfg} from "../output/rustc_builtin_macros/src/cfg";
@@ -77,12 +78,12 @@ export function expand(text:string,enabled:string){
         const failure=error("invalid attribute");
         return new api.ParsedCfg(new api.EntryError(new Previous(failure)));
       }
-      return new api.ParsedCfg(api.Ok(item));
+      return new api.ParsedCfg(api.Ok(CfgEntry.NameValue({name:item.name,value:null,span:item.span()})));
     },
     eval_config_entry(session,cfg){
-      if(!(cfg instanceof Word)||session!==sess)throw Error("invalid evaluation");
+      if(!(cfg instanceof CfgEntry)||cfg.data.tag!=="NameValue"||session!==sess)throw Error("invalid evaluation");
       calls++;
-      const active=features.enabled(cfg.name);
+      const active=features.enabled(cfg.data.NameValue.name);
       return {as_bool(){return active;}};
     }
   };

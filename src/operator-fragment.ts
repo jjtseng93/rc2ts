@@ -22,12 +22,14 @@ function enumeration(t:Tokens,name:string,source:string[],out:string[]){
 // Tables on unit enums are checked for exhaustiveness at generation time.
 // Enum-valued matches read their results at call time (the two Rust modules
 // refer to each other). No runtime dispatch by a computed string name.
-export function astOperators(t:Tokens,source:string[],out:string[]){
+export function astOperators(t:Tokens,source:string[],out:string[],bindingOnly=false){
   for(const name of ["BinOpKind","AssignOpKind"]){
     const keys=enumeration(t,name,source,out);
+    if(bindingOnly&&name==="AssignOpKind")continue;
     const impl=item(t,"impl",name);
     source.push(impl.head.join(" ")+" {");
     for(const method of name==="BinOpKind"?["as_str","name","precedence","fixity","is_comparison"]:["as_str"]){
+      if(bindingOnly&&(method==="as_str"||method==="name"))continue;
       const fn=item(impl.body,"fn",method),b=fn.body;
       source.push(fn.tokens.join(" "));
       const start=top(b,"{"),ret=fn.head.at(-1)!;
@@ -36,7 +38,7 @@ export function astOperators(t:Tokens,source:string[],out:string[]){
       const table=ret==="str" || ret==="bool";
       const func=(name==="AssignOpKind"?"assign_":"bin_")+method;
       if(!table)out.push("let "+method+": (self: "+name+") => "+ret+";");
-      out.push("export const "+func+" = "+(table?"":"(self: "+name+") => ("+method+" ??= ")+"cases("+name+", {");
+      out.push("export const "+func+" = "+(table?"":"(self: "+name+") => ("+method+" ??= ")+(bindingOnly?"enumEntries(Object.entries("+name+")":"cases("+name)+", {");
       for(const a of arms){
         const patterns=parts(a.pattern,"|").map(p=>{
           check(p.length===1 && remaining.delete(p[0]),p);
@@ -55,11 +57,13 @@ export function astOperators(t:Tokens,source:string[],out:string[]){
       out.push(table?"});":"}))(self);","");
     }
     source.push("}");
+    if(bindingOnly)continue;
     const n=top(t,name==="BinOpKind"?"BinOp":"AssignOp");
     check(t[n-1]==="type" && t.slice(n+1,n+6).join("")==="=Spanned<"+name+">",t.slice(n-2,n+8));
     source.push(t.slice(n-2,n+7).join(" "));
     out.push("export type "+t[n]+" = Spanned<"+name+">;","");
   }
+  if(bindingOnly)return;
   const i=t.findIndex((x,i)=>x==="impl" && t.slice(i+1,i+7).join("")==="From<AssignOpKind>forBinOpKind");
   check(i>=0,t);
   const def=t.slice(i,groupEnd(t,i+7));

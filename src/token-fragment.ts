@@ -12,7 +12,7 @@ import { unitEnum } from "./unit-enum";
 // The selected public data declarations form a single type graph. Keep
 // their discriminants in source order, even for variants not constructed yet.
 export function dataFragment(tokens:string[], enums:string[], records:string[], target:string,
-                             external:(path:string[])=>string, values:string[]=[], concrete?:ReadonlySet<string>) {
+                             external:(path:string[])=>string, values:string[]=[], concrete?:ReadonlySet<string>,runtime?:string) {
   const source:string[] = [], output:string[] = [];
   const fields = new Map(enums.map(name => {
     const def = item(tokens, "enum", name);
@@ -64,7 +64,7 @@ export function dataFragment(tokens:string[], enums:string[], records:string[], 
     }).join(" "));
   }
   if (structs.length) output.push(translateItems(structs.join("\n"),modulePath(target,resolve(import.meta.dir,"compat")),undefined,undefined,undefined,concrete).trimEnd());
-  const compat = modulePath(target,resolve(import.meta.dir,"token-compat"));
+  const compat = runtime ?? modulePath(target,resolve(import.meta.dir,"token-compat"));
   const bindings=values.slice();
   for (const type of imports) if (!values.includes(type)) bindings.push("type "+type);
   if (bindings.length) output.unshift(`import { ${bindings.join(", ")} } from "${compat}";`);
@@ -76,19 +76,24 @@ export async function tokenFragment() {
   const file=resolve(root,"rustc_ast/src/token.rs"), target=resolve(output,"rustc_ast/src/token.partial.ts");
   const index=moduleIndex(root,output);
   const tokens=rustTokens(await Bun.file(file).text());
+  return {target,...renderToken(tokens,target,path=>index.resolvePath(file,path))};
+}
+
+type Definition={name:string;file:string|undefined;inline:string[]};
+export function renderToken(tokens:string[],target:string,lookup:(path:string[])=>Definition|undefined,runtime?:string){
   const types = new Map(["rustc_span::ErrorGuaranteed","rustc_span::Symbol","rustc_span::Span",
     "rustc_span::Ident","crate::ast::AttrStyle","self::MetaVarKind"].map(path=>{
       const segments=path.split("::");
-      return [segments.at(-1)!,index.resolvePath(file,segments)] as const;
+      return [segments.at(-1)!,lookup(segments)] as const;
     }));
   const fragment=dataFragment(tokens,["CommentKind","LitKind","IdentKind","TokenKind","Delimiter","InvisibleOrigin"],["Lit","Token"],target,path=>{
-    const def=index.resolvePath(file,path);
+    const def=lookup(path);
     if (!def && path.join("::")==="u8") return "u8";
     const expected=def && types.get(def.name);
-    if (!def || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
+    if (!def?.file || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
       throw new SyntaxError("無法確認來源 "+path.join("::"));
     return def.name;
-  },["match","matchBool","flag","Some","None","tag","cases","variants","splitRules","pairRules","_","returnNone","Span","Ident","TokenPair","DUMMY_SP","id","lt","is_some","is_some_and","test","type bool"],new Set(["Token"]));
+  },["match","matchBool","flag","Some","None","tag","cases","variants","splitRules","pairRules","_","returnNone","Span","Ident","TokenPair","DUMMY_SP","id","lt","is_some","is_some_and","test","type bool"],new Set(["Token"]),runtime);
   const methods=tokenMethods(tokens);
   const ids=identifierMethods(tokens);
   const start=fragment.ts.indexOf("export class Token {");
@@ -96,7 +101,7 @@ export async function tokenFragment() {
   if(start<0 || end<0) throw SyntaxError("缺少 Token class");
   const ts=fragment.ts.slice(0,end)+"\n"+ids.ts+fragment.ts.slice(end)+"\n"+ids.fn+"\n\n"+methods.ts;
   const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source+"\n"+ids.source+"\n"+methods.source,ts);
-  return {target,report,ts:"// Partial translation by rc2ts. Token data, constructors and token operations.\n"+ts};
+  return {report,ts:"// Partial translation by rc2ts. Token data, constructors and token operations.\n"+ts};
 }
 
 if (import.meta.main) {

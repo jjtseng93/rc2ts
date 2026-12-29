@@ -258,3 +258,21 @@ export {PairIndexMap,WordIndexMap} from "./collection-pair-index";
 export {IndexedDeque,boxedSome,type BoxedOption,type ReadIndex,type WriteIndex,dequeIndex} from "./indexed-deque";
 export {OrderedIndex} from "./collection-ordered-index";
 export * as vector_ptr from "./collection-pointer";
+
+// A ThinVec view for iterator chains using Rust predicates. Borrow the
+// original items when mutating them, with an independent outer allocation.
+export class ThinSequence<T>{
+  private constructor(private readonly items:T[]){}
+  static collect<T>(values:readonly T[]){
+    const out:T[]=[];
+    for(const item of values)out.push(item);
+    return new ThinSequence(out);
+  }
+  len(){return this.items.length;}
+  iter(){return this;}
+  iter_mut(){return this;}
+  as_slice():readonly T[]{return this.items;}
+  for_each(f:(item:T)=>void){for(const value of this.items)f(value);}
+  all(f:(item:T)=>boolean){for(const value of this.items)if(!f(value))return false;return true;}
+  any(f:(item:T)=>boolean){for(const value of this.items)if(f(value))return true;return false;}
+}

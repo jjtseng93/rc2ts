@@ -1,3 +1,4 @@
+export {assert_eq} from "./std-checked";
 export type {Ident,Span} from "./parse-compat";
 export type {Expr} from "../output/rustc_ast/src/ast.partial";
 export type {LitKindValue as LitKind} from "../output/rustc_ast/src/token.partial";

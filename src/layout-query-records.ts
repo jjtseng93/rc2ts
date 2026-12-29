@@ -2,7 +2,7 @@ import type {Entry} from "./associated-impl-syntax";
 import {inside,read} from "./choice-head";
 import {attributeComment} from "./item-attributes";
 import {parts,type Row} from "./item-syntax";
-import {pathAt,recordFields,typeName} from "./record-fields";
+import {memberName,pathAt,recordFields,typeName} from "./record-fields";
 import {attributes} from "./record-index";
 import {need} from "./traversal-model";
 
@@ -36,7 +36,7 @@ function type(t:Row,env:Params):string{
   need(t[end]==="<"&&t.at(-1)===">","generic "+key);
   const args=parts(t.slice(end+1,-1));
   need(args.length===arity,"arity "+key);
-  if(arity===1&&key!=="Option"){
+  if(arity===1&&key!=="Option"&&key!=="Vec"&&key!=="Box"){
     need(args[0].join("")==="'tcx","layout lifetime");
     return key+"<$tcx>";
   }
@@ -44,7 +44,7 @@ function type(t:Row,env:Params):string{
 }
 function fields(row:Row){
   const {attrs,end}=attributes(row);
-  need(!attrs.length||attrs.length===2&&attrs[0].join("")==="type_foldable(identity)"&&
+  need(!attrs.length||attrs.length===1&&attrs[0].join("")==="visitable(ignore)"||attrs.length===2&&attrs[0].join("")==="type_foldable(identity)"&&
     attrs[1].join("")==="type_visitable(ignore)","field annotations");
   return row.slice(end);
 }
@@ -54,7 +54,7 @@ function header(e:Entry){
   const notes=d.attrs.map(a=>{
     const derives=parts(inside(read(a,"derive@@traits").traits,"("));
     need(derives.every(t=>t.length===1&&["Clone","Copy","Debug","Eq","PartialEq","Hash","Default","StableHash",
-      "TyEncodable","TyDecodable","TypeFoldable","TypeVisitable"].includes(t[0])),"layout derive");
+      "Encodable","Decodable","Walkable","TyEncodable","TyDecodable","TypeFoldable","TypeVisitable"].includes(t[0])),"layout derive");
     return attributeComment(["#","[",...a,"]"]);
   });
   return {id,params,body,notes};
@@ -66,7 +66,7 @@ export function layoutRecord(e:Entry,env:Params,comments:(n:number)=>Row){
   const lines=[...comments(e.at+1),...notes,`export ${defaults?"class":"interface"} ${id}${params} {`];
   let at=e.at+e.d.row.indexOf("{")+1;
   for(const part of parts(body)){
-    const h=read(fields(part),"pub @field:@@@ty"),key=typeName(h.field[0]),ty=type(h.ty,env);
+    const h=read(fields(part),"pub @field:@@@ty"),key=memberName(h.field[0]),ty=type(h.ty,env);
     need(!members.has(key),"unique layout field");
     members.set(key,ty);
     let initial=",";

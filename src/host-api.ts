@@ -285,7 +285,7 @@ export function and_then<T,U>(value:T|null,next:(value:T)=>U|null):U|null{
   return value===null?null:next(value);
 }
 export {WideWord,PackedWord,packed_fmt} from "./host-packed-value";
-export {U64,U128,unsigned_fmt,format_word,write_hex_pair,format_hex_pair,assert_pair_eq} from "./host-unsigned";
+export {U64,U128,unsigned_fmt,format_word,write_hex_pair,format_hex_pair,format_unsigned_hex,assert_pair_eq} from "./host-unsigned";
 export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmetic";
 export {fs,RowVec,pair,eprintln} from "./host-lines";
 export {Script} from "./host-script";

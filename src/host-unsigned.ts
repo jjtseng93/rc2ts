@@ -77,3 +77,10 @@ type WordPair={readonly _0:bigint,readonly _1:bigint};
 export function assert_pair_eq(lhs:WordPair,rhs:WordPair){
   if(lhs._0!==rhs._0||lhs._1!==rhs._1)throw Error("assertion failed: pairs differ");
 }
+
+export function format_unsigned_hex(pattern:string,n:bigint){
+  const match=/^\{:0([1-9][0-9]{0,4})([xX])\}$/.exec(pattern);
+  if(!match||Number(match[1])>65535)throw TypeError("unsupported unsigned hex format");
+  const text=u128.check(n).toString(16).padStart(Number(match[1]),"0");
+  return match[2]==="X"?text.toUpperCase():text;
+}

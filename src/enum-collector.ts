@@ -5,6 +5,7 @@ import {implementationItems} from "./associated-impl-syntax";
 import {binding} from "./flow-bindings";
 import {sameBinding} from "./input-shapes";
 import type {Row} from "./item-syntax";
+import {pairedSpan} from "./recursive-choices";
 import {payloadCases} from "./payload-inputs";
 import {constructorTable} from "./payload-matches";
 import {ProjectionImports} from "./projection-imports";
@@ -143,14 +144,21 @@ function grouped(m:State,get:()=>RecordIndex){
   const spec=constructorTable(ctx,result.kind),valueType=ctx.typeImport(scope,uses.route(a.spanType),true),
     itemType=ctx.typeImport(scope,uses.route(a.entry),true);
   const header=code("import { @kind } from ")+JSON.stringify(spec)+";";
+  const position=pairedSpan(ctx,entry,span);
   const inputFile=ctx.inputs(scope,[
     header,
-    code("import type { @spanType } from ")+JSON.stringify(valueType)+";",
-    code("export type { @spanType };"),
-    code("export type @entry = import(")+JSON.stringify(itemType)+code(`).@entry & {
+    ...(position?[
+      code("import type { @entry } from ")+JSON.stringify(itemType)+";",
+      code("export type { @entry };"),
+      code("export type @spanType = ")+position+";",
+    ]:[
+      code("import type { @spanType } from ")+JSON.stringify(valueType)+";",
+      code("export type { @spanType };"),
+      code("export type @entry = import(")+JSON.stringify(itemType)+code(`).@entry & {
     clone(): @entry;
     @op(@lower: (s: @spanType) => @spanType): void;
 };`),
+    ]),
     code("export type @input = ")+variants.join(" | ")+";",result.input,""
   ].join("\n"));
   return [

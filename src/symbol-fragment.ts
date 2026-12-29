@@ -23,6 +23,24 @@ function predicate(owner:string,body:Tokens) {
     .replaceAll("edition()>=","edition >= ").replaceAll("||"," || ").replaceAll("&&"," && ");
 }
 
+function keywordTable(entries:Tokens){
+  const names=new Set<string>(),out=["export const kw = {"];
+  for(const entry of parts(entries)){
+    check(entry.length===3&&entry[1]===":"&&entry[2].startsWith('"')&&!names.has(entry[0])&&entry[0]!=="__proto__",entry);
+    names.add(entry[0]);
+    out.push("    "+entry[0]+": "+entry[2]+",");
+  }
+  return [...out,"} as const;"];
+}
+
+export function renderKeywords(tokens:Tokens){
+  const table=item(tokens,"symbols","!").body,open=top(table,"Keywords")+1;
+  const entries=table.slice(open+1,groupEnd(table,open)-1);
+  const ts=keywordTable(entries).join("\n")+"\n";
+  checkSimilarity("symbol keywords","symbols! { Keywords { "+entries.join(" ")+" } }",ts);
+  return ts;
+}
+
 export async function symbolFragment(input?:string) {
   const file=resolve(root,"rustc_span/src/symbol.rs"),target=resolve(output,"rustc_span/src/symbol.partial.ts");
   const index=moduleIndex(root,output),edition=index.resolvePath(file,["Edition"]);
@@ -51,13 +69,8 @@ export async function symbolFragment(input?:string) {
     'import { Edition, at_least_rust_2018, at_least_rust_2024 } from "'+
       modulePath(target,index.target(edition.file))+'";',
     'import { DUMMY_SP, Span, bool } from "'+modulePath(target,resolve(import.meta.dir,"token-compat"))+'";',"",
-    "export const kw = {",
+    ...keywordTable(entries),"","export const sym = {",
   ];
-  for(const entry of parts(entries)) {
-    check(entry.length===3 && entry[1]===":" && entry[2].startsWith('"'),entry);
-    out.push("    "+entry[0]+": "+entry[2]+",");
-  }
-  out.push("} as const;","","export const sym = {");
   for(const p of selected){
     if(p[0]==="empty"){
       check(p.length===3&&p[1]===":"&&p[2]==='""',p);

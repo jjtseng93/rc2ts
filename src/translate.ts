@@ -4,6 +4,8 @@ import {clifPatterns} from "./clif-patterns";
 import {sliceProgram} from "./slice-pattern";
 import {modifierRecords} from "./modifier-records";
 import {manualDropRecords} from "./manual-drop-records";
+import {operatorModule} from "./operator-module";
+import {pathModule} from "./fs-module";
 import {libpathRecords} from "./libpath-records";
 import {clockRecords} from "./clock-records";
 import {jitBuiltins} from "./jit-builtins";
@@ -72,6 +74,17 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)try{return sliceProgram(ready.tokens,resolveUse.recordIndex().scope);}
     catch(e){if(!(e instanceof SyntaxError))throw e;}
+  }
+  if(resolveUse?.recordIndex&&["tempdir_in","hard_link","VerbatimDisk","canonicalize"].every(k=>tokens.includes(k))){
+    const ts=pathModule(rustTokens(source,true),resolveUse.recordIndex(),resolveUse.cfg??hostCfg());
+    if(ts)return ts;
+  }
+  if(resolveUse?.recordIndex&&["from_token","is_assign_like","is_comparison","RangeLimits"].every(k=>tokens.includes(k))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive){
+      const ts=operatorModule(ready.tokens,resolveUse.recordIndex());
+      if(ts)return ts;
+    }
   }
   if(resolveUse?.recordIndex&&["ManuallyDrop","Drop","take","AsRef","unsafe"].every(k=>tokens.includes(k))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());

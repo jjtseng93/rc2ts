@@ -44,7 +44,7 @@ function api(module:string,m:Model){
     "    }","}",
     "class Formats {",...m.fmt.map(indent),"}",
     "class HashTable {",...m.hash.map(indent),"}",
-    "class Table {","    readonly fmt = new Formats();","    readonly std = { hash: new HashTable() };",
+    "class Std { readonly hash = new HashTable(); }","class Table {","    readonly fmt = new Formats();","    readonly std = new Std();",
     ...m.traits.map(indent),...table,"}","export const impl = new Table();",""
   ].join("\n");
 }

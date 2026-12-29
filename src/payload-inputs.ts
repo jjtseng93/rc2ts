@@ -1,3 +1,4 @@
+import {pairedSpan,recursiveChoiceHeader} from "./recursive-choices";
 import {tupleExports} from "./tuple-exports";
 // Project every declared payload, including the fields ignored by a pattern.
 // Constructor ordinals always come from the configured enum, never arm order.
@@ -67,7 +68,11 @@ export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<s
   function render(row:Row):string{
     const first=row[0];
     if(first==="("&&groupEnd(row,0)===row.length){
-      const fields=parts(row.slice(1,-1)).map(render);
+      const pair=parts(row.slice(1,-1)),fields=pair.map(render);
+      if(pair.length===2&&pair[0].length===1&&pair[1].length===1&&pair[1][0]==="Span"){
+        const span=pairedSpan(ctx,scope.find(pair[0]),scope.find(pair[1]));
+        if(span)fields[1]=span;
+      }
       if(fields.length===1&&row.at(-2)!==",")return fields[0];
       return "["+fields.join(", ")+"]";
     }
@@ -89,7 +94,7 @@ export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<s
     const projected=observed.has(id(b))?"type:"+id(b)+"::@input":undefined;
     const source=projected?undefined:ctx.load(b.owner);
     if(source!==undefined&&!completeField(b,source)){
-      const header=setHeader(b),tuple=b.kind==="struct"&&tupleExports(b.owner,b.name);
+      const header=setHeader(b)??recursiveChoiceHeader(b),tuple=b.kind==="struct"&&tupleExports(b.owner,b.name);
       const headers=header?[header]:tuple&&!tuple.lifetimes?tuple.headers:undefined;
       if(!headers?.every(h=>ctx.recordExport?.(b.owner,b.name,h)))throw SyntaxError("unverified field export "+first);
     }
