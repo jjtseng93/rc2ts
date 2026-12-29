@@ -7666,3 +7666,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [fatal_error.rs](compiler/rustc_span/src/fatal_error.rs) 原始分 61.51%。分別解析單元結構、`impl !Send`、公開再匯出、方法、格式化和 `FnOnce` 的捕捉函式。交叉檢查實際宣告及標記身分，接受調換宣告順序、改名、相依套件別名和多個捕捉函式。標記本身的單元結構投影為 60.00%，未重複算入整檔。改名及搬移套件的測試起初只有 59.08%。把 `Box.new` 的封裝與重拋留在共用的 `@rc2ts/panic`，呼叫端保留 `panic.resume_unwind(value)`，改名後也有 60.16%。所有匯入照常計分。
 - `FatalError` 的類別實例帶有自己的方法，無法滿足相容層的 `Send` 資料約束。`thread.Result.map_err` 只在失敗時執行，僅將原始標記轉成錯誤。外形相同的物件、複製出的標記、`null`、`undefined` 和其他例外都原樣重拋。混合數值和物件時，跨層讀取不同形狀的巢狀結果曾產生 AOT causes。測試在內層驗證錯誤，再於外層驗證傳回物件身分，保留數值、物件、巢狀結果及外來例外，混合入口通過 0 causes。範圍限同步呼叫。CLI 的非同步錯誤處理仍由 [driver-interface.ts](src/driver-interface.ts) 提供。
 - [格式字串解析器](compiler/rustc_parse_format/src/lib.rs) 在獨立輸出時曾把路徑深度寫入匯入字串。64 層測試由 59.89% 回到 60.50%。改用共用的 `runtimePath` 和生成的 `@rc2ts/scanner-runtime`，深淺兩個獨立目錄得到相同的 TS。相鄰專案沿用相對路徑，原始分 60.48%。單獨建置又揭露了間接用到的相容層和控制流程匯入。解析器和 token stream 現在共用相依追蹤，增量更新會保留仍在使用的路徑，最後一個使用者移除時才清掉。
+
+## 2026-12-30 · 單檔工具的整數除法
+
+含陣列等結構的檔案原先由 `SourceProgram` 直接輸出 JS 除法。同一個 `half(-7)` 在普通純量程式得到 `-3`，加入陣列後卻得到 `-3.5`。已讓兩條路徑共用[整數除法](src/scalar-block.ts)，在每一次除法後向零截斷，保持乘除順序、括號及左右運算元的單次求值。已知非零的常數除數用 `Math.trunc`，動態整數除數用 `BigInt` 做除法並拒絕零。既有浮點和 C 入口各自保留原有表示。此處未擴充整數溢位檢查。
+
+[回歸測試](tests/integer-division.test.ts) 的兩份完整輸入原始相似度為 61.99% 與 67.76%，Native AOT 都是 0 causes。原版 rustc、TS JIT、TS Native AOT 和 LLVM IR 經 Clang 執行的輸出一致。

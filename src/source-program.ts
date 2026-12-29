@@ -6,12 +6,14 @@ import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude} from "./argument-prelude";
 import {decodeRustString} from "./unescape";
 import {typedIntegerText} from "./package-constants";
+import {integerDivision} from "./scalar-block";
 import type {ProgramRuntime} from "./program-args";
 import {cStringLiteral,checkFormat,type CEntry} from "./c-entry";
 
 const indent=(s:string)=>s.split("\n").map(l=>"    "+l).join("\n");
 const braces=(lines:string[])=>"{\n"+indent(lines.join("\n"))+"\n}";
 const scalarInteger=(s:string)=>/^[iu](8|16|32|size)$/.test(s);
+const binaryOperators=new Set(["=","+","-","*","/","%","+=","-=","<",">","==","!=","<=",">="]);
 const scalarBorrow=(ty?:Row)=>ty?.[0]==="&"&&scalarInteger(ty.at(-1)!)&&
   ["","'static"].includes(ty.slice(1,-1).join(""));
 const mutableBorrow=(ty?:Row)=>ty?.length===3&&ty[0]==="&"&&ty[1]==="mut"&&scalarInteger(ty[2]);
@@ -215,6 +217,24 @@ export class SourceProgram extends SourceItems{
     if(row[0]==="println"&&row[1]==="!")return this.print(s,row[2]);
     if(row[0]==="match")return this.match(s,row);
     const out:string[]=[];
+    // Calls, subscripts and parentheses are grouped by the lexer. Finish a
+    // quotient at the next binary operator so a / b * c truncates before
+    // multiplying, while a * b / c includes the product in its numerator.
+    // The C entry has its own wide integer representation (native bigint).
+    const divides=!this.host&&row.includes("/")&&!row.some(t=>{
+      const ty=s.vars.get(t)?.type??this.functions.get(t)?.result[0];
+      return ty==="f32"||ty==="f64";
+    });
+    let product=0,slash=-1;
+    function finishDivision(){
+      if(slash<0)return;
+      const left=out.slice(product,slash).join(""),right=out.slice(slash+1).join("").trim();
+      if(!left||!right)throw SyntaxError("missing division operand");
+      const literal=/^-?\d+$/.test(right);
+      if(literal&&Number(right)===0)throw SyntaxError("整數除數不可為零");
+      out.splice(product,out.length-product,integerDivision(left,right,literal));
+      slash=-1;
+    }
     for(let i=0;i<row.length;i++){
       const t=row[i],next=row[i+1],prev=row[i-1];
       const reader=this.runtime.readers.get(t);
@@ -266,8 +286,13 @@ export class SourceProgram extends SourceItems{
           if(!ptr.mutable&&["=","+=","-="].includes(row[i+2]))throw SyntaxError("E0594 shared reference");
           out.push(this.name(s,next)+(this.referenceCalls?".v":".value"));i++;
         }else if(this.host)throw SyntaxError("unverified dereference");
-      }else if(["=","+","-","*","/","%","+=","-=","<",">","==","!=","<=",">="].includes(t)){
+      }else if(divides&&t==="-"&&(!prev||binaryOperators.has(prev))){
+        out.push(prev==="-"?" -":"-");
+      }else if(binaryOperators.has(t)){
+        finishDivision();
+        if(divides&&t==="/")slash=out.length;
         out.push(" "+t+" ");
+        if(t!=="*"&&t!=="/"&&t!=="%")product=out.length;
       }else if(t.startsWith("(")||t.startsWith("[")){
         const list=parts(this.g.body(t)).map(p=>this.expr(s,p));
         const array=t[0]==="["||list.length>1&&!prev;
@@ -303,6 +328,7 @@ export class SourceProgram extends SourceItems{
         out.push(this.name(s,t));
       }
     }
+    finishDivision();
     return out.join("");
   }
   private closure(s:Scope,name:string,rhs:Row,lines:string[],binding:Local){

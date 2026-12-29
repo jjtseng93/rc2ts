@@ -49,6 +49,13 @@ const precedence=new Map([
   ["+",4],["-",4],["*",5],["/",5],["%",5],
 ]);
 
+// The operands are already grouped according to Rust precedence. BigInt
+// truncates toward zero and rejects zero divisors without evaluating either
+// side twice. Use the cheaper number operation for known nonzero divisors.
+export function integerDivision(left:string,right:string,knownNonzero=false):string{
+  return knownNonzero?"Math.trunc("+left+" / "+right+")":"Number(BigInt("+left+") / BigInt("+right+"))";
+}
+
 type Options={
   source?:string;
   sharedRuntime:boolean;
@@ -355,18 +362,13 @@ function render(tokens:string[],start:number,options:Options){
       return {type,code,constant,asSingle:type==="float"?()=>binary(single(left),op,single(right)):undefined};
     }
     if((op==="/" || op==="%") && b===0)fail("整數除數不可為零");
-    if((op==="/" || op==="%") && b===undefined){
-      // BigInt division truncates toward zero and rejects zero divisors.
-      // Each operand is evaluated once. A known nonzero divisor keeps the
-      // cheaper number operation below.
-      return {type,code:"Number(BigInt("+left.code+") "+op+" BigInt("+right.code+"))"};
-    }
+    if(op==="%" && b===undefined)return {type,code:"Number(BigInt("+left.code+") % BigInt("+right.code+"))"};
     let constant:number|undefined;
     if(a!==undefined && b!==undefined){
       constant=op==="+"?a+b:op==="-"?a-b:op==="*"?a*b:op==="/"?Math.trunc(a/b):a%b;
       if(!Number.isSafeInteger(constant))fail("超過安全整數範圍");
     }
-    return {type,code:op==="/"?"Math.trunc("+code+")":code,constant};
+    return {type,code:op==="/"?integerDivision(left.code,right.code,b!==undefined):code,constant};
   }
   function expression(min=1):Value{
     let value=primary();
