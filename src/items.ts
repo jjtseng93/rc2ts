@@ -18,6 +18,7 @@ import {freshFolders} from "./fresh-folders";
 import {regionVisitors} from "./region-visitors";
 import {abiMappings} from "./abi-mappings";
 import {typeTrees} from "./type-trees";
+import {signatureEncoding} from "./signature-encoding";
 import {remapFolders} from "./remap-folders";
 import {inherentQueries} from "./coherence-queries";
 import {parentTrees} from "./parent-trees";
@@ -37,6 +38,7 @@ import {localSlots} from "./codegen-locals";
 import {derefPass} from "./deref-pass";
 import {collectItemsPass} from "./collect-items-pass";
 import {requiredValues} from "./required-values";
+import {pointerBuilder} from "./pointer-builder";
 import {pointerChecks} from "./pointer-checks";
 import {paramUsage} from "./param-usage";
 import {switchVariants} from "./switch-variants";
@@ -802,6 +804,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const derives=deriveBuilders(tokens,resolveUse.recordIndex);
     if(derives)return derives;
     const typeTree=typeTrees(tokens,resolveUse);if(typeTree)return typeTree;
+    const encoding=signatureEncoding(tokens,resolveUse);if(encoding)return encoding;
     const abiMap=abiMappings(tokens,resolveUse);if(abiMap)return abiMap;
     const vRegions=regionVisitors(tokens,resolveUse);if(vRegions)return vRegions;
     const fresh=freshFolders(tokens,resolveUse);if(fresh)return fresh;
@@ -838,6 +841,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(inline)return inline;
     const packed=borrowLint(tokens,resolveUse.recordIndex);
     if(packed)return packed;
+    const builtPointers=pointerBuilder(tokens,resolveUse.recordIndex);
+    if(builtPointers)return builtPointers;
     const pointerOutput=pointerChecks(tokens,resolveUse.recordIndex);
     if(pointerOutput)return pointerOutput;
     const usageOutput=paramUsage(tokens,resolveUse.recordIndex);
@@ -6812,6 +6817,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   if (!items.length && !implicit.size && directives.modules.every(m=>!m.vis && !m.body))
     directives.onlyUses=true;
+  if (!items.length && !implicit.size && directives.modules.length &&
+      directives.modules.every(m=>m.vis==="pub" && !m.body))
+    directives.publicFacade=true;
   // Prove erasure per binding. A function can read an imported type in
   // its signature and still call a different import from the same group.
   if (!nested.length && !directives.modules.length) {

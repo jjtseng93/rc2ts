@@ -33,8 +33,8 @@ export enum BorrowedFieldProjectionMode {
 ///   success and fail the check otherwise.
 /// This utility will insert a terminator block that asserts on the condition
 /// and panics on failure.
-export function check_pointers<tcx,F extends (
-    tcx: TyCtxt<tcx>,
+export function check_pointers<tcx,C extends TyCtxt<tcx>,F extends (
+    tcx: C,
     pointer: Place<tcx>,
     pointee_ty: Ty<tcx>,
     context: PlaceContext,
@@ -42,7 +42,7 @@ export function check_pointers<tcx,F extends (
     stmts: ThinVec<Statement<tcx>>,
     source_info: SourceInfo,
 )=>PointerCheck<tcx>>(
-    tcx: TyCtxt<tcx>,
+    tcx: C,
     body: Body<tcx>,
     excluded_pointees: readonly Ty<tcx>[],
     on_finding:F,
@@ -65,7 +65,7 @@ export function check_pointers<tcx,F extends (
             let source_info=statement.source_info;
             let finder=PointerFinder.new(tcx,local_decls,typing_env,excluded_pointees,field_projection_mode);
             finder.visit_statement(statement,location);
-            for(let [local,ty,context] of finder.into_found_pointers()){
+            for(let {0:local,1:ty,2:context} of finder.into_found_pointers()){
                 debug("Inserting check for {:?}")?.(ty);
                 let insert_check=(block_data:BasicBlockData<tcx>,new_block_idx:BasicBlock)=>{
                     // Invoke `on_finding` which appends to `local_decls` and the
@@ -104,6 +104,10 @@ export function check_pointers<tcx,F extends (
         }
     }
 }
+function checked(local:Local):Local{
+    if(!Number.isInteger(local)||local<0)throw RangeError("invalid local");
+    return local;
+}
 class PointerFinder<tcx> extends Visitor<tcx>{
     pointers:[Place<tcx>,Ty<tcx>,PlaceContext][]=[];
     private constructor(
@@ -135,7 +139,7 @@ class PointerFinder<tcx> extends Visitor<tcx>{
         let self=this;
         if(!self.should_visit_place(context)||!place.is_indirect())return;
         // Get the place and type we visit.
-        let pointer=Place.from<tcx>(place.local);
+        let pointer=Place.from<tcx>(place instanceof Place ? place.local : checked(place.local));
         let pointer_ty=pointer.ty(self.local_decls,self.tcx).ty;
         // We only want to check places based on raw pointers
         let k=pointer_ty.kind();

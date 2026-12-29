@@ -10,13 +10,14 @@ import {None,type Option,type bool} from "@rc2ts/compat";
 export {type bool,type Box,std} from "@rc2ts/compat";
 export {type Operand,type AssertKind,type SourceInfo} from "@/rustc_middle/mir/walk";
 export {type Local,type BasicBlock};
-export {Visitor} from "@/rustc_middle/mir/visit/walk/449df68fcad34b17";
+export {Visitor} from "@/rustc_middle/mir/visit/walk/e86d264202426fd0";
 export {type PlaceContext,MutatingUseContext,NonMutatingUseContext} from "@/rustc_middle/mir/visit/walk";
 export {matchesPayload as matches} from "@rc2ts/collections";
 export {trace,trace as debug} from "@rc2ts/flow";
 export type {TypingEnv};
 export interface TyCtxt<T>{
     lang_items():LanguageItems;
+    PlaceTy?:{projection_ty(place:PlaceTy<T>,tcx:TyCtxt<T>,elem:PlaceElem<T>):PlaceTy<T>};
 }
 export enum ty {
     Bool,
@@ -65,20 +66,23 @@ export interface IndexVec<I,V>{
 export type LocalDecls<T> = IndexVec<Local,LocalDecl<T>>;
 type HasLocalDecls<T> = {local_decls():readonly LocalDecl<T>[]};
 type PlaceElem<T>=Elem<T>&{is_indirect():boolean};
+function bug():never{throw TypeError("expected a local without projections or a typed projection");}
 function iter<T extends PlaceElem<unknown>>(items:List<T>){
-    if(items.length)throw TypeError("expected a local without projections");
-    return new Empty<T>();
+    if(items.length&&typeof items[0].is_indirect!=="function")bug();
+    return new Slice(items);
 }
-// Empty Rust slice iterator. The guard above rejects forged JavaScript input
-// before either consumer, including a request to project a nonempty place.
-class Empty<T>{
-    any(test:(e:T)=>boolean):boolean{return false;}
-    fold<U>(value:U,step:(x:U,e:never)=>U){return value;}
+class Slice<T>{
+    constructor(readonly items:readonly T[]){}
+    any(test:(e:T)=>boolean):boolean{return this.items.some(test);}
+    fold<U>(value:U,step:(x:U,e:T)=>U){return this.items.reduce(step,value);}
 }
-function absurd(value:never):never{throw TypeError("nonempty projection");}
-type List<T>=readonly T[]&{readonly length:0};
+type List<T>=readonly T[];
 const List={empty<T>():List<T>{return [] as const;}};
 class Pair<T>{
+    projection_ty(this:PlaceTy<T>,tcx:TyCtxt<T>,elem:PlaceElem<T>):PlaceTy<T>{
+        if(!tcx.PlaceTy)throw TypeError("missing PlaceTy.projection_ty");
+        return tcx.PlaceTy.projection_ty(this,tcx,elem);
+    }
     ty:Ty<T>;
     variant_index:Option<VariantIdx>;
     constructor(fields:{ty:Ty<T>;variant_index:Option<VariantIdx>}){
@@ -88,7 +92,7 @@ class Pair<T>{
 class Root<T>{
     local:Local;
     projection:List<PlaceElem<T>>;
-    protected constructor(fields:{local:Local;projection:List<PlaceElem<T>>}){
+    constructor(fields:{local:Local;projection:List<PlaceElem<T>>}){
         this.local=fields.local;this.projection=fields.projection;
     }
 }
@@ -98,12 +102,12 @@ export class PlaceTy<tcx> extends Pair<tcx>{
         return new PlaceTy({ty,variant_index:None})
     }
     public multi_projection_ty(tcx:TyCtxt<tcx>,elems:List<PlaceElem<tcx>>):PlaceTy<tcx>{
-        return iter(elems).fold(this,(place_ty,elem)=>absurd(elem))
+        return iter(elems).fold<PlaceTy<tcx>>(this,(place_ty,elem)=>place_ty.projection_ty(tcx,elem))
     }
 }
 export interface Place<tcx>{local:Local,projection:List<PlaceElem<tcx>>,}
 export class Place<tcx> extends Root<tcx>{
-    public is_indirect():bool{const self=this;return iter(self.projection).any(elem=>elem.is_indirect())}
+    public is_indirect():bool{const self=this;return iter(self.projection).any(elem=>typeof elem.is_indirect==="function"?elem.is_indirect():bug())}
     public static ty_from<D,tcx>(
         local:Local,projection:List<PlaceElem<tcx>>,local_decls:D&HasLocalDecls<tcx>,tcx:TyCtxt<tcx>,
     ):PlaceTy<tcx>{
@@ -121,6 +125,7 @@ export type InputPlace<T>=m.Place<T>&{
     ty(decls:LocalDecls<T>,tcx:TyCtxt<T>):{ty:Ty<T>};
 };
 type Inputs<V,T>=V extends m.Place<T>?InputPlace<T>:
+    V extends m.ConstOperand<T>|m.Ty<T>?V:
     V extends number|string|symbol|bigint|boolean ? V :
     V extends (...args:never[])=>unknown ? V :
     V extends object?{[K in keyof V]:Inputs<V[K],T>}:V;

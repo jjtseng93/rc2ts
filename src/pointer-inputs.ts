@@ -10,9 +10,8 @@ import {readVisitor} from "./item-collector-inputs";
 import {publishWalkBody} from "./walk-collect";
 import {enumChoices} from "./walk-types";
 
-// Only Local -> Place is constructed here. Empty lists form a closed
-// subdomain of multi_projection_ty. Projected input places retain their
-// original receiver and call their own ty implementation.
+// Box lowering constructs only Local -> Place. Pointer visitors also
+// support projected places, including compiler-supplied input receivers.
 export function fromLocal(op:RecordScope,syntax:RecordScope,extra?:{source:string[],code:string}){
   const parts=[
     `pub struct PlaceTy<'tcx> { pub ty:Ty<'tcx>,pub variant_index:Option<VariantIdx>,}`,
@@ -52,12 +51,12 @@ export class PlaceTy<tcx> extends Pair<tcx>{
         return new PlaceTy({ty,variant_index:None})
     }
     public multi_projection_ty(tcx:TyCtxt<tcx>,elems:List<PlaceElem<tcx>>):PlaceTy<tcx>{
-        return iter(elems).fold(this,(place_ty,elem)=>absurd(elem))
+        ${extra?"return iter(elems).fold(this,(place_ty,elem)=>absurd(elem))":"return iter(elems).fold<PlaceTy<tcx>>(this,(place_ty,elem)=>place_ty.projection_ty(tcx,elem))"}
     }
 }
 export interface Place<tcx>{local:Local,projection:List<PlaceElem<tcx>>,}
 export class Place<tcx> extends Root<tcx>{
-    public is_indirect():bool{const self=this;return iter(self.projection).any(elem=>elem.is_indirect())}
+    public is_indirect():bool{const self=this;return iter(self.projection).any(elem=>${extra?"elem.is_indirect()":'typeof elem.is_indirect==="function"?elem.is_indirect():bug()'})}
     public static ty_from<D,tcx>(
         local:Local,projection:List<PlaceElem<tcx>>,local_decls:D&HasLocalDecls<tcx>,tcx:TyCtxt<tcx>,
     ):PlaceTy<tcx>{
@@ -116,11 +115,13 @@ export function pointerInputs(ctx:RecordIndex,d:Directives){
   const idx=ctx.typeImport(s,["rustc_abi","VariantIdx"],true);
   const env=ctx.typeImport(s,["rustc_middle","ty","TypingEnv"],true);
   const unwind=ctx.typeImport(s,["rustc_middle","mir","UnwindAction"],true);
+  signature(op,`pub fn projection_ty<V:Debug>(self,tcx:TyCtxt<'tcx>,elem:ProjectionElem<V,Ty<'tcx>>,) -> PlaceTy<'tcx>`);
   const contract=`export type InputPlace<T>=m.Place<T>&{
     is_indirect():boolean;
     ty(decls:LocalDecls<T>,tcx:TyCtxt<T>):{ty:Ty<T>};
 };
 type Inputs<V,T>=V extends m.Place<T>?InputPlace<T>:
+    V extends m.ConstOperand<T>|m.Ty<T>?V:
     V extends number|string|symbol|bigint|boolean ? V :
     V extends (...args:never[])=>unknown ? V :
     V extends object?{[K in keyof V]:Inputs<V[K],T>}:V;
@@ -144,6 +145,7 @@ export {trace,trace as debug} from "@rc2ts/flow";
 export type {TypingEnv};
 export interface TyCtxt<T>{
     lang_items():LanguageItems;
+    PlaceTy?:{projection_ty(place:PlaceTy<T>,tcx:TyCtxt<T>,elem:PlaceElem<T>):PlaceTy<T>};
 }
 ${variantTags(ir,"TyKind","ty")}
 type Kind<T>={tag:ty.RawPtr;RawPtr:readonly [Ty<T>,m.Mutability]}|
@@ -160,7 +162,7 @@ export interface IndexVec<I,V>{
 }
 export type LocalDecls<T> = IndexVec<Local,LocalDecl<T>>;
 type HasLocalDecls<T> = {local_decls():readonly LocalDecl<T>[]};
-${emptyLocalTypes()}${fromLocal(op,syntax)}${contract}export interface ThinVec<V>{
+${pointerTypes()}${fromLocal(op,syntax)}${contract}export interface ThinVec<V>{
     raw:V[];
     split_off(i:number):ThinVec<V>;
     push(value:V):void;
@@ -230,6 +232,41 @@ class Root<T>{
     local:Local;
     projection:List<PlaceElem<T>>;
     protected constructor(fields:{local:Local;projection:List<PlaceElem<T>>}){
+        this.local=fields.local;this.projection=fields.projection;
+    }
+}
+`;}
+
+// Borrowed projections use the compiler-supplied PlaceTy method. For
+// Local -> Place the empty slice requires no external projection.
+function pointerTypes(){return `type PlaceElem<T>=Elem<T>&{is_indirect():boolean};
+function bug():never{throw TypeError("expected a local without projections or a typed projection");}
+function iter<T extends PlaceElem<unknown>>(items:List<T>){
+    if(items.length&&typeof items[0].is_indirect!=="function")bug();
+    return new Slice(items);
+}
+class Slice<T>{
+    constructor(readonly items:readonly T[]){}
+    any(test:(e:T)=>boolean):boolean{return this.items.some(test);}
+    fold<U>(value:U,step:(x:U,e:T)=>U){return this.items.reduce(step,value);}
+}
+type List<T>=readonly T[];
+const List={empty<T>():List<T>{return [] as const;}};
+class Pair<T>{
+    projection_ty(this:PlaceTy<T>,tcx:TyCtxt<T>,elem:PlaceElem<T>):PlaceTy<T>{
+        if(!tcx.PlaceTy)throw TypeError("missing PlaceTy.projection_ty");
+        return tcx.PlaceTy.projection_ty(this,tcx,elem);
+    }
+    ty:Ty<T>;
+    variant_index:Option<VariantIdx>;
+    constructor(fields:{ty:Ty<T>;variant_index:Option<VariantIdx>}){
+        this.ty=fields.ty;this.variant_index=fields.variant_index;
+    }
+}
+class Root<T>{
+    local:Local;
+    projection:List<PlaceElem<T>>;
+    constructor(fields:{local:Local;projection:List<PlaceElem<T>>}){
         this.local=fields.local;this.projection=fields.projection;
     }
 }

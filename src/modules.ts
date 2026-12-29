@@ -5240,6 +5240,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return {u,item,original};
       });
+      // A pure tree of public modules re-exports individual names as
+      // well as namespaces. No generated local binding uses these names.
+      if (directives.publicFacade && !block && !nested.length && resolved.every(({u,item})=>
+          u.vis==="pub" && !u.glob && !u.extern && u.local!=="_" && !item.variant &&
+          item.via.parent===scope && item.via===item.def.owner && !item.def.module &&
+          u.path.length===2 && modules.some(m=>m.name===u.path[0]))) {
+        for (const {item} of resolved) directExports.add(item);
+      }
       // A private mod declaration does not itself require a local TS
       // binding. Forward verified pub uses directly in a pure facade.
       if ((directives.onlyUses || directives.onlyBoundAliases) && modules.length && !block && !nested.length &&

@@ -36,6 +36,7 @@ export type Directives = {
   helperConstants?:Set<string>;
   fieldReads?:Map<string,Set<string>>;
   onlyUses?:boolean;
+  publicFacade?:boolean;
   onlyBoundAliases?:boolean;
   compositeImports?:Set<string>;
   payloadExports?:string;

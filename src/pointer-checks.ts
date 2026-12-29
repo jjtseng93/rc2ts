@@ -198,8 +198,8 @@ ${notes(0,"pub","(","crate",")","enum")}export enum @BorrowedFieldProjectionMode
     @FollowProjections,
     @NoFollowProjections,
 }
-${notes(0,"pub","(","crate",")","fn")}export function @check_pointers<tcx,F extends (
-    tcx: TyCtxt<tcx>,
+${notes(0,"pub","(","crate",")","fn")}export function @check_pointers<tcx,C extends TyCtxt<tcx>,F extends (
+    tcx: C,
     pointer: Place<tcx>,
     @pointee_ty: Ty<tcx>,
     context: PlaceContext,
@@ -207,7 +207,7 @@ ${notes(0,"pub","(","crate",")","fn")}export function @check_pointers<tcx,F exte
     stmts: ThinVec<Statement<tcx>>,
     source_info: SourceInfo,
 )=>@PointerCheck<tcx>>(
-    tcx: TyCtxt<tcx>,
+    tcx: C,
     body: Body<tcx>,
     excluded_pointees: readonly Ty<tcx>[],
     @on_finding:F,
@@ -224,7 +224,7 @@ ${notes(4,"for","block")}    for(let block of basic_blocks.indices().rev()){
             let source_info=statement.source_info;
             let @finder=@PointerFinder.new(tcx,local_decls,typing_env,excluded_pointees,field_projection_mode);
             @finder.visit_statement(statement,location);
-            for(let [local,ty,context] of @finder.@into_found_pointers()){
+            for(let {0:local,1:ty,2:context} of @finder.@into_found_pointers()){
                 debug("Inserting check for {:?}")?.(ty);
                 let @insert_check=(@block_data:BasicBlockData<tcx>,@new_block_idx:BasicBlock)=>{
 ${notes(20,"let","pointer_check")}                    let @pointer_check=@on_finding(tcx,local,ty,context,local_decls,@block_data.statements,source_info);
@@ -249,6 +249,10 @@ ${notes(20,"BasicBlockData","::","new_stmts")}                    return BasicBl
             }
         }
     }
+}
+function checked(local:Local):Local{
+    if(!Number.isInteger(local)||local<0)throw RangeError("invalid local");
+    return local;
 }
 class @PointerFinder<tcx> extends Visitor<tcx>{
     pointers:[Place<tcx>,Ty<tcx>,PlaceContext][]=[];
@@ -276,7 +280,7 @@ ${notes(4,"fn","should_visit_place")}    @should_visit_place(context:PlaceContex
     visit_place(place:InputPlace<tcx>,context:PlaceContext,location:Location){
         let self=this;
         if(!self.@should_visit_place(context)||!place.is_indirect())return;
-${notes(8,"let","pointer")}        let pointer=Place.from<tcx>(place.local);
+${notes(8,"let","pointer")}        let pointer=Place.from<tcx>(place instanceof Place ? place.local : checked(place.local));
         let @pointer_ty=pointer.ty(self.local_decls,self.tcx).ty;
 ${notes(8,"let","ty","::","RawPtr")}        let k=@pointer_ty.kind();
         if(k.tag!==ty.RawPtr){
