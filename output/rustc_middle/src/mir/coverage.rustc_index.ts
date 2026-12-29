@@ -5,7 +5,7 @@ export type CounterId = u32 & { private_use_as_methods_instead: "rustc_middle/mi
 export namespace CounterId {
     type Self = CounterId;
     export const MAX_AS_U32: u32 = 0xFFFF_FF00;
-    export const MAX: Self = from_u32(0xFFFF_FF00);
+    export const MAX: Self = from_u32(0xFFFF_FF00) >>> 0 as Self;
     export const ZERO: Self = from_u32(0) >>> 0 as Self;
 
     export function from_usize(value: usize): Self {
@@ -41,7 +41,7 @@ export type ExpressionId = u32 & { private_use_as_methods_instead: "rustc_middle
 export namespace ExpressionId {
     type Self = ExpressionId;
     export const MAX_AS_U32: u32 = 0xFFFF_FF00;
-    export const MAX: Self = from_u32(0xFFFF_FF00);
+    export const MAX: Self = from_u32(0xFFFF_FF00) >>> 0 as Self;
     export const ZERO: Self = from_u32(0) >>> 0 as Self;
 
     export function from_usize(value: usize): Self {
@@ -78,7 +78,7 @@ export const START_BCB: BasicCoverageBlock = 0 as BasicCoverageBlock;
 export namespace BasicCoverageBlock {
     type Self = BasicCoverageBlock;
     export const MAX_AS_U32: u32 = 0xFFFF_FF00;
-    export const MAX: Self = from_u32(0xFFFF_FF00);
+    export const MAX: Self = from_u32(0xFFFF_FF00) >>> 0 as Self;
     export const ZERO: Self = from_u32(0) >>> 0 as Self;
 
     export function from_usize(value: usize): Self {

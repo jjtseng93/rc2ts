@@ -632,6 +632,9 @@
       "rustc_ast_lowering/delegation/attributes/@api": [
         "./rustc_ast_lowering/src/delegation/attributes.api.ts"
       ],
+      "rustc_ast_lowering/expr/closure/@api": [
+        "./rustc_ast_lowering/src/expr/closure.api.ts"
+      ],
       "rustc_ast_lowering/stability/@api": [
         "./rustc_ast_lowering/src/stability.api.ts"
       ],
@@ -2383,6 +2386,9 @@
       ],
       "rustc_hir_analysis/coherence/inherent_impls/@api": [
         "./rustc_hir_analysis/src/coherence/inherent_impls.api.ts"
+      ],
+      "rustc_hir_analysis/hir_ty_lowering/cmse/@inputs": [
+        "./rustc_hir_analysis/src/hir_ty_lowering/cmse.inputs.ts"
       ],
       "rustc_hir_analysis/outlives/explicit/@types": [
         "./rustc_hir_analysis/src/outlives/explicit.types.ts"
@@ -4412,8 +4418,17 @@
       "rustc_mir_transform/coverage/branch/@api": [
         "./rustc_mir_transform/src/coverage/branch.api.ts"
       ],
+      "rustc_mir_transform/coverage/counters/@api": [
+        "./rustc_mir_transform/src/coverage/counters.api.ts"
+      ],
+      "rustc_mir_transform/coverage/counters/balanced_flow": [
+        "./rustc_mir_transform/src/coverage/counters/balanced_flow.ts"
+      ],
       "rustc_mir_transform/coverage/counters/balanced_flow/@api": [
         "./rustc_mir_transform/src/coverage/counters/balanced_flow.api.ts"
+      ],
+      "rustc_mir_transform/coverage/counters/node_flow": [
+        "./rustc_mir_transform/src/coverage/counters/node_flow.ts"
       ],
       "rustc_mir_transform/deduce_param_attrs/@api": [
         "./rustc_mir_transform/src/deduce_param_attrs.api.ts"
@@ -5269,6 +5284,9 @@
       ],
       "rustc_ty_utils/common_traits/@types": [
         "./rustc_ty_utils/src/common_traits.types.ts"
+      ],
+      "rustc_ty_utils/representability/@inputs": [
+        "./rustc_ty_utils/src/representability.inputs.ts"
       ],
       "rustc_ty_utils/structural_match/@types": [
         "./rustc_ty_utils/src/structural_match.types.ts"
@@ -34991,6 +35009,9 @@
         "rustc_attr_ir/diagnostic",
         "rustc_attr_ir::AttributeKind"
       ],
+      "./rustc_ast_lowering/src/expr/closure.ts": [
+        "rustc_ast_lowering/expr/closure/@api"
+      ],
       "./rustc_ast_lowering/src/stability.ts": [
         "rustc_ast_lowering/stability/@api",
         "rustc_error_messages/@labels",
@@ -35914,6 +35935,12 @@
         "rustc_type_ir/visit/@inputs",
         "rustc_type_ir/visit/@visitor"
       ],
+      "./rustc_hir_analysis/src/hir_ty_lowering/cmse.ts": [
+        "rustc_abi/extern_abi/@ExternAbi.as_str",
+        "rustc_hir_analysis/hir_ty_lowering/cmse/@inputs",
+        "rustc_middle/ty/@queryEnv",
+        "rustc_middle/ty/@ty"
+      ],
       "./rustc_hir_analysis/src/outlives/explicit.ts": [
         "rustc_hir_analysis/outlives/explicit/@types",
         "rustc_type_ir/binder/@early",
@@ -36669,6 +36696,9 @@
       "./rustc_mir_transform/src/coverage/branch.ts": [
         "rustc_middle/mir/coverage/@cases",
         "rustc_mir_transform/coverage/branch/@api"
+      ],
+      "./rustc_mir_transform/src/coverage/counters.ts": [
+        "rustc_mir_transform/coverage/counters/@api"
       ],
       "./rustc_mir_transform/src/coverage/counters/balanced_flow.ts": [
         "rustc_mir_transform/coverage/counters/balanced_flow/@api"
@@ -39646,6 +39676,9 @@
         "rustc_ty_utils/common_traits/@types",
         "rustc_type_ir/unnormalized/@constructors"
       ],
+      "./rustc_ty_utils/src/representability.ts": [
+        "rustc_ty_utils/representability/@inputs"
+      ],
       "./rustc_ty_utils/src/structural_match.ts": [
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_infer/traits/@Obligation",
@@ -41092,6 +41125,7 @@
       "./rustc_mir_transform/src/cleanup_post_borrowck.ts",
       "./rustc_mir_transform/src/cost_checker.ts",
       "./rustc_mir_transform/src/coverage/branch.ts",
+      "./rustc_mir_transform/src/coverage/counters.ts",
       "./rustc_mir_transform/src/coverage/counters/balanced_flow.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts",

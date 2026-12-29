@@ -36,12 +36,15 @@ export function quotedIndices(ctx:RecordIndex,path:string[],calls:string[][],enc
     const index=indexType(name,{origin,tokens});
     need(index&&(encoded||!index.constants.size)&&scope.find([name])?.owner===scope,"invalid index declaration");
     const {max}=index;
+    // Several encoded indices can share a dispatch table (for example,
+    // Debug on a sum of index types). Keep each checked u32 in its own
+    // scalar slot when Native sees all namespaces at once.
     const identity=encoded?scope.id.replaceAll("::","/")+"/"+name:name;
     let ts=`export type ${name} = u32 & { private_use_as_methods_instead: "${identity}" };
 export namespace ${name} {
     type Self = ${name};
     export const MAX_AS_U32: u32 = ${max};
-    export const MAX: Self = from_u32(${max});
+    export const MAX: Self = from_u32(${max})${encoded&&calls.length>1?" >>> 0 as Self":""};
     export const ZERO: Self = from_u32(0)${gated?"":" >>> 0 as Self"};
 
     export function from_usize(value: usize): Self {
