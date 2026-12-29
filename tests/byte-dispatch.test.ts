@@ -36,7 +36,7 @@ test("fixed-size byte views retain the original offsets and leave a short tail",
   const [blocks,tail]=as_chunks(whole,16);
   const rows=[...blocks.iter().enumerate()];
   expect(rows.length).toBe(2);
-  for(const [i,b] of rows){
+  for(const {chunk_index:i,chunk:b} of rows){
     expect(b.data).toBe(whole.data);
     expect(b.byteStart).toBe(1+16*i);
     expect(_mm_loadu_si128(b)).toBe(b);
@@ -80,6 +80,8 @@ test("cfg_select, SSE2, LSX and the scalar path give equal byte offsets in JIT a
       expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
       expect(notes(ts)).toEqual(notes(rs));
       expect(ts).toContain("chunks.iter().enumerate()");
+      expect(emit(rs.replaceAll("chunk_index","slot").replaceAll(/\bchunk\b/g,"window")))
+        .toContain("{chunk_index: slot, chunk: window}");
       await Bun.write(target,ts);
       await index.writePaths(new Map([[file,ts]]));
       const caller=join(out,"caller.ts");

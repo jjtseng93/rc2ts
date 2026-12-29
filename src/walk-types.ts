@@ -40,6 +40,14 @@ export function enumChoices(b:RecordBinding){return variants(fields(b),metadata)
 // tuple or a tuple-only enum can discriminate by different arities.
 export function keyed(choices:Map<string,Variant>){
   const rows=[...choices.values()];
+  // A payload shared by both scalar and indexed cases otherwise aliases
+  // unrelated context.data fields in a whole-visitor compilation.
+  return tupleGuard(choices)||rows.every(v=>!v.fields)&&rows.some(v=>!v.tuple)&&
+    rows.some(v=>v.tuple?.length===1)&&rows.some(v=>(v.tuple?.length??0)>1);
+}
+// Retain the runtime object check for nested and distinct-arity tuples.
+export function tupleGuard(choices:Map<string,Variant>){
+  const rows=[...choices.values()];
   return rows.some(v=>v.tuple?.some(t=>t[0]==="("||t.slice(0,3).join("")==="Box<("))||
     rows.length>1&&rows.every(v=>v.tuple)&&new Set(rows.map(v=>v.tuple!.length)).size===rows.length;
 }

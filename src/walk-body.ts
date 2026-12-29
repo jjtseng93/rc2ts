@@ -37,7 +37,7 @@ export class WalkBody extends WalkExpressions {
       k=this.bind(locals,pattern[0],value(pattern[0],storage.args.at(-1)!));
       if(storage.name==="Vec")code+=".iter()";
     }
-    return "for (const "+k+" of "+code+") {\n"+indent(this.emit(body,locals))+"\n}";
+    return "for (let "+k+" of "+code+") {\n"+indent(this.emit(body,locals))+"\n}";
   }
   emit(row:Row,env:Env):string{
     const lines:Row=[];
@@ -99,7 +99,7 @@ export class WalkBody extends WalkExpressions {
     const receiver=body.includes("match")&&body.includes("self");
     if(receiver)env.set("self",value("self",ty("Self")));
     let code:string;
-    try{code=(receiver?"const self = this;\n":"")+this.emit(body,env);}
+    try{code=(receiver?"let self = this;\n":"")+this.emit(body,env);}
     catch(e){if(e instanceof SyntaxError)throw SyntaxError(k+": "+e.message);throw e;}
     if(wildcard)this.wildcards.delete(wildcard);
     this.methods.set(k,typeName(k)+"("+params.join(", ")+") {"+(code?"\n"+indent(code)+"\n":"")+"}");

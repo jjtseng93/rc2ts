@@ -14,9 +14,9 @@ import {need} from "./traversal-model";
 
 export const linkedSpecifier="@rc2ts/linked";
 export function verifyEvent(scope:RecordScope,key:string,args:Row){
-  const m=scope.macro([key]);
+  const m=scope.macro(key.split("::"));
   need(m?.name==="debug"&&m.owner.id==="tracing::macros","unverified debug macro");
-  const expanded=scope.expand([key],args);
+  const expanded=scope.expand(key.split("::"),args);
   need(expanded&&/^\$crate:tracing-/.test(expanded[0]),"missing debug expansion");
   const crate=expanded[0],c=new MethodSyntax(expanded);
   c.need(crate,"::","event","!","(","target",":","module_path","!","(",")",",",crate,"::","Level","::","DEBUG",",");

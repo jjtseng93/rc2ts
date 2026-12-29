@@ -2,13 +2,12 @@
 // and a stateful offset cursor. Resolve both bounded receivers and their
 // nested conversion constructors through the ordinary payload graph.
 import {bind,inside,print,read,type Captures} from "./choice-head";
-import {definition,distinct,sections} from "./expansion-bridge";
+import {distinct,sections} from "./expansion-bridge";
 import {matchArms} from "./fragment";
 import type {Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
 import type {RecordIndex} from "./record-index";
-import {ReceiverGraph,contract} from "./receiver-contract";
-import {arrayVector} from "./payload-vectors";
+import {registerPrefix} from "./register-prefix";
 import {stringToken} from "./record-code";
 import {need} from "./traversal-model";
 
@@ -341,36 +340,6 @@ function receiver(row:Row,base:Captures){
     }
 }`);
 }
-function dependencies(ctx:RecordIndex){
-  const s=ctx.scope;
-  const root=definition(s,"ComputeCallConv","trait","rustc_target::callconv");
-  const layout=definition(s,"TyAndLayout","struct","rustc_abi::layout::ty");
-  const abi=definition(s,"Size","struct","rustc_abi");
-  for(const id of ["ArgAbi","ArgExtension","CastTarget","Uniform"])definition(s,id,"struct",root.id);
-  definition(s,"PassMode","enum",root.id);
-  definition(s,"TyAbiInterface","trait",layout.id);
-  for(const id of ["BackendRepr","Primitive","FieldsShape","Signedness","Integer","Float","Numeric"])
-    definition(s,id,"enum",abi.id);
-  definition(s,"HasDataLayout","trait",abi.id);
-  definition(s,"Reg","struct",abi.id+"::callconv::reg");
-  definition(s,"RegKind","enum",abi.id+"::callconv::reg");
-  definition(s,"CanonAbi","enum",abi.id+"::canon_abi");
-  for(const k of ["Some","None","Option","unreachable","Copy","Ord","Into","From","assert_eq","assert","matches"])
-    need(s.prelude(k),"shadowed ABI prelude "+k);
-  for(const key of ["u64","u8","bool"])need(s.primitive(key),"shadowed ABI primitive "+key);
-  const vec=s.find(["ArrayVec"]),flags=s.find(["ArgAttribute"]);
-  need(vec&&arrayVector(vec)&&flags?.owner.id===root.id+"::attr_impl"&&flags.name==="ArgAttribute","ABI dependencies");
-  const graph=new ReceiverGraph(ctx,contract(s.find(["ComputeCallConv"])!));
-  const plan=[...graph.sections.values()].flatMap(p=>[p.output().ts,p.shared?.output().ts]).join("\n");
-  for(const text of ["offset_pair(a: Reg, offset_from_start: Size, b: Reg): CastTarget","ext(ext: ArgExtension): ArgAttributes",
-    "index_by_increasing_offset(): ExactSizeIterator<usize>","public sub(this: Size, other: Size): Size",
-    "class Align extends Ord<u8>","with_attrs(self: CastTarget, attrs: ArgAttributes)","from(value: ArgAttribute): ArgAttributes",
-    "public cast_to_with_attrs<T extends Into<CastTarget>>(this: this, target: T, attrs: ArgAttributes)",
-    "InReg:","prefix: ArrayVec<Reg, 8>","public has_trivial_abi","complex_number<C>","peel_transparent_wrappers_from_non_1zst",
-    "pass_indirectly_in_non_rustic_abis","from_primitive(primitive: Primitive): RegKind"])
-    need(plan.includes(text),"unverified ABI projection "+text);
-  graph.publish();
-}
 export function offsetMachine(tokens:Row,open:(()=>RecordIndex)|undefined){
   if(!open||!["ArrayVec","ArgExtension","Numeric","ComputeCallConv","FieldsShape","try_push"].every(k=>tokens.includes(k)))return;
   const {header,imports,items,footer}=sections(tokens);
@@ -394,7 +363,11 @@ class Pair<@Ty>{
     extension(extend,base),collect(gather,base),choose(select,base),returns(result,base),
     argumentsLayout(args,base),"",receiver(impl,{...base,offset:value.offset}),
   ];
-  dependencies(open());
+  registerPrefix(open(),{abi:{enum:["Signedness"]},root:{enum:["PassMode"],struct:["ArgExtension"]}},[
+    "offset_pair(a: Reg, offset_from_start: Size, b: Reg): CastTarget","ext(ext: ArgExtension): ArgAttributes",
+    "public sub(this: Size, other: Size): Size","public cast_to_with_attrs<T extends Into<CastTarget>>(this: this, target: T, attrs: ArgAttributes)",
+    "public has_trivial_abi","peel_transparent_wrappers_from_non_1zst","from_primitive(primitive: Primitive): RegKind",
+  ]);
   return [...header,`import {ArrayVec,Mut,Option,None,Some,assert,assert_eq,unreachable,u64} from "@rc2ts/compat";
 import {BackendRepr,CanonAbi,FieldsShape,Float,HasDataLayout,Integer,Numeric,Primitive,Reg,RegKind,Signedness,Size,TyAbiInterface,TyAndLayout} from "@/rustc_abi";
 import {ArgAbi,ArgAttribute,ArgAttributes,ArgExtension,CastTarget,ComputeCallConv,PassMode,Uniform} from ".";`,"",

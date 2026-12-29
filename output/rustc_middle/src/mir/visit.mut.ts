@@ -18,26 +18,26 @@ export abstract class MutVisitor<$tcx> extends Visitor<$tcx> {
                 this.visit_ty(resume_ty, TyContext.ResumeTy(m.SourceInfo.outermost(span)));
             }
         }
-        for (const var_debug_info of body.var_debug_info.iter()) {
+        for (let var_debug_info of body.var_debug_info.iter()) {
             this.visit_var_debug_info(var_debug_info);
         }
-        for (const [bb, data] of body.basic_blocks.as_mut_preserves_cfg().entries()) {
+        for (let [bb, data] of body.basic_blocks.as_mut_preserves_cfg().entries()) {
             this.visit_basic_block_data(bb as m.BasicBlock, data);
         }
-        for (const scope of body.source_scopes) {
+        for (let scope of body.source_scopes) {
             this.visit_source_scope_data(scope);
         }
         this.visit_ty(m.return_ty(body), TyContext.ReturnTy(m.SourceInfo.outermost(body.span)));
         for (let local = 0 as m.Local; local < body.local_decls.length; local = (local + 1) as m.Local) {
             this.visit_local_decl(local, body.local_decls[local]);
         }
-        for (const [index, annotation] of body.user_type_annotations.entries()) {
+        for (let [index, annotation] of body.user_type_annotations.entries()) {
             this.visit_user_type_annotation(index as m.UserTypeAnnotationIndex, annotation);
         }
         this.visit_span(body.span);
         if (body.required_consts !== null) {
             let required_consts = body.required_consts;
-            for (const const_ of required_consts.iter()) {
+            for (let const_ of required_consts.iter()) {
                 let location = m.Location.START;
                 this.visit_const_operand(const_, location);
             }

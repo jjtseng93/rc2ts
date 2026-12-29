@@ -1,3 +1,4 @@
+import {LitKind} from "../output/rustc_ast/src/token.partial";
 import {buildFragment} from "../src/build-fragment";
 import {DUMMY_NODE_ID,Span} from "../src/ast";
 import {Expr} from "../output/rustc_ast/src/ast.partial";
@@ -192,3 +193,19 @@ test("format expansion reuses explicit and captured arguments and keeps argument
     return i.ok?i.value:-1;
   })).toEqual(["🎈{",0,"}: ",1," ",2," ",2," ",0,"\n"]);
 });
+
+test("boolean builders use Bool tokens and the requested span",async()=>{
+  const {cx}=tokens("");
+  const sp={lo:8,hi:12};
+  for(const value of [true,false]){
+    const e=cx.expr_bool(sp,value);
+    if(e.kind.tag!=="Lit")throw Error("expected a literal");
+    expect(e.span).toEqual(sp);
+    expect(e.kind.lit.kind).toBe(LitKind.Bool);
+    expect(e.kind.lit.symbol).toBe(String(value));
+    expect(e.kind.lit.suffix).toBe(null);
+  }
+  const text=await Bun.file("compiler/rustc_expand/src/build.rs").text();
+  const swapped=text.replace("if value { kw::True } else { kw::False }","if value { kw::False } else { kw::True }");
+  expect((await buildFragment(swapped)).ts).toContain("value ? kw.False : kw.True");
+},20000);

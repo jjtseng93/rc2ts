@@ -11,6 +11,13 @@ function check(ok:unknown,t:Tokens):asserts ok {
 }
 const path=(t:Tokens)=>t.join("").replaceAll("::",".");
 function expression(t:Tokens):string {
+  if(t[0]==="if"){
+    const start=t.indexOf("{");
+    check(start>1,t);
+    const end=groupEnd(t,start);
+    check(t[end]==="else"&&t[end+1]==="{"&&groupEnd(t,end+1)===t.length,t);
+    return expression(t.slice(1,start))+" ? "+expression(t.slice(start+1,end-1))+" : "+expression(t.slice(end+2,-1));
+  }
   if(t[0]==="thin_vec" && t[1]==="!" && t[2]==="[" && groupEnd(t,2)===t.length)
     return "thin_vec("+expression(t.slice(3,-1))+")";
   const start=t.findIndex(v=>v==="(" || v==="{");
@@ -54,12 +61,12 @@ export async function buildFragment(input?:string){
   const path="rustc_expand/src/build",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
   const impl=item(t,"impl","ExtCtxt");
-  const source=macroUses(t,["AttrVec","BlockCheckMode","Path","UnOp","Ident","Span","Symbol","kw","ThinVec","thin_vec","ExtCtxt"]);
+  const source=macroUses(t,["token","AttrVec","BlockCheckMode","Path","UnOp","Ident","Span","Symbol","kw","ThinVec","thin_vec","ExtCtxt"]);
   source.push(impl.head.join(" ")+" {");
-  const out=['import { ast, AttrVec, BlockCheckMode, Path, UnOp, Ident, Span, Symbol, kw, ThinVec, thin_vec, Base, Box, None } from "'+modulePath(target,resolve(import.meta.dir,"build"))+'";',"","export class ExtCtxt extends Base {"];
+  const out=['import { ast, token, bool, AttrVec, BlockCheckMode, Path, UnOp, Ident, Span, Symbol, kw, ThinVec, thin_vec, Base, Box, None } from "'+modulePath(target,resolve(import.meta.dir,"build"))+'";',"","export class ExtCtxt extends Base {"];
   for(const name of ["path_ident","path_name","stmt_expr","stmt_local","stmt_item","block_expr","block","expr",
     "expr_path","expr_ident","expr_self","expr_name","expr_macro_call","expr_deref","expr_paren","expr_method_call",
-    "expr_call","expr_call_ident","expr_call_global","expr_block","expr_array","expr_tuple"]){
+    "expr_call","expr_call_ident","expr_call_global","expr_block","expr_array","expr_tuple","expr_bool"]){
     const fn=item(impl.body,"fn",name);
     source.push(fn.tokens.join(" "));
     out.push(...method(fn));

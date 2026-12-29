@@ -1,7 +1,7 @@
 import {expect,test} from "bun:test";
 import {symbolFragment} from "../src/symbol-fragment";
 import {ALL_EDITIONS,DEFAULT_EDITION,Edition,LATEST_STABLE_EDITION} from "../output/rustc_span/src/edition";
-import {Ident,kw} from "../output/rustc_span/src/symbol.partial";
+import {Ident,kw,sym} from "../output/rustc_span/src/symbol.partial";
 import {Token,TokenKind as K,IdentKind} from "../output/rustc_ast/src/token.partial";
 import {TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
 import {Parser,Recovery} from "../output/rustc_parse/src/parser/mod.partial";
@@ -72,4 +72,13 @@ test("parse_ident handles normal, raw and forced identifiers and records recover
   const root=Token.new({tag:K.Ident,first:kw.PathRoot,second:IdentKind.Normal},{lo:0,hi:0});
   expect(root.is_special_ident()).toBe(true);
   expect(root.is_path_segment_keyword()).toBe(true);
+});
+
+test("configuration names keep their own symbol and dummy span",()=>{
+  for(const word of [sym.cfg,sym.cfg_select,"測試🦀"]){
+    const id=Ident.with_dummy_span(word);
+    expect(id.name).toBe(word);
+    expect(id.span).toEqual({lo:0,hi:0});
+  }
+  expect(()=>Ident.with_dummy_span(sym.empty)).toThrow();
 });

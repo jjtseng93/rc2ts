@@ -89,3 +89,4 @@ export function expansionOk<T>(value:T):Result<T,never>{return new OkValue(value
 export function expansionErr<E>(error:E):Result<never,E>{return new ExpansionError(error);}
 export * as fnInput from "./attr-fn-input";
 export {Annotatable as FnAnnotatable} from "./attr-fn-input";
+export * as command from "./attribute-source";

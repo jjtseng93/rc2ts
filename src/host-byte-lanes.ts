@@ -9,7 +9,7 @@ class Chunks {
     const {data,byteStart,byteEnd}=this.data;
     let index=0;
     for(let start=byteStart;start<byteEnd;start+=this.width)
-      yield [index++,new Bytes(data,start,start+this.width)] as const;
+      yield {chunk_index:index++,chunk:new Bytes(data,start,start+this.width)};
   }
 }
 export function as_chunks(input:Bytes,width:number){

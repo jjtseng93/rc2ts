@@ -1,4 +1,4 @@
-import { ast, AttrVec, BlockCheckMode, Path, UnOp, Ident, Span, Symbol, kw, ThinVec, thin_vec, Base, Box, None } from "../../../src/build";
+import { ast, token, bool, AttrVec, BlockCheckMode, Path, UnOp, Ident, Span, Symbol, kw, ThinVec, thin_vec, Base, Box, None } from "../../../src/build";
 
 export class ExtCtxt extends Base {
     public path_ident(span: Span, id: Ident): Path {
@@ -105,6 +105,12 @@ export class ExtCtxt extends Base {
     public expr_tuple(sp: Span, exprs: ThinVec<Box<ast.Expr>>): Box<ast.Expr> {
         let self = this;
         return self.expr(sp, ast.ExprKind.Tup(exprs));
+    }
+
+    public expr_bool(span: Span, value: bool): Box<ast.Expr> {
+        let self = this;
+        let lit = token.Lit.new(token.Bool, value ? kw.True : kw.False, None);
+        return self.expr(span, ast.ExprKind.Lit(lit));
     }
 
 }

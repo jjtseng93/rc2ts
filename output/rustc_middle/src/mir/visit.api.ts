@@ -128,8 +128,8 @@ export type PlaceContext = Cases<{
     MutatingUse: [MutatingUseContext],
     NonUse: [NonUseContext],
 }>;
-function is_mutating_use(self: PlaceContext): bool { return self.tag === "MutatingUse"; }
-function is_use(self: PlaceContext): bool { return self.tag !== "NonUse"; }
+export function is_mutating_use(self: PlaceContext): bool { return self.tag === "MutatingUse"; }
+export function is_use(self: PlaceContext): bool { return self.tag !== "NonUse"; }
 
 function as_ref<$tcx>(self: Place<$tcx>): PlaceRef<$tcx> {
     return { local: self.local, projection: self.projection };

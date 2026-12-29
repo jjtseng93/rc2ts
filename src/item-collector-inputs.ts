@@ -11,8 +11,8 @@ import {WalkBody} from "./walk-body";
 import {publishWalkBody} from "./walk-collect";
 import {enumChoices} from "./walk-types";
 
-export function readVisitor(ctx:RecordIndex,hooks:string[]){
-  const trait=find(ctx.scope,"Visitor"),mir=trait.owner.parent?.();
+export function readVisitor(ctx:RecordIndex,hooks:string[],name="Visitor"){
+  const trait=find(ctx.scope,name),mir=trait.owner.parent?.();
   need(mir?.id==="rustc_middle::mir","MIR visitor");
   const methods={visitor:trait.name,entry:"visit_body",bodyType:"Body",local:"visit_local",
     index:"Local",context:"PlaceContext",location:"Location"};

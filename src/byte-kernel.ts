@@ -194,7 +194,11 @@ export class ByteKernel {
             need(x.op==="for"&&pair&&pair.index!==pair.item,"enumeration");
             const loop=new Map(env);
             const i=bind(loop,pair.index,{kind:num,code:""}),v=bind(loop,pair.item,{kind:"chunk",code:""});
-            lines.push("for (const ["+i+", "+v+"] of "+typed(input,"enumerate")+") "+this.block(x.body,loop));
+            // Distinct fields keep the index and the byte view separate in
+            // a larger native program, even if the loop bindings are renamed.
+            const index=i==="chunk_index"?i:"chunk_index: "+i;
+            const chunk=v==="chunk"?v:"chunk: "+v;
+            lines.push("for (const {"+index+", "+chunk+"} of "+typed(input,"enumerate")+") "+this.block(x.body,loop));
           }
         }else{
           const effect=this.read(x,env);

@@ -8,7 +8,7 @@ import {pathAt,typeName} from "./record-fields";
 import {matchRows} from "./record-repetitions";
 import {groupEnd} from "./rust";
 import {need} from "./traversal-model";
-import {actual,keyed,unary,show,slots,value,WalkTypes,type Type,type Value,type Env} from "./walk-types";
+import {actual,keyed,tupleGuard,unary,show,slots,value,WalkTypes,type Type,type Value,type Env} from "./walk-types";
 
 type Pattern={conditions:Row;locals:Env;path:Row;splits:{code:string;keys:Row}[]};
 
@@ -180,7 +180,7 @@ export class WalkPatterns extends WalkTypes {
     }
     need(!required.size,"missing variants "+[...required]);
     if(expression)return arms.join(" : ")+" : unreachable()";
-    const guard=keyed(choices)?'if (typeof '+v.code+' !== "object" || '+v.code+' === null) throw TypeError("invalid enum");\n':"";
+    const guard=tupleGuard(choices)?'if (typeof '+v.code+' !== "object" || '+v.code+' === null) throw TypeError("invalid enum");\n':"";
     return guard+arms.join(" else ");
   }
 }

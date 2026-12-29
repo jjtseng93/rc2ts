@@ -1,5 +1,5 @@
 import { Edition, at_least_rust_2018, at_least_rust_2024 } from "./edition";
-import { Span, bool } from "../../../src/token-compat";
+import { DUMMY_SP, Span, bool } from "../../../src/token-compat";
 
 export const kw = {
     DollarCrate: "$crate",
@@ -87,6 +87,8 @@ export const kw = {
 
 export const sym = {
     bool: "bool",
+    cfg: "cfg",
+    cfg_select: "cfg_select",
     char: "char",
     edition_panic: "edition_panic",
     empty: "",
@@ -163,8 +165,11 @@ export class Ident {
     constructor(readonly name: string, readonly span: Span) {}
     private get sym() { return new Symbol(this.name); }
     public static new(name: string, span: Span): Ident {
-        if (name === "") throw Error("called `Ident::new` with empty symbol");
+        if (name === sym.empty) throw Error("called `Ident::new` with empty symbol");
         return new Ident(name, span);
+    }
+    public static with_dummy_span(name: string): Ident {
+        return Ident.new(name, DUMMY_SP);
     }
     public with_span_pos(span: Span): Ident {
         return Ident.new(this.name, Span.with_ctxt(span, Span.ctxt(this.span)));

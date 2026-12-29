@@ -1,5 +1,6 @@
 // Translate immutable scalar-backed records. A concrete value is only
 // published if each accessor on the input surface has an executable body.
+import {bind} from "./choice-head";
 import {provider,type Provider} from "./receiver-provider";
 import {metadataAttribute} from "./item-attributes";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
@@ -314,6 +315,29 @@ class ScalarClass{
     if(fn.decl.attrs.some(a=>!metadataAttribute(a)))throw SyntaxError("unsupported scalar attribute");
     return {fn,params,type,instance:!!fn.receiver};
   }
+  // A checked u64 bit count can also control a 128-bit narrowing
+  // operation. Preserve the zero-size fast path before shifting.
+  narrowing(d:Declaration){
+    if(d.attrs.some(a=>!metadataAttribute(a))||this.width!=="u64")return;
+    const owner=this.info.b.owner;
+    const q=bind(d.row.slice(d.start),"fn @method(self,@value:u128)->@target{let @size=self.@bits();if @size==0{return 0;}let @shift=128-@size;@@@expr}")
+      ??bind(d.row.slice(d.start),"fn @method(&self)->u128{u128::MAX>>(128-self.@bits())}");
+    if(!q||!owner.primitive("u128"))return;
+    const getter=memberName(q.bits[0]),bits=this.methods.get(getter);
+    if(!bits?.instance||bits.params.length||bits.type!=="u64")return;
+    const key=memberName(q.method[0]);
+    if(!q.expr)return "public "+key+"(): "+this.use("u128")+" { return u128.MAX >> u128.shift(128n - this."+getter+"()); }";
+    const type=q.target[0],signed=type==="i128";
+    if(!["u128","i128"].includes(type)||!owner.primitive(type))return;
+    if(!bind(q.expr,signed?"((@value<<@shift) as i128)>>@shift":"(@value<<@shift)>>@shift",q))return;
+    const [value,size,shift]=[q.value,q.size,q.shift].map(t=>memberName(t[0]));
+    if(new Set([value,size,shift,"this","u128","i128","BigInt"]).size!==7)return;
+    return "public "+key+"("+value+": "+this.use("u128")+"): "+this.use(type)+" {\n"+
+      "    let "+size+" = this."+getter+"();\n"+
+      "    if ("+size+" === 0n) { return 0n; }\n"+
+      "    let "+shift+" = u128.shift(128n - "+size+");\n"+
+      "    return BigInt.as"+(signed?"Int":"Uint")+"N(128, "+value+" << "+shift+") >> "+shift+";\n}";
+  }
   constant(d:Declaration){
     const r=d.row.slice(d.start);
     if(r[0]!=="const"||r[2]!==":"||![this.name,"Self"].includes(r[3])||r[4]!=="="||r.at(-1)!==";")return;
@@ -330,7 +354,7 @@ class ScalarClass{
       if(trait.length)continue;
       for(const d of members(row,open)){
         if(d.vis!=="pub")continue;
-        const code=this.constant(d);
+        const code=this.constant(d)??this.narrowing(d);
         if(code){items.push({code,d});continue;}
         if(d.row[d.start+Number(d.row[d.start]==="const")]!=="fn")continue;
         const h=functionHeader(d.row,d.start+Number(d.row[d.start]==="const"));

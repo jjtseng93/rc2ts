@@ -186,7 +186,7 @@ export type RawPtrKind = Cases<{
     FakeForPtrMetadata: [],
 }>;
 
-export type AggregateKind<$tcx> = Cases<{
+export type AggregateKind<$tcx> = NamedCases<{
     Array: [Ty<$tcx>],
     Tuple: [],
     Adt: [DefId, VariantIdx, GenericArgs<$tcx>, Option<UserTypeAnnotationIndex>, Option<FieldIdx>],

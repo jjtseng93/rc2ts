@@ -47,7 +47,7 @@ function analyze_source_file_dispatch(src: Bytes, lines: RelativeBytePos[], mult
             // we need to skip that part in the next chunk because we already
             // handled it.
             let intra_chunk_offset = 0;
-            for (const [chunk_index, chunk] of chunks.iter().enumerate()) {
+            for (const {chunk_index, chunk} of chunks.iter().enumerate()) {
                 // We don't know if the pointer is aligned to 16 bytes, so we
                 // use `loadu`, which supports unaligned loading.
                 const $chunk = _mm_loadu_si128(chunk);
@@ -102,7 +102,7 @@ function analyze_source_file_dispatch(src: Bytes, lines: RelativeBytePos[], mult
             // we need to skip that part in the next chunk because we already
             // handled it.
             let intra_chunk_offset = 0;
-            for (const [chunk_index, chunk] of chunks.iter().enumerate()) {
+            for (const {chunk_index, chunk} of chunks.iter().enumerate()) {
                 // All LSX memory instructions support unaligned access, so using
                 // vld is fine.
                 const $chunk = lsx_vld(chunk);

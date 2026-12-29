@@ -52,6 +52,27 @@ export function match_label<T extends number>(value:T,...arms:[T,string][]){
   for(const [tag,text] of arms)if(tag===value)return text;
   throw Error("unmatched discriminant");
 }
+
+// Format the two decimal operands in source order and propagate the first
+// failed write. A formatter supplied by the caller can fail on any piece.
+export function write_pair(out:fmt.Formatter,pattern:string,left:bigint,right:bigint):fmt.Result{
+  const parts=pattern.split("{}");
+  if(parts.length!==3)throw SyntaxError("expected a decimal pair");
+  if(parts[0]){
+    const prefix=out.write_str(parts[0]);
+    if(!prefix.ok)return prefix;
+  }
+  const first=out.write_str(String(left));
+  if(!first.ok)return first;
+  if(parts[1]){
+    const middle=out.write_str(parts[1]);
+    if(!middle.ok)return middle;
+  }
+  const second=out.write_str(String(right));
+  if(!second.ok||!parts[2])return second;
+  return out.write_str(parts[2]);
+}
+
 export namespace fmt {
   export type Formatter=Write;
   export interface Display<T> {fmt(self:T,f:Formatter):Result;}
@@ -118,8 +139,17 @@ export type i16 = number;
 export type i32 = number;
 export type i64 = bigint;
 export type u128 = bigint;
+export type i128 = bigint;
 export type RangeInclusive<T> = {start:T;last:T};
 export const u128 = {
+  MAX: (1n<<128n)-1n,
+  shift(value:bigint){
+    if(value<0n||value>=128n)throw RangeError("invalid u128 shift");
+    return BigInt(value);
+  },
+  wrapping_add(lhs:u128,rhs:u128){return BigInt.asUintN(128,BigInt(lhs)+BigInt(rhs));},
+  min(a:u128,b:u128){return BigInt(a)<BigInt(b)?a:b;},
+  max(a:u128,b:u128){return BigInt(a)>BigInt(b)?a:b;},
   bytes: 16,
   trailing_zeros(n: u128) {
     if (n < 0n || n > 0xffff_ffff_ffff_ffff_ffff_ffff_ffff_ffffn) throw RangeError("u128 out of range");
@@ -130,7 +160,7 @@ export const u128 = {
     return count + 31 - Math.clz32(word & -word);
   },
   wrapping_sub(lhs: u128, rhs: u128): u128 {
-    return BigInt.asUintN(128, lhs - rhs);
+    return BigInt.asUintN(128,BigInt(lhs)-BigInt(rhs));
   },
 };
 export type f32 = number;
@@ -1160,7 +1190,9 @@ export class MutU64 {
   #value:u64;
   constructor(value:u64,private readonly checked=true){this.#value=u64.check(value);}
   get v(){return this.#value;}
-  set v(next:u64){this.#value=this.checked?u64.check(next):BigInt.asUintN(64,next);}
+  set v(next:u64){this.#value=this.check(next);}
+  check(value:u64){return this.checked?u64.check(value):BigInt.asUintN(64,value);}
+  add(rhs:u64){return this.check(this.#value+rhs);}
   saturating_sub(rhs:u64){return u64.saturating_sub(this.#value,rhs);}
   is_multiple_of(rhs:u64){return u64.is_multiple_of(this.#value,rhs);}
 }
@@ -1289,4 +1321,17 @@ export function enumCases<E extends number,T>(arms:Record<string,T>){
     if(value===undefined)throw Error("missing enum variant");
     return value;
   };
+}
+export function integer_range(start:bigint,end:bigint,inclusive=false){
+  const out:bigint[]=[];
+  const stop=BigInt(end)+(inclusive?1n:0n);
+  for(let i=BigInt(start);i<stop;i+=1n)out.push(i);
+  return out;
+}
+export function should_panic(run:()=>void,expected:string){
+  try{run();}catch(e){
+    if(e instanceof RangeError&&String(e).slice("RangeError: ".length).includes(expected))return;
+    throw e;
+  }
+  throw Error("test did not panic as expected");
 }

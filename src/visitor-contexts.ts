@@ -57,7 +57,7 @@ export function visitorPredicates(scope:RecordScope,a:Capture,used:ContextUse){
       const rule=shape(row,"fn @test(self)->bool{"+(negative?"!":"")+"matches!(self,@context::@tag(..))}",{test:name,context:a.context});
       if(!rule||!tags.has(rule.tag)||item.vis!=="pub")throw SyntaxError("unverified context predicate");
       selected.push(item.row.join(" "));
-      ts.push("function "+typeName(name)+"(self: "+a.context+"): bool { return self.tag "+(negative?"!==":"===")+" "+JSON.stringify(rule.tag)+"; }");
+      ts.push("export function "+typeName(name)+"(self: "+a.context+"): bool { return self.tag "+(negative?"!==":"===")+" "+JSON.stringify(rule.tag)+"; }");
       predicates.delete(name);
     }
     if(selected.length)source.push(impl.row.slice(0,impl.open+1).join(" ")+"\n"+selected.join("\n")+"\n}");

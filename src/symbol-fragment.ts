@@ -44,12 +44,13 @@ export async function symbolFragment(input?:string) {
       entriesByEdition.add("edition_"+stem);
     }
   }
-  const selected=symbols.filter(p=>p[0]==="empty"||entriesByEdition.has(p[0])||/^(?:bool|char|str|[iu](?:size|8|16|32|64|128)|f(?:16|32|64|128))$/.test(p[0]));
-  const source=["use crate::{Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } Symbols { "+selected.map(p=>p.join(" ")).join(",")+" } }"];
+  const builtins=new Set(["empty","cfg","cfg_select",...entriesByEdition]);
+  const selected=symbols.filter(p=>builtins.has(p[0])||/^(?:bool|char|str|[iu](?:size|8|16|32|64|128)|f(?:16|32|64|128))$/.test(p[0]));
+  const source=["use crate::{DUMMY_SP,Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } Symbols { "+selected.map(p=>p.join(" ")).join(",")+" } }"];
   const out=[
     'import { Edition, at_least_rust_2018, at_least_rust_2024 } from "'+
       modulePath(target,index.target(edition.file))+'";',
-    'import { Span, bool } from "'+modulePath(target,resolve(import.meta.dir,"token-compat"))+'";',"",
+    'import { DUMMY_SP, Span, bool } from "'+modulePath(target,resolve(import.meta.dir,"token-compat"))+'";',"",
     "export const kw = {",
   ];
   for(const entry of parts(entries)) {
@@ -84,8 +85,13 @@ export async function symbolFragment(input?:string) {
       out.push("export class Ident {","    constructor(readonly name: string, readonly span: Span) {}",
         "    private get sym() { return new Symbol(this.name); }",
         "    public static new(name: string, span: Span): Ident {",
-        '        if (name === "") throw Error("called `Ident::new` with empty symbol");',
+        '        if (name === sym.empty) throw Error("called `Ident::new` with empty symbol");',
         "        return new Ident(name, span);","    }");
+      const dummy=item(impls[0].body,"fn","with_dummy_span");
+      check(dummy.head.join("")==="pubfnwith_dummy_span(name:Symbol)->Ident"&&dummy.body.join("")==="Ident::new(name,DUMMY_SP)",dummy.tokens);
+      source.push(dummy.tokens.join(" "));
+      out.push("    public static with_dummy_span(name: string): Ident {",
+        "        return Ident.new(name, DUMMY_SP);","    }");
       const pos=item(impls[0].body,"fn","with_span_pos");
       check(pos.body.join("")==="Ident::new(self.name,span.with_ctxt(self.span.ctxt()))",pos.body);
       source.push(pos.tokens.join(" "));

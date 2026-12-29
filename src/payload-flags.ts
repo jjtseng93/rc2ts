@@ -21,7 +21,7 @@ export function flagsObject(b:RecordBinding,storage:string,initial:string){
     if(key==="default")throw SyntaxError("conflicting default flag");
     return "    "+memberName(key)+": ["+value+"],";
   });
-  return [prefix,"    "+ctor+",",...values,"} as const;"].join("\n");
+  return [prefix,"    "+ctor+",","    empty(): "+name+" { return ["+initial+"]; },",...values,"} as const;"].join("\n");
 }
 
 export type Setter={type:Type;decl:string;body:string};

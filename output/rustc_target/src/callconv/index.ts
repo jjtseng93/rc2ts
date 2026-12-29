@@ -36,6 +36,7 @@ export interface ArgExtension {
 export type ArgAttribute = readonly [u16];
 export const ArgAttribute = {
     default(): ArgAttribute { return [0]; },
+    empty(): ArgAttribute { return [0]; },
     CapturesNone: [0b111],
     CapturesAddress: [0b110],
     CapturesReadOnly: [0b100],

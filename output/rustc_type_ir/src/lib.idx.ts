@@ -6,6 +6,7 @@ export class Idx {
         if(!Number.isInteger(value)||value<0||value>0xFFFF_FF00)throw Error("invalid index");
     }
     get i(){return this.value}
+    index(){return this.value}
     static from_u32<T extends Idx>(this:new(value:number)=>T,value:number){return new this(value)}
     as_u32(){return this.value}
 }

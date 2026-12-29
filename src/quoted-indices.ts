@@ -21,7 +21,9 @@ export function quotedIndices(ctx:RecordIndex,path:string[],calls:string[][],enc
     const source=expanded.slice(0,groupEnd(expanded,impl+2)).join(" ");
     // Within this crate, pub(crate) has the same access as pub.
     const restricted=expanded[start-1]===")";
-    const shape=encoded?'#[stable_hash]#[encodable]#[orderable]#[debug_format=@@debug]pub struct @name @@body':restricted?'#[debug_format=@@debug]pub(crate) struct @name{}':'#[orderable]#[debug_format=@@debug]pub struct @name{}';
+    const gated=encoded&&input.includes("gate_rustc_only");
+    const shape=gated?'#[encodable]#[orderable]#[debug_format=@@debug]#[gate_rustc_only]'+
+      (input.includes("stable_hash")?"#[stable_hash]":"")+"pub struct @name @@body":encoded?'#[stable_hash]#[encodable]#[orderable]#[debug_format=@@debug]pub struct @name @@body':restricted?'#[debug_format=@@debug]pub(crate) struct @name{}':'#[orderable]#[debug_format=@@debug]pub struct @name{}';
     const {debug}=read(input,shape,{name:[name]});
     if(encoded){
       const method=rustTokens(`impl ::std::fmt::Debug for ${name} {
@@ -40,7 +42,7 @@ export namespace ${name} {
     type Self = ${name};
     export const MAX_AS_U32: u32 = ${max};
     export const MAX: Self = from_u32(${max});
-    export const ZERO: Self = from_u32(0) >>> 0 as Self;
+    export const ZERO: Self = from_u32(0)${gated?"":" >>> 0 as Self"};
 
     export function from_usize(value: usize): Self {
         assert(value <= (${max} as usize));

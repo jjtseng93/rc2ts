@@ -141,26 +141,26 @@ export class Visitor<$tcx> {
                 this.visit_ty(resume_ty, TyContext.ResumeTy(SourceInfo.outermost(span)));
             }
         }
-        for (const var_debug_info of body.var_debug_info.iter()) {
+        for (let var_debug_info of body.var_debug_info.iter()) {
             this.visit_var_debug_info(var_debug_info);
         }
-        for (const [bb, data] of body.basic_blocks.entries()) {
+        for (let [bb, data] of body.basic_blocks.entries()) {
             this.visit_basic_block_data(bb as BasicBlock, data);
         }
-        for (const scope of body.source_scopes) {
+        for (let scope of body.source_scopes) {
             this.visit_source_scope_data(scope);
         }
         this.visit_ty(return_ty(body), TyContext.ReturnTy(SourceInfo.outermost(body.span)));
         for (let local = 0 as Local; local < body.local_decls.length; local = (local + 1) as Local) {
             this.visit_local_decl(local, body.local_decls[local]);
         }
-        for (const [index, annotation] of body.user_type_annotations.entries()) {
+        for (let [index, annotation] of body.user_type_annotations.entries()) {
             this.visit_user_type_annotation(index as UserTypeAnnotationIndex, annotation);
         }
         this.visit_span(body.span);
         if (body.required_consts !== null) {
             let required_consts = body.required_consts;
-            for (const const_ of required_consts.iter()) {
+            for (let const_ of required_consts.iter()) {
                 let location = Location.START;
                 this.visit_const_operand(const_, location);
             }
@@ -169,19 +169,19 @@ export class Visitor<$tcx> {
     super_basic_block_data(block: BasicBlock, data: BasicBlockData<$tcx>) {
         let { statements, after_last_stmt_debuginfos, terminator } = data;
         let index = 0;
-        for (const statement of statements) {
+        for (let statement of statements) {
             let location = { block, statement_index: index };
             this.visit_statement(statement, location);
             index += 1;
         }
         let location = { block, statement_index: index };
-        for (const debuginfo of after_last_stmt_debuginfos) {
+        for (let debuginfo of after_last_stmt_debuginfos) {
             this.visit_statement_debuginfo(debuginfo, location);
         }
         this.visit_terminator(terminator, location);
     }
     super_source_scope_data(scope_data: SourceScopeData<$tcx>) {
-        const self = this;
+        let self = this;
         let { span, parent_scope, inlined, inlined_parent_scope } = scope_data;
         self.visit_span(span);
         if (parent_scope !== null) {
@@ -207,7 +207,7 @@ export class Visitor<$tcx> {
         }
     }
     super_statement_debuginfo(stmt_debuginfo: StmtDebugInfo<$tcx>, location: Location) {
-        const self = this;
+        let self = this;
         if (typeof stmt_debuginfo !== "object" || stmt_debuginfo === null) throw TypeError("invalid enum");
         if (stmt_debuginfo.kind === "AssignRef") {
             let { 0: local, 1: place } = stmt_debuginfo.AssignRef;
@@ -219,10 +219,10 @@ export class Visitor<$tcx> {
         }
     }
     super_statement(statement: Statement<$tcx>, location: Location) {
-        const self = this;
+        let self = this;
         let { source_info, kind, debuginfos } = statement;
         self.visit_source_info(source_info);
-        for (const debuginfo of debuginfos) {
+        for (let debuginfo of debuginfos) {
             self.visit_statement_debuginfo(debuginfo, location);
         }
         if (typeof kind !== "object" || kind === null) throw TypeError("invalid enum");
@@ -276,7 +276,7 @@ export class Visitor<$tcx> {
         this.visit_rvalue(rvalue, location);
     }
     super_terminator(terminator: Terminator<$tcx>, location: Location) {
-        const self = this;
+        let self = this;
         let { source_info, kind } = terminator;
         self.visit_source_info(source_info);
         if (kind.tag === "Goto" || kind.tag === "UnwindResume" || kind.tag === "UnwindTerminate" || kind.tag === "CoroutineDrop" || kind.tag === "Unreachable" || kind.tag === "FalseEdge" || kind.tag === "FalseUnwind") {} else if (kind.tag === "Return") {
@@ -296,7 +296,7 @@ export class Visitor<$tcx> {
             let fn_span = kind.fn_span;
             self.visit_span(fn_span);
             self.visit_operand(func, location);
-            for (const arg of args) {
+            for (let arg of args) {
                 self.visit_operand(arg.node, location);
             }
             self.visit_place(destination, PlaceContext.MutatingUse(MutatingUseContext.Call), location);
@@ -306,7 +306,7 @@ export class Visitor<$tcx> {
             let fn_span = kind.fn_span;
             self.visit_span(fn_span);
             self.visit_operand(func, location);
-            for (const arg of args) {
+            for (let arg of args) {
                 self.visit_operand(arg.node, location);
             }
         } else if (kind.tag === "Assert") {
@@ -321,7 +321,7 @@ export class Visitor<$tcx> {
             self.visit_place(resume_arg, PlaceContext.MutatingUse(MutatingUseContext.Yield), location);
         } else if (kind.tag === "InlineAsm") {
             let operands = kind.operands;
-            for (const op of operands) {
+            for (let op of operands) {
                 if (op.tag === "In") {
                     let value = op.value;
                     self.visit_operand(value, location);
@@ -343,7 +343,7 @@ export class Visitor<$tcx> {
         }
     }
     super_assert_message(msg: AssertMessage<$tcx>, location: Location) {
-        const self = this;
+        let self = this;
         if (msg.tag === "BoundsCheck") {
             let len = msg.len;
             let index = msg.index;
@@ -364,7 +364,7 @@ export class Visitor<$tcx> {
         }
     }
     super_rvalue(rvalue: Rvalue<$tcx>, location: Location) {
-        const self = this;
+        let self = this;
         if (typeof rvalue !== "object" || rvalue === null) throw TypeError("invalid enum");
         if (rvalue.kind === "Use") {
             let { 0: operand } = rvalue.Use;
@@ -406,26 +406,26 @@ export class Visitor<$tcx> {
         } else if (rvalue.kind === "Aggregate") {
             let { 0: kind, 1: operands } = rvalue.Aggregate;
             let $kind = kind;
-            if ($kind.tag === "Array" && "data" in $kind) {
-                let ty = $kind.data;
+            if ($kind.kind === "Array" && "Array" in $kind) {
+                let ty = $kind.Array;
                 self.visit_ty(ty, TyContext.Location(location));
-            } else if ($kind.tag === "Tuple") {} else if ($kind.tag === "Adt") {
-                let { 2: args } = $kind.data;
+            } else if ($kind.kind === "Tuple") {} else if ($kind.kind === "Adt") {
+                let { 2: args } = $kind.Adt;
                 self.visit_args(args, location);
-            } else if ($kind.tag === "Closure") {
-                let { 1: closure_args } = $kind.data;
+            } else if ($kind.kind === "Closure") {
+                let { 1: closure_args } = $kind.Closure;
                 self.visit_args(closure_args, location);
-            } else if ($kind.tag === "Coroutine") {
-                let { 1: coroutine_args } = $kind.data;
+            } else if ($kind.kind === "Coroutine") {
+                let { 1: coroutine_args } = $kind.Coroutine;
                 self.visit_args(coroutine_args, location);
-            } else if ($kind.tag === "CoroutineClosure") {
-                let { 1: coroutine_closure_args } = $kind.data;
+            } else if ($kind.kind === "CoroutineClosure") {
+                let { 1: coroutine_closure_args } = $kind.CoroutineClosure;
                 self.visit_args(coroutine_closure_args, location);
-            } else if ($kind.tag === "RawPtr") {
-                let { 0: ty } = $kind.data;
+            } else if ($kind.kind === "RawPtr") {
+                let { 0: ty } = $kind.RawPtr;
                 self.visit_ty(ty, TyContext.Location(location));
             }
-            for (const operand of operands) {
+            for (let operand of operands) {
                 self.visit_operand(operand, location);
             }
         } else if (rvalue.kind === "WrapUnsafeBinder") {
@@ -435,7 +435,7 @@ export class Visitor<$tcx> {
         }
     }
     super_operand(operand: Operand<$tcx>, location: Location) {
-        const self = this;
+        let self = this;
         if (operand.tag === "Copy" && "payload" in operand) {
             let place = operand.payload;
             self.visit_place(place, PlaceContext.NonMutatingUse(NonMutatingUseContext.Copy), location);
@@ -457,7 +457,7 @@ export class Visitor<$tcx> {
         this.visit_source_info(source_info);
         this.visit_ty(ty, TyContext.LocalDecl({ local, source_info: source_info }));
         if (user_ty !== null) {
-            for (const $user_ty of user_ty.contents.iter()) {
+            for (let $user_ty of user_ty.contents.iter()) {
                 this.visit_user_type_projection($user_ty);
             }
         }
@@ -545,8 +545,8 @@ export function predicate(self: PlaceContext) {
     }};
 }
 
-function is_mutating_use(self: PlaceContext): bool { return self.tag === "MutatingUse"; }
-function is_use(self: PlaceContext): bool { return self.tag !== "NonUse"; }
+export function is_mutating_use(self: PlaceContext): bool { return self.tag === "MutatingUse"; }
+export function is_use(self: PlaceContext): bool { return self.tag !== "NonUse"; }
 
 export function as_ref<$tcx>(self: Place<$tcx>): PlaceRef<$tcx> {
     return { local: self.local, projection: self.projection };
