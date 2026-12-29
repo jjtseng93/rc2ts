@@ -97,10 +97,12 @@ const tokenRuntimeSpecifier="@rc2ts/token-compat";
 // Independent runtime entry points share dependency discovery and lifetime.
 // Each key is stable across incremental rebuilds and standalone directories.
 const namedRuntimes=[
+  {key:"scannerRuntimeUsers",spec:"@rc2ts/scanner-runtime",entry:"scanner-runtime.ts",parser:true},
+  {key:"panicRuntimeUsers",spec:"@rc2ts/panic",entry:"panic.ts"},
   {key:"scalarIntRuntimeUsers",spec:"@rc2ts/scalar-int",entry:"scalar-int.ts"},
   {key:"fluentSyntaxUsers",spec:"@rc2ts/ftl",entry:"host-fluent-tree.ts"},
   {key:"threadRuntimeUsers",spec:"@rc2ts/thread",entry:"host-thread.ts"},
-  {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts"},
+  {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts",parser:true},
   {key:"sessionRuntimeUsers",spec:"@rc2ts/session",entry:"session.ts"},
   {key:"printRuntimeUsers",spec:"@rc2ts/print",entry:"host-print.ts"},
   {key:"stableHashRuntimeUsers",spec:"@rc2ts/hasher",entry:"host-stable-hash.ts"},
@@ -10905,9 +10907,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       .sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
     const enumNamespaceUsers=await enumNamespaces(out,paths,macroEnumUsers,activeNamespaces,previousNamespaces,dependencyUsers);
     projectAliases(paths,aliases);
-    if (compatUsers.size || lexerUsers.size || expansionUsers.size || mirUsers.size || tokenRuntimeUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
-    if (flowUsers.size || lexerUsers.size || expansionUsers.size || mirUsers.size || tokenRuntimeUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
-    if (lexerUsers.size || expansionUsers.size || mirUsers.size || tokenRuntimeUsers.size) {
+    // Named runtimes can reach the same generated token and span modules
+    // indirectly. Standalone consumers need those imports even when they
+    // do not translate any parser modules themselves.
+    const parserRuntime=lexerUsers.size || expansionUsers.size || mirUsers.size || tokenRuntimeUsers.size ||
+      runtimeLinks.some(r=>r.parser&&r.users.size);
+    if (compatUsers.size || parserRuntime) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
+    if (flowUsers.size || parserRuntime) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
+    if (parserRuntime) {
       if (lexerUsers.size) paths.set(lexerSpecifier,"./"+relative(out,join(import.meta.dir,"lexer-runtime.ts")).split(sep).join("/"));
       if (expansionUsers.size) paths.set(expansionSpecifier,"./"+relative(out,join(import.meta.dir,"expansion-runtime.ts")).split(sep).join("/"));
       // The parser and MIR use span tables, flow intrinsics and generated

@@ -1,14 +1,12 @@
 // Character scanners with a char_indices table and a stateful Iterator.
 // Keep the three-element byte-range tuples in the same representation in
 // the producer, peek methods, pattern bindings and public API.
-import {resolve} from "node:path";
 import {matchArms,top,parts as split} from "./fragment";
 import {parts,type Row} from "./item-syntax";
 import {signature} from "./lint-handler";
-import {modulePath} from "./modules";
 import {members,method,type Method} from "./receiver-types";
 import {memberName,recordFields,typeName} from "./record-fields";
-import {attributes,declaration,type RecordScope} from "./record-index";
+import {attributes,declaration,type RecordIndex} from "./record-index";
 import {shape} from "./record-repetitions";
 import {cfgMatches,groupEnd,itemEnd,rustTokens} from "./rust";
 import {blocks,indent} from "./scalar-blocks";
@@ -230,7 +228,8 @@ function record(m:Model,c:Context){
   return "export class "+name+(c.iterator===name?" extends Iterator<"+c.item+">":"")+" {\n"+indent(lines.join("\n"))+"\n}";
 }
 
-export function scannerModule(tokens:Row,scope:RecordScope,target:string,cfg:ReadonlySet<string>){
+export function scannerModule(tokens:Row,ctx:RecordIndex,cfg:ReadonlySet<string>){
+  const {scope}=ctx;
   const range=scope.find(["std","ops","Range"]),esc=scope.find(["rustc_literal_escaper","unescape_str"]);
   need(range?.external==="std::ops::Range"||range?.owner.id==="core::ops::range"&&range.name==="Range","Range API");
   need(esc?.external==="rustc_literal_escaper::unescape_str"||esc?.owner.id==="rustc_literal_escaper"&&esc.owner.registry==="rustc-literal-escaper-0.0.8","escape API");
@@ -245,7 +244,7 @@ export function scannerModule(tokens:Row,scope:RecordScope,target:string,cfg:Rea
     signature(b.owner,"pub fn "+k+"(c: char) -> bool");
   }
   const c=parse(tokens,cfg);
-  const dep=modulePath(target,resolve(import.meta.dir,"scanner-runtime"));
+  const dep=ctx.runtimePath?.(scope,"scanner-runtime")??"@rc2ts/scanner-runtime";
   const out=[...c.opening,'import { usize, Option, bool, str, Vec, Range, InputChar, u16, char, slice, same, rustc_lexer, empty, len, chars as scalar_chars, escape_debug, unescape_chars, to_digit, copy_range, labelled, all_bytes, clone_char, triple, rng, Some, None, Iterator } from '+JSON.stringify(dep)+';'];
   for(const m of c.models.values())out.push([...m.notes,m.fields.size?record(m,c):enumeration(m,c)].join("\n"));
   return out.slice(0,c.opening.length+1).join("\n")+"\n\n"+out.slice(c.opening.length+1).join("\n\n")+"\n";

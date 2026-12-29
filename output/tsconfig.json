@@ -263,6 +263,9 @@
       "@rc2ts/mir": [
         "./../src/mir-inputs.ts"
       ],
+      "@rc2ts/panic": [
+        "./../src/panic.ts"
+      ],
       "@rc2ts/print": [
         "./../src/host-print.ts"
       ],
@@ -2209,6 +2212,9 @@
       ],
       "rustc_data_structures::union_find::UnionFind": [
         "./rustc_data_structures/src/union_find.ts"
+      ],
+      "rustc_data_structures/@FatalErrorMarker.api": [
+        "./rustc_data_structures/src/lib.FatalErrorMarker.api.ts"
       ],
       "rustc_data_structures/base_n": [
         "./rustc_data_structures/src/base_n.ts"
@@ -5575,6 +5581,15 @@
       ],
       "rustc_span::edition::LATEST_STABLE_EDITION": [
         "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span::fatal_error": [
+        "./rustc_span/src/fatal_error.ts"
+      ],
+      "rustc_span::fatal_error::catch_fatal_errors": [
+        "./rustc_span/src/fatal_error.ts"
+      ],
+      "rustc_span::fatal_error::FatalError": [
+        "./rustc_span/src/fatal_error.ts"
       ],
       "rustc_span::profiling": [
         "./rustc_span/src/profiling.ts"
@@ -39004,6 +39019,9 @@
       "./rustc_span/src/edit_distance/tests.ts": [
         "rustc_span/@session"
       ],
+      "./rustc_span/src/fatal_error.ts": [
+        "rustc_data_structures/@FatalErrorMarker.api"
+      ],
       "./rustc_span/src/profiling.ts": [
         "rustc_span/profiling/@imports"
       ],
@@ -42912,6 +42930,9 @@
     "tokenRuntimeUsers": [
       "./rustc_ast_lowering/src/contract.ts",
       "./rustc_middle/src/mir/tests.ts"
+    ],
+    "panicRuntimeUsers": [
+      "./rustc_span/src/fatal_error.ts"
     ],
     "fluentSyntaxUsers": [
       "./rustc_macros/src/diagnostics/message.ts"

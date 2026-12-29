@@ -84,6 +84,26 @@ bun tests/translation-audit.ts compiler/ --target-os=linux --arch=arm64 --json \
 
 JSON 的 `files` 逐檔列出 `unsupported`（語法或依賴）、`inactive`（[cfg 關閉全部程式內容](TRANSPILE.md#通用翻譯器--目標平台的-cfg-關閉整段程式)，列為未翻譯）、`similarity`（低於 60%）、`build`（建置或報告錯誤）、`causes`（非零）或 `passed`（兩項均通過）。`groups` 歸納各檔最先遇到的語法或依賴錯誤。同一檔可能還有其他未到達的問題。空樹或任何一檔未通過都會回傳 1。行為回歸、嚴格型別檢查和局部翻譯仍需分別驗證。
 
+要同時核對整檔數與原始碼行數，在專案根目錄用上面的 `report.json` 統計。只有 `passed` 的 Rust 檔案計入分子，分母涵蓋本次掃描的全部 `.rs`。行數包含空行和註解，最後一行沒有換行符號也計為一行。這能看出小檔案對進度的影響，局部翻譯和輔助宣告不會重複計入。
+
+```sh
+bun -e '
+const {files} = await Bun.file("report.json").json()
+let done = 0, lines = 0, total = 0
+for (const {file, status} of files) {
+  const s = await Bun.file("compiler/" + file).text()
+  const n = s.split("\n").length - Number(!s || s.endsWith("\n"))
+  total += n
+  if (status === "passed") {
+    done++
+    lines += n
+  }
+}
+const share = (a, b) => `${a}/${b} (${(100 * a / b).toFixed(2)}%)`
+console.log(share(done, files.length), "files,", share(lines, total), "lines")
+'
+```
+
 ## 更新與重新翻譯 rustc
 
 頂層的 `compiler/` 原樣保留上游 Rust 的整個 `compiler/` 目錄。上游更新時，整包替換這個目錄。先用另一個目錄檢查翻譯結果，避免清除現有產物。
@@ -2246,3 +2266,11 @@ Linux arm64、x64 各處理 2,277 份，保留原有 1,136 份並新增相同 3 
 Termux 和 PRoot 各通過 5,113 份嚴格檢查、21 個測試檔的 68 項測試與 5,548 次斷言。全套分批回歸發現兩個環境差異。診斷測試分別驗證有完整宣告和只有型別宣告的匯入，模組測試則以 Rust 標準庫的實體路徑比對符號連結。兩批修正重跑後，665 個測試檔共 2,778 項通過，單獨重跑的模組測試也通過 594 項。
 
 兩個 Native CLI 均可還原 11 份範例。PRoot JIT、PRoot Native 和 Termux Native 的 TS 與 LLVM IR 逐位元組一致，TS 和 LLVM 產出的程式均印出 `Hello, 測試🦀!`。ARM64 為實機，x64 為目標設定。
+
+### 1,140 份整檔產物的階段驗證
+
+最近完成的雙架構逐檔稽核為 1,139／2,277（50.02%）。加入 `fatal_error.rs` 後，Linux arm64、x64 的整樹生成均有 1,140 份（50.07%）。比對實際檔案，兩邊都有相同的新增檔且無遺失。以這批產物對應的 Rust 來源統計，實體行數為 135,028／907,845（14.87%）。暫停時這一版的雙架構逐檔 AOT 稽核、完整測試和容器內重建整樹仍未跑完，續作時應先重跑。先前 1,139 份的整樹報告保留作為基準。
+
+Termux 和 PRoot 分別通過 5,119 份嚴格檢查、22 個測試檔的 79 項測試與 3,503 次斷言。相對 `96dd3b97` 有變動的 103 份非宣告 TS 產物及 567 個混合和 CLI 入口均為 AOT 0 causes。使用同一份鎖定來源快取，在另一份工作目錄按文件重建，與實際 `output/` 逐位元組一致。
+
+`bunproot --android-container` 的離線 npm 套件與單一 Native AOT 執行檔通過 11 份公開範例、遞迴、Unicode 和分支測試。兩邊的 TS、LLVM IR 及 MIR 相同，11 份 TS 產物均為 0 causes。另從套件載入同步錯誤處理與格式字串解析器，JIT 和 Native AOT 輸出一致，兩個入口均為 0 causes。Termux、PRoot 和容器內的 `--demo-check` 均為 11／11。實機為 ARM64，x64 驗證限目標設定。

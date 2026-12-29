@@ -128,7 +128,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   }
   if(resolveUse?.recordIndex&&["Iterator","char_indices","unescape_str","is_id_start"].every(k=>tokens.includes(k))){
     const cfg=resolveUse.cfg??hostCfg(),ready=configuredItems(rustTokens(source,true),cfg);
-    if(!ready.inactive)return scannerModule(ready.tokens,resolveUse.recordIndex().scope,target,cfg);
+    if(!ready.inactive)return scannerModule(ready.tokens,resolveUse.recordIndex(),cfg);
   }
   if(resolveUse?.recordIndex&&tokens.includes("Instant")&&tokens.includes("Lock")&&tokens.includes("FxHashSet")&&tokens.includes("Drop")){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());

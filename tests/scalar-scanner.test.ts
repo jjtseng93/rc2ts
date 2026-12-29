@@ -92,3 +92,47 @@ test("all parser modes and diagnostics run identically in JIT and Native AOT",()
     expect(auditProbe(temp,join(out,modulePath+".ts")).causes).toBe(0);
   }finally{rmSync(temp,{recursive:true,force:true});}
 },90_000);
+
+test("standalone scanners keep one runtime import at any output depth",async()=>{
+  const temp=mkdtempSync(join(tmpdir(),"rc2ts-scan-path-"));
+  try{
+    const file=join(compiler,modulePath+".rs"),source=readFileSync(file,"utf8");
+    for(const arch of ["arm64","x64"]){
+      const render=(folder:string)=>{
+        const index=moduleIndex(compiler,folder,hostCfg(arch,"linux")),dest=index.target(file);
+        const ts=translate(source,dest,index.resolver(file,dest,()=>undefined,true));
+        return {index,dest,ts};
+      };
+      const detached=join(temp,arch,"d/".repeat(64),"output");
+      const {index,dest,ts}=render(detached);
+      expect(ts).toBe(render(join(temp,arch,"output")).ts);
+      expect(ts).toContain('from "@rc2ts/scanner-runtime"');
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+      await Bun.write(dest,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const config=join(detached,"tsconfig.json"),paths=(await Bun.file(config).json()).compilerOptions.paths;
+      expect(join(detached,paths["@rc2ts/scanner-runtime"][0])).toBe(join(root,"src/scanner-runtime.ts"));
+      const result=auditProbe(temp,dest,config);
+      expect(result.causes,result.log).toBe(0);
+    }
+  }finally{rmSync(temp,{recursive:true,force:true});}
+},120_000);
+
+test("incremental scanner and stream imports release shared parser dependencies after the last user",async()=>{
+  const temp=mkdtempSync(join(tmpdir(),"rc2ts-parser-users-"));
+  try{
+    const scanner=join(compiler,modulePath+".rs"),stream=join(compiler,"rustc_parse/src/lexer/tokentrees.rs");
+    const update=async(file:string,code:string)=>{
+      const index=moduleIndex(compiler,temp,hostCfg("arm64","linux"));
+      await Bun.write(index.target(file),code);
+      await index.writePaths(new Map([[file,code]]),true);
+      const config=Bun.file(join(temp,"tsconfig.json"));
+      const paths=await config.exists()?(await config.json()).compilerOptions.paths:{};
+      return ["scanner-runtime","stream","compat","flow"].filter(key=>paths["@rc2ts/"+key]);
+    };
+    expect(await update(scanner,'export {Iterator} from "@rc2ts/scanner-runtime"')).toEqual(["scanner-runtime","compat","flow"]);
+    expect(await update(stream,'export {Vec} from "@rc2ts/stream";')).toEqual(["scanner-runtime","stream","compat","flow"]);
+    expect(await update(scanner,"export {};")).toEqual(["stream","compat","flow"]);
+    expect(await update(stream,"export {};")).toEqual([]);
+  }finally{rmSync(temp,{recursive:true,force:true});}
+},60_000);

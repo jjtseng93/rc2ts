@@ -1,3 +1,5 @@
+import type {$Result} from "./std-checked";
+
 // A Rust local with a destructor stays live through its lexical scope.
 // The JS using protocol disposes in reverse order even on a thrown panic.
 export abstract class Drop<Self=unknown> {
@@ -6,6 +8,11 @@ export abstract class Drop<Self=unknown> {
 }
 
 export namespace thread {
+  // The payload stays opaque until a checked marker match or a rethrow.
+  export class Caught {
+    constructor(readonly inner:unknown){}
+    is(marker:object){return Object.is(this.inner,marker);}
+  }
   export class Result<T>{
     constructor(private readonly inner:readonly [true,T,undefined]|readonly [false,undefined,unknown]){}
     is_ok(){return this.inner[0];}
@@ -13,6 +20,10 @@ export namespace thread {
     unwrap(){
       if(!this.inner[0])throw Error("called Result::unwrap() on an Err value",{cause:this.inner[2]});
       return this.inner[1];
+    }
+    map_err<E>(op:(value:Caught)=>E):$Result<T,E>{
+      if(this.inner[0])return {ok:true,value:this.inner[1]};
+      return {ok:false,error:op(new Caught(this.inner[2]))};
     }
     unwrap_err(){
       if(this.inner[0])throw Error("called Result::unwrap_err() on an Ok value");

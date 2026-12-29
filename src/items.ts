@@ -1,3 +1,4 @@
+import {markerBoundary} from "./marker-boundary";
 import {symbolDumps} from "./symbol-dumps";
 import {symbolNames} from "./symbol-names";
 import {patternIterators} from "./pattern-iterators";
@@ -874,6 +875,9 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const walker=walkingCollector(tokens,resolveUse.recordIndex);
     if(walker)return walker;
     if(tokens.includes("AssertUnwindSafe")&&tokens.includes("catch_unwind")){
+      if(tokens.includes("map_err")&&tokens.includes("resume_unwind")&&
+          tokens.some((t,i)=>t==="impl"&&tokens[i+1]==="!"&&tokens[i+2]==="Send"))
+        return markerBoundary(tokens,resolveUse.recordIndex());
       const boundary=unwindModule(tokens,resolveUse.recordIndex().scope);
       if(boundary)return boundary;
     }

@@ -7660,3 +7660,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [typeck_root_ctxt.rs](compiler/rustc_hir_typeck/src/typeck_root_ctxt.rs) 原始分 61.72%。保留函式與巢狀閉包共用的推導上下文、延遲檢查佇列、求解器選擇及註冊前的逸出變數檢查。多種 `RefCell` 混用時原先有 63 處 AOT causes。各容器共用借用狀態的規則，依所裝型別分開存取，所有 `Vec` 沿用同一種容器後降為 0。測試覆蓋重入、借用衝突、提早離開及釋放後取值。型別查詢和兩種求解器仍由呼叫端提供。
 - [pattern.rs](compiler/rustc_middle/src/ty/pattern.rs) 原始分 60.30%。串接 `FlagComputation` 的常數片段，處理巢狀選項、非空指標、字元和有號、無號範圍及格式器失敗。第一次在專案外稽核時，固定的相對路徑找不到 `ScalarInt`。改用生成的 `@rc2ts/scalar-int`，另讓匯入追蹤涵蓋未寫分號的語句。純整數操作只需要位元寬度，無須載入整個 MIR 執行環境。原有入口重新匯出同一個類別。
 - [符號名稱與定義路徑診斷](compiler/rustc_symbol_mangling/src/test.rs) 原始分 64.73%。保留 `find_attr!` 的屬性及 span 配對、建立通用參數和實例、暫停縮短路徑及診斷順序。統一擁有者 ID 的轉換並用唯讀屬性保存位置，混合入口降至 0 causes。驗證正常和例外返回都恢復原本的路徑設定。查詢、診斷輸出和 `rustc-demangle` 的工作由具型別的呼叫端提供，尚未移植完整的符號還原演算法。
+
+### 同步 panic 的標記與可搬移的格式字串解析器
+
+- [fatal_error.rs](compiler/rustc_span/src/fatal_error.rs) 原始分 61.51%。分別解析單元結構、`impl !Send`、公開再匯出、方法、格式化和 `FnOnce` 的捕捉函式。交叉檢查實際宣告及標記身分，接受調換宣告順序、改名、相依套件別名和多個捕捉函式。標記本身的單元結構投影為 60.00%，未重複算入整檔。改名及搬移套件的測試起初只有 59.08%。把 `Box.new` 的封裝與重拋留在共用的 `@rc2ts/panic`，呼叫端保留 `panic.resume_unwind(value)`，改名後也有 60.16%。所有匯入照常計分。
+- `FatalError` 的類別實例帶有自己的方法，無法滿足相容層的 `Send` 資料約束。`thread.Result.map_err` 只在失敗時執行，僅將原始標記轉成錯誤。外形相同的物件、複製出的標記、`null`、`undefined` 和其他例外都原樣重拋。混合數值和物件時，跨層讀取不同形狀的巢狀結果曾產生 AOT causes。測試在內層驗證錯誤，再於外層驗證傳回物件身分，保留數值、物件、巢狀結果及外來例外，混合入口通過 0 causes。範圍限同步呼叫。CLI 的非同步錯誤處理仍由 [driver-interface.ts](src/driver-interface.ts) 提供。
+- [格式字串解析器](compiler/rustc_parse_format/src/lib.rs) 在獨立輸出時曾把路徑深度寫入匯入字串。64 層測試由 59.89% 回到 60.50%。改用共用的 `runtimePath` 和生成的 `@rc2ts/scanner-runtime`，深淺兩個獨立目錄得到相同的 TS。相鄰專案沿用相對路徑，原始分 60.48%。單獨建置又揭露了間接用到的相容層和控制流程匯入。解析器和 token stream 現在共用相依追蹤，增量更新會保留仍在使用的路徑，最後一個使用者移除時才清掉。
