@@ -1,3 +1,4 @@
+import {FunctionDeclaration} from "./llvm-declarations";
 import {scalarLLVM,overflow,Immediate,Layout} from "./llvm-scalar";
 export * from "./llvm-scalar";
 // Textual implementation of the LLVM builder API used by the translated backend.
@@ -28,6 +29,19 @@ export class Module{
   readonly globals:string[]=[];
   readonly declarations=new Set<string>();
   readonly allocations:string[]=[];
+  private external?:Map<string,FunctionDeclaration>;
+  get_declared_value(name:string){return this.external?.get(name)??null;}
+  declare_fn(name:string,sig:FunctionSignature){
+    const table=this.external??=new Map<string,FunctionDeclaration>();
+    const prev=table.get(name);
+    if(prev){
+      if(!prev.matches(sig))throw TypeError("incompatible LLVM declaration");
+      return prev;
+    }
+    const fn=new FunctionDeclaration(this.declarations,name,sig);
+    table.set(name,fn);
+    return fn;
+  }
   prefix="";
   next=0;
   private formatCapacity=0;

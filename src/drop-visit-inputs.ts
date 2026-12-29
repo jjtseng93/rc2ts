@@ -19,16 +19,22 @@ function verifyQueries(s:RecordScope,cx:RecordScope,check:RecordScope){
   same(check,"ConstCx",find(s,"ConstCx"));
   for(const k of ["Location","BasicBlock"])same(mir,k,find(s,k));
   for(const k of ["Place","Location","Local","Span"])same(mir,k,find(check,k));
-  same(mir,"TyCtxt",tcx);
-  signature(mir,"pub source:MirSource<'tcx>,");
   signature(mir,"pub is_cleanup:bool,");
-  signature(mir,"pub fn def_id(&self)->DefId");
-  signature(mir,"pub fn typing_env(&self,tcx:TyCtxt<'tcx>)->TypingEnv<'tcx>");
   const statement=mir.child("statement");
   signature(statement,"pub fn ty<D>(&self,local_decls:&D,tcx:TyCtxt<'tcx>)->PlaceTy<'tcx> where D:?Sized+HasLocalDecls<'tcx>,");
   signature(statement,"pub fn as_local(&self)->Option<Local>{self.as_ref().as_local()}");
   signature(statement,`pub fn as_local(&self)->Option<Local>{match *self{
     PlaceRef{local,projection:[]}=>Some(local),_=>None,}}`);
+  return verifyConstContext(cx);
+}
+
+export function verifyConstContext(cx:RecordScope){
+  const mir=find(cx,"mir::Body").owner,tcx=find(cx,"TyCtxt"),ty=tcx.owner.parent?.(),root=ty?.parent?.();
+  need(mir.id==="rustc_middle::mir"&&root?.id==="rustc_middle"&&ty?.id==="rustc_middle::ty","const MIR context");
+  same(mir,"TyCtxt",tcx);
+  signature(mir,"pub source:MirSource<'tcx>,");
+  signature(mir,"pub fn def_id(&self)->DefId");
+  signature(mir,"pub fn typing_env(&self,tcx:TyCtxt<'tcx>)->TypingEnv<'tcx>");
   const ids=find(cx,"DefId").owner;
   same(ids,"LocalDefId",find(cx,"LocalDefId"));
   for(const name of ["DefId","LocalDefId"]){

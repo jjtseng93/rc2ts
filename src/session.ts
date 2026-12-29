@@ -25,6 +25,8 @@ class CodegenFlags {
 }
 
 export class CodegenOptions {
+  target_cpu:string|null=null;
+  target_feature="";
   opt_level="0";
   overflow_checks:boolean|null=null;
   debug_assertions:boolean|null=null;
@@ -89,7 +91,6 @@ export type OutFileName=string|undefined;
 export const OutFileName = {
   Stdout:"-",
   Real(path:string){
-    if(!path)throw SyntaxError("missing output path");
     return path;
   }
 }

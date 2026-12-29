@@ -44,6 +44,15 @@ function names(a:Captures,reserved:string[]){
 }
 
 
+export function constGate(s:RecordScope,vars:Captures){
+  const name="RustcAllowConstFnUnstable";
+  const guard=print(vars,name+"(@syms,_) if @syms.contains(&@feature_gate)");
+  const kinds=attributePatterns(s,"find_attr",rustTokens("tcx,def_id,"+guard),"tcx","def_id",guard);
+  const variant=kinds.get(name)?.tuple;
+  need(!s.find([name])&&variant?.length===2&&bind(variant[0],"ThinVec<Symbol>")&&bind(variant[1],"Span"),"feature gate list");
+  return [...kinds.keys()].indexOf(name);
+}
+
 export function contextQueries(ctx:RecordIndex,s:RecordScope,api:string){
   const decls=s.source();
   const imports=select(decls.tokens,
@@ -81,11 +90,7 @@ export function contextQueries(ctx:RecordIndex,s:RecordScope,api:string){
     selected.push(...d.row);
   }
   names(vars,["def_id","tcx","attr","ConstContext","is_fn_or_trait_safe_to_expose_on_stable"]);
-  const name="RustcAllowConstFnUnstable";
-  const guard=print(vars,name+"(@syms,_) if @syms.contains(&@feature_gate)");
-  const kinds=attributePatterns(s,"find_attr",rustTokens("tcx,def_id,"+guard),"tcx","def_id",guard);
-  const variant=kinds.get(name)?.tuple;
-  need(!s.find([name])&&variant?.length===2&&bind(variant[0],"ThinVec<Symbol>")&&bind(variant[1],"Span"),"feature gate list");
+  const unstable=constGate(s,vars);
   const ts=print(vars,`import {Body,TyCtxt,TypingEnv,ConstContext,LocalDefId,DefId,Symbol,find_data_attr,RustcAllowConstFnUnstable} from "${api}";
 
 export class ConstCx {
@@ -124,7 +129,7 @@ export function is_fn_or_trait_safe_to_expose_on_stable(tcx: TyCtxt, def_id: Def
 `);
   checkSimilarity(s.id+" stability",imports.concat(selected).join(" "),ts);
   ctx.provide(s,"const",ts);
-  return {spec:ctx.relative(s,"const"),unstable:[...kinds.keys()].indexOf(name)};
+  return {spec:ctx.relative(s,"const"),unstable};
 }
 
 export function dropChecker(ctx:RecordIndex,s:RecordScope,env:string,inputs:string){

@@ -13,6 +13,10 @@ export class Diag{
     this.helps.push(message);
     return this;
   }
+  emit_fatal():never{
+    this.cancel();
+    throw SyntaxError(this.message+(this.helps.length?"\n"+this.helps.join("\n"):""));
+  }
   cancel(){
     if(!this.live)throw Error("cancelled diagnostic");
     this.live=false;

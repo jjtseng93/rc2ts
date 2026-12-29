@@ -83,7 +83,8 @@ export function abiTestInputs(ctx:RecordIndex,d:Directives){
   const args=find(s,"GenericArgs");
   const generic=argumentBuilder(ctx,q,args,"identity_for_item");
   const resolve=instanceResolution(ctx,owner);
-  const inputs=ctx.provide(s,"inputs",`import type {CanonAbi} from "${ctx.link(canonical)}"
+  const inputs=ctx.provide(s,"inputs",`import {InternedList} from "@rc2ts/host"
+import type {CanonAbi} from "${ctx.link(canonical)}"
 import * as q from "${resolve.inputs}"
 import * as Instance from "${resolve.spec}"
 import {GenericArgs as Builder} from "${generic.generic}"
@@ -110,14 +111,9 @@ export namespace ty {
     export const FnPtr=TyKind.FnPtr,Tuple=TyKind.Tuple
     export const TypingEnv=Env
     export type TypingEnv=EnvType
-    export class List<T>{
-        constructor(readonly skel:readonly T[]){}
-        static empty(){return EMPTY}
-        len(){return this.skel.length}
-        as_slice(){return this.skel}
-    }
+    export const List=InternedList
+    export type List<T>=InternedList<T>
 }
-const EMPTY=new ty.List<never>(Object.freeze([] as const))
 type EnvType=TypingEnv<unknown>
 export const RustcAbi=${[...tags.keys()].indexOf("RustcAbi")}
 type Attr={tag:1|2}|{tag:0,v0:number|{tag:number}|{tag:typeof RustcAbi,attr_span:Span,kind:RustcAbiAttrKind}}

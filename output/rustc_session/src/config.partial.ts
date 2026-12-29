@@ -43,6 +43,7 @@ export function parse_output_types(early_dcx: s.EarlyDiagCtxt, unstable_opts: s.
         for (const list of matches.opt_strs("emit")) {
             for (const arg of String(list).split(',')) {
                 const [shorthand, path] = split_out_file_name(arg);
+                if (path === "") early_dcx.early_fatal("missing output path");
                 const output_type = s.from_shorthand(shorthand);
                 if (!output_type) early_dcx.early_fatal("unknown emission type: `{shorthand}` - expected one of: {display}".replace("{shorthand}", shorthand).replace("{display}", s.shorthands_display()));
                 if (output_type === s.OutputType.ThinLinkBitcode.shorthand && !unstable_opts.unstable_options) {
@@ -58,7 +59,7 @@ export function parse_output_types(early_dcx: s.EarlyDiagCtxt, unstable_opts: s.
     return output_types;
 }
 
-function split_out_file_name(arg: string): [string, s.OutFileName] {
+export function split_out_file_name(arg: string): [string, s.OutFileName] {
     const [kind, path] = s.split_once(arg, '=');
     if (path === undefined) return [arg, undefined];
     if (path === "-") return [kind, s.OutFileName.Stdout];

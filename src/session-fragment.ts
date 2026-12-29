@@ -58,6 +58,10 @@ export async function outputFragment(source?:string){
 
 export async function configFragment(source?:string){
   const file="rustc_session/src/config",t=await fragmentSource(file,source);
+  return renderConfig(t,"../../../src/session",file);
+}
+
+export function renderConfig(t:string[],session:string,file:string){
   const levels=optLevels(t);
   const parse=item(t,"fn","parse_output_types"),split=item(t,"fn","split_out_file_name");
   const b=parse.body,match=split.body;
@@ -103,7 +107,7 @@ export async function configFragment(source?:string){
     .map(f=>f.join(""));
   requireShape(new Set(fields).size===bindings.size,"Options");
   const projection=[...build.head,"{",...selected,"Options","{",fields.join(","),"}","}"];
-  const ts=`import * as s from "../../../src/session";
+  const ts=`import * as s from ${JSON.stringify(session)};
 
 ${levels.ts}
 
@@ -118,6 +122,7 @@ export function parse_output_types(early_dcx: s.EarlyDiagCtxt, unstable_opts: s.
         for (const list of matches.opt_strs(${label})) {
             for (const arg of String(list).split(${delimiter})) {
                 const [shorthand, path] = split_out_file_name(arg);
+                if (path === "") early_dcx.early_fatal("missing output path");
                 const output_type = s.from_shorthand(shorthand);
                 if (!output_type) early_dcx.early_fatal(${fatal}.replace("{shorthand}", shorthand).replace("{display}", s.shorthands_display()));
                 if (output_type === s.OutputType.${unstable[1]}.shorthand && !unstable_opts.unstable_options) {
@@ -133,7 +138,7 @@ export function parse_output_types(early_dcx: s.EarlyDiagCtxt, unstable_opts: s.
     return output_types;
 }
 
-function split_out_file_name(arg: string): [string, s.OutFileName] {
+export function split_out_file_name(arg: string): [string, s.OutFileName] {
     const [kind, path] = s.split_once(arg, ${match[5]});
     if (path === undefined) return [arg, undefined];
     if (path === "-") return [kind, s.OutFileName.Stdout];

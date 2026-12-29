@@ -7,6 +7,8 @@ export {ManuallyDrop,type Drop,type TempDir,type AsRefImpl} from "./manual-drop"
 export {TextView,formatCapture,MessageError} from "./host-text";
 export {Instant,Lock,MapLock} from "./host-clock";
 export {JITBuilder} from "./host-jit";
+export {FunctionDeclaration,LLVMSetLinkage,LLVMSetVisibility,LLVMSetDLLStorageClass} from "./llvm-declarations";
+export {InternedList} from "./interned-list";
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";
 export {env,HostPath,OsString,expect,extend} from "./host-exec";

@@ -166,5 +166,5 @@ export function report(){
     const v=visit();
     return [v.events.length,v.tcx.FlowSensitiveAnalysis.count,v.work.length,...skips(),...trait()].join(",");
 }
-export {Queries,Input,Query,Stability};
+export {Queries,Input,Query,Stability,Parsed};
 if(import.meta.main)console.log(report());
