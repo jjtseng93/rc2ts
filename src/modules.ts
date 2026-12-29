@@ -107,6 +107,8 @@ const namedRuntimes=[
   {key:"gimliRuntimeUsers",spec:"@rc2ts/gimli",entry:"host-gimli.ts"},
   {key:"dwarfRuntimeUsers",spec:"@rc2ts/dwarf",entry:"host-dwarf.ts"},
   {key:"lineRuntimeUsers",spec:"@rc2ts/debug-line",entry:"host-debug-lines.ts"},
+  {key:"frameRuntimeUsers",spec:"@rc2ts/frame",entry:"host-frame.ts"},
+  {key:"imageRuntimeUsers",spec:"@rc2ts/image",entry:"host-image.ts"},
   {key:"mangleRuntimeUsers",spec:"@rc2ts/mangle",entry:"host-mangle.ts"},
 ];
 const fsSpecifier="@rc2ts/fs";
@@ -4343,7 +4345,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!item || item.variant || !visible(item,def.owner)) break;
         const dep=item.def;
         if (dep===def || dep.owner.crate.sourceRoot!==root || dep.owner.inline.length ||
-            !(applied ? ["struct","enum","type"].includes(dep.kind) : dep.kind==="struct") ||
+            !(applied ? ["struct","enum","type"].includes(dep.kind) :
+              dep.kind==="struct"||dep.kind==="enum"&&!dep.unitOnly) ||
             dep.vis!=="pub" || dep.parameters?.length!==(applied?.args.length ?? 0) || dep.lifetimes ||
             dep.generated || dep.inferred || dep.expansion || dep.foreign) break;
         const types=declaredTypes(dep.owner);

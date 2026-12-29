@@ -112,6 +112,7 @@ export namespace io{
       }
     }
     message(){return String(this.error);}
+    unwrap_err(){if(this.error instanceof Error)return this.error;throw this.error;}
     async is_ok(){return await this.kind()===null;}
     unwrap(){return this.value;}
     async ok(){return await this.is_ok()?this.unwrap():null;}

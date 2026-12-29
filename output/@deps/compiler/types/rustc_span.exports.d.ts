@@ -5,6 +5,7 @@ export type { ExpnHash } from "type:rustc_span::hygiene::ExpnHash";
 export type { ExpnId } from "type:rustc_span::hygiene::ExpnId";
 export type { Ident } from "type:rustc_span::symbol::Ident";
 export type { MacroRulesNormalizedIdent } from "type:rustc_span::symbol::MacroRulesNormalizedIdent";
+export type { ParentlessSpan } from "type:rustc_span::span_encoding::ParentlessSpan";
 export type { SourceFile } from "type:rustc_span::SourceFile";
 export type { Span } from "type:rustc_span::span_encoding::Span";
 export type { Spanned } from "type:rustc_span::Spanned";

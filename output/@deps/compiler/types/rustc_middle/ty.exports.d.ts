@@ -35,3 +35,4 @@ export type { UserTypeAnnotationIndex } from "type:rustc_middle::ty::typeck_resu
 export type { ValTree } from "type:rustc_middle::ty::consts::valtree::ValTree";
 export type { Value } from "type:rustc_middle::ty::consts::valtree::Value";
 export type { Variance } from "enum:rustc_type_ir::Variance";
+export type { Visibility } from "type:rustc_middle::ty::Visibility";

@@ -4968,7 +4968,8 @@ test("SSA constant defaults forward MIR Scalar and abi::Scalar without merging t
   });
 },30000);
 
-test("type namespaces resolve generic defaults in their defining module despite a consumer shadow",async()=>{
+test.each(["pub struct Origin;","pub enum Origin { Text(u32), Empty }"])(
+  "type namespaces resolve generic defaults in their defining module despite a consumer shadow for %s",async origin=>{
   const src=`use renamed as layout_abi;
 use renamed::Wrapper;
 pub type Inferred = layout_abi::Wrapper;
@@ -4976,7 +4977,7 @@ pub type Explicit = Wrapper<layout_abi::Origin>;`;
   await fixture({
     "library/Cargo.toml":library,
     "library/src/lib.rs":"mod origin; mod value; pub use origin::Origin; pub use value::Wrapper;",
-    "library/src/origin.rs":"pub struct Origin;",
+    "library/src/origin.rs":origin,
     "library/src/value.rs":"use super::Origin as DefaultItem; pub enum Wrapper<T = DefaultItem> { Raw(T) }",
     "client/Cargo.toml":client,
     "client/src/lib.rs":src+"\nstruct DefaultItem;",

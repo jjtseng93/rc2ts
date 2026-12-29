@@ -3,4 +3,6 @@ export type { CrateNum } from "type:rustc_span::def_id::CrateNum";
 export type { DefId } from "type:rustc_span::def_id::DefId";
 export type { DefPathHash } from "type:rustc_span::def_id::DefPathHash";
 export type { LocalDefId } from "type:rustc_span::def_id::LocalDefId";
+export type { LocalDefIdMap } from "type:rustc_span::def_id::LocalDefIdMap";
 export type { LocalModId } from "type:rustc_span::def_id::LocalModId";
+export type { ModId } from "type:rustc_span::def_id::ModId";
