@@ -217,7 +217,7 @@ export {type NextCursor,type SizedCursor,type DoubleCursor,SliceView} from "./co
 export {assert,None,Some,type Option as Optional} from "./compat";
 export {debug_fmt,write_debug,write_record} from "./debug-format";
 export {check,format} from "./collection-traversal";
-export {type Key,IndexedRows,retainRows,repeat_n,iter_enumerated,I,Usize,U32,Indices,type Cursor,List,checkIndexed} from "./collection-indexed";
+export {type Key,RowSlots,RowKeys,IndexedRows,retainRows,repeat_n,iter_enumerated,I,Usize,U32,Indices,type Cursor,List,checkIndexed} from "./collection-indexed";
 export {ObjectIndexVec} from "./collection-stack";
 export {type IndexSlice as OrderSlice,Idx as Index,Nullable,Objects,Intervals,Buckets,indexOption,size_of,newtype_index,Range,smallvec,min,identity,Vec as BufferVec} from "./collection-ordered";
 export {u32 as checkedU32} from "./compat";

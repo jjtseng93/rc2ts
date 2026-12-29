@@ -14,6 +14,7 @@ import {componentQueries} from "./component-queries";
 import {symbolExports} from "./symbol-exports";
 import {rejectionQueries} from "./rejection-queries";
 import {rejectionAliases} from "./rejection-aliases";
+import {remapFolders} from "./remap-folders";
 import {inherentQueries} from "./coherence-queries";
 import {parentTrees} from "./parent-trees";
 import {guardBorrows} from "./guard-borrows";
@@ -25,6 +26,7 @@ import {inlineLint} from "./inline-lint";
 import {borrowLint} from "./borrow-lint";
 import {syntaxDerives} from "./syn-derive";
 import {boxFields} from "./box-fields";
+import {localSlots} from "./codegen-locals";
 import {derefPass} from "./deref-pass";
 import {collectItemsPass} from "./collect-items-pass";
 import {requiredValues} from "./required-values";
@@ -141,6 +143,7 @@ import {attributeTable} from "./attribute-table";
 import {featureGates} from "./feature-gates";
 import {featureState} from "./feature-state";
 import {featureLibrary} from "./feature-library";
+import {libraryCollector} from "./library-collector";
 import {attributeStability} from "./attribute-stability";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
@@ -507,6 +510,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(resolveUse.recordIndex){
       const gates=featureGates(tokens,source,resolveUse.recordIndex);if(gates)return gates;
       const library=featureLibrary(tokens,resolveUse.recordIndex);if(library)return library;
+      const collector=libraryCollector(tokens,resolveUse.recordIndex);if(collector)return collector;
       const features=featureState(tokens,resolveUse.recordIndex);if(features)return features;
       const stability=attributeStability(tokens,source,resolveUse.recordIndex);if(stability)return stability;
       const table=attributeTable(tokens,resolveUse.recordIndex);if(table)return table;
@@ -780,6 +784,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(ffiOwner)return ffiOwner;
     const derives=deriveBuilders(tokens,resolveUse.recordIndex);
     if(derives)return derives;
+    const remap=remapFolders(tokens,resolveUse);if(remap)return remap;
     const implQueries=inherentQueries(tokens,resolveUse);
     if(implQueries)return implQueries;
     const reexport=rejectionAliases(tokens,resolveUse);
@@ -844,6 +849,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(collected)return collected;
     const fields=boxFields(tokens,resolveUse.recordIndex);
     if(fields)return fields;
+    const slots=localSlots(tokens,resolveUse.recordIndex);
+    if(slots)return slots;
     const derefs=derefPass(tokens,resolveUse.recordIndex);
     if(derefs)return derefs;
     const drops=dropMoves(tokens,resolveUse.recordIndex);

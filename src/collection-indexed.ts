@@ -221,3 +221,35 @@ export function retainRows<T extends object>(data:T[],test:(entry:T)=>boolean){
     if(write<read)data.splice(write,read-write);
   }
 }
+
+// Move object references in index order, without cloning their payloads.
+// A native Map avoids unchecked sparse reads in AOT. No removal API is
+// exposed, so the integer keys always form one contiguous range.
+// The keys are a snapshot of the length. Clones advance independently,
+// and traversal in either direction consumes the same remaining range.
+export class RowKeys<K extends number>{
+  constructor(private key:Key<K>,private first:number,private end:number){}
+  next(){return this.first<this.end?this.key.new(this.first++):null;}
+  next_back(){return this.first<this.end?this.key.new(--this.end):null;}
+  len(){return this.end-this.first;}
+  clone():RowKeys<K>{return new RowKeys(this.key,this.first,this.end);}
+  *[Symbol.iterator]():Generator<K>{
+    for(let i=this.next();i!==null;i=this.next())yield i;
+  }
+}
+export class RowSlots<K extends number,V>{
+  private slots=new Map<number,V>();
+  constructor(private key:Key<K>,rows:V[]){for(const item of rows)this.slots.set(this.slots.size,item);}
+  is_empty(){return this.slots.size===0;}
+  private offset(i:K){
+    if(this.key.new(i)>=this.slots.size)throw RangeError("index out of bounds");
+    return Number(i);
+  }
+  at(i:K){return this.slots.get(this.offset(i))!;}
+  set(i:K,value:V){this.slots.set(this.offset(i),value);}
+  indices(){return new RowKeys(this.key,0,Number(this.key.new(this.slots.size)));}
+  *iter_enumerated():Generator<[K,V]>{
+    this.key.new(this.slots.size);
+    for(const [i,v] of this.slots.entries())yield [this.key.new(i),v];
+  }
+}

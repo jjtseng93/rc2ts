@@ -13,13 +13,13 @@ import {requireShape,shape} from "./record-repetitions";
 import {need} from "./traversal-model";
 
 export const linkedSpecifier="@rc2ts/linked";
-export function verifyEvent(scope:RecordScope,key:string,args:Row){
+export function verifyEvent(scope:RecordScope,key:string,args:Row,level:"debug"|"warn"="debug"){
   const m=scope.macro(key.split("::"));
-  need(m?.name==="debug"&&m.owner.id==="tracing::macros","unverified debug macro");
+  need(m?.name===level&&m.owner.id==="tracing::macros","unverified "+level+" macro");
   const expanded=scope.expand(key.split("::"),args);
-  need(expanded&&/^\$crate:tracing-/.test(expanded[0]),"missing debug expansion");
+  need(expanded&&/^\$crate:tracing-/.test(expanded[0]),"missing "+level+" expansion");
   const crate=expanded[0],c=new MethodSyntax(expanded);
-  c.need(crate,"::","event","!","(","target",":","module_path","!","(",")",",",crate,"::","Level","::","DEBUG",",");
+  c.need(crate,"::","event","!","(","target",":","module_path","!","(",")",",",crate,"::","Level","::",level.toUpperCase(),",");
   const fields=args[0]==="?"&&c.accept("{");
   c.need(...args);
   if(fields)c.need("}");

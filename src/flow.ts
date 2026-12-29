@@ -166,3 +166,16 @@ export declare namespace std.fmt {
 export * from "./host-byte-lanes";
 export {matches} from "./nested-match";
 export {Utf8View,ScalarChar,writeSlices,matchBool} from "./utf8-view";
+
+// The compiler passes interned Rust type handles. The active subscriber
+// receives the original handles without eagerly formatting their names.
+export function debug(pattern:string,value?:object){
+  trace({level:"debug"},pattern)?.(value);
+}
+export class ExpectedFound{
+  constructor(readonly expected:unknown,readonly found:unknown){}
+}
+export function warn(pattern:string){
+  const emit=trace({level:"warn"},pattern);
+  if(emit)return (expected:unknown,found:unknown)=>emit(new ExpectedFound(expected,found));
+}

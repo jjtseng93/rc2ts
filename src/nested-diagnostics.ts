@@ -30,8 +30,8 @@ export function diagnosticArguments(tokens:Row,module:string){
 // Construct the fields and message metadata for a borrowed emit_err. Keep
 // nested diagnostics as records: consumers can attach a note after creation.
 export function diagnosticValues(scope:RecordScope,module:string,names:Map<string,Row>){
-  const binding=scope.find([module]);
-  const owner=binding?.kind==="mod"?binding.owner.child(binding.name):undefined;
+  const binding=scope.find([module||names.keys().next().value!]);
+  const owner=!module&&binding?.kind==="struct"?binding.owner:binding?.kind==="mod"?binding.owner.child(binding.name):undefined;
   need(owner&&owner.local,"diagnostic owner");
   for(const derive of ["Diagnostic","Subdiagnostic"]){
     need(owner.source().uses.some(row=>{
@@ -43,9 +43,9 @@ export function diagnosticValues(scope:RecordScope,module:string,names:Map<strin
   const slots=[...new Set([...names.values()].flat())];
   const q=JSON.stringify;
   for(const [name,args] of names){
-    definition(scope,module+"::"+typeName(name),"struct",owner.id);
+    definition(scope,(module?module+"::":"")+typeName(name),"struct",owner.id);
     const d=owner.source().items.get(name);
-    need(d&&d.vis==="crate"&&scope.accessible(owner,d.vis),"visible diagnostic");
+    need(d&&(d.vis==="crate"||!module&&d.vis==="super")&&scope.accessible(owner,d.vis),"visible diagnostic");
     const {derive}=read(d.attrs[0],"derive(@derive)"),kind=derive[0];
     need(kind==="Diagnostic"||kind==="Subdiagnostic","diagnostic record");
     const isTop=kind==="Diagnostic";
@@ -74,7 +74,8 @@ export function diagnosticValues(scope:RecordScope,module:string,names:Map<strin
         return q(part);
       }).join("+");
       if(attr[0]==="diag"){
-        need(isTop&&!key&&!message&&args.length===2,"coded diagnostic");
+        need(isTop&&!key&&!message&&(args.length===2||!module&&args.length===1),"diagnostic");
+        if(args.length===1){message=value;return;}
         const id=read(args[1],"code=@code").code[0];
         need(/^E\d{4}$/.test(id)&&owner!.source().uses.some(u=>u.join("")==="userustc_errors::codes::*;"),"error code");
         message=value;code=id;return;
@@ -112,7 +113,7 @@ export function diagnosticValues(scope:RecordScope,module:string,names:Map<strin
             {${labels.join(",")}},[${helps.join(",")}],[${isTop?notes.join(","):""}]);
     }`);
   }
-  need(nested.size&&top.length,"nested diagnostics");
+  need((!module||nested.size)&&top.length,"nested diagnostics");
   const params=slots.map((_,i)=>"F"+i),fields=slots.map((k,i)=>"public "+k+":"+params[i]);
   return `class Fields<${params.join(",")}>{constructor(${fields.join(",")}){}}
 class Message<const Tag extends string,F,C,L,H,N>{
