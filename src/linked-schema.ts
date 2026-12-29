@@ -13,7 +13,7 @@ import {requireShape,shape} from "./record-repetitions";
 import {need} from "./traversal-model";
 
 export const linkedSpecifier="@rc2ts/linked";
-export function verifyEvent(scope:RecordScope,key:string,args:Row,level:"debug"|"warn"="debug"){
+export function verifyEvent(scope:RecordScope,key:string,args:Row,level:"debug"|"warn"|"trace"="debug"){
   const m=scope.macro(key.split("::"));
   need(m?.name===level&&m.owner.id==="tracing::macros","unverified "+level+" macro");
   const expanded=scope.expand(key.split("::"),args);

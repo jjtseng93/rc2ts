@@ -818,6 +818,24 @@
       "rustc_ast::util::case::Case": [
         "./rustc_ast/src/util/case.ts"
       ],
+      "rustc_ast::util::classify": [
+        "./rustc_ast/src/util/classify.ts"
+      ],
+      "rustc_ast::util::classify::expr_is_complete": [
+        "./rustc_ast/src/util/classify.ts"
+      ],
+      "rustc_ast::util::classify::expr_requires_semi_to_be_stmt": [
+        "./rustc_ast/src/util/classify.ts"
+      ],
+      "rustc_ast::util::classify::expr_trailing_brace": [
+        "./rustc_ast/src/util/classify.ts"
+      ],
+      "rustc_ast::util::classify::leading_labeled_expr": [
+        "./rustc_ast/src/util/classify.ts"
+      ],
+      "rustc_ast::util::classify::TrailingBrace": [
+        "./rustc_ast/src/util/classify.ts"
+      ],
       "rustc_ast::util::comments": [
         "./rustc_ast/src/util/comments.ts"
       ],
@@ -922,6 +940,9 @@
       ],
       "rustc_ast/util/classify/@api": [
         "./rustc_ast/src/util/classify.api.ts"
+      ],
+      "rustc_ast/util/classify/@cases": [
+        "./rustc_ast/src/util/classify.cases.ts"
       ],
       "rustc_ast/util/classify/@statement": [
         "./rustc_ast/src/util/classify.statement.ts"
@@ -2453,6 +2474,12 @@
       "rustc_hir/hir/@tuple": [
         "./rustc_hir/src/hir.tuple.ts"
       ],
+      "rustc_hir/intravisit/@walk": [
+        "./rustc_hir/src/intravisit.walk.ts"
+      ],
+      "rustc_hir/intravisit/@walk_ty": [
+        "./rustc_hir/src/intravisit.walk_ty.ts"
+      ],
       "rustc_hir/target_impls/@ctors": [
         "./rustc_hir/src/target_impls.ctors.ts"
       ],
@@ -3860,6 +3887,9 @@
       "rustc_middle/diagnostics": [
         "./rustc_middle/src/diagnostics.ts"
       ],
+      "rustc_middle/hir/nested_filter": [
+        "./rustc_middle/src/hir/nested_filter.ts"
+      ],
       "rustc_middle/hir/place/@imports": [
         "./rustc_middle/src/hir/place.imports.ts"
       ],
@@ -3886,6 +3916,9 @@
       ],
       "rustc_middle/middle/resolve_bound_vars/@api": [
         "./rustc_middle/src/middle/resolve_bound_vars.api.ts"
+      ],
+      "rustc_middle/middle/resolve_bound_vars/@resolution": [
+        "./rustc_middle/src/middle/resolve_bound_vars.resolution.ts"
       ],
       "rustc_middle/mir": [
         "./@deps/compiler/rustc_middle/mir.exports.d.ts"
@@ -4418,6 +4451,9 @@
       "rustc_mir_transform/coverage/branch/@api": [
         "./rustc_mir_transform/src/coverage/branch.api.ts"
       ],
+      "rustc_mir_transform/coverage/counters": [
+        "./rustc_mir_transform/src/coverage/counters.ts"
+      ],
       "rustc_mir_transform/coverage/counters/@api": [
         "./rustc_mir_transform/src/coverage/counters.api.ts"
       ],
@@ -4429,6 +4465,9 @@
       ],
       "rustc_mir_transform/coverage/counters/node_flow": [
         "./rustc_mir_transform/src/coverage/counters/node_flow.ts"
+      ],
+      "rustc_mir_transform/coverage/query/@api": [
+        "./rustc_mir_transform/src/coverage/query.api.ts"
       ],
       "rustc_mir_transform/deduce_param_attrs/@api": [
         "./rustc_mir_transform/src/deduce_param_attrs.api.ts"
@@ -5123,6 +5162,12 @@
       "rustc_thread_pool/tlv/@TLV": [
         "./rustc_thread_pool/src/tlv.TLV.ts"
       ],
+      "rustc_trait_selection::error_reporting::infer::nice_region_error::find_anon_type": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts"
+      ],
+      "rustc_trait_selection::error_reporting::infer::nice_region_error::find_anon_type::find_anon_type": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts"
+      ],
       "rustc_trait_selection::error_reporting::infer::nice_region_error::find_param_with_region": [
         "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts"
       ],
@@ -5167,6 +5212,9 @@
       ],
       "rustc_trait_selection/diagnostics/@variants": [
         "./rustc_trait_selection/src/diagnostics.variants.ts"
+      ],
+      "rustc_trait_selection/error_reporting/infer/nice_region_error/find_anon_type/@api": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.api.ts"
       ],
       "rustc_trait_selection/error_reporting/infer/nice_region_error/placeholder_relation/@api": [
         "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.api.ts"
@@ -5284,6 +5332,9 @@
       ],
       "rustc_ty_utils/common_traits/@types": [
         "./rustc_ty_utils/src/common_traits.types.ts"
+      ],
+      "rustc_ty_utils/layout/invariant/@inputs": [
+        "./rustc_ty_utils/src/layout/invariant.inputs.ts"
       ],
       "rustc_ty_utils/representability/@inputs": [
         "./rustc_ty_utils/src/representability.inputs.ts"
@@ -7049,6 +7100,9 @@
       "types/rustc_hir": [
         "./@deps/compiler/types/rustc_hir.exports.d.ts"
       ],
+      "types/rustc_hir_id": [
+        "./@deps/compiler/types/rustc_hir_id.exports.d.ts"
+      ],
       "types/rustc_hir/hir": [
         "./@deps/compiler/types/rustc_hir/hir.exports.d.ts"
       ],
@@ -7296,6 +7350,7 @@
       "rustc_structures::Limit": "./rustc_structures/src/lib.ts",
       "rustc_structures::NativeLibKind": "./rustc_structures/src/lib.ts",
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts",
+      "rustc_trait_selection::error_reporting::infer::nice_region_error::find_anon_type": "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mod.ts",
       "rustc_trait_selection::error_reporting::infer::nice_region_error::find_param_with_region": "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mod.ts",
       "rustc_type_ir::Alias": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::AliasConst": "./rustc_type_ir/src/lib.ts",
@@ -9729,6 +9784,14 @@
         "type:rustc_mir_transform::coverage::from_mir::@inputs",
         "type:rustc_span::span_encoding::Span"
       ],
+      "./rustc_mir_transform/src/coverage/query.ts": [
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_middle::ty::generic_args::@inputs",
+        "type:rustc_middle::ty::instance::@inputs",
+        "type:rustc_span::def_id::CrateNum::@input",
+        "type:rustc_span::def_id::DefId::@input",
+        "type:rustc_span::def_id::DefIndex::@input"
+      ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -10929,6 +10992,10 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx"
+      ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts": [
+        "type:rustc_hir_id::HirId",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
         "type:rustc_errors::DiagCtxtHandle",
@@ -24740,6 +24807,22 @@
           "local": "BasicCoverageBlock"
         }
       ],
+      "./rustc_mir_transform/src/coverage/query.ts": [
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId::@input",
+          "name": "DefId",
+          "local": "DefId"
+        }
+      ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
         {
           "module": "types/rustc_span/def_id",
@@ -33784,6 +33867,22 @@
           "local": "Hash64"
         }
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts": [
+        {
+          "module": "types/rustc_hir_id",
+          "pkg": "compiler",
+          "source": "type:rustc_hir_id::HirId",
+          "name": "HirId",
+          "local": "HirId"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        }
+      ],
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
         {
           "module": "types/rustc_span",
@@ -34620,6 +34719,9 @@
         "enum:rustc_middle::ty::instance::ReifyReason",
         "enum:rustc_type_ir::Variance"
       ],
+      "./rustc_mir_transform/src/coverage/query.ts": [
+        "enum:rustc_attr_ir::data_structures::CoverageAttrKind"
+      ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
@@ -35036,6 +35138,9 @@
       ],
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
+      ],
+      "./rustc_ast/src/util/classify.ts": [
+        "rustc_ast/util/classify/@cases"
       ],
       "./rustc_ast/src/util/comments.ts": [
         "rustc_ast/token/@units-CommentKind"
@@ -36708,6 +36813,29 @@
       ],
       "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts": [
         "@/rustc_middle/mir/coverage/indexed"
+      ],
+      "./rustc_mir_transform/src/coverage/query.ts": [
+        "rustc_ast_ir/visit/@unit",
+        "rustc_middle/ty/@queryEnv",
+        "rustc_middle/ty/@ty",
+        "rustc_middle/ty/generic_args/@GenericArgs",
+        "rustc_middle/ty/instance/@Instance",
+        "rustc_middle/ty/instance/@bind",
+        "rustc_middle/ty/instance/@mir",
+        "rustc_middle/ty/instance/@resolve",
+        "rustc_middle/ty/instance/@resolve.inputs",
+        "rustc_mir_transform/coverage/query/@api",
+        "rustc_type_ir/binder/@fixed",
+        "rustc_type_ir/binder/@fixedBind",
+        "rustc_type_ir/flags/@bits.TypeFlags",
+        "rustc_type_ir/fold/@kinds",
+        "rustc_type_ir/fold/@rigid",
+        "rustc_type_ir/fold/@rigidInputs",
+        "rustc_type_ir/sty/consts/@alias",
+        "rustc_type_ir/sty/consts/@aliasTypes",
+        "rustc_type_ir/unnormalized/@constructors",
+        "rustc_type_ir/visit/@inputs",
+        "rustc_type_ir/visit/@visitor"
       ],
       "./rustc_mir_transform/src/ctfe_limit.ts": [
         "@/rustc_middle/mir",
@@ -39521,6 +39649,14 @@
         "rustc_abi/canon_abi/@records.Target",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts": [
+        "rustc_hir/intravisit/@walk",
+        "rustc_hir/intravisit/@walk_ty",
+        "rustc_middle/middle/resolve_bound_vars/@resolution",
+        "rustc_trait_selection/error_reporting/infer/nice_region_error/find_anon_type/@api",
+        "rustc_type_ir/@binder",
+        "rustc_type_ir/@idx"
+      ],
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
         "rustc_error_messages/@labels",
         "rustc_errors/diagnostic/@state",
@@ -39675,6 +39811,9 @@
         "rustc_trait_selection/traits/engine/@bounds",
         "rustc_ty_utils/common_traits/@types",
         "rustc_type_ir/unnormalized/@constructors"
+      ],
+      "./rustc_ty_utils/src/layout/invariant.ts": [
+        "rustc_ty_utils/layout/invariant/@inputs"
       ],
       "./rustc_ty_utils/src/representability.ts": [
         "rustc_ty_utils/representability/@inputs"
@@ -40040,6 +40179,7 @@
       "./rustc_mir_transform/src/cost_checker.ts",
       "./rustc_mir_transform/src/coverage/branch.ts",
       "./rustc_mir_transform/src/coverage/from_mir.ts",
+      "./rustc_mir_transform/src/coverage/query.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/deduce_param_attrs.ts",
       "./rustc_mir_transform/src/deref_separator.ts",
@@ -40533,6 +40673,7 @@
       "./rustc_target/src/spec/targets/xtensa_esp32s3_espidf.ts",
       "./rustc_target/src/spec/targets/xtensa_esp32s3_none_elf.ts",
       "./rustc_thread_pool/src/unwind.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
@@ -40588,6 +40729,7 @@
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_mir_transform/src/check_pointers.ts",
       "./rustc_mir_transform/src/cleanup_post_borrowck.ts",
+      "./rustc_mir_transform/src/coverage/query.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/deduce_param_attrs.ts",
       "./rustc_mir_transform/src/deref_separator.ts",
@@ -40864,6 +41006,7 @@
       "./rustc_mir_transform/src/check_inline.ts",
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_mir_transform/src/cost_checker.ts",
+      "./rustc_mir_transform/src/coverage/query.ts",
       "./rustc_mir_transform/src/ffi_unwind_calls.ts",
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts",
       "./rustc_mir_transform/src/patch.ts",
@@ -40895,6 +41038,7 @@
       "./rustc_structures/src/crate_type.ts",
       "./rustc_structures/src/limit.ts",
       "./rustc_target/src/json.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/evaluate_obligation.ts",
@@ -41130,6 +41274,7 @@
       "./rustc_mir_transform/src/coverage/counters/node_flow.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts",
       "./rustc_mir_transform/src/coverage/from_mir.ts",
+      "./rustc_mir_transform/src/coverage/query.ts",
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/deduce_param_attrs.ts",
       "./rustc_mir_transform/src/deref_separator.ts",
@@ -41164,6 +41309,7 @@
       "./rustc_public_bridge/src/alloc.ts",
       "./rustc_public_bridge/src/bridge.ts",
       "./rustc_public_bridge/src/builder.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/evaluate_obligation.ts",

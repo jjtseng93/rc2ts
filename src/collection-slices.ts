@@ -26,6 +26,14 @@ class SliceIter<T>{
   constructor(private readonly data:readonly T[],private readonly back:boolean){}
   take(n:number){return new TakenRows(this.data,this.back,Math.min(usize(n),this.data.length));}
   rev(){return new SliceIter(this.data,!this.back);}
+  find_map<U extends {}>(f:(item:T)=>U|null):U|null{
+    const {data,back}=this;
+    for(let i=0;i<data.length;i++){
+      const value=f(data[back?data.length-1-i:i]);
+      if(value!==null)return value;
+    }
+    return null;
+  }
   all(test:(item:T)=>boolean){
     const {data,back}=this;
     for(let i=0;i<data.length;i++)if(!test(data.at(back?data.length-1-i:i)!))return false;
