@@ -5,4 +5,12 @@ export type LocalDefId = { readonly local_def_index:number };
 export const CRATE_DEF_ID: LocalDefId = { local_def_index:0 };
 export type Span = bigint;
 export const DUMMY_SP = 0n;
-export type ObligationCauseCode<T> = 0;
+export class WellFormedLoc{
+    constructor(readonly Ty:LocalDefId){}
+    static Ty(id:LocalDefId){return new WellFormedLoc(id)}
+}
+export type ObligationCauseCode<T> = 0|WellFormedCause;
+export class WellFormedCause{
+    constructor(readonly WellFormed:WellFormedLoc){}
+    static WellFormed(loc:WellFormedLoc){return new WellFormedCause(loc)}
+}

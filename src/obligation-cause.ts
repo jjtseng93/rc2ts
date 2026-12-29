@@ -1,5 +1,5 @@
 // Derive the empty obligation from the real default of its lone Option
-// field. Other cause codes cannot be constructed through this projection.
+// field. Preserve the payload for a type well-formedness cause.
 import {basename} from "node:path";
 import {definition} from "./expansion-bridge";
 import {binding} from "./flow-bindings";
@@ -51,13 +51,23 @@ export function obligationCause(ctx:RecordIndex,owner:RecordScope){
   }`,{});
   const rust=["use std::sync::Arc;use rustc_span::def_id::{CRATE_DEF_ID,LocalDefId};use rustc_span::{DUMMY_SP,Span};",
     ...cause.row,...impl.slice(0,open+1),...methods.flatMap(m=>m.row),"}",...code.row,...into.row].join(" ");
+  signature(owner,"WellFormed(WellFormedLoc),");
+  signature(owner,"pub enum WellFormedLoc{Ty(LocalDefId),");
   ctx.provide(owner,"cause.inputs",`export type Arc<T> = Readonly<T>;
 export type {Option} from "@rc2ts/compat";
 export type LocalDefId = { readonly local_def_index:number };
 export const CRATE_DEF_ID: LocalDefId = { local_def_index:0 };
 export type Span = bigint;
 export const DUMMY_SP = 0n;
-export type ObligationCauseCode<T> = 0;
+export class WellFormedLoc{
+    constructor(readonly Ty:LocalDefId){}
+    static Ty(id:LocalDefId){return new WellFormedLoc(id)}
+}
+export type ObligationCauseCode<T> = 0|WellFormedCause;
+export class WellFormedCause{
+    constructor(readonly WellFormed:WellFormedLoc){}
+    static WellFormed(loc:WellFormedLoc){return new WellFormedCause(loc)}
+}
 `);
   const ts=`import { Arc, CRATE_DEF_ID, LocalDefId, DUMMY_SP, Span, Option, ObligationCauseCode } from "./${basename(owner.file,".rs")}.cause.inputs";
 

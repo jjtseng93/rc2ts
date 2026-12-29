@@ -33,31 +33,7 @@ function input(view:BodyInputs,owner:RecordScope){
   const path=relative(dirname(owner.file),dirname(view.scope.file)).split(sep).join("/");
   return (path.startsWith(".")?path:"./"+path)+"/@"+basename(view.scope.file,".rs");
 }
-export function castConstructor(view:BodyInputs,b:RecordBinding,key:string,values:Type[]){
-  const {ctx}=view,s=b.owner;
-  ensure(b.kind==="struct"&&values.length===5,"unsupported static constructor");
-  const [cx,cause,depth,param,clause]=values,tcx=cx.binding,c=cause.binding,p=param.binding,from=clause.binding;
-  ensure(tcx&&c&&p&&from&&depth.name==="usize"&&!depth.binding&&cx.args.length===1&&
-    cx.args[0].name==="$tcx"&&[cx,cause,depth,param,clause].every(t=>!t.borrow)&&
-    [cause,param,clause].every(t=>t.args.length===1&&t.args[0].name==="$tcx"),"expected common context lifetime");
-  invariant(s,"TyCtxt",tcx);invariant(s,"ObligationCause",c);invariant(s,"ty::ParamEnv",p);
-  invariant(s,"ty::ProjectionClause",from);
-  const predicate=definition(s,"ty::Predicate"),middle=predicate.owner;
-  ensure(from.owner===middle,"projection predicate alias");
-  const ir=definition(middle,"ir::ProjectionClause"),binder=definition(middle,"ir::Binder");
-  const upper=definition(s,"Upcast"),lower=definition(middle,"UpcastFrom");
-  ensure(upper.owner===lower.owner&&upper.kind==="trait"&&lower.kind==="trait","upcast declarations");
-  signature(upper.owner,"impl<I,T,U> Upcast<I,U> for T where U:UpcastFrom<I,T>,{fn upcast(self,interner:I)->U{U::upcast_from(self,interner)}}");
-  const exported=ctx.recordExport?.(upper.owner,upper.name,"export function "+upper.name+"<I, T, U>(");
-  ensure(exported,"unavailable blanket Upcast");
-  const upcast=ctx.link(upper.owner);
-  const clauseKind=definition(middle,"ir::ClauseKind"),predicateKind=definition(middle,"ir::PredicateKind");
-  ensure(predicateKind.owner===clauseKind.owner&&derivedVisit(ir),"invalid predicate kinds");
-  for(const [kind,variant,field] of [[clauseKind,"Projection","ty::ProjectionClause<I>"],[predicateKind,"Clause","ClauseKind<I>"]] as const){
-    const {row}=decl(kind),entries=parts(row.slice(formals(kind).end+1,-1));
-    ensure(derivedVisit(kind,true)&&entries.some(entry=>shape(entry,variant+"("+field+")")),"invalid visitor variant "+variant);
-  }
-  signature(ir.owner,"pub struct ProjectionClause<I:Interner>{pub projection_term:ty::AliasTerm<I>,pub term:I::Term,}");
+export function dummyBinder(ctx:RecordIndex,tcx:RecordBinding,binder:RecordBinding){
   signature(tcx.owner,"pub fn mk_predicate(self,binder:Binder<'tcx,PredicateKind<'tcx>>)->Predicate<'tcx>{");
   const list=definition(tcx.owner,"ty::List"),interner=definition(binder.owner,"Interner");
   signature(list.owner,"impl<T> Default for &List<T>{fn default()->Self{List::empty()}}");
@@ -92,6 +68,36 @@ export class Binder<I extends Interner, T> {
     }
 }
 `;
+  checkSimilarity(base.id,binderRs,binderTs);
+  return ctx.provide(base,"Binder",binderTs);
+}
+
+export function castConstructor(view:BodyInputs,b:RecordBinding,key:string,values:Type[]){
+  const {ctx}=view,s=b.owner;
+  ensure(b.kind==="struct"&&values.length===5,"unsupported static constructor");
+  const [cx,cause,depth,param,clause]=values,tcx=cx.binding,c=cause.binding,p=param.binding,from=clause.binding;
+  ensure(tcx&&c&&p&&from&&depth.name==="usize"&&!depth.binding&&cx.args.length===1&&
+    cx.args[0].name==="$tcx"&&[cx,cause,depth,param,clause].every(t=>!t.borrow)&&
+    [cause,param,clause].every(t=>t.args.length===1&&t.args[0].name==="$tcx"),"expected common context lifetime");
+  invariant(s,"TyCtxt",tcx);invariant(s,"ObligationCause",c);invariant(s,"ty::ParamEnv",p);
+  invariant(s,"ty::ProjectionClause",from);
+  const predicate=definition(s,"ty::Predicate"),middle=predicate.owner;
+  ensure(from.owner===middle,"projection predicate alias");
+  const ir=definition(middle,"ir::ProjectionClause"),binder=definition(middle,"ir::Binder");
+  const upper=definition(s,"Upcast"),lower=definition(middle,"UpcastFrom");
+  ensure(upper.owner===lower.owner&&upper.kind==="trait"&&lower.kind==="trait","upcast declarations");
+  signature(upper.owner,"impl<I,T,U> Upcast<I,U> for T where U:UpcastFrom<I,T>,{fn upcast(self,interner:I)->U{U::upcast_from(self,interner)}}");
+  const exported=ctx.recordExport?.(upper.owner,upper.name,"export function "+upper.name+"<I, T, U>(");
+  ensure(exported,"unavailable blanket Upcast");
+  const upcast=ctx.link(upper.owner);
+  const clauseKind=definition(middle,"ir::ClauseKind"),predicateKind=definition(middle,"ir::PredicateKind");
+  ensure(predicateKind.owner===clauseKind.owner&&derivedVisit(ir),"invalid predicate kinds");
+  for(const [kind,variant,field] of [[clauseKind,"Projection","ty::ProjectionClause<I>"],[predicateKind,"Clause","ClauseKind<I>"]] as const){
+    const {row}=decl(kind),entries=parts(row.slice(formals(kind).end+1,-1));
+    ensure(derivedVisit(kind,true)&&entries.some(entry=>shape(entry,variant+"("+field+")")),"invalid visitor variant "+variant);
+  }
+  signature(ir.owner,"pub struct ProjectionClause<I:Interner>{pub projection_term:ty::AliasTerm<I>,pub term:I::Term,}");
+  const binderSpec=dummyBinder(ctx,tcx,binder);
   const bound=required(middle,"impl<'tcx> UpcastFrom<TyCtxt<'tcx>,ty::Binder<'tcx,PredicateKind<'tcx>>> for Predicate<'tcx>");
   const project=required(middle,"impl<'tcx> UpcastFrom<TyCtxt<'tcx>,ProjectionClause<'tcx>> for Predicate<'tcx>");
   ensure(shape(bound.row.slice(bound.open),"{fn upcast_from(from:ty::Binder<'tcx,PredicateKind<'tcx>>,tcx:TyCtxt<'tcx>)->Self{tcx.mk_predicate(from)}}")&&
@@ -104,7 +110,6 @@ export class Binder<I extends Interner, T> {
   });
   const predicateRs="use rustc_type_ir as ir;use crate::ty::{self,TyCtxt,Upcast,UpcastFrom};"+
     [...aliases,bound.row.join(" "),project.row.join(" ")].join("\n");
-  const binderSpec=base.id.replaceAll("::","/")+"/@Binder";
   const inputs=ctx.inputs(middle,`import type { TyCtxt, Predicate, ty } from "${input(view,middle)}";
 export type { TyCtxt, Predicate };
 export namespace ir {
@@ -133,9 +138,7 @@ export class FromProjection<$tcx> implements UpcastFrom<TyCtxt<$tcx>, Projection
     }
 }
 `;
-  checkSimilarity(base.id,binderRs,binderTs);
   checkSimilarity(middle.id,predicateRs,predicateTs);
-  ctx.provide(base,"Binder",binderTs);
   const cast=ctx.provide(middle,"Upcast",predicateTs),{ctor,inputs:common}=obligationConstructor(ctx,b,key,upcast);
   view.shared(c,["$tcx"],common,c.name);
   view.shared(p,["$tcx"],common,"ty."+p.name);

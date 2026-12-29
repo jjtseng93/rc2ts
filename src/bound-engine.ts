@@ -83,6 +83,11 @@ where
     pub infcx: &'a InferCtxt<'tcx>,
     engine: RefCell<FulfillmentEngine<'tcx, E>>,
 }`,
+  `impl<'a, 'tcx> ObligationCtxt<'a, 'tcx, FulfillmentError<'tcx>> {
+    pub fn new_with_diagnostics(infcx: &'a InferCtxt<'tcx>) -> Self {
+        Self { infcx, engine: RefCell::new(FulfillmentEngine::new(infcx)) }
+    }
+}`,
   `impl<'a, 'tcx> ObligationCtxt<'a, 'tcx, ScrubbedTraitError<'tcx>> {
     pub fn new(infcx: &'a InferCtxt<'tcx>) -> Self {
         Self { infcx, engine: RefCell::new(FulfillmentEngine::new(infcx)) }
@@ -287,10 +292,10 @@ import type { InferCtxt } from "${scope.id.replaceAll("::","/")}/@bounds";
 type ThinVec<T> = readonly T[];
 
 ${err}`);
-  const methods=checked(scope,fulfillment,[1,7],`export class FulfillmentEngine<$tcx> extends TraitEngine<$tcx, TraitError> {
+  const methods=checked(scope,fulfillment,[1,8],`export class FulfillmentEngine<$tcx> extends TraitEngine<$tcx, TraitError> {
     private constructor(readonly tag: "Old" | "Next", private engine: Solver<$tcx>) { super(); }
 
-    public static new<$tcx>(infcx: InferCtxt<$tcx>): FulfillmentEngine<$tcx> {
+    public static new<$tcx>(infcx: InferCtxt<$tcx>) {
         const { NextFulfillmentCtxt, FulfillmentContext } = infcx.tcx.solvers;
         if (infcx.next_trait_solver()) {
             return new FulfillmentEngine("Next", NextFulfillmentCtxt(infcx));
@@ -337,7 +342,11 @@ ${err}`);
 export class ObligationCtxt<$tcx> {
     private constructor(public infcx: InferCtxt<$tcx>, private engine: RefCell<FulfillmentEngine<$tcx>>) {}
 
-    public static new<$tcx>(infcx: InferCtxt<$tcx>): ObligationCtxt<$tcx> {
+    public static new_with_diagnostics<$tcx>(infcx: InferCtxt<$tcx>) {
+        return new ObligationCtxt(infcx, RefCell.new(FulfillmentEngine.new(infcx)));
+    }
+
+    public static new<$tcx>(infcx: InferCtxt<$tcx>) {
         return new ObligationCtxt(infcx, RefCell.new(FulfillmentEngine.new(infcx)));
     }
 

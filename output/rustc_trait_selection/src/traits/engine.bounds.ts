@@ -81,7 +81,7 @@ export interface InferCtxt<C> {
 export class FulfillmentEngine<$tcx> extends TraitEngine<$tcx, TraitError> {
     private constructor(readonly tag: "Old" | "Next", private engine: Solver<$tcx>) { super(); }
 
-    public static new<$tcx>(infcx: InferCtxt<$tcx>): FulfillmentEngine<$tcx> {
+    public static new<$tcx>(infcx: InferCtxt<$tcx>) {
         const { NextFulfillmentCtxt, FulfillmentContext } = infcx.tcx.solvers;
         if (infcx.next_trait_solver()) {
             return new FulfillmentEngine("Next", NextFulfillmentCtxt(infcx));
@@ -128,7 +128,11 @@ export class FulfillmentEngine<$tcx> extends TraitEngine<$tcx, TraitError> {
 export class ObligationCtxt<$tcx> {
     private constructor(public infcx: InferCtxt<$tcx>, private engine: RefCell<FulfillmentEngine<$tcx>>) {}
 
-    public static new<$tcx>(infcx: InferCtxt<$tcx>): ObligationCtxt<$tcx> {
+    public static new_with_diagnostics<$tcx>(infcx: InferCtxt<$tcx>) {
+        return new ObligationCtxt(infcx, RefCell.new(FulfillmentEngine.new(infcx)));
+    }
+
+    public static new<$tcx>(infcx: InferCtxt<$tcx>) {
         return new ObligationCtxt(infcx, RefCell.new(FulfillmentEngine.new(infcx)));
     }
 

@@ -1,5 +1,5 @@
 import {NiceRegionError} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/util";
-import {type Span,type DefId,type DefIndex,type CrateNum,type LocalDefId,
+import {type Span,type Ident,type DefId,type DefIndex,type CrateNum,type LocalDefId,
   type Region,Kind,type Binder,type FnSig,type Ty,type Folder,type TyCtxt,type TypeFoldable,
   BoundRegionKind,type HirId,RegionKind,BoundVarIndexKind} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.api";
 import {DebruijnIndex} from "../output/rustc_type_ir/src/lib.binder";
@@ -7,6 +7,14 @@ import {newtype_index} from "../src/collections";
 const index=newtype_index<DefIndex>(0xffff_ff00),krate=newtype_index<CrateNum>(0xffff_ff00).ZERO;
 export const span={} as Span;
 const id={} as HirId;
+class Pat {
+  ident:Ident|null=null;
+  simple_ident(){return this.ident}
+}
+class Param {
+  readonly hir_id=id;
+  constructor(readonly pat:Pat){}
+}
 export class Key implements DefId,LocalDefId{
   krate=krate;
   local_def_index=index.new(1);
@@ -16,8 +24,11 @@ export class Key implements DefId,LocalDefId{
   as_local(){return this.local?this:null;}
 }
 export const key=new Key();
-class R {
-  constructor(public value:Kind){}
+export class R {
+  constructor(public value:Kind,readonly text=""){}
+  is_static(){return this.value.tag===RegionKind.ReStatic}
+  is_named(){return !!this.text}
+  to_string(){return this.text}
   kind(){return this.value;}
 }
 export const first=new R(Kind.Late({scope:key,kind:{tag:"Anon",index:0}}));
@@ -28,7 +39,8 @@ export function bound(index:BoundVarIndexKind,depth:number){
 }
 export class Term implements Ty {
   constructor(public regions:Region[],public nested=false){}
-  kind(){return {tag:"FnDef"}}
+  tag:ReturnType<Ty["kind"]>={tag:"FnDef"};
+  kind(){return this.tag}
   fn_sig(){return {output:()=>new Bound(this)}}
   has_regions(){return this.regions.length>0;}
   fold_with(folder:Folder):Ty{
@@ -37,7 +49,10 @@ export class Term implements Ty {
   }
   super_fold_with(folder:Folder):Term{
     const data:Region[]=[];
-    for(let i=0;i<this.regions.length;i++)data.push(folder.fold_region(this.regions[i]));
+    for(const region of this.regions){
+      if(!(region instanceof R))throw Error("non-interned region");
+      data.push(folder.fold_region(region));
+    }
     return new Term(data,this.nested);
   }
 }
@@ -75,7 +90,12 @@ export class Ctx implements TyCtxt{
   closure=false;
   async=true;
   sig=new Signature(true,[new Term([other]),new Term([first,early,other,bound(BoundVarIndexKind.Bound,0),bound(BoundVarIndexKind.Canonical,0)],true)]);
-  params=[{hir_id:id},{hir_id:id},{hir_id:id}];
+  readonly pat=new Pat();
+  params=[new Param(new Pat()),new Param(this.pat),new Param(new Pat())];
+  with_terms(terms:Term[],ident:Ident|null){
+    this.sig.terms=terms;
+    this.pat.ident=ident;
+  }
   result=new Term([first]);
   future:Term|null=new Term([early]);
   visited=false;

@@ -10,6 +10,13 @@ function bounds(begin:number,end:number,length:number){
 // order, and a short-circuit in the consumer never evaluates later rows.
 // Fused take().enumerate().find_map(). No eager mapping, even when
 // the initial limit exceeds the borrowed slice length.
+class SlicePrefix<T>{
+  constructor(private readonly data:readonly T[]){}
+  take(n:number){return new TakenRows(this.data,false,Math.min(usize(n),this.data.length));}
+}
+// A take-only borrow never needs a reverse cursor. Keep its element
+// type distinct when another iterator traverses a different slice.
+export function slice_prefix<T>(data:readonly T[]){return new SlicePrefix(data);}
 class TakenRows<T>{
   constructor(private data:readonly T[],private back:boolean,private limit:number){}
   enumerate(){return this;}

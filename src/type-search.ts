@@ -27,7 +27,7 @@ function event(scope:RecordScope,group:Row,key?:Row){
 
 // Keep comments paired with their next source token, even when a
 // pattern occurs more than once within a method body.
-function notesFor(tokens:Row,start:number,end:number){
+export function notesFor(tokens:Row,start:number,end:number){
   const plain=tokens.filter(t=>!t.startsWith("//"));
   const all:Row=[],taken=new Set<number>(),groups=new Map<string,number[][]>();
   let at=0;

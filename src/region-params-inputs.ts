@@ -2,6 +2,8 @@
 // the caller. The implemented traversal still runs through fold_regions.
 import {definition} from "./expansion-bridge";
 import {indexBrand} from "./index-type";
+import {parts} from "./item-syntax";
+import {typeName} from "./record-fields";
 import {signature} from "./lint-handler";
 import type {RecordIndex} from "./record-index";
 import {need} from "./traversal-model";
@@ -19,6 +21,8 @@ export function paramInputs(ctx:RecordIndex,receiver:string,folding:string){
   need(defs.find(["DefIndex"])?.indexType&&defs.find(["CrateNum"])?.indexType,"definition indices");
   const hir=definition(s,"hir::Param","struct","rustc_hir::hir");
   definition(s,"hir::FnSig","struct",hir.id);
+  signature(hir,"pub pat:&'hir Pat<'hir>,");
+  signature(hir.parent?.()?.child("pat_util"),"pub fn simple_ident(&self)->Option<Ident>");
   signature(hir,"pub params:&'hir [Param<'hir>],");
   signature(hir,"pub fn id(&self)->BodyId");
   signature(hir,"pub fn is_async(self)->bool");
@@ -78,12 +82,21 @@ export function paramInputs(ctx:RecordIndex,receiver:string,folding:string){
   definition(s,"TypeFoldable","trait","rustc_type_ir::fold");
   definition(s,"Span","struct","rustc_span::span_encoding");
   need(["Option","Some","None"].every(n=>s.prelude(n))&&!s.find(["assert_eq"]),"parameter prelude");
-  ctx.provide(s,"api",`import type { Span } from "${ctx.typeImport(s,["rustc_span","Span"],true)}";
+  const mut=definition(s,"ty::Mutability","enum","rustc_ast_ir");
+  signature(ty,"Ref(Region<I>,I::Ty,Mutability),");
+  const row=ty.source().items.get("TyKind")?.row;
+  need(row,"type variants");
+  const tags=parts(row.slice(row.indexOf("{")+1,-1),true).map(r=>typeName(r[0]));
+  need(tags.includes("Ref")&&tags.includes("FnDef"),"reference and function kinds");
+  const others=tags.filter(t=>t!=="Ref").map(t=>JSON.stringify(t)).join("|");
+  ctx.provide(s,"api",`import type { Mutability } from "${ctx.link(mut)}";
+import type { Ident } from "${ctx.typeImport(s,["rustc_span","Ident"],true)}";
+import type { Span } from "${ctx.typeImport(s,["rustc_span","Span"],true)}";
 import { ty as fold, RegionKind, BoundVarIndexKind, TypeFoldable } from "${folding}";
 import type { Option } from "@rc2ts/compat";
 export { type Option, type bool, Some, None, assert_eq } from "@rc2ts/compat";
-export type { Span, TypeFoldable };
-export { slice_iter as iter } from "@rc2ts/collections";
+export type { Span, TypeFoldable, Ident };
+export { slice_prefix as iter } from "@rc2ts/collections";
 export { RegionKind, BoundVarIndexKind };
 export type DefIndex = number & ${indexBrand(defs.id+"::DefIndex")};
 export type CrateNum = number & ${indexBrand(defs.id+"::CrateNum")};
@@ -92,7 +105,7 @@ export interface LocalDefId { local_def_index:DefIndex; to_def_id():DefId }
 export type HirId=object & {readonly hir_id:unique symbol};
 export type BodyId={hir_id:HirId};
 export namespace hir {
-    export interface Param { hir_id:HirId }
+    export interface Param { hir_id:HirId; pat:{simple_ident():Option<Ident>} }
     export interface Body { id():BodyId; params:readonly Param[] }
     export interface FnDecl { inputs:readonly {hir_id:HirId}[] }
     export interface FnSig { decl:{output:{span():Span}}; header:{is_async():boolean} }
@@ -130,7 +143,7 @@ export interface Binder<T> {
 }
 export type Folder=fold.TypeFolder<TyCtxt>;
 export interface Ty extends TypeFoldable<TyCtxt,Ty> {
-    kind():{tag:string};
+    kind():{tag:${others}}|{tag:"Ref";inner:Ty;mutability:Mutability};
     fn_sig(tcx:TyCtxt):BoundTy;
     has_regions():boolean;
     super_fold_with(folder:Folder):Ty;

@@ -235,10 +235,13 @@ export function queryEnvironment(ctx:RecordIndex,ty:RecordScope){
     ["impl<'tcx> TypingEnv<'tcx>",
       `pub fn new(param_env: ParamEnv<'tcx>, typing_mode: TypingMode<'tcx>) -> Self { Self { typing_mode: TypingModeEqWrapper(typing_mode), param_env } }`,
       `pub fn fully_monomorphized() -> TypingEnv<'tcx> { Self::new(ParamEnv::empty(), TypingMode::Codegen) }`,
+      `pub fn codegen(tcx:TyCtxt<'tcx>,def_id:impl IntoQueryKey<DefId>)->TypingEnv<'tcx>{
+        TypingEnv::new(tcx.param_env_normalized_for_post_analysis(def_id),TypingMode::Codegen)
+      }`,
       `pub fn as_query_input<T>(self, value: T) -> PseudoCanonicalInput<'tcx, T> where T: TypeVisitable<TyCtxt<'tcx>>, { PseudoCanonicalInput { typing_env: self, value } }`,
     ],
     `pub struct PseudoCanonicalInput<'tcx, T> { pub typing_env: TypingEnv<'tcx>, pub value: T, }`,
-  ],`import {Self,Clauses,ListWithCachedTypeInfo,TypingMode,TypingModeEqWrapper} from "./mod.ty";
+  ],`import {Self,Clauses,ListWithCachedTypeInfo,TypingMode,TypingModeEqWrapper,TyCtxt} from "./mod.ty";
 export interface ParamEnv<tcx>{caller_bounds:Clauses<tcx>,}
 export class ParamEnv<tcx>{
     static empty<tcx>(){ return Self(this<tcx>,{caller_bounds:ListWithCachedTypeInfo.empty()}) }
@@ -254,6 +257,9 @@ export class TypingEnv<tcx>{
     static fully_monomorphized<tcx>():TypingEnv<tcx>{
         return TypingEnv.new(ParamEnv.empty(),TypingMode.Codegen)
     }
+    static codegen<tcx,K>(tcx:TyCtxt<tcx,K>,def_id:K):TypingEnv<tcx>{
+        return TypingEnv.new(tcx.param_env_normalized_for_post_analysis(def_id),TypingMode.Codegen)
+    }
     static as_query_input<tcx,T>(self:TypingEnv<tcx>,value:T):PseudoCanonicalInput<tcx,T>{
         return {typing_env:self,value}
     }
@@ -264,6 +270,7 @@ export interface PseudoCanonicalInput<tcx,T>{
 }
 `);
   ctx.provide(ty,"ty",`export type Clauses<T>=readonly T[];
+export interface TyCtxt<T,K>{param_env_normalized_for_post_analysis(id:K):{caller_bounds:Clauses<T>}}
 export const ListWithCachedTypeInfo={empty():readonly never[]{return [];}};
 export const TypingMode={Codegen:"Codegen" as const};
 export type TypingMode<T>=T|typeof TypingMode.Codegen;

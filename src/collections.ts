@@ -293,7 +293,7 @@ export interface TypeVisitable<I extends Interner> { has_escaping_bound_vars(): 
 const emptyBoundVars=Object.freeze([] as const);
 export const Default={default(){return emptyBoundVars;}};
 
-export {IndexValues,swap_slice,slice_iter,SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
+export {IndexValues,swap_slice,slice_iter,slice_prefix,SharedSlice,RecordSlice,RecordVec,RecordVecMap,type OptionIterator} from "./collection-slices";
 export {str,Result,Err,assert_matches,assert_slice_eq} from "./collection-parse";
 export {struct,impl,type Self,indexSize,ThreadLocalIndex,serde,serde_json} from "./index-serializer";
 export type {Result as IndexResult} from "./compat";
