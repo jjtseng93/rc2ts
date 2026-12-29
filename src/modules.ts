@@ -111,6 +111,7 @@ const namedRuntimes=[
   {key:"frameRuntimeUsers",spec:"@rc2ts/frame",entry:"host-frame.ts"},
   {key:"imageRuntimeUsers",spec:"@rc2ts/image",entry:"host-image.ts"},
   {key:"staticRuntimeUsers",spec:"@rc2ts/static",entry:"host-static.ts"},
+  {key:"eventRuntimeUsers",spec:"@rc2ts/events",entry:"host-events.ts"},
   {key:"compiletestRuntimeUsers",spec:"@rc2ts/compiletest",entry:"host-compiletest.ts"},
   {key:"mangleRuntimeUsers",spec:"@rc2ts/mangle",entry:"host-mangle.ts"},
 ];
@@ -8829,6 +8830,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (found?.def===definition && visible(found,scope)) return found.variant;
     };
     if(crate)resolveItems.visibilityLimit=(vis,nested)=>{ancestor(scopeAt(nested),vis);};
+    if(joined&&directOwner?.fragments){
+      const parts=directOwner.fragments;
+      resolveItems.joinedParts=()=>parts.map(part=>({
+        spec:modulePath(dest,target(part)),current:part===resolve(file),load:()=>load(part)
+      }));
+    }
     if(crate)resolveItems.binaryRoot=crate.entry===resolve(file) &&
       (builds.has(crate.entry) || crate.target==="standalone" || (!crate.target && !!crate.binary));
     resolveItems.cfg = crate?.cfg ?? flags;

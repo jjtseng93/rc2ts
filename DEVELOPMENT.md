@@ -2232,3 +2232,9 @@ Termux、PRoot 各通過 5,043 份嚴格檢查及 23 個測試檔的 89 項測�
 加入 `compiler/rustc_codegen_gcc/build_system/asm-tester/Cargo.lock` 及 `compiletest_rs` 0.11.2 的原始碼。Linux arm64、x64 各處理 2,277 份，新增相同 5 份，保留先前 1,128 份。1,132 份原始相似度至少 60%，1 份沿用人工核准對照。另有 1,132 份未支援、4 份未啟用、8 份低於門檻。所有通過整檔與 561 個混合和 CLI 入口均為 0 causes。
 
 Termux、PRoot 各通過 5,070 份嚴格檢查與 19 個測試檔的 68 項測試，分別執行 3,387、3,391 次斷言。兩個 Native CLI 均可還原 11 份範例。PRoot JIT、PRoot Native 及 Termux Native 輸出的 TS 與 LLVM IR 逐位元組相同，兩邊從 TS 和 LLVM IR 執行均印出 `Hello, 測試🦀!`。ARM64 為實機，x64 為目標設定。
+
+### 1,136 份完整翻譯的回歸驗證
+
+Linux arm64、x64 各處理 2,277 份，新增相同 3 份，保留先前 1,133 份。1,135 份原始相似度至少 60%，1 份沿用人工核准對照。另有 1,129 份未支援、4 份未啟用、8 份低於門檻。所有通過整檔與 563 個混合和 CLI 入口均為 0 causes。
+
+Termux、PRoot 各通過 5,087 份嚴格檢查與 19 個測試檔的 67 項測試，分別執行 3,633、3,637 次斷言。兩個 Native CLI 均可還原 11 份範例。PRoot JIT、PRoot Native 及 Termux Native 輸出的 TS 與 LLVM IR 逐位元組相同，兩邊從 TS 和 LLVM IR 執行均印出 `Hello, 測試🦀!`。ARM64 為實機，x64 為目標設定。

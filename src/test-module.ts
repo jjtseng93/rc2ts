@@ -1,3 +1,4 @@
+import {identityHashes} from "./path-identity-tests";
 import {identityTests} from "./identity-tests";
 import {pointTests} from "./point-tests";
 import {sessionFileTests} from "./session-file-tests";
@@ -229,6 +230,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(interns)return interns;
   const sequence=sequenceTests(tokens,resolver,compat);
   if(sequence)return sequence;
+  if(["compute_stable_hash","DefPathData","stable_crate_id","assert_ne"].every(k=>tokens.includes(k)))
+    return identityHashes(tokens,resolver.recordIndex(),compat);
   const symbols=symbolRecordTests(tokens,resolver,compat);
   if(symbols)return symbols;
   const lineSuite=lineTests(tokens,resolver,compat);

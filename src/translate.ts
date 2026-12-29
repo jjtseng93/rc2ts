@@ -16,6 +16,7 @@ import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
 import {staticProgram} from "./static-program";
+import {eventProgram} from "./event-program";
 import {compiletestProgram} from "./compiletest-entry";
 import {byValueEntry} from "./by-value-entry";
 import {linkedEntry} from "./linked-entry";
@@ -84,6 +85,10 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)try{return sliceProgram(ready.tokens,resolveUse.recordIndex().scope);}
     catch(e){if(!(e instanceof SyntaxError))throw e;}
+  }
+  if(resolveUse?.joinedParts&&resolveUse.recordIndex&&(tokens.includes("thread_local")||tokens.includes("catch_unwind"))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)return eventProgram(ready.tokens,resolveUse.recordIndex().scope,resolveUse.joinedParts());
   }
   if(resolveUse?.recordIndex&&["tempdir_in","hard_link","VerbatimDisk","canonicalize"].every(k=>tokens.includes(k))){
     const ts=pathModule(rustTokens(source,true),resolveUse.recordIndex(),resolveUse.cfg??hostCfg());

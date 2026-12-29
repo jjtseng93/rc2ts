@@ -68,7 +68,7 @@ export function textSession(ctx:RecordIndex,id:string,compat:string,path:Row=["c
     "import { assert, None, "+bind("SESSION_GLOBALS",h.tls)+", "+bind("SessionGlobals",h.Globals)+" } from "+JSON.stringify(compat)+";",
     ...(interner?['import { Interner } from '+JSON.stringify(interner.from)+';']:[]),
     "import * as "+entry.mod+" from "+JSON.stringify(spec)+";","",
-    "function "+h.create+suffix(h.r)+"(",
+    (guard?"export ":"")+"function "+h.create+suffix(h.r)+"(",
     "    "+h.edition+": "+entry.mod+"."+h.Edition+",",
     "    "+h.extra+": readonly string[],",
     "    "+h.sm+": null,",

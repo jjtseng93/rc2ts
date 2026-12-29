@@ -2,7 +2,7 @@
 import { assert, None, SESSION_GLOBALS, SessionGlobals } from "@rc2ts/compat";
 import * as edition from "rustc_span/edition";
 
-function create_session_globals_then(
+export function create_session_globals_then(
     edition: edition.Edition,
     extra_symbols: readonly string[],
     sm_inputs: null,

@@ -206,6 +206,9 @@
       "@rc2ts/dwarf": [
         "./../src/host-dwarf.ts"
       ],
+      "@rc2ts/events": [
+        "./../src/host-events.ts"
+      ],
       "@rc2ts/expand": [
         "./../src/expansion-runtime.ts"
       ],
@@ -2776,6 +2779,15 @@
       ],
       "rustc_hir_id/def_path_hash_map/@api": [
         "./rustc_hir_id/src/def_path_hash_map.api.ts"
+      ],
+      "rustc_hir_id/definitions/@hash": [
+        "./rustc_hir_id/src/definitions.hash.ts"
+      ],
+      "rustc_hir_id/definitions/@paths": [
+        "./rustc_hir_id/src/definitions.paths.ts"
+      ],
+      "rustc_hir_id/tests/@api": [
+        "./rustc_hir_id/src/tests.api.ts"
       ],
       "rustc_hir_typeck/autoderef/@types": [
         "./rustc_hir_typeck/src/autoderef.types.ts"
@@ -5581,6 +5593,12 @@
       ],
       "rustc_span/def_id": [
         "./@deps/compiler/rustc_span/def_id.exports.d.ts"
+      ],
+      "rustc_span/def_id/@hash": [
+        "./rustc_span/src/def_id.hash.ts"
+      ],
+      "rustc_span/def_id/@paths": [
+        "./rustc_span/src/def_id.paths.ts"
       ],
       "rustc_span/edit_distance": [
         "./rustc_span/src/edit_distance.ts"
@@ -37573,6 +37591,14 @@
       "./rustc_hir_id/src/def_path_hash_map.ts": [
         "rustc_hir_id/def_path_hash_map/@api"
       ],
+      "./rustc_hir_id/src/tests.ts": [
+        "rustc_hir_id/definitions/@hash",
+        "rustc_hir_id/definitions/@paths",
+        "rustc_hir_id/tests/@api",
+        "rustc_span/@session-scope",
+        "rustc_span/def_id/@hash",
+        "rustc_span/def_id/@paths"
+      ],
       "./rustc_hir_typeck/src/autoderef.ts": [
         "rustc_hir_analysis/autoderef/@inputs",
         "rustc_hir_analysis/autoderef/@state",
@@ -41724,6 +41750,7 @@
       "./rustc_hir_analysis/src/variance/dump.ts",
       "./rustc_hir_analysis/src/variance/solve.ts",
       "./rustc_hir_analysis/src/variance/terms.ts",
+      "./rustc_hir_id/src/tests.ts",
       "./rustc_hir_typeck/src/autoderef.ts",
       "./rustc_hir_typeck/src/diverges.ts",
       "./rustc_hir_typeck/src/expectation.ts",
@@ -42766,6 +42793,7 @@
     "stableHashRuntimeUsers": [
       "./rustc_data_structures/src/stable_hash/tests.ts",
       "./rustc_errors/src/dedup_hash.ts",
+      "./rustc_hir_id/src/tests.ts",
       "./rustc_incremental/src/persist/work_product.ts",
       "./rustc_middle/src/ty/impls_ty.ts",
       "./rustc_symbol_mangling/src/hashed.ts"
@@ -42797,6 +42825,10 @@
       "./rustc_codegen_gcc/tests/run/overaligned_byval_abi.ts",
       "./rustc_codegen_gcc/tests/run/same_symbol_statics.ts",
       "./rustc_codegen_gcc/tests/run/verbatim_symbol_names.ts"
+    ],
+    "eventRuntimeUsers": [
+      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/main.ts",
+      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.ts"
     ],
     "compiletestRuntimeUsers": [
       "./rustc_codegen_gcc/build_system/asm-tester/src/main.ts"

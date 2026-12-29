@@ -1,3 +1,5 @@
+import {parse_lint_no_tool,parse_lint_with_tool,parse_lint_multiple_path} from "../output/rustc_lint/src/tests";
+import {create_default_session_globals_then} from "../output/rustc_span/src/lib.session-scope";
 import {LintName,Display,IntoDiagArg} from "../output/rustc_lint_defs/src/lint_name";
 import {Writer as Messages} from "../output/rustc_lint_defs/src/lint_name.api";
 
@@ -6,6 +8,10 @@ class Segments{
     collect(){return this.items}
 }
 function main(){
+    parse_lint_no_tool();
+    parse_lint_with_tool();
+    parse_lint_multiple_path();
+    using session=create_default_session_globals_then();
     const sink=new Messages();
     for(const parts of [["HELLO"],["CrAtE","測試🦀"],["CΛIPPY","MIXED","ΣΟΣ","İ"]]){
         let name=LintName.new(new Segments(parts));
