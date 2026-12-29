@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 // All thirteen consumers exercise the same caller-supplied ABI surface.
 // Each receives the same input, including the same context and methods.
 import {AvrCallConv} from "../output/rustc_target/src/callconv/avr";
@@ -56,7 +57,7 @@ function run(bytes:bigint,flags:number){
   const scalar:Scalar={
     tag:"Union",value:Primitive.Int(Integer.I128,Signedness.Unsigned),
     is_bool(){return false;},
-    is_uninit_valid(){return true;},
+    is_uninit_valid(){return true;},size:scalarSize,
     primitive(){return this.value;},
   };
   const size=Size.from_bytes(bytes);

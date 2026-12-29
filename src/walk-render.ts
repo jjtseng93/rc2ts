@@ -162,7 +162,7 @@ function contexts(c:WalkBody){
       }
     }else{
       code.push(pre+"type "+name+" = Cases<{ "+cases.join(", ")+" }>;");
-      code.push((name===w.a.tyContext?"export ":"")+"const "+name+" = { "+factory.join(", ")+" };");
+      code.push((name===w.a.tyContext||name===w.a.context?"export ":"")+"const "+name+" = { "+factory.join(", ")+" };");
     }
   }
   // Borrow, storage and address predicates match both the category and

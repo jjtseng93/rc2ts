@@ -1,3 +1,4 @@
+import {paddingPredicates} from "./receiver-padding";
 import {externalResults,returnType,type ResultOps} from "./receiver-result";
 import {uniqueField} from "./receiver-search";
 import {enumConversions} from "./receiver-conversion";
@@ -99,7 +100,7 @@ export class Portion{
     this.imports.set(name,{spec,binding:b,original});
     return name;
   }
-  header(order:string[],compat=this.compat){
+  header(order:string[],compat=this.compat,shared:string[]=[]){
     const groups=new Map<string,string[]>();
     for(const name of new Set([...order,...this.imports.keys()])){
       const entry=this.imports.get(name);
@@ -141,7 +142,12 @@ export class Portion{
       const index=(names:Row)=>order.findIndex(k=>names.includes(k));
       lines.sort((a,b)=>index(a.names)-index(b.names));
     }
-    return lines.map(v=>v.ts);
+    // Shared declarations are part of the local module. Place them before
+    // forwarding nested modules so each import/export pair stays together.
+    const first=lines.findIndex(row=>row.names.some(n=>this.forward.has(n)||this.typeExports.has(n)));
+    const out=lines.map(v=>v.ts);
+    out.splice(first<0?out.length:first,0,...shared);
+    return out;
   }
   shared?:Portion;
   output(){
@@ -166,7 +172,8 @@ export class Portion{
     for(const [name,max] of this.indexes)extra.push("const "+name+" = new Index<"+name+">("+max+");");
     body.push(...this.functions.values());
     const source=[...lines,...body.map(v=>v.rs)].join("\n");
-    const ts=[...this.header(order,compat),...extra,"",...body.map(v=>v.ts+"\n")].join("\n");
+    const header=this.shared?this.header(order,compat,extra):[...this.header(order,compat),...extra];
+    const ts=[...header,"",...body.map(v=>v.ts+"\n")].join("\n");
     return {source,ts};
   }
 }
@@ -282,6 +289,7 @@ export class ReceiverGraph{
         parent.shared=p;
       }
     }
+    paddingPredicates(this);
   }
 
   private projectProviders(){

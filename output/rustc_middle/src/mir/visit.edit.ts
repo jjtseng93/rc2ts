@@ -530,7 +530,7 @@ export const TyContext = { LocalDecl: variant("LocalDecl"), UserTy: variant("Use
 
 export type PlaceContext = Cases<{ NonMutatingUse: [NonMutatingUseContext], MutatingUse: [MutatingUseContext], NonUse: [NonUseContext] }>;
 
-const PlaceContext = { NonMutatingUse(data:NonMutatingUseContext){return {tag:"NonMutatingUse",data} as const;}, MutatingUse(data:MutatingUseContext){return {tag:"MutatingUse",data} as const;}, NonUse(data:NonUseContext){return {tag:"NonUse",data} as const;} };
+export const PlaceContext = { NonMutatingUse(data:NonMutatingUseContext){return {tag:"NonMutatingUse",data} as const;}, MutatingUse(data:MutatingUseContext){return {tag:"MutatingUse",data} as const;}, NonUse(data:NonUseContext){return {tag:"NonUse",data} as const;} };
 
 export enum NonUseContextKind { StorageLive, StorageDead, StorageAlloc, VarDebugInfo, BackwardIncompatibleDropHint }
 

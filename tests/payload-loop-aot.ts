@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 import {S390XCallConv} from "../output/rustc_target/src/callconv/s390x";
 import type {ArgAbi,Reg} from "../output/rustc_target/src/callconv";
 import {BackendRepr,CanonAbi,FieldsShape,Float,Primitive,Size,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
@@ -33,7 +34,7 @@ class Layout{
     this.fields=new Fields(kind);
     const scalar:Scalar={
       tag:"Union",value:kind===4?Primitive.Bool:Primitive.Float(Float.F32),
-      is_bool(){return false;},is_uninit_valid(){return true;},
+      is_bool(){return false;},is_uninit_valid(){return true;},size:scalarSize,
       primitive(){log.push("P");return this.value;},
     };
     this.backend_repr=kind===5?{tag:BackendRepr.SimdVector,count:4,element:scalar}:

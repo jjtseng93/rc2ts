@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 import {AmdGpuCallConv} from "../output/rustc_target/src/callconv/amdgpu";
 import type {ArgAbi,Uniform} from "../output/rustc_target/src/callconv";
 import {BackendRepr,CanonAbi,Integer,Primitive,Signedness,Size,type AddressSpace,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
@@ -12,7 +13,7 @@ const primitive=Primitive.Int(Integer.I16,Signedness.Signed);
 const scalar:Scalar={
   tag:"Union",value:primitive,
   is_bool(){return false;},
-  is_uninit_valid(){return true;},
+  is_uninit_valid(){return true;},size:scalarSize,
   primitive(){return this.value;},
 };
 

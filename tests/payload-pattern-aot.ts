@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 import {X86Win64CallConv} from "../output/rustc_target/src/callconv/x86_win64";
 import {Reg,type ArgAbi} from "../output/rustc_target/src/callconv";
 import {BackendRepr,Integer,Float,Primitive,Signedness,Size,type Scalar,CanonAbi,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
@@ -19,7 +20,7 @@ function run(flags:number,choice:number,bytes:bigint){
   const scalar:Scalar={
     tag:"Union",value:primitive,
     is_bool(){return false;},
-    is_uninit_valid(){return true;},
+    is_uninit_valid(){return true;},size:scalarSize,
     primitive(){log.push("V");return this.value;},
   };
   const size=Size.from_bytes(bytes);

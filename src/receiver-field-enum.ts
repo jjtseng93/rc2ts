@@ -79,6 +79,13 @@ export function fieldEnum(g:ReceiverGraph,p:Portion,b:RecordBinding,ops:Map<stri
   }
   if(s.find([b.name+"Data"]))throw SyntaxError("conflicting field payload name");
   const tag=[...choices.values()].some(v=>v.fields?.has("tag"))?"kind":"tag";
+  // A named variant payload can share a Rust method's name. Keep both
+  // properties usable instead of intersecting a value with a function.
+  for(const v of choices.values())if(v.fields)for(const f of v.fields.values())if(ops.has(f.name)){
+    const key=f.name+"_";
+    if(ops.has(key)||v.fields.has(key))throw SyntaxError("receiver field collision "+key);
+    f.name=key;
+  }
   const key=b.name+"Data"+types(params.map(region)),lines=variantTypes(key,"Cases",choices,field,undefined,tag);
   const signatures=[...ops.values()];
   const source=[item.row.join(" "),...signatures.map(op=>op.fn.signature)];

@@ -977,8 +977,16 @@ export function debug_assert(condition: bool, message = "Rust debug assertion fa
   if (!condition) throw new Error(message);
 }
 
-export function unreachable(message?: string): never {
+export function unreachable(message?: string, debug?: number, names?: Record<number,string>): never {
+  if(names&&debug!==undefined&&message)message=debugTag(message,debug,names);
   throw new Error("internal error: entered unreachable code" + (message === undefined ? "" : ": " + message));
+}
+
+// Keep the reverse enum lookup in the diagnostic branch. Inlining this
+// enumeration exposes unrelated MIR receivers to Native's dynamic path.
+function debugTag(message:string,debug:number,names:Record<number,string>){
+  for(const [key,name] of Object.entries(names))if(key===String(debug))return message.replace("{:?}",name);
+  return message;
 }
 
 // Build once at module initialization. Calls use numeric discriminants.
@@ -1212,6 +1220,7 @@ export function tupleIs<T extends number>([head]:readonly [T,...unknown[]],
 
 // The public signature pairs each tag with its own numeric first field.
 // Fixed arguments and destructuring keep the native path allocation-free.
+export function hasTag<V extends readonly [string,...unknown[]]>(value:V,tag:V[0]):boolean{const [kind]=value;return kind===tag;}
 type TuplePattern<V>=V extends readonly [infer K extends string,infer A extends number,...unknown[]]?[K,A]:never;
 export function matchesTuple<V extends readonly [string,...unknown[]]>(value:V,...pattern:TuplePattern<V>):boolean;
 export function matchesTuple<V extends readonly [string,...unknown[]]>(value:V,...pattern:[...TuplePattern<V>,...TuplePattern<V>]):boolean;
@@ -1340,4 +1349,15 @@ export function should_panic(run:()=>void,expected:string){
     throw e;
   }
   throw Error("test did not panic as expected");
+}
+
+// Keep the u32 payload distinct from the bigint used by NonZero<u64>.
+// Mixing their get() calls in a single ABI graph widens both on Native.
+export class NonZeroU32{
+    private constructor(readonly value:number){}
+    static new(value:number):Option<NonZeroU32>{
+        if(!Number.isInteger(value)||value<0||value>0xffff_ffff)throw RangeError("invalid u32");
+        return value===0?None:new NonZeroU32(value);
+    }
+    get(){return this.value;}
 }

@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 import {SparcCallConv} from "../output/rustc_target/src/callconv/sparc";
 import {ArgAttribute,ArgAttributes,type ArgAbi,type Reg,type CastTarget} from "../output/rustc_target/src/callconv";
 import {BackendRepr,CanonAbi,Float,Integer,Numeric,Primitive,Signedness,Size,
@@ -28,7 +29,7 @@ function run(kind:number,flags:number,bytes:bigint){
   const scalar:Scalar={
     tag:"Union",value:primitive,
     is_bool(){return false;},
-    is_uninit_valid(){return true;},
+    is_uninit_valid(){return true;},size:scalarSize,
     primitive(){log.push("P");return this.value;},
   };
   const layout={

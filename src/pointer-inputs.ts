@@ -112,7 +112,6 @@ export function pointerInputs(ctx:RecordIndex,d:Directives){
   need(un&&!un.fields&&!un.tuple,"unreachable unwind");
   need(ctx.load(langs)?.includes("PanicImpl: sym("),"panic language item");
   const lang=ctx.link(langs),block=ctx.typeImport(s,["rustc_middle","mir","BasicBlock"],true);
-  const idx=ctx.typeImport(s,["rustc_abi","VariantIdx"],true);
   const env=ctx.typeImport(s,["rustc_middle","ty","TypingEnv"],true);
   const unwind=ctx.typeImport(s,["rustc_middle","mir","UnwindAction"],true);
   signature(op,`pub fn projection_ty<V:Debug>(self,tcx:TyCtxt<'tcx>,elem:ProjectionElem<V,Ty<'tcx>>,) -> PlaceTy<'tcx>`);
@@ -127,14 +126,13 @@ type Inputs<V,T>=V extends m.Place<T>?InputPlace<T>:
     V extends object?{[K in keyof V]:Inputs<V[K],T>}:V;
 export type Statement<T>=Inputs<m.Statement<T>,T>&m.Statement<T>;
 `;
+  const place=publishPlaces(ctx,mir,spec);
   ctx.provide(s,"api",`import type * as m from "${spec}";
-import type {Local,PlaceElem as Elem} from "${spec}";
+import type {Local} from "${spec}";
 import type {BasicBlock} from "${block}";
-import type {VariantIdx} from "${idx}";
 import type {TypingEnv} from "${env}";
 import type {UnwindAction as U} from "${unwind}";
 import type {LanguageItems} from "${lang}";
-import {None,type Option,type bool} from "@rc2ts/compat";
 export {type bool,type Box,std} from "@rc2ts/compat";
 export {type Operand,type AssertKind,type SourceInfo} from "${spec}";
 export {type Local,type BasicBlock};
@@ -143,26 +141,12 @@ export {type PlaceContext,MutatingUseContext,NonMutatingUseContext} from "${visi
 export {matchesPayload as matches} from "@rc2ts/collections";
 export {trace,trace as debug} from "@rc2ts/flow";
 export type {TypingEnv};
-export interface TyCtxt<T>{
+import {type PlaceContextInputs,type LocalDecls,type Ty} from "${place}";
+export {Place,PlaceTy,ty,type LocalDecl,type LocalDecls,type Ty,type IndexVec} from "${place}";
+export interface TyCtxt<T> extends PlaceContextInputs<T>{
     lang_items():LanguageItems;
-    PlaceTy?:{projection_ty(place:PlaceTy<T>,tcx:TyCtxt<T>,elem:PlaceElem<T>):PlaceTy<T>};
 }
-${variantTags(ir,"TyKind","ty")}
-type Kind<T>={tag:ty.RawPtr;RawPtr:readonly [Ty<T>,m.Mutability]}|
-    {tag:ty.Array;Array:readonly [Ty<T>,m.TyConst<T>]}|
-    {tag:Exclude<ty,ty.Array|ty.RawPtr>};
-export type Ty<T>=m.Ty<T>&{
-    kind():Kind<T>;
-    is_sized(tcx:TyCtxt<T>,env:TypingEnv<T>):boolean;
-};
-export type LocalDecl<T>={ty:Ty<T>};
-export interface IndexVec<I,V>{
-    local_decls():readonly V[];
-    push(value:V):I;
-}
-export type LocalDecls<T> = IndexVec<Local,LocalDecl<T>>;
-type HasLocalDecls<T> = {local_decls():readonly LocalDecl<T>[]};
-${pointerTypes()}${fromLocal(op,syntax)}${contract}export interface ThinVec<V>{
+${contract}export interface ThinVec<V>{
     raw:V[];
     split_off(i:number):ThinVec<V>;
     push(value:V):void;
@@ -271,3 +255,41 @@ class Root<T>{
     }
 }
 `;}
+
+// Place::from is used by visitors that turn bare Local operands back into
+// places. Publish the same implementation used by the pointer-check passes.
+export function publishPlaces(ctx:RecordIndex,mir:RecordScope,spec:string){
+  const op=mir.child("statement"),syntax=mir.child("syntax"),ty=find(mir,"Ty").owner;
+  const ir=ty.find(["ClosureArgs"])?.owner.find(["crate","TyKind"])?.owner;
+  need(op&&syntax&&ir?.id==="rustc_type_ir::ty_kind","MIR place types");
+  const idx=ctx.typeImport(mir,["rustc_abi","VariantIdx"],true);
+  const env=ctx.typeImport(mir,["rustc_middle","ty","TypingEnv"],true);
+  signature(op,`pub fn projection_ty<V:Debug>(self,tcx:TyCtxt<'tcx>,elem:ProjectionElem<V,Ty<'tcx>>,) -> PlaceTy<'tcx>`);
+  const path="@/rustc_middle/mir/statement/place";
+  ctx.provide(op,"place",`import type * as m from "${spec}";
+import type {Local,PlaceElem as Elem} from "${spec}";
+import type {VariantIdx} from "${idx}";
+import type {TypingEnv} from "${env}";
+import {None,type Option,type bool} from "@rc2ts/compat";
+type TyCtxt<T>=PlaceContextInputs<T>&object;
+export interface PlaceContextInputs<T>{
+    PlaceTy?:{projection_ty(place:PlaceTy<T>,tcx:TyCtxt<T>,elem:PlaceElem<T>):PlaceTy<T>};
+}
+${variantTags(ir,"TyKind","ty")}
+type Kind<T>={tag:ty.RawPtr;RawPtr:readonly [Ty<T>,m.Mutability]}|
+    {tag:ty.Array;Array:readonly [Ty<T>,m.TyConst<T>]}|
+    {tag:Exclude<ty,ty.Array|ty.RawPtr>};
+export type Ty<T>=m.Ty<T>&{
+    kind():Kind<T>;
+    is_sized(tcx:TyCtxt<T>,env:TypingEnv<T>):boolean;
+};
+export type LocalDecl<T>={ty:Ty<T>};
+export interface IndexVec<I,V>{
+    local_decls():readonly V[];
+    push(value:V):I;
+}
+export type LocalDecls<T> = IndexVec<Local,LocalDecl<T>>;
+type HasLocalDecls<T> = {local_decls():readonly LocalDecl<T>[]};
+${pointerTypes()}${fromLocal(op,syntax)}`,path);
+  return path;
+}

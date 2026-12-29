@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 import {PowerPCCallConv} from "../output/rustc_target/src/callconv/powerpc";
 import type {ArgAbi,CastTarget} from "../output/rustc_target/src/callconv";
 import {BackendRepr,CanonAbi,Float,Primitive,Size,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
@@ -11,12 +12,17 @@ function cast(value:CastTarget){
   const reg=value.rest.unit;
   log.push(reg.kind==="Integer"?"C"+reg.size.bytes()+"/"+value.rest.total.bytes():"?");
 }
+class ProbeScalar {
+  readonly tag="Union";
+  constructor(readonly value:Primitive){}
+  is_bool(){return false}
+  is_uninit_valid(){return true}
+  size=scalarSize;
+  primitive(){return this.value}
+}
 function input(k:string,n:number){
   const size=Size.from_bytes(BigInt(n));
-  const scalar:Scalar={
-    tag:"Union",value:k==="float"?Primitive.Float(Float.F32):k==="small"?Primitive.Float(Float.F16):Primitive.Bool,
-    is_bool(){return false;},is_uninit_valid(){return true;},primitive(){return this.value;},
-  };
+  const scalar:Scalar=new ProbeScalar(k==="float"?Primitive.Float(Float.F32):k==="small"?Primitive.Float(Float.F16):Primitive.Bool);
   const backend_repr=k==="vector"?{tag:BackendRepr.SimdVector}:
     k==="memory"?{tag:BackendRepr.Memory,sized:true}:
     k==="pair"?{tag:BackendRepr.ScalarPair,a:scalar,b:scalar,b_offset:size}:

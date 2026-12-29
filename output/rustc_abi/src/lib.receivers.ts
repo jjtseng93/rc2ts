@@ -2,13 +2,13 @@
 import { BackendLaneCount, Niche } from "types/rustc_abi";
 import { u32, u64, Cases, bool, u8, NonZero, usize, IndexVec, ExactSizeIterator, RangeInclusive, u128, Option, variant } from "@rc2ts/compat";
 import { Hash64 } from "types/rustc_hashes";
+import { Signedness, HasDataLayout, Size, Align, Integer, Float, Primitive } from "@/rustc_abi/scalars";
+export * from "@/rustc_abi/scalars";
 import { Reg, RegKind } from "@/rustc_abi/Reg";
 export { Reg, RegKind };
 export { ArmCall, CanonAbi, InterruptKind, X86Call } from "@/rustc_abi/canon_abi";
 export type { Layout, TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
 import { WrappingRange } from "types/rustc_abi/wrapping_range";
-import { Signedness, Size, Align, Integer, Float, Primitive } from "@/rustc_abi/scalars";
-export * from "@/rustc_abi/scalars";
 
 export const Numeric = { Int: "Int", Float: "Float" } as const;
 export type Numeric = Cases<{
@@ -26,13 +26,14 @@ export type Scalar = Cases<{
     is_bool(this: Scalar): bool;
     primitive(this: Scalar): Primitive;
     is_uninit_valid(this: Scalar): bool;
+    size(cx: HasDataLayout): Size;
 };
 
 export enum FieldsShape { Primitive, Union, Array, Arbitrary }
 export type FieldsShapeData<FieldIdx> = Cases<{
     Primitive: [],
     Union: [NonZero<usize>],
-    Array: { stride: Size, count: u64 },
+    Array: { stride: Size, count_: u64 },
     Arbitrary: { offsets: IndexVec<FieldIdx, Size>, in_memory_order: IndexVec<u32, FieldIdx> },
 }, typeof FieldsShape> & {
     count(): usize;

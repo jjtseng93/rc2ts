@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 import {AArch64CallConv,compute_rust_abi_info} from "../output/rustc_target/src/callconv/aarch64";
 import {Reg,type ArgAbi,type Uniform} from "../output/rustc_target/src/callconv";
 import {Arch,TargetOptions,RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
@@ -16,7 +17,7 @@ function convention(){
   return AArch64CallConv.new<unknown,Ty,typeof cx>(cx,CanonAbi.C,false);
 }
 function scalar(value:Primitive):Scalar{
-  return {tag:"Union",value,is_bool(){return false;},is_uninit_valid(){return true;},primitive(){return this.value;}};
+  return {tag:"Union",value,is_bool(){return false;},is_uninit_valid(){return true;},size:scalarSize,primitive(){return this.value;}};
 }
 function arg(label:string,n:number,mode:string,f:Float=Float.F32){
   const alignment=Align.from_bytes(16n);

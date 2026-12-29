@@ -1,3 +1,4 @@
+import {stackOptions} from "./receiver-padding";
 // Resolve a generic argument's accessor through the bound in its own
 // scope, then follow the real Deref path to any public Option<Enum> field.
 import type {Calls} from "./receiver-calls";
@@ -121,6 +122,7 @@ export function contextAccessors(g:ReceiverGraph,bounds:Bound){
       "export "+(defaults?"class ":"interface ")+inner.name+" {\n"+rows.join("\n")+"\n}");
     result.set(id(b),{record:resolve(s,get.result,new Map()),name:get.name,via,fields,direct});
   }
+  stackOptions(g);
   return result;
 }
 

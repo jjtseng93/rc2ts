@@ -109,13 +109,10 @@ class Ctx {
     require_lang_item(k:LangItem,s:Span){const d=this.items.get(k);if(!d||s!==span)throw Error("lang item");return d;}
 }
 import type {FieldIdx} from "types/rustc_abi";
-class Projection<K extends string,F>{
-    constructor(readonly kind:K,readonly Field:F){}
-    is_indirect(){return this.kind==="Deref";}
-}
+import {Projection} from "./mir-projection";
 function place(indirect:boolean){
-    const deref=new Projection("Deref",undefined);
-    const access=new Projection("Field",[0 as FieldIdx,field] satisfies [FieldIdx,Ty<T>]);
+    const deref=new Projection("Deref",undefined,undefined);
+    const access=new Projection("Field",[0 as FieldIdx,field] satisfies [FieldIdx,Ty<T>],undefined);
     return new Place<T>({local:0 as Local,projection:indirect?[deref,access]:[]});
 }
 class Stmts {

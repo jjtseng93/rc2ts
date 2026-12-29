@@ -1,3 +1,4 @@
+import {scalarSize} from "./payload-scalar";
 import {WasmCallConv} from "../output/rustc_target/src/callconv/wasm";
 import type {ArgAbi,Reg} from "../output/rustc_target/src/callconv";
 import {BackendRepr,CanonAbi,Float,Integer,Primitive,RegKind,Signedness,Size,TagEncoding,Variants,
@@ -8,7 +9,7 @@ type Ty=TyAbiInterface<unknown,typeof cx,Ty>;
 const conv=WasmCallConv.new<unknown,Ty,typeof cx>(cx,CanonAbi.C,false);
 const log:string[]=[];
 function union(value:Primitive):Scalar{
-  return {tag:"Union",value,is_bool(){return false;},is_uninit_valid(){return true;},primitive(){return this.value;}};
+  return {tag:"Union",value,is_bool(){return false;},is_uninit_valid(){return true;},size:scalarSize,primitive(){return this.value;}};
 }
 function variants(mode:string,size:Size):VariantsData<number,number>{
   return mode==="niche"||mode==="direct"||mode==="fields"||mode==="enum"?{

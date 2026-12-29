@@ -36,6 +36,7 @@ export class DenseBitSet<T extends number>{
   }
   // GenKill aliases removal for dense index sets. Emitters verify the
   // actual impl before enabling the method on an analysis domain.
+  gen_(value:T){this.insert(value);}
   kill(value:T){this.remove(value);}
   remove(value:T){
     this.check(value);
