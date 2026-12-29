@@ -96,10 +96,15 @@ const tokenRuntimeSpecifier="@rc2ts/token-compat";
 // Independent runtime entry points share dependency discovery and lifetime.
 // Each key is stable across incremental rebuilds and standalone directories.
 const namedRuntimes=[
+  {key:"fluentSyntaxUsers",spec:"@rc2ts/ftl",entry:"host-fluent-tree.ts"},
+  {key:"threadRuntimeUsers",spec:"@rc2ts/thread",entry:"host-thread.ts"},
   {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts"},
   {key:"sessionRuntimeUsers",spec:"@rc2ts/session",entry:"session.ts"},
   {key:"printRuntimeUsers",spec:"@rc2ts/print",entry:"host-print.ts"},
   {key:"stableHashRuntimeUsers",spec:"@rc2ts/hasher",entry:"host-stable-hash.ts"},
+  {key:"toolchainRuntimeUsers",spec:"@rc2ts/toolchain",entry:"host-toolchain.ts"},
+  {key:"relocationRuntimeUsers",spec:"@rc2ts/relocation",entry:"host-relocation.ts"},
+  {key:"gimliRuntimeUsers",spec:"@rc2ts/gimli",entry:"host-gimli.ts"},
   {key:"mangleRuntimeUsers",spec:"@rc2ts/mangle",entry:"host-mangle.ts"},
 ];
 const fsSpecifier="@rc2ts/fs";

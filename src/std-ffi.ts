@@ -50,7 +50,7 @@ export namespace ptr {
 
 export namespace slice {
   export function from_raw_parts(bytes:Uint8Array,length:number):Uint8Array{
-    if(!Number.isSafeInteger(length)||length<0||length>bytes.byteLength)
+    if(!Number.isSafeInteger(length)||length<0||length>Number(bytes.byteLength))
       throw RangeError("invalid byte slice length");
     return Uint8Array.prototype.subarray.call(bytes,0,length);
   }
@@ -66,7 +66,7 @@ export class RefCell<T extends Uint8Array>{
   borrow_mut(){this.check();return this;}
   extend_from_slice(bytes:T){
     this.check();
-    const end=this.used+bytes.length;
+    const end=this.used+Number(bytes.length);
     if(end>this.storage.length){
       const grown=new Uint8Array(Math.max(16,end,2*this.storage.length));
       Uint8Array.prototype.set.call(grown,this.storage);
@@ -105,3 +105,77 @@ export const String={
     }
   }
 };
+
+// CString owns a NUL-terminated allocation. Its payload is arbitrary bytes,
+// including invalid UTF-8. Only the &str boundary performs UTF-8 encoding.
+class CheckedCString{
+  constructor(private readonly value:CString|null,readonly position:number){}
+  expect(message:string):CString{
+    if(!this.value)throw Error(message+": nul byte found in provided data at position: "+this.position);
+    return this.value;
+  }
+}
+export class CString{
+  private constructor(private readonly data:Uint8Array){}
+  static new(bytes:Uint8Array){
+    const i=bytes.indexOf(0);
+    if(i>=0)return new CheckedCString(null,i);
+    const data=new Uint8Array(bytes.length+1);
+    data.set(bytes);
+    return new CheckedCString(new CString(data),-1);
+  }
+  as_ptr(){return this.data;}
+  as_bytes(){return this.data.subarray(0,-1);}
+}
+export type AsRef<T>=T|{as_ref():T};
+const encoder=new TextEncoder();
+export const AsRef={
+  as_ref(value:AsRef<string>):Uint8Array{
+    const text=typeof value==="string"?value:value.as_ref();
+    return TextEncoder.prototype.encode.call(encoder,text);
+  }
+};
+
+export type CStrPtr=Uint8Array;
+export class CStr{
+  private constructor(private readonly bytes:Uint8Array){}
+  static from_ptr(bytes:CStrPtr){
+    const end=Uint8Array.prototype.indexOf.call(bytes,0);
+    if(end<0)throw RangeError("unterminated C string");
+    return new CStr(Uint8Array.prototype.subarray.call(bytes,0,end));
+  }
+  to_str(){return String.from_utf8(this.bytes);}
+}
+
+// A pop transfers ownership. Dropping the remaining vector visits live
+// elements in storage order even if one of their destructors fails.
+export class DropVec<T extends Disposable>{
+  readonly #values:T[]=[];
+  static default<T extends Disposable>(){return new DropVec<T>();}
+  push(value:T){this.#values.push(value);}
+  pop(){return this.#values.pop();}
+  [Symbol.dispose](){
+    let error:unknown,failed=false;
+    for(const value of this.#values){
+      try{value[Symbol.dispose]();}catch(e){error=e;failed=true;}
+    }
+    this.#values.length=0;
+    if(failed)throw error;
+  }
+}
+
+export function trim_matches(value:string,chars:readonly string[]){
+  let start=0,end=value.length;
+  while(start<end){
+    const cp=value.codePointAt(start)!;
+    if(!chars.includes(globalThis.String.fromCodePoint(cp)))break;
+    start+=cp>0xffff?2:1;
+  }
+  while(end>start){
+    const last=value.charCodeAt(end-1);
+    const n=last>=0xdc00&&last<=0xdfff?2:1;
+    if(!chars.includes(value.slice(end-n,end)))break;
+    end-=n;
+  }
+  return value.slice(start,end);
+}

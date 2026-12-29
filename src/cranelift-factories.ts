@@ -9,7 +9,7 @@ import {unitEnum} from "./unit-enum";
 import {need} from "./traversal-model";
 import {checkSimilarity} from "./similarity";
 
-function tags(owner:RecordScope,id:string,required:string[]){
+export function tags(owner:RecordScope,id:string,required:string[]){
   const tokens=source(owner);
   const from=requireCode(tokens,"pub enum "+id+" {");
   const to=groupEnd(tokens,from-1);

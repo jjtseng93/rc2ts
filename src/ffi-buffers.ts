@@ -187,15 +187,15 @@ function initializers(row:Row,flags:ReadonlySet<string>,a:Capture){
 
 // A Rust impl FnOnce argument is monomorphized at each distinct closure type.
 // Reuse the same validated body for the public function and its specializations.
-export function builderBody(a:Capture,expose=true){
+export function builderBody(a:Capture,expose=true,scope:"class"|"object"="object"){
   const emit=(s:string)=>substitute(s,a);
   return [
-    emit((expose?"export ":"")+"const @outer = {"),
-    emit("    @build(@closure: FnOnce<@outer>): Vec<u8> {"),
+    emit((expose?"export ":"")+(scope==="class"?"class @outer {":"const @outer = {")),
+    emit(scope==="class"?"    static @build(@closure: FnOnce<@inner>): Vec<u8> {":"    @build(@closure: FnOnce<@outer>): Vec<u8> {"),
     emit("        using @buf = @inner.default();"),
     emit("        @closure(@buf.as_opaque());"),
-    emit("        return @buf.into_inner();"),
-    "    }","};",
+    emit("        return @buf.into_inner()"+(scope==="class"?"":";")),
+    "    }",scope==="class"?"}":"};",
   ];
 }
 

@@ -13,6 +13,8 @@ export class Span{
 }
 export type MultiSpan=Span;
 export class Diagnostic{
+  readonly helps:string[]=[];
+  help(text:string){this.helps.push(text);return this;}
   private constructor(readonly span:Span,readonly level:Level,readonly message:string){}
   static spanned(span:MultiSpan,level:Level,message:string){return new Diagnostic(span,level,message);}
   emit(){this.span.diagnostics.push(this);}

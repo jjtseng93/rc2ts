@@ -218,6 +218,12 @@
       "@rc2ts/fs": [
         "./../src/host-fs.ts"
       ],
+      "@rc2ts/ftl": [
+        "./../src/host-fluent-tree.ts"
+      ],
+      "@rc2ts/gimli": [
+        "./../src/host-gimli.ts"
+      ],
       "@rc2ts/hasher": [
         "./../src/host-stable-hash.ts"
       ],
@@ -245,6 +251,9 @@
       "@rc2ts/radix": [
         "./../src/std-radix.ts"
       ],
+      "@rc2ts/relocation": [
+        "./../src/host-relocation.ts"
+      ],
       "@rc2ts/slice": [
         "./../src/host-slice.ts"
       ],
@@ -260,8 +269,14 @@
       "@rc2ts/term": [
         "./../src/host-term.ts"
       ],
+      "@rc2ts/thread": [
+        "./../src/host-thread.ts"
+      ],
       "@rc2ts/token-compat": [
         "./../src/token-compat.ts"
+      ],
+      "@rc2ts/toolchain": [
+        "./../src/host-toolchain.ts"
       ],
       "cranelift_codegen/ir": [
         "./rustc_codegen_cranelift/src/compiler_builtins.lanes.ts"
@@ -1472,6 +1487,9 @@
       "rustc_codegen_cranelift/common/@wrapper": [
         "./rustc_codegen_cranelift/src/common.wrapper.ts"
       ],
+      "rustc_codegen_cranelift/debuginfo/object/@api": [
+        "./rustc_codegen_cranelift/src/debuginfo/object.api.ts"
+      ],
       "rustc_codegen_cranelift/linkage/@imports": [
         "./rustc_codegen_cranelift/src/linkage.imports.ts"
       ],
@@ -1520,6 +1538,9 @@
       "rustc_codegen_llvm/back/owned_target_machine/@ffi": [
         "./rustc_codegen_llvm/src/back/owned_target_machine.ffi.ts"
       ],
+      "rustc_codegen_llvm/back/profiling/@api": [
+        "./rustc_codegen_llvm/src/back/profiling.api.ts"
+      ],
       "rustc_codegen_llvm/callee/@inputs": [
         "./rustc_codegen_llvm/src/callee.inputs.ts"
       ],
@@ -1528,6 +1549,12 @@
       ],
       "rustc_codegen_llvm/common/@lookup": [
         "./rustc_codegen_llvm/src/common.lookup.ts"
+      ],
+      "rustc_codegen_llvm/coverageinfo/ffi": [
+        "./rustc_codegen_llvm/src/coverageinfo/ffi.ts"
+      ],
+      "rustc_codegen_llvm/coverageinfo/llvm_cov/@llvm": [
+        "./rustc_codegen_llvm/src/coverageinfo/llvm_cov.llvm.ts"
       ],
       "rustc_codegen_llvm/coverageinfo/mapgen/spans/@imports": [
         "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.imports.ts"
@@ -1549,6 +1576,21 @@
       ],
       "rustc_codegen_llvm/llvm/@attrs": [
         "./rustc_codegen_llvm/src/llvm/mod.attrs.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_byte_buffer.covfun_section_name": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_byte_buffer.covfun_section_name.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_byte_buffer.covmap_section_name": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_byte_buffer.covmap_section_name.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_byte_buffer.covmap_var_name": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_byte_buffer.covmap_var_name.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_byte_buffer.write_filenames_to_buffer": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_byte_buffer.write_filenames_to_buffer.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_byte_buffer.write_function_mappings_to_buffer": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_byte_buffer.write_function_mappings_to_buffer.ts"
       ],
       "rustc_codegen_llvm/llvm/@build_string.Type": [
         "./rustc_codegen_llvm/src/llvm/mod.build_string.Type.ts"
@@ -1696,6 +1738,12 @@
       ],
       "rustc_codegen_ssa/back/command/@args": [
         "./rustc_codegen_ssa/src/back/command.args.ts"
+      ],
+      "rustc_codegen_ssa/back/link/@api": [
+        "./rustc_codegen_ssa/src/back/link.api.ts"
+      ],
+      "rustc_codegen_ssa/back/link/@toolchain": [
+        "./rustc_codegen_ssa/src/back/link.toolchain.ts"
       ],
       "rustc_codegen_ssa/back/linker/@args": [
         "./rustc_codegen_ssa/src/back/linker.args.ts"
@@ -2087,6 +2135,12 @@
       "rustc_data_structures/profiling/@display": [
         "./rustc_data_structures/src/profiling.display.ts"
       ],
+      "rustc_data_structures/profiling/@interval": [
+        "./rustc_data_structures/src/profiling.interval.ts"
+      ],
+      "rustc_data_structures/profiling/@intervals": [
+        "./rustc_data_structures/src/profiling.intervals.ts"
+      ],
       "rustc_data_structures/sharded/@api": [
         "./rustc_data_structures/src/sharded.api.ts"
       ],
@@ -2387,6 +2441,9 @@
       "rustc_errors::MultiSpan": [
         "./rustc_error_messages/src/lib.types.d.ts"
       ],
+      "rustc_errors::SingleLabelManySpans": [
+        "./rustc_errors/src/diagnostic_impls.types.d.ts"
+      ],
       "rustc_errors::timings": [
         "./rustc_errors/src/timings.ts"
       ],
@@ -2404,6 +2461,12 @@
       ],
       "rustc_errors/decorate_diag/@imports": [
         "./rustc_errors/src/decorate_diag.imports.ts"
+      ],
+      "rustc_errors/dedup_hash/@api": [
+        "./rustc_errors/src/dedup_hash.api.ts"
+      ],
+      "rustc_errors/diagnostic_impls/@api": [
+        "./rustc_errors/src/diagnostic_impls.api.ts"
       ],
       "rustc_errors/diagnostic/@state": [
         "./rustc_errors/src/diagnostic.state.ts"
@@ -5342,11 +5405,17 @@
       "rustc_target/json/@api": [
         "./rustc_target/src/json.api.ts"
       ],
+      "rustc_target/spec/@hints": [
+        "./rustc_target/src/spec/mod.hints.ts"
+      ],
       "rustc_target/spec/@OnBrokenPipe": [
         "./rustc_target/src/spec/mod.OnBrokenPipe.ts"
       ],
       "rustc_target/spec/@records.LinkOutputKind": [
         "./rustc_target/src/spec/mod.records.LinkOutputKind.ts"
+      ],
+      "rustc_target/spec/@tags": [
+        "./rustc_target/src/spec/mod.tags.ts"
       ],
       "rustc_target/spec/@Target": [
         "./rustc_target/src/spec/index.ts"
@@ -6415,9 +6484,6 @@
       ],
       "type:rustc_errors::DiagCtxtHandle::@input": [
         "./rustc_errors/src/lib.DiagCtxtHandle.input.d.ts"
-      ],
-      "type:rustc_errors::diagnostic_impls::SingleLabelManySpans": [
-        "./rustc_errors/src/diagnostic_impls.types.d.ts"
       ],
       "type:rustc_errors::diagnostic::Diag": [
         "./rustc_errors/src/diagnostic.types.d.ts"
@@ -8796,6 +8862,7 @@
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
       ],
       "./rustc_builtin_macros/src/diagnostics.ts": [
+        "rustc_errors::SingleLabelManySpans",
         "rustc_errors::codes::E0665",
         "rustc_errors::codes::E0736",
         "rustc_errors::codes::E0774",
@@ -8807,7 +8874,6 @@
         "type:rustc_errors::diagnostic::Diagnostic",
         "type:rustc_errors::diagnostic::IsLint",
         "type:rustc_errors::diagnostic::Subdiagnostic",
-        "type:rustc_errors::diagnostic_impls::SingleLabelManySpans",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
@@ -9059,6 +9125,14 @@
         "type:rustc_errors::diagnostic::IsLint",
         "type:rustc_lint_defs::Lint",
         "type:rustc_span::span_encoding::Span"
+      ],
+      "./rustc_errors/src/diagnostic_impls.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_errors/src/markdown/term.ts": [
         "type:rustc_errors::markdown::MdStream::@input"
@@ -18330,13 +18404,6 @@
           "local": "MultiSpan"
         },
         {
-          "module": "types/rustc_errors",
-          "pkg": "compiler",
-          "source": "type:rustc_errors::diagnostic_impls::SingleLabelManySpans",
-          "name": "SingleLabelManySpans",
-          "local": "SingleLabelManySpans"
-        },
-        {
           "module": "types/rustc_span",
           "pkg": "compiler",
           "source": "type:rustc_span::symbol::Ident",
@@ -19176,6 +19243,50 @@
           "source": "type:rustc_lint_defs::Lint",
           "name": "Lint",
           "local": "Lint"
+        }
+      ],
+      "./rustc_errors/src/diagnostic_impls.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
         }
       ],
       "./rustc_expand/src/diagnostics.ts": [
@@ -34909,6 +35020,10 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
       ],
+      "./rustc_errors/src/diagnostic_impls.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_errors/src/formatting.ts": [
         "enum:rustc_errors::Style"
       ],
@@ -36265,12 +36380,24 @@
       "./rustc_codegen_cranelift/src/compiler_builtins.ts": [
         "cranelift_codegen/ir"
       ],
+      "./rustc_codegen_cranelift/src/debuginfo/object.ts": [
+        "rustc_codegen_cranelift/debuginfo/object/@api"
+      ],
       "./rustc_codegen_cranelift/src/linkage.ts": [
         "rustc_codegen_cranelift/linkage/@imports",
         "rustc_codegen_cranelift/linkage/@prelude"
       ],
       "./rustc_codegen_cranelift/src/optimize/peephole.ts": [
         "cranelift_codegen/ir/condcodes"
+      ],
+      "./rustc_codegen_cranelift/src/toolchain.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_codegen_ssa/back/link/@api",
+        "rustc_codegen_ssa/back/link/@toolchain",
+        "rustc_target/spec/@Target",
+        "rustc_target/spec/@hints",
+        "rustc_target/spec/@tags"
       ],
       "./rustc_codegen_gcc/src/allocator.ts": [
         "rustc_abi/@records.Target",
@@ -36335,6 +36462,11 @@
       "./rustc_codegen_llvm/src/back/owned_target_machine.ts": [
         "rustc_codegen_llvm/back/owned_target_machine/@ffi"
       ],
+      "./rustc_codegen_llvm/src/back/profiling.ts": [
+        "rustc_codegen_llvm/back/profiling/@api",
+        "rustc_data_structures/profiling/@interval",
+        "rustc_data_structures/profiling/@intervals"
+      ],
       "./rustc_codegen_llvm/src/callee.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -36347,6 +36479,14 @@
         "rustc_codegen_ssa/common/@decorated",
         "rustc_codegen_ssa/common/@dll",
         "rustc_target/spec/@Target"
+      ],
+      "./rustc_codegen_llvm/src/coverageinfo/llvm_cov.ts": [
+        "rustc_codegen_llvm/coverageinfo/llvm_cov/@llvm",
+        "rustc_codegen_llvm/llvm/@build_byte_buffer.covfun_section_name",
+        "rustc_codegen_llvm/llvm/@build_byte_buffer.covmap_section_name",
+        "rustc_codegen_llvm/llvm/@build_byte_buffer.covmap_var_name",
+        "rustc_codegen_llvm/llvm/@build_byte_buffer.write_filenames_to_buffer",
+        "rustc_codegen_llvm/llvm/@build_byte_buffer.write_function_mappings_to_buffer"
       ],
       "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.ts": [
         "rustc_codegen_llvm/coverageinfo/mapgen/spans/@imports"
@@ -36505,6 +36645,15 @@
         "rustc_errors/decorate_diag/@imports",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api"
+      ],
+      "./rustc_errors/src/dedup_hash.ts": [
+        "rustc_errors/dedup_hash/@api"
+      ],
+      "./rustc_errors/src/diagnostic_impls.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_errors/diagnostic_impls/@api"
       ],
       "./rustc_errors/src/formatting.ts": [
         "rustc_error_messages/@fluent"
@@ -36849,6 +36998,9 @@
         "rustc_attr_ir/diagnostic",
         "rustc_attr_ir::AttributeKind",
         "rustc_lint/utils/@imports"
+      ],
+      "./rustc_macros/src/diagnostics/message.ts": [
+        "rustc_macros/diagnostics/error/@span_err"
       ],
       "./rustc_macros/src/diagnostics/msg_macro.ts": [
         "rustc_macros/diagnostics/error/@span_err",
@@ -40622,6 +40774,7 @@
       "./rustc_codegen_cranelift/example/dst-field-align.ts",
       "./rustc_codegen_cranelift/src/allocator.ts",
       "./rustc_codegen_cranelift/src/linkage.ts",
+      "./rustc_codegen_cranelift/src/toolchain.ts",
       "./rustc_codegen_gcc/example/dst-field-align.ts",
       "./rustc_codegen_gcc/src/allocator.ts",
       "./rustc_codegen_gcc/src/atomics.ts",
@@ -40670,6 +40823,7 @@
       "./rustc_driver_impl/src/highlighter.ts",
       "./rustc_error_messages/src/diagnostic_impls.ts",
       "./rustc_errors/src/decorate_diag.ts",
+      "./rustc_errors/src/diagnostic_impls.ts",
       "./rustc_expand/src/diagnostics.ts",
       "./rustc_feature/src/accepted.ts",
       "./rustc_feature/src/builtin_attrs.ts",
@@ -41589,6 +41743,7 @@
       "./rustc_driver_impl/src/diagnostics.ts",
       "./rustc_error_messages/src/diagnostic_impls.ts",
       "./rustc_errors/src/decorate_diag.ts",
+      "./rustc_errors/src/diagnostic_impls.ts",
       "./rustc_errors/src/formatting.ts",
       "./rustc_errors/src/timings.ts",
       "./rustc_feature/src/lib.ts",
@@ -41611,6 +41766,7 @@
       "./rustc_lint/src/let_underscore.ts",
       "./rustc_lint/src/macro_expr_fragment_specifier_2024_migration.ts",
       "./rustc_lint/src/noop_method_call.ts",
+      "./rustc_macros/src/diagnostics/message.ts",
       "./rustc_macros/src/diagnostics/msg_macro.ts",
       "./rustc_metadata/src/diagnostics.ts",
       "./rustc_metadata/src/eii.ts",
@@ -41705,11 +41861,27 @@
       "./rustc_ast_lowering/src/contract.ts",
       "./rustc_middle/src/mir/tests.ts"
     ],
+    "fluentSyntaxUsers": [
+      "./rustc_macros/src/diagnostics/message.ts"
+    ],
+    "threadRuntimeUsers": [
+      "./rustc_codegen_llvm/src/back/profiling.ts"
+    ],
     "printRuntimeUsers": [
       "./rustc_session/src/config/print_request.ts"
     ],
     "stableHashRuntimeUsers": [
+      "./rustc_errors/src/dedup_hash.ts",
       "./rustc_symbol_mangling/src/hashed.ts"
+    ],
+    "toolchainRuntimeUsers": [
+      "./rustc_codegen_cranelift/src/toolchain.ts"
+    ],
+    "relocationRuntimeUsers": [
+      "./rustc_codegen_cranelift/src/debuginfo/object.ts"
+    ],
+    "gimliRuntimeUsers": [
+      "./rustc_codegen_cranelift/src/debuginfo/gcc_except_table.ts"
     ],
     "mangleRuntimeUsers": [
       "./rustc_codegen_cranelift/src/allocator.ts",
@@ -41723,6 +41895,7 @@
     ],
     "syncUsers": [
       "./rustc_ast_lowering/src/contract.ts",
+      "./rustc_codegen_llvm/src/back/profiling.ts",
       "./rustc_data_structures/src/steal.ts",
       "./rustc_data_structures/src/sync/worker_local.ts",
       "./rustc_middle/src/query/job.ts",
@@ -41751,6 +41924,7 @@
       "./rustc_data_structures/src/snapshot_map/mod.ts",
       "./rustc_data_structures/src/snapshot_map/tests.ts",
       "./rustc_errors/src/decorate_diag.ts",
+      "./rustc_errors/src/diagnostic_impls.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_infer/src/infer/canonical/instantiate.ts",
@@ -41987,6 +42161,8 @@
       "./rustc_mir_dataflow/src/debuginfo.ts"
     ],
     "ffiUsers": [
+      "./rustc_codegen_llvm/src/back/profiling.ts",
+      "./rustc_codegen_llvm/src/coverageinfo/llvm_cov.ts",
       "./rustc_codegen_llvm/src/llvm/ffi/branded.ts",
       "./rustc_codegen_llvm/src/value.ts",
       "./rustc_llvm/src/lib.ts",

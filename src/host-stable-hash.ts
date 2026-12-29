@@ -83,3 +83,19 @@ export class StableHasher{
     return type.from([lo,this.digest()]);
   }
 }
+
+// Hash for integer primitives calls the corresponding write_* method.
+// rustc-stable-hash encodes isize using one byte for 0..255 (exclusive)
+// and a marker followed by a little-endian 64-bit word otherwise.
+export function hashInteger(state:StableHasher,value:bigint|number,bits:number,signed:boolean,compact:boolean){
+  if(typeof value==="number"&&!Number.isSafeInteger(value))throw RangeError("invalid integer");
+  let n=BigInt(value);
+  if((signed?BigInt.asIntN(bits,n):BigInt.asUintN(bits,n))!==n)throw RangeError("integer out of range");
+  if(compact){
+    if(n>=0n&&n<255n){state.write(Uint8Array.of(Number(n)));return;}
+    state.write(Uint8Array.of(255));
+  }
+  const bytes=new Uint8Array(bits>>>3);
+  for(let i=0;i<bytes.length;i++){bytes[i]=Number(n&255n);n>>=8n;}
+  state.write(bytes);
+}

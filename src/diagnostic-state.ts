@@ -114,13 +114,28 @@ function diagnosticLocation(s:RecordScope){
   requireShape(from,"fn from_location(loc:&'static panic::Location<'static>)->Self{DiagLocation{file:loc.file().into(),line:loc.line(),col:loc.column()}}",{});
   requireShape(caller,"fn caller()->Self{Self::from_location(panic::Location::caller())}",{});
   signature(s,"#[track_caller] pub fn caller()->Self{Self::from_location(panic::Location::caller())}");
-  const source=[d.source,"impl DiagLocation { pub",...from,"pub",...caller,"}"].join(" ");
-  const ts=[d.ts,"export const DiagLocation = {",
-    "    from_location(loc: panic.Location): DiagLocation {",
-    "        return {file: loc.file(), line: loc.line(), col: loc.column()};",
-    "    },",
-    "    caller(at: Loc): DiagLocation { return DiagLocation.from_location(at); }",
-    "};"].join("\n");
+  const display=`impl fmt::Display for DiagLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.line, self.col)
+    }
+}`;
+  signature(s,display);
+  const impl=`export class DisplayForDiagLocation {
+    static fmt(self: DiagLocation, f: fmt.Formatter): fmt.Result {
+        return write(f, "{}:{}:{}", self.file, self.line, self.col)
+    }
+}`;
+  checkSimilarity(s.id+"::Display for DiagLocation",display,impl);
+  const source=[d.source,"impl DiagLocation { pub",...from,"pub",...caller,"}",display].join(" ");
+  const ts=`export class DiagLocation {
+    constructor(public file:Cow<"static",str>, public line:u32, public col:u32) {}
+    static from_location(loc: panic.Location): DiagLocation {
+        return new DiagLocation(loc.file(), loc.line(), loc.column());
+    }
+    static caller(at: Loc): DiagLocation { return DiagLocation.from_location(at); }
+    to_string(){ return to_string(this, DisplayForDiagLocation); }
+}
+${impl}`;
   return {source,ts};
 }
 function innerState(s:RecordScope){
@@ -244,6 +259,27 @@ export function diagnosticState(ctx:RecordIndex){
     'export function into(sp: Into<MultiSpan>): MultiSpan {',
     '    return typeof sp === "object" && sp !== null && "primary_spans" in sp ? sp : MultiSpan.from(sp);',
     '}',
+    'import {type fmt,Ok} from "@rc2ts/compat";',
+    'export type {fmt};',
+    'export function to_string<T>(value:T,display:fmt.Display<T>){',
+    '    const f = new LocationWriter();',
+    '    const result = display.fmt(value, f);',
+    '    if (!result.ok) throw result.error;',
+    '    return f.value;',
+    '}',
+    'class LocationWriter {',
+    '    readonly parts: string[] = [];',
+    '    get value(){ return this.parts.join(""); }',
+    '    write_str(value:string){ this.parts.push(value); return Ok(undefined); }',
+    '}',
+    'export function write(f:fmt.Formatter,pattern:string,file:string,line:number,col:number):fmt.Result {',
+    '    if(pattern!=="{}:{}:{}") throw Error("unsupported location format");',
+    '    for(const part of [file,":",String(line),":",String(col)]) {',
+    '        const result = f.write_str(part);',
+    '        if(!result.ok)return result;',
+    '    }',
+    '    return Ok(undefined);',
+    '}',
     ...suggestions.types,
     'export type DiagArgName = string;',
     'export type IntoDiagArg = string | boolean;',''
@@ -252,7 +288,7 @@ export function diagnosticState(ctx:RecordIndex){
     ...funcs[0].row,forwarded,context,...suggestions.source,...diagnostic.source,"}"].join(" ");
   const leaf=s.file.split("/").at(-1)!.slice(0,-3);
   const ts=[
-    'import {'+bindings.join(",")+',SuggestionSpan,MultipartSpan,Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
+    'import {'+bindings.join(",")+',SuggestionSpan,MultipartSpan,Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into,fmt,write,to_string} from "./'+leaf+'.state_api";',
     loc.ts,child.ts,inner.ts,
     'export class Diag<$a> {',
     '    constructor(readonly dcx: DiagCtxtHandle<$a>, public diag: Option<Box<DiagInner>>) {}',

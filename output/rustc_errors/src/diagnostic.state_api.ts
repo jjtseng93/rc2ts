@@ -19,6 +19,27 @@ export type Into<T> = T extends MultiSpan ? MultiSpan | Span : T;
 export function into(sp: Into<MultiSpan>): MultiSpan {
     return typeof sp === "object" && sp !== null && "primary_spans" in sp ? sp : MultiSpan.from(sp);
 }
+import {type fmt,Ok} from "@rc2ts/compat";
+export type {fmt};
+export function to_string<T>(value:T,display:fmt.Display<T>){
+    const f = new LocationWriter();
+    const result = display.fmt(value, f);
+    if (!result.ok) throw result.error;
+    return f.value;
+}
+class LocationWriter {
+    readonly parts: string[] = [];
+    get value(){ return this.parts.join(""); }
+    write_str(value:string){ this.parts.push(value); return Ok(undefined); }
+}
+export function write(f:fmt.Formatter,pattern:string,file:string,line:number,col:number):fmt.Result {
+    if(pattern!=="{}:{}:{}") throw Error("unsupported location format");
+    for(const part of [file,":",String(line),":",String(col)]) {
+        const result = f.write_str(part);
+        if(!result.ok)return result;
+    }
+    return Ok(undefined);
+}
 export type SuggestionSpan = Span & {
     is_empty(): boolean;
     ctxt(): { outer_expn_data(): { call_site: Span } };

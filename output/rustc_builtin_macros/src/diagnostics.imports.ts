@@ -12,7 +12,7 @@ export type { E0777 } from "rustc_errors::codes::E0777";
 export type { E0665 } from "rustc_errors::codes::E0665";
 export type { E0736 } from "rustc_errors::codes::E0736";
 export type { Diagnostic } from "type:rustc_errors::diagnostic::Diagnostic";
-export type { SingleLabelManySpans } from "types/rustc_errors";
+export type { SingleLabelManySpans } from "rustc_errors::SingleLabelManySpans";
 export type { Subdiagnostic } from "type:rustc_errors::diagnostic::Subdiagnostic";
 export type { Ident, Symbol } from "types/rustc_span";
 import type { Span as Input } from "types/rustc_span";
