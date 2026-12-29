@@ -18,6 +18,7 @@ import {clean,enumChoices,keyed,unary,show,slots,ty,type Type} from "./walk-type
 
 // Attach checked fields and constructors only to the borrowed mutable view.
 export type WalkExtension={
+  providers?:ReadonlyMap<string,string>;
   bases:Map<string,string>;
   fields:Map<string,string[]>;
   suffix:Map<string,string>;
@@ -29,7 +30,7 @@ export type WalkExtension={
 
 export function mutableRecords(c:WalkBody,extension:WalkExtension){
   const {w}=c;
-  return visitorRecords(c.ctx,w.root,w.a,w.schema,imports=>records(c,imports,extension));
+  return visitorRecords(c.ctx,w.root,w.a,w.schema,imports=>records(c,imports,extension),extension.providers);
 }
 
 function records(c:WalkBody,imports:ProjectionImports,extension?:WalkExtension){

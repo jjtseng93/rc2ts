@@ -90,7 +90,7 @@ function @iterate<$@life>(self: @reference<$@life>, @i: usize): [@reference<$@li
   return {source,ts};
 }
 
-export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema:VisitorSchema,extend?:(imports:ProjectionImports)=>{source:string;ts:string}){
+export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema:VisitorSchema,extend?:(imports:ProjectionImports)=>{source:string;ts:string},providers?:ReadonlyMap<string,string>){
   const {defs}=schema,body=defs.get(a.bodyType)!;
   const imports=new ProjectionImports(ctx,root);
   const source:Row=[],code:Row=[];
@@ -200,7 +200,7 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
   for(const name of external.keys()){
     const path=["crate",...root.id.split("::").slice(1),name];
     if(!sameBinding(root.find(path),external.get(name)!))throw SyntaxError("unverified input "+name);
-    imports.add(name,ctx.typeImport(root,path,true));
+    imports.add(name,providers?.get(name)??ctx.typeImport(root,path,true));
   }
   if(extend){
     const extra=extend(imports);

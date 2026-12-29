@@ -12,7 +12,7 @@ import {itemEnd} from "./rust";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
-function binderDepth(ctx:RecordIndex,root:RecordScope,checked:boolean){
+export function binderDepth(ctx:RecordIndex,root:RecordScope,checked:boolean){
   const id="DebruijnIndex",t=root.source().tokens;
   const i=t.findIndex((v,i)=>v==="impl"&&t[i+1]===id&&t[i+2]==="{");
   const idx=root.orderedIndex?.([id]);

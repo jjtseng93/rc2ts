@@ -3,18 +3,19 @@ import {inside,read} from "./choice-head";
 import {attributeComment} from "./item-attributes";
 import {parts,type Row} from "./item-syntax";
 import {memberName,pathAt,recordFields,typeName} from "./record-fields";
-import {attributes} from "./record-index";
+import {attributes,type RecordScope} from "./record-index";
 import {need} from "./traversal-model";
 
 type Params=Map<string,number>;
 const name=(e:Entry)=>typeName(e.d.row[e.d.start+1]);
 const generic=(e:Entry)=>e.d.row[e.d.start+2]==="<";
-export function layoutTypes(items:Entry[],index:string){
+export function layoutTypes(items:Entry[],index?:string){
   const env:Params=new Map([
-    ...[index,"bool","FieldIdx","VariantIdx","PackCoroutineLayout","Span","Symbol","ErrorGuaranteed","DefId",
+    ...["bool","FieldIdx","VariantIdx","PackCoroutineLayout","Span","Symbol","ErrorGuaranteed","DefId",
       "SourceInfo","ConstValue","ty.RegionVid"].map(k=>[k,0] as const),
     ["IndexVec",2],["BitMatrix",2],["Option",1],["Ty",1],
   ]);
+  if(index)env.set(index,0);
   for(const e of items){
     if(e.kind!=="struct"&&e.kind!=="enum")continue;
     const id=name(e);
@@ -78,6 +79,20 @@ export function layoutRecord(e:Entry,env:Params,comments:(n:number)=>Row){
     at+=part.length+1;
   }
   return {id,members,code:[...lines,"}"].join("\n")};
+}
+
+// A now-complete provider of a lifetime-indexed record must supply the
+// actual interface, including the borrowed slices and every tuple field.
+// Regenerate the declaration with the same type renderer as the provider.
+export function layoutInterface(owner:RecordScope,id:string){
+  const d=owner.source().items.get(id);
+  if(!d||d.vis!=="pub"||d.row[d.start]!=="struct"||d.row.slice(d.start+2,d.start+7).join("")!=="<'tcx>{")return;
+  try{
+    const entry={d,at:0,kind:"struct"};
+    const env=layoutTypes([entry]);
+    const {code}=layoutRecord(entry,env,()=>[]);
+    return code.split("\n").filter(line=>!line.startsWith("//")).join("\n");
+  }catch{return;}
 }
 
 export function layoutEnum(e:Entry,env:Params,comments:(n:number)=>Row){

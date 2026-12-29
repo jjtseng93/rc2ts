@@ -107,7 +107,7 @@ export function compareWalker(m:Methods,w:Walk,used:Iterable<string>,a:Capture){
     }else normalized.push(actual[i]==="iter_enumerated_mut"?"iter_enumerated":actual[i]);
   }
   need(routes.length===1&&routes[0].obj===forward.input&&normal(normalized)===normal(w.expanded),"changed body iteration");
-  const slots={local:w.a.local,context:w.a.context,tyContext:w.a.tyContext,placeElement:w.a.placeElement,
+  const slots:Capture={local:w.a.local,context:w.a.context,tyContext:w.a.tyContext,placeElement:w.a.placeElement,
     projection:w.a.projection,tcx:a.tcx,superPlace:"super_place"};
   stablePlaces(m,w,slots);
   for(const name of used){
@@ -116,5 +116,5 @@ export function compareWalker(m:Methods,w:Walk,used:Iterable<string>,a:Capture){
     const old=w.items.get(name),next=m.items.get(name);
     need(old?.body&&next?.body&&normal(old.decl.row)===normal(next.decl.row),"incompatible mutable method "+name);
   }
-  return {params,via,actual,route:routes[0]};
+  return {params,via,actual,route:routes[0],slots};
 }

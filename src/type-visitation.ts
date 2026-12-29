@@ -60,7 +60,7 @@ export const Unit: VisitorResult<Self, SelfResidual> = {
   return {rust,ts,report:checkSimilarity(owner.id+"::VisitorResult<()>",rust,ts)};
 }
 
-export function typeVisitor(ctx:RecordIndex,owner:RecordScope){
+export function visitorContract(owner:RecordScope){
   const names=["TypeVisitable","TypeSuperVisitable","TypeVisitor"];
   const rows=names.map(n=>decl(binding(owner,n,"trait")).row);
   const result=binding(owner,"VisitorResult","trait").owner,region=owner.variant(["ty","ReError"]);
@@ -92,6 +92,11 @@ export function typeVisitor(ctx:RecordIndex,owner:RecordScope){
   }`,a);
   distinct([...Object.values(a),"kind","Self","ty"]);
   const rust=["use crate::{self as ty, Const, Interner, PredicateProxy, Region};",...rows.flat()].join(" ");
+  return {a,e,result,rust,tag};
+}
+
+export function typeVisitor(ctx:RecordIndex,owner:RecordScope){
+  const {a,e,result,rust,tag}=visitorContract(owner);
   const ts="import { ty, Const, Interner, PredicateProxy, Region, Self } from "+quote("./"+basename(owner.file,".rs")+".inputs")+";\n"+
     substitute(`
 export interface TypeVisitable<I extends Interner> {

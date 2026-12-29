@@ -100,6 +100,7 @@ class FlatMap<T,U extends {}>{
 // Only pure adapters can use the eager map/filter operations below.
 // Each split owns its storage, so collect can transfer that array.
 class Iter<T> implements IntoIter<T>{
+  count(){return this.items.length;}
   into_iter(){return this;}
   flat_map<U extends {}>(fn:(item:T)=>readonly U[]){return new FlatMap(this.items,fn);}
   constructor(private readonly items:readonly T[],private readonly borrowed=false){}
