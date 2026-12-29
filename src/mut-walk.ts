@@ -33,16 +33,24 @@ export function publishMutable(ctx:RecordIndex,trait:RecordBinding,a:Capture,ty:
   need(accessor&&!accessor.body,"missing context accessor");
   requireShape(accessor.decl.row,"fn @tcx<'@short>(&'@short self)->@receiver<'@life>;",a);
   const arg={...a,input:route.obj,forward:via.name};
-  requireShape(params.decl.row,"fn @entry(&mut self,@input:&mut @bodyType<'@life>){self.@forward(@input);}",arg);
-  requireShape(via.decl.row.slice(0,-via.body!.length-1),"fn @forward(&mut self,@input:&mut @bodyType<'@life>){",arg);
+  const edit=a.entry===names.entry,tail=edit?",":"";
+  requireShape(params.decl.row,"fn @entry(&mut self,@input:&mut @bodyType<'@life>"+tail+"){self.@forward(@input);}",arg);
+  requireShape(via.decl.row.slice(0,-via.body!.length-1),"fn @forward(&mut self,@input:&mut @bodyType<'@life>"+tail+"){",arg);
   const callback=(name:string,pattern:string)=>{
     const fn=m.items.get(name);
-    need(fn?.body&&c.methods.has(name),"unreachable visitor override");
+    need(fn?.body&&(c.methods.has(name)||edit&&w.base.code.has(name)),"unreachable visitor override");
     requireShape(fn.decl.row.slice(0,-fn.body.length-1),pattern,{...a});
   };
   callback(a.onValue,"fn @onValue(&mut self,@v:&mut @values<'@life>,@pos:@location,){");
-  callback(a.onLocal,"fn @onLocal(&mut self,@k:@index,@p:&mut @locals<'@life>,){");
-  const data=mutationInputs(c,a,route);
+  if(!edit)callback(a.onLocal,"fn @onLocal(&mut self,@k:@index,@p:&mut @locals<'@life>,){");
+  // A single const-operand override can share the ordinary traversal,
+  // but must still invalidate the CFG cache via BasicBlocks.as_mut().
+  if(edit)need(a.onValue==="visit_const_operand"&&a.values==="ConstOperand"&&
+    route.field==="basic_blocks"&&route.borrow==="as_mut","mutable body entry");
+  const data=edit?ctx.provide(w.root,"edit",`import type * as m from "./mod.walk";
+export {SourceInfo,Location,return_ty,type BasicBlock,type Local,type UserTypeAnnotationIndex} from "./mod.walk";
+export type Body<T>=m.Body<T>&{basic_blocks:m.BasicBlocks<T>&{as_mut():m.BasicBlocks<T>}};
+`):mutationInputs(c,a,route);
   const walker=publishWalkBody(c);
 
   const imports=trait.owner.source().uses.filter(row=>row.includes("*"));
@@ -68,13 +76,12 @@ export function publishMutable(ctx:RecordIndex,trait:RecordBinding,a:Capture,ty:
     return ts;
   }
   const local=(suffix:string)=>"./"+ctx.relative(trait.owner,suffix).split("/").at(-1);
-  const ts=emit(local("walk"));
-  const path=moduleSpec(trait.owner).slice(2);
-  ctx.provide(trait.owner,"mut",ts,path);
+  const path=moduleSpec(trait.owner).slice(2)+(edit?"/edit":""),keyBase=edit?"edit":"mut";
+  if(!edit)ctx.provide(trait.owner,keyBase,emit(local("walk")),path);
   function forInputs(contract:string){
     const walk=walker.forInputs(contract),key=walk.split("/").at(-1)!;
     const target=path+"/"+key;
-    ctx.provide(trait.owner,"mut."+key,emit(local("walk."+key)),target);
+    ctx.provide(trait.owner,keyBase+"."+key,emit(local("walk."+key)),target);
     return target;
   }
   return {data,path,forInputs};

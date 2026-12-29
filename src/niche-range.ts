@@ -39,3 +39,22 @@ export function indices<I extends number,T>(values:IndexVec<I,T>,max:number){
   for(let i=0;i<values.length;i++)out.push(key.new(i));
   return out;
 }
+
+// Fixed-width arithmetic and ordered option chaining for data layouts.
+export {NonZero,Index} from "./compat";
+export type {Idx} from "./indexed-storage";
+export function wrapping_add(left:bigint,right:bigint){return BigInt.asUintN(64,left+right);}
+export function rotate_right(value:bigint,bits:bigint){
+  const n=BigInt.asUintN(64,value),count=bits&63n;
+  return BigInt.asUintN(64,(n>>count)|(n<<(64n-count)));
+}
+class Chain<T extends {}>{
+  constructor(private first:T|null,private second:T|null){}
+  max_by_key(key:(value:T)=>bigint){
+    const first=this.first,second=this.second;
+    const a=first===null?null:key(first);
+    const b=second===null?null:key(second);
+    return b===null||a!==null&&a>b?first:second;
+  }
+}
+export function chain<T extends {}>(a:T|null,b:T|null){return new Chain(a,b);}

@@ -9,9 +9,9 @@ import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
 import {passSources} from "./pass-sources";
 
-export async function verifyPass(name:string,probe:(source:string,gen:(text:string)=>string)=>void,library?:string,extra:string[]=[]){
+export async function verifyPass(name:string|{file:string},probe:(source:string,gen:(text:string)=>string)=>void,library?:string,extra:string[]=[]){
   const root=resolve(import.meta.dir,".."),compiler=join(root,"compiler");
-  const file=join(compiler,"rustc_mir_transform/src/"+name+".rs"),source=readFileSync(file,"utf8");
+  const file=join(compiler,typeof name==="string"?"rustc_mir_transform/src/"+name+".rs":name.file),source=readFileSync(file,"utf8");
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-queue-"));
   try{
     const options=sourceOptions(["--compiler-targets",...(library?["--library="+library]:[])]),vec=join(dir,"thin-vec-0.2.21");
