@@ -14270,7 +14270,7 @@ test.skipIf(!existsSync("../rust/library/core/src/result.rs"))("compiler mapped 
   const at=readFileSync(file,"utf8").indexOf("Result::transpose");
   for (const arch of ["arm64","x64"]) {
     const index=moduleIndex(root,join(process.cwd(),"output"),hostCfg(arch),undefined,lib);
-    expect(index.resolvePathAt(file,at)).toMatchObject({file:join(lib,"core/src/result.rs"),name:"transpose",kind:"fn"});
+    expect(index.resolvePathAt(file,at)).toMatchObject({file:realpathSync(join(lib,"core/src/result.rs")),name:"transpose",kind:"fn"});
     expect(index.resolvePath(file,["Result","transpose"])).toBeUndefined();
   }
 });
@@ -17087,7 +17087,7 @@ test.skipIf(!existsSync("../rust/library/std_detect/src/lib.rs"))("ARM64 and x64
     const idx=moduleIndex(root,join(process.cwd(),"output"),hostCfg(arch,"linux"),undefined,lib);
     const macro="is_"+name+"_feature_detected";
     expect(idx.resolvePath(file,["std","arch",macro])).toMatchObject({
-      kind:"macro",name:macro,file:join(lib,"std_detect/src/detect/arch",name+".rs")});
+      kind:"macro",name:macro,file:realpathSync(join(lib,"std_detect/src/detect/arch",name+".rs"))});
     expect(idx.resolvePath(file,["std_detect",macro])).toBeUndefined();
   }
 },60000);

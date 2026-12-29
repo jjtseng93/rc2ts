@@ -1,3 +1,4 @@
+import {symbolDumps} from "./symbol-dumps";
 import {symbolNames} from "./symbol-names";
 import {patternIterators} from "./pattern-iterators";
 import {captureCollector} from "./capture-collector";
@@ -47,6 +48,7 @@ import {hashTests} from "./hash-tests";
 import {resolverOwners} from "./resolver-owners";
 import {codegenAttributes} from "./codegen-attributes";
 import {scopeTrees} from "./scope-trees";
+import {typePatternPrint} from "./type-pattern-print";
 import {remapFolders} from "./remap-folders";
 import {inherentQueries} from "./coherence-queries";
 import {parentTrees} from "./parent-trees";
@@ -82,6 +84,7 @@ import {foreignReader} from "./foreign-reader";
 import {bufferedDiagnostics} from "./buffered-diagnostics";
 import {clifAddress} from "./clif-address";
 import {clifDispatch} from "./clif-dispatch";
+import {typeckRoot} from "./typeck-root";
 import {clifConversions} from "./clif-conversions";
 import {saveArtifacts} from "./save-artifacts";
 import {backendDebugInfo} from "./backend-debug";
@@ -652,6 +655,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(blockSuite)return blockSuite;
     const regionReport=regionReports(tokens,resolveUse.recordIndex);
     if(regionReport)return regionReport;
+    if(resolveUse.recordIndex&&tokens.includes("try_demangle")&&tokens.includes("find_attr")&&tokens.includes("with_no_trimmed_paths")&&tokens.includes("identity_for_item"))
+      return symbolDumps(tokens,resolveUse.recordIndex());
     const qualifiedNames=symbolNames(tokens,resolveUse.recordIndex,!!resolveUse.cfg?.has("debug_assertions"),resolveUse.compatPath??compatPath);
     if(qualifiedNames)return qualifiedNames;
     const patterns=patternIterators(tokens,resolveUse.recordIndex);
@@ -933,6 +938,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const resolvedOwners=resolverOwners(tokens,resolveUse);if(resolvedOwners)return resolvedOwners;
     const codegenAttrs=codegenAttributes(tokens,resolveUse);if(codegenAttrs)return codegenAttrs;
     const scopes=scopeTrees(tokens,resolveUse);if(scopes)return scopes;
+    const pattern=typePatternPrint(tokens,resolveUse);if(pattern)return pattern;
     const abiMap=abiMappings(tokens,resolveUse);if(abiMap)return abiMap;
     const vRegions=regionVisitors(tokens,resolveUse);if(vRegions)return vRegions;
     const fresh=freshFolders(tokens,resolveUse);if(fresh)return fresh;
@@ -973,6 +979,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(counterQueries)return counterQueries;
     const savedArtifacts=saveArtifacts(tokens,resolveUse.recordIndex);
     if(savedArtifacts)return savedArtifacts;
+    const rootContext=typeckRoot(tokens,resolveUse.recordIndex);if(rootContext)return rootContext;
     const converted=clifConversions(tokens,resolveUse.recordIndex);
     if(converted)return converted;
     const tableDispatch=clifDispatch(tokens,resolveUse.recordIndex);

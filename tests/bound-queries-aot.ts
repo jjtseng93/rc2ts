@@ -1,10 +1,12 @@
+import type {TyCtxt} from "../output/rustc_hir_typeck/src/typeck_root_ctxt.api";
+import {ItemLocalId} from "../src/hir-id";
 import {provide as common} from "../output/rustc_ty_utils/src/common_traits";
 import {provide as structural} from "../output/rustc_ty_utils/src/structural_match";
 import type {Providers as Common} from "../output/rustc_ty_utils/src/common_traits.types";
 import type {Providers as Structural} from "../output/rustc_ty_utils/src/structural_match.types";
 import {relate_types,sub_types} from "../output/rustc_const_eval/src/util/compare_types";
 import {EvaluationResult as E} from "../output/rustc_middle/src/traits/select";
-import {type TyCtxt,type InferCtxt,type Solver,type TypingEnv,
+import {type InferCtxt,type Solver,type TypingEnv,
   type TraitRef,Variance,DefineOpaqueTypes,LangItem,TraitErrors}
   from "../output/rustc_trait_selection/src/traits/engine.bounds";
 
@@ -34,8 +36,11 @@ export function exercise(){
   let result:E=E.EvaluatedToOk;
   let variance=Variance.Covariant;
   const pass=new TraitErrors<object>(null),errors=new TraitErrors<object>([{message:"ambiguous"}]);
+  const id={local_def_index:34},owner={def_id:id},mod=[{local_def_index:2}] as const,opaque=[id];
+  let sink:((span:bigint)=>void)|undefined;
   const solver:Solver<C>={
     register_predicate_obligation(cx,ob){
+      if(sink){need(cx===infcx,"inference");sink(ob.cause.span);return;}
       need(cx===infcx&&ob.predicate===src&&ob.recursion_depth===0&&ob.param_env===param_env&&ob.cause.span===0n,"obligation");
       register++;calls.push("register");
     },
@@ -48,6 +53,9 @@ export function exercise(){
   };
   const solved:TraitRef<C>={upcast(cx){need(cx===tcx,"upcast");return src;}};
   const tcx:TyCtxt<C>={
+    parent_module_from_def_id(key){need(key===id,"root");calls.push("mod");return mod;},
+    local_def_id_to_hir_id(key){need(key===id,"owner");calls.push("hir");return {owner,local_id:ItemLocalId.ZERO};},
+    opaque_types_and_coroutines_defined_by(key){need(key===id,"opaque");calls.push("opaque");return opaque;},
     solvers:{
       NextFulfillmentCtxt(cx){need(cx===infcx,"next");calls.push("next");return solver;},
       FulfillmentContext(cx){need(cx===infcx,"old");calls.push("old");return solver;}
@@ -65,9 +73,16 @@ export function exercise(){
     require_lang_item(id,span){need(span===0n,"span");items.push(id);return {krate:0,index:id};}
   };
   const builder={
+    in_hir_typeck(){calls.push("hir_typeck");return this;},
     ignoring_regions(){calls.push("ignore");return this;},
     build_with_typing_env(e:TypingEnv<C>){need(e===env,"env");return {infcx,param_env};},
-    build(typing:typeof mode){need(typing===mode,"mode");return infcx;}
+    build(typing:typeof mode){
+      if("defining_opaque_types_and_generators" in typing){
+        need(typing.kind==="Typeck"&&typing.defining_opaque_types_and_generators===opaque,"typeck mode");
+        calls.push("build");
+      }else need(typing===mode,"mode");
+      return infcx;
+    }
   };
   const infcx:InferCtxt<C>={
     tcx,next_trait_solver(){return next;},
@@ -141,6 +156,7 @@ export function exercise(){
   let caught=false;
   try{sub_types(tcx,env,src,dst);}catch{caught=true;}
   need(caught,"solver mismatch");
-  return {infcx,target:src,env:param_env,id:items[items.length-1]};
+  function setup(useNext:boolean,register:(span:bigint)=>void){global=next=useNext;sink=register;calls.length=0;}
+  return {body:{tcx,id,mod,owner,calls,setup},infcx,target:src,env:param_env,id:items[items.length-1]};
 }
 exercise();

@@ -207,8 +207,8 @@ export interface TyCtxt<tcx> {
 }
 
 export function argumentBuilders(ctx:RecordIndex,query:RecordScope,generic:RecordBinding,inst:RecordBinding,
-  identity:string,constructor:string){
-  const i=inst.owner,id=ctx.scope.find(["DefId"]);
+  identity:string,constructor:string,id=ctx.scope.find(["DefId"])){
+  const i=inst.owner;
   need(i.id==="rustc_middle::ty::instance"&&inst.name==="Instance"&&inst.kind==="struct"&&
     sameBinding(i.find(["GenericArgs"]),generic)&&id&&sameBinding(generic.owner.find(["DefId"]),id)&&
     sameBinding(i.find(["DefId"]),id)&&sameBinding(query.find(["ty","Instance"]),inst),"instance inputs");

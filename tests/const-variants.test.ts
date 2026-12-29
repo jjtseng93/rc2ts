@@ -10,20 +10,17 @@ import {auditProbe,buildProbe} from "./native-audit";
 import {sourceOptions} from "../src/source-options";
 import {deriveRegistration} from "./derivation";
 const root=join(import.meta.dir,"../compiler"),out=join(import.meta.dir,"../output");
-import {deriveWhereSource} from "./variant-derive";
+import {constSources} from "./variant-derive";
 const src="rustc_type_ir/src/",rel=src+"const_kind";
 const paths=[rel+".ts",rel+".api.ts",rel+".rustc_index.ts",src+"term_kind.from.ts",src+"lib.debug.ts",src+"lib.dbg.ts"];
 test("alias bindings work with either enum or alias loaded first",async()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-stable-variants-"));
   try{
-    const pkg=join(dir,"rustc-stable-hash");
-    await Bun.write(join(pkg,"Cargo.toml"),'[package]\nname="rustc-stable-hash"\nversion="0.1.2"\nedition="2021"\n[features]\nnightly=[]\n');
-    await Bun.write(join(pkg,"src/lib.rs"),"pub mod hashers { pub struct Wrapper<T>(T); pub type StableSipHasher128 = Wrapper<u64>; } pub use hashers::*;");
-    const ext=await deriveWhereSource(dir),syn=await deriveRegistration(dir);
+    const deps=await constSources(dir),syn=await deriveRegistration(dir);
     const file=join(root,rel+".rs"),rs=readFileSync(file,"utf8");
     const {targets}=sourceOptions(["--compiler-targets"]);
     for(const arch of ["arm64","x64"] as const){
-      const dest=join(dir,arch),index=moduleIndex(root,dest,hostCfg(arch,"linux"),syn,"../rust/library",[pkg,ext],undefined,undefined,undefined,targets);
+      const dest=join(dir,arch),index=moduleIndex(root,dest,hostCfg(arch,"linux"),syn,"../rust/library",deps,undefined,undefined,undefined,targets);
       const alias=join(root,src+"ty/alias.rs");
       const termFile=join(root,src+"term_kind.rs"),errorFile=join(root,src+"error.rs");
       const tree=new Map<string,string>(),active=new Set<string>();

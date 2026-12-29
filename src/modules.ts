@@ -97,6 +97,7 @@ const tokenRuntimeSpecifier="@rc2ts/token-compat";
 // Independent runtime entry points share dependency discovery and lifetime.
 // Each key is stable across incremental rebuilds and standalone directories.
 const namedRuntimes=[
+  {key:"scalarIntRuntimeUsers",spec:"@rc2ts/scalar-int",entry:"scalar-int.ts"},
   {key:"fluentSyntaxUsers",spec:"@rc2ts/ftl",entry:"host-fluent-tree.ts"},
   {key:"threadRuntimeUsers",spec:"@rc2ts/thread",entry:"host-thread.ts"},
   {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts"},
@@ -7431,7 +7432,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       inputs(dep,content){
         if(!dep.local)throw SyntaxError("external record module");
         if(content.includes('import("'+collectionsSpecifier+'")'))inputCollectionUsers.add(resolve(file));
-        if(content.includes(' from "'+compatSpecifier+'";'))runtimeCompatUsers.add(resolve(file));
+        if(content.includes(' from "'+compatSpecifier+'"'))runtimeCompatUsers.add(resolve(file));
         const base="@"+basename(dep.file,".rs");
         typePaths.request(resolve(file),dep.id+"::@inputs",join(dirname(target(dep.file)),base+".d.ts"),content);
         return "./"+base;
@@ -10579,75 +10580,77 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
-      if (dependencyPaths.imports(file,ffiSpecifier)||ts.includes(' from "'+ffiSpecifier+'";')) ffiUsers.add(disk(file));
-      if (dependencyPaths.imports(file,cRuntimeSpecifier)||ts.includes(' from "'+cRuntimeSpecifier+'";')) cRuntimeUsers.add(disk(file));
-      if (dependencyPaths.imports(file,flowSpecifier)||ts.includes(' from "'+flowSpecifier+'";'))
+      // The module string delimits the specifier. A following semicolon
+      // is optional in both the entry and its generated dependencies.
+      const usesRuntime=(spec:string)=>dependencyPaths.imports(file,spec)||ts.includes(' from "'+spec+'"');
+      if (usesRuntime(ffiSpecifier)) ffiUsers.add(disk(file));
+      if (usesRuntime(cRuntimeSpecifier)) cRuntimeUsers.add(disk(file));
+      if (usesRuntime(flowSpecifier))
         flowUsers.add(disk(file));
-      if (dependencyPaths.imports(file,lexerSpecifier)||ts.includes(' from "'+lexerSpecifier+'";'))
+      if (usesRuntime(lexerSpecifier))
         lexerUsers.add(disk(file));
-      if (dependencyPaths.imports(file,expansionSpecifier)||ts.includes(' from "'+expansionSpecifier+'";'))
+      if (usesRuntime(expansionSpecifier))
         expansionUsers.add(disk(file));
-      if (dependencyPaths.imports(file,radixSpecifier)||ts.includes(' from "'+radixSpecifier+'";'))
+      if (usesRuntime(radixSpecifier))
         radixUsers.add(disk(file));
-      if (dependencyPaths.imports(file,idxSpecifier)||ts.includes(' from "'+idxSpecifier+'";'))
+      if (usesRuntime(idxSpecifier))
         idxUsers.add(disk(file));
-      if (dependencyPaths.imports(file,columnSpecifier)||ts.includes(' from "'+columnSpecifier+'";'))
+      if (usesRuntime(columnSpecifier))
         columnUsers.add(disk(file));
-      if (dependencyPaths.imports(file,snapshotSpecifier)||ts.includes(' from "'+snapshotSpecifier+'";'))
+      if (usesRuntime(snapshotSpecifier))
         snapshotUsers.add(disk(file));
-      if (dependencyPaths.imports(file,mirSpecifier)||ts.includes(' from "'+mirSpecifier+'";'))
+      if (usesRuntime(mirSpecifier))
         mirUsers.add(disk(file));
-      if (dependencyPaths.imports(file,branchParserSpecifier)||ts.includes(' from "'+branchParserSpecifier+'";'))
+      if (usesRuntime(branchParserSpecifier))
         branchParserUsers.add(disk(file));
-      if (dependencyPaths.imports(file,nicheSpecifier)||ts.includes(' from "'+nicheSpecifier+'";'))
+      if (usesRuntime(nicheSpecifier))
         nicheUsers.add(disk(file));
-      if (dependencyPaths.imports(file,intervalCompatSpecifier)||ts.includes(' from "'+intervalCompatSpecifier+'";'))
+      if (usesRuntime(intervalCompatSpecifier))
         intervalCompatUsers.add(disk(file));
-      if (dependencyPaths.imports(file,displaySpecifier)||ts.includes(' from "'+displaySpecifier+'";'))
+      if (usesRuntime(displaySpecifier))
         displayUsers.add(disk(file));
-      if (dependencyPaths.imports(file,sourceRuntimeSpecifier)||ts.includes(' from "'+sourceRuntimeSpecifier+'";'))
+      if (usesRuntime(sourceRuntimeSpecifier))
         sourceRuntimeUsers.add(disk(file));
-      if (dependencyPaths.imports(file,formatAstSpecifier)||ts.includes(' from "'+formatAstSpecifier+'";'))
+      if (usesRuntime(formatAstSpecifier))
         formatAstUsers.add(disk(file));
-      if (dependencyPaths.imports(file,deriveBuilderSpecifier)||ts.includes(' from "'+deriveBuilderSpecifier+'";'))
+      if (usesRuntime(deriveBuilderSpecifier))
         deriveBuilderUsers.add(disk(file));
-      if (dependencyPaths.imports(file,matchSpecifier)||ts.includes(' from "'+matchSpecifier+'";'))
+      if (usesRuntime(matchSpecifier))
         matchUsers.add(disk(file));
-      if (dependencyPaths.imports(file,rangeSpecifier)||ts.includes(' from "'+rangeSpecifier+'";'))
+      if (usesRuntime(rangeSpecifier))
         rangeUsers.add(disk(file));
-      if (dependencyPaths.imports(file,taggedSpecifier)||ts.includes(' from "'+taggedSpecifier+'";'))
+      if (usesRuntime(taggedSpecifier))
         taggedUsers.add(disk(file));
-      if (dependencyPaths.imports(file,edgeSpecifier)||ts.includes(' from "'+edgeSpecifier+'";'))
+      if (usesRuntime(edgeSpecifier))
         edgeUsers.add(disk(file));
-      if (dependencyPaths.imports(file,wordSpecifier)||ts.includes(' from "'+wordSpecifier+'";'))
+      if (usesRuntime(wordSpecifier))
         wordUsers.add(disk(file));
-      if (dependencyPaths.imports(file,sliceSpecifier)||ts.includes(' from "'+sliceSpecifier+'";'))
+      if (usesRuntime(sliceSpecifier))
         sliceUsers.add(disk(file));
-      if (dependencyPaths.imports(file,termSpecifier)||ts.includes(' from "'+termSpecifier+'";'))
+      if (usesRuntime(termSpecifier))
         termUsers.add(disk(file));
-      if (dependencyPaths.imports(file,argsSpecifier)||ts.includes(' from "'+argsSpecifier+'";'))
+      if (usesRuntime(argsSpecifier))
         argsUsers.add(disk(file));
-      if (dependencyPaths.imports(file,synSpecifier)||ts.includes(' from "'+synSpecifier+'";'))
+      if (usesRuntime(synSpecifier))
         synUsers.add(disk(file));
-      if (dependencyPaths.imports(file,hostSpecifier)||ts.includes(' from "'+hostSpecifier+'";'))
+      if (usesRuntime(hostSpecifier))
         hostUsers.add(disk(file));
-      if (dependencyPaths.imports(file,tokenRuntimeSpecifier)||ts.includes(' from "'+tokenRuntimeSpecifier+'";'))
+      if (usesRuntime(tokenRuntimeSpecifier))
         tokenRuntimeUsers.add(disk(file));
       for (const {spec,users} of runtimeLinks) {
-        if (dependencyPaths.imports(file,spec)||ts.includes(' from "'+spec+'";')) users.add(disk(file));
+        if (usesRuntime(spec)) users.add(disk(file));
       }
-      if (dependencyPaths.imports(file,fsSpecifier)||ts.includes(' from "'+fsSpecifier+'";'))
+      if (usesRuntime(fsSpecifier))
         fsUsers.add(disk(file));
-      if (dependencyPaths.imports(file,syncSpecifier)||ts.includes(' from "'+syncSpecifier+'";'))
+      if (usesRuntime(syncSpecifier))
         syncUsers.add(disk(file));
-      if (dependencyPaths.imports(file,linkedSpecifier)||ts.includes(' from "'+linkedSpecifier+'";'))
+      if (usesRuntime(linkedSpecifier))
         linkedUsers.add(disk(file));
-      if (inputCollectionUsers.has(resolve(file))||dependencyPaths.imports(file,collectionsSpecifier)||ts.includes(' from "'+collectionsSpecifier+'";'))
+      if (inputCollectionUsers.has(resolve(file))||usesRuntime(collectionsSpecifier))
         collectionUsers.add(disk(file));
-      if (dependencyPaths.imports(file,bitSetSpecifier)||ts.includes(' from "'+bitSetSpecifier+'";'))
+      if (usesRuntime(bitSetSpecifier))
         bitSetUsers.add(disk(file));
-      if (runtimeCompatUsers.has(file) || enumPaths.imports(file,compatSpecifier) || dependencyPaths.imports(file,compatSpecifier) ||
-          ts.includes(' from "'+compatSpecifier+'";') ||
+      if (runtimeCompatUsers.has(file) || enumPaths.imports(file,compatSpecifier) || usesRuntime(compatSpecifier) ||
           [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
         compatUsers.add(disk(file));
       for (const [name,{dep,via}] of moduleAliases.get(file) ?? []) {

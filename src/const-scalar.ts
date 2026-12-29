@@ -1,3 +1,5 @@
+import {ScalarInt} from "./scalar-int";
+export {ScalarInt};
 import type {Span} from "./thir";
 import {ScalarType,scalarType,floatValue} from "./scalar";
 import {BinOp} from "../output/rustc_middle/src/mir/syntax.partial";
@@ -110,26 +112,6 @@ class IntegerOps {
 export const i128=new IntegerOps(true);
 export const u128=new IntegerOps(false);
 
-export class ScalarInt {
-  readonly int:bigint;readonly float:number;
-  constructor(int:bigint,float:number){this.int=BigInt(int);this.float=Number(float);}
-  to_bool(){return !!this.int;}
-  to_f32(){return this.float;}
-  to_f64(){return this.float;}
-  to_bits(size:Size){return this.to_uint(size);}
-
-  is_null(){return this.int===0n;}
-  to_int(size:Size){return BigInt.asIntN(size.bits(),this.int);}
-  to_uint(size:Size){return BigInt.asUintN(size.bits(),this.int);}
-  static truncate_from_int(result:bigint,size:Size):[bigint,bool]{
-    const x=BigInt.asIntN(size.bits(),result);
-    return [x,BigInt(x)!==BigInt(result)];
-  }
-  static truncate_from_uint(result:bigint,size:Size):[bigint,bool]{
-    const x=BigInt.asUintN(size.bits(),result);
-    return [x,BigInt(x)!==BigInt(result)];
-  }
-}
 export class ImmTy {
   private constructor(readonly layout:TyAndLayout,readonly scalar:ScalarInt,readonly overflow:bool|null){}
   static constant(name:string,value:string):ImmTy|null{
