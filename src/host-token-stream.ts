@@ -48,7 +48,8 @@ export const proc_macro={
 export function quote(text:string){return new TokenStream(text);}
 export const syn={Error:{
   new(span:Span,message:string){
-    return {into_compile_error(){return new TokenStream("::core::compile_error!{"+quoted(String(message))+"}",span);}};
+    const compile=()=>new TokenStream("::core::compile_error!{"+quoted(String(message))+"}",span);
+    return {into_compile_error:compile,to_compile_error:compile};
   },
 }};
 
@@ -59,4 +60,23 @@ export function formatText(pattern:string,first:string,second?:string){
     if(value===undefined)throw Error("missing string argument");
     return token==="{}"?value:quoted(String(value));
   });
+}
+
+// Views supplied by the syntax parser. Retain the source span and identifier
+// spelling (including raw identifiers); the metadata shape does not own it.
+export interface Spanned{span():Span}
+export namespace syn{
+  export interface Path{
+    readonly leading_colon:"::"|null;
+    readonly segments:readonly {readonly ident:{to_string():string}}[];
+  }
+}
+export enum Meta{Path,NameValue,List}
+export interface Attribute extends Spanned{path():syn.Path;readonly meta:Meta}
+export interface SynError{to_compile_error():TokenStream}
+export class SynText{
+  private text="";
+  static new(){return new SynText();}
+  push_str(value:string){this.text+=value;}
+  to_string(){return this.text;}
 }

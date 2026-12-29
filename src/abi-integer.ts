@@ -23,3 +23,4 @@ export function match_range(x:bigint,ranges:readonly (bigint|number)[],fallback:
   }
   return fallback;
 }
+export {Ok, Err} from "./compat";

@@ -51,8 +51,7 @@ function literal(t:readonly string[]){
   return JSON.stringify(value);
 }
 
-export function internalSymbol(ctx:RecordIndex){
-  const s=definition(ctx.scope,"mangle_internal_symbol","fn","rustc_symbol_mangling::v0");
+export function internalSymbol(ctx:RecordIndex,s=definition(ctx.scope,"mangle_internal_symbol","fn","rustc_symbol_mangling::v0")){
   const radix=definition(s,"ToBaseN","trait","rustc_data_structures::base_n");
   const hash=definition(s,"Hash64","struct","rustc_hashes");
   const r=ctx.load(radix),h=ctx.load(hash);
@@ -136,7 +135,10 @@ export function internalSymbol(ctx:RecordIndex){
       ns:char,disambiguator:u64,name:&str,)->Result<(),PrintError>{
     self.push(@@tag);self.out.push(ns);print_prefix(self)?;self.push_disambiguator(disambiguator);self.push_ident(name);Ok(())
   }`);
-  const integer=item("push_integer_62"),ident=item("push_ident");
+  const integer=item("push_integer_62"),encoder=item("encode_integer_62"),ident=item("push_ident");
+  read(encoder,`pub(crate) fn encode_integer_62(x:u64)->String{
+      let mut output=String::new(); push_integer_62(x,&mut output); output
+  }`);
   read(integer,`pub(crate) fn push_integer_62(x:u64,output:&mut String){
       if let Some(x)=x.checked_sub(1){output.push_str(&x.to_base(62));} output.push('_');
   }`);
@@ -163,7 +165,7 @@ export function internalSymbol(ctx:RecordIndex){
     output.push_str(ident);
   }`);
   const rs=[...use,print.join(" "),record.join(" "),"impl<'tcx>V0SymbolMangler<'tcx>{",
-    ...rows.map(x=>x.join(" ")),"}",integer.join(" "),ident.join(" ")].join("\n");
+    ...rows.map(x=>x.join(" ")),"}",integer.join(" "),encoder.join(" "),ident.join(" ")].join("\n");
   const ts=`import {U64, deref} from "${radixSpec}";
 import {Hash64} from "${hashSpec}";
 import {FxHashMap, str, u64, bool, usize, char, String, bug, punycode, Vec} from "@rc2ts/mangle";
@@ -234,7 +236,13 @@ function push_integer_62(x:u64,output:String){
     }
     output.push("_");
 }
-function push_ident(ident:str,output:String){
+export function encode_integer_62(x:u64):string{
+    let output=String.from("");
+    push_integer_62(x,output);
+    return output.value;
+}
+
+export function push_ident(ident:str,output:String){
     let use_punycode = false;
     for(const b of ident){
         if(b==='_'||'a'<=b&&b<='z'||'A'<=b&&b<='Z'||'0'<=b&&b<='9')continue;

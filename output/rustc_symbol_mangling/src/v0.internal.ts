@@ -70,7 +70,13 @@ function push_integer_62(x:u64,output:String){
     }
     output.push("_");
 }
-function push_ident(ident:str,output:String){
+export function encode_integer_62(x:u64):string{
+    let output=String.from("");
+    push_integer_62(x,output);
+    return output.value;
+}
+
+export function push_ident(ident:str,output:String){
     let use_punycode = false;
     for(const b of ident){
         if(b==='_'||'a'<=b&&b<='z'||'A'<=b&&b<='Z'||'0'<=b&&b<='9')continue;

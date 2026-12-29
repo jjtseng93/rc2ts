@@ -99,6 +99,7 @@ const namedRuntimes=[
   {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts"},
   {key:"sessionRuntimeUsers",spec:"@rc2ts/session",entry:"session.ts"},
   {key:"printRuntimeUsers",spec:"@rc2ts/print",entry:"host-print.ts"},
+  {key:"stableHashRuntimeUsers",spec:"@rc2ts/hasher",entry:"host-stable-hash.ts"},
   {key:"mangleRuntimeUsers",spec:"@rc2ts/mangle",entry:"host-mangle.ts"},
 ];
 const fsSpecifier="@rc2ts/fs";

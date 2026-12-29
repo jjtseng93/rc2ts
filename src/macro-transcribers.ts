@@ -312,3 +312,40 @@ export function expressionTranscribers(source:string,rows:Row[]){
     return {key,code:"export const "+key+" = "+v.signature+v.code+";"};
   });
 }
+
+// A local expression macro may have a second arm accepting one extra
+// argument. As for exported rules, take already parsed expression fragments
+// and return one expansion. The caller owns subsequent recursive invocations.
+export function localExpressionArms(source:string,key:string,body:Row){
+  const offsets:number[]=[],t=rustTokens(source,false,offsets);
+  const hits=t.flatMap((v,i)=>v==="macro_rules"&&t[i+1]==="!"&&t[i+2]===key?[i+3]:[]);
+  requireSyntax(hits.length===1&&t[hits[0]]==="{"&&groupEnd(t,hits[0])===hits[0]+body.length&&
+    body.every((x,j)=>x===t[hits[0]+j]));
+  let i=hits[0]+1;
+  const end=i+body.length-2,arms=[];
+  while(i<end){
+    const args:Capture[]=[],seen=new Set<string>();
+    requireSyntax(t[i]==="(");
+    const arrow=groupEnd(t,i),c=new MethodSyntax(t.slice(i+1,arrow-1));
+    while(c.rest().length){
+      if(args.length)c.need(",");
+      c.need("$");
+      const name=c.take();
+      c.need(":","expr");
+      requireSyntax(identifierToken(name)&&!name.startsWith("r#")&&name!=="_"&&name!=="crate"&&!seen.has(name));
+      args.push({name,kind:"expr",many:false});seen.add(name);
+    }
+    requireSyntax(t[arrow]==="=>"&&t[arrow+1]==="{");
+    const stop=groupEnd(t,arrow+1);
+    const v=transcribe(source,t,offsets,arrow+2,stop-1,{derive:false,args});
+    requireSyntax(v.code.startsWith(" =>")&&!v.remarks.length&&stop<=end&&t[stop]===";");
+    arms.push({args,code:v.code.slice(3).trim()});
+    i=stop+1;
+  }
+  requireSyntax(arms.length===2&&i===end);
+  const [first,second]=arms,n=first.args.length;
+  requireSyntax(n+1===second.args.length&&first.args.every((a,j)=>a.name===second.args[j].name));
+  const params=second.args.map((a,j)=>"$"+a.name+(j===n?"?:":":")+"expr");
+  return "function "+typeName(key)+"("+params.join(",")+"){\n"+
+    "    if($"+second.args[n].name+"===undefined)return "+first.code+"\n    return "+second.code+"\n}\n";
+}
