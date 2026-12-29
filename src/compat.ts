@@ -652,9 +652,10 @@ import {from_utf8} from "./std-utf8";
 export {Utf8Error,as_u8,ByteInputs,cmp_str} from "./std-utf8";
 export const std = {
   mem: {
-    replace<T,K extends keyof T>(self:T, field:K, value:T[K]){
-      const previous=self[field];
-      self[field]=value;
+    // The caller borrows a field, so preserve both the read and the write at that site.
+    replace<T>(get:()=>T, set:(value:T)=>void, value:T){
+      const previous=get();
+      set(value);
       return previous;
     },
   },

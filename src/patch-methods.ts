@@ -312,7 +312,7 @@ static @create<$@life>(@varBody: Body<$@life>): @owner<$@life> {
     for (let item of self.@locals) @varBody.local_decls.push(item);
 
     for (let loc of self.@nops) {
-        let statements = @varBbs[loc.block >>> 0].statements;
+        let statements = @varBody.basic_blocks.at(loc.block).statements;
         statements[bound(loc.statement_index, statements.length) >>> 0].make_nop(true);
     }
 

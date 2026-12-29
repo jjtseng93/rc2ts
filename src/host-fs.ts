@@ -1,3 +1,7 @@
+import {renameSync,readFileSync,writeFileSync,existsSync} from "node:fs";
+import {HostPath} from "./host-exec";
+import {not_found as missing} from "./host-tree";
+import {parseUnsigned} from "./std-radix";
 // UTF-8 POSIX paths. Keep the explicit borrowed Path methods separate from
 // raw string projections used by older callers of std::path.
 import {mkdirSync,rmSync} from "node:fs";
@@ -14,6 +18,16 @@ export class OsStr{
   as_bytes(){return TextEncoder.prototype.encode.call(new TextEncoder(),this.text);}
 }
 export class Path{
+  static file_name(p:string):string|null{
+    if(!p.isWellFormed())throw TypeError("invalid UTF-8 path");
+    return new HostPath(p).file_name().unwrap();
+  }
+  static join(a:string,b:string){return join_path(a,b);}
+  static with_added_extension(p:string,extension:string){
+    const name=Path.file_name(p);
+    return !name||!extension?p:p.slice(0,p.lastIndexOf(name)+name.length)+"."+extension;
+  }
+  static exists(p:string){return Promise.try(existsSync,p);}
   constructor(readonly text:string){if(!text.isWellFormed())throw TypeError("invalid UTF-8 path");}
   as_ref(){return this;}
   as_bytes(){return TextEncoder.prototype.encode.call(new TextEncoder(),this.text);}
@@ -23,7 +37,7 @@ export class Path{
   to_path_buf(){return this.text;}
 }
 export type PathBuf=string;
-export const PathBuf={from(value:OsString){return value.text;}};
+export const PathBuf={from(value:OsString|string){return typeof value==="string"?value:value.text;}};
 export const path={
   Prefix:{VerbatimDisk:1,VerbatimUNC:2},
   Component:{Prefix(p:Prefix|null):p is Prefix{return p!==null;}},
@@ -62,6 +76,7 @@ export class OsString{
 }
 export function format(pattern:"{}:",disk:string){return pattern.replace("{}",disk);}
 export const std={
+  env:{temp_dir(){return new Path(String(Reflect.get(Bun.env,"TMPDIR")??"/tmp"));}},
   thread:{sleep(ms:number){return Bun.sleep(ms);}},
   time:{Duration:{from_millis(ms:number){return ms;}}},
 };
@@ -79,6 +94,7 @@ export function panic(msg:string,path:string,err:io.Result<void>):never{
   const e=Error(msg.replace("{err}",()=>err.message()).replace("{}",()=>path));panics.add(e);throw e;
 }
 export namespace io{
+  export const not_found=missing;
   export const ErrorKind={AlreadyExists:"EEXIST",PermissionDenied:"EACCES",Other:"Other"};
   export class Result<T>{
     private error:unknown;
@@ -187,3 +203,55 @@ export namespace tempfile{
     }
   }
 }
+
+// For a result whose OK value is a bigint and whose error is always
+// text, typeof uniquely encodes the original Rust discriminant.
+export type Result<T extends bigint,E extends string>=T|E;
+export function Ok(t:bigint){return t;}
+export function Err(e:string){return e;}
+export type u64=bigint;
+export const u64={
+  from_str_radix(s:string,base:number){return parseUnsigned(s,base,0xffff_ffff_ffff_ffffn);}
+};
+export {trace as debug} from "./flow";
+export {assert,Some,None,type Option} from "./compat";
+export {assert_eq} from "./std-deep";
+export type str=string;
+export function b(s:string){return TextEncoder.prototype.encode.call(new TextEncoder(),s);}
+export type SystemTime=bigint;
+export const UNIX_EPOCH=0n;
+export const SystemTime={
+  duration_since(t:SystemTime,epoch:SystemTime){if(t<epoch)throw RangeError("before epoch");return t-epoch;},
+};
+export const Duration={
+  new(seconds:bigint,nanos:number){
+    if(seconds<0n||seconds>0xffff_ffff_ffff_ffffn||!Number.isInteger(nanos)||nanos<0||nanos>4294967295)throw RangeError("duration");
+    const d=seconds*1_000_000_000n+BigInt(nanos);
+    if(d/1_000_000_000n>0xffff_ffff_ffff_ffffn)throw RangeError("duration overflow");
+    return d;
+  },
+  as_micros(d:bigint){const n=d/1_000n;if(n>0xffff_ffff_ffff_ffffn||d<0n)throw RangeError("microseconds");return n;},
+  from_micros(n:bigint){if(n>0xffff_ffff_ffff_ffffn||n<0n)throw RangeError("microseconds");return n*1_000n;},
+};
+const readBytes:(path:string)=>Uint8Array=readFileSync;
+export const std_fs={
+  ...TreeFs,
+  async rename(a:string,b:string){await Promise.try(renameSync,a,b);},
+  async write(p:string,bytes:Uint8Array){await Promise.try(writeFileSync,p,bytes);},
+  async read(p:string){return Uint8Array.from(await Promise.try(readBytes,p));},
+};
+export const str={
+  match_indices(text:string,separator:string){
+    const out:number[]=[];
+    if(separator.length!==1||separator.charCodeAt(0)>127)throw Error("expected ASCII separator");
+    const bytes=TextEncoder.prototype.encode.call(new TextEncoder(),text),c=separator.charCodeAt(0);
+    for(let i=0;i<bytes.length;i++)if(bytes[i]===c)out.push(i);
+    return out;
+  },
+  slice(text:string,start:number,end:number){
+    const bytes=TextEncoder.prototype.encode.call(new TextEncoder(),text);
+    if(start<0||end<start||end>bytes.length)throw RangeError("string slice");
+    return TextDecoder.prototype.decode.call(new TextDecoder("utf8",{fatal:true,ignoreBOM:true}),
+      Uint8Array.prototype.subarray.call(bytes,start,end));
+  },
+};

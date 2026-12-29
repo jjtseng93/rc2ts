@@ -242,7 +242,7 @@ export class MirPatch<$tcx> {
         for (let item of self.new_locals) body.local_decls.push(item);
 
         for (let loc of self.nop_statements) {
-            let statements = bbs[loc.block >>> 0].statements;
+            let statements = body.basic_blocks.at(loc.block).statements;
             statements[bound(loc.statement_index, statements.length) >>> 0].make_nop(true);
         }
 

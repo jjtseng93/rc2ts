@@ -59,10 +59,11 @@ const adt=new StructTy() as StructTy&Ty<T>;
 const fn=new FunctionTy() as FunctionTy&Ty<T>;
 const c={tag:"Val" as const,data:[{} as ConstValue,fn] as [ConstValue,Ty<T>],ty(){return fn;}};
 const local=0 as Local,i=0 as VariantIdx,j=1 as FieldIdx;
+class BaseTy {readonly ty=adt;readonly variant_index=i;}
 class FieldRoot{
   readonly local=local;
   constructor(readonly projection:PlaceElem<T>[]){}
-  ty(body:Body<1>,tcx:TyCtxt<1>){if(!body.source||tcx!==cx)throw Error("bad ctx");return {ty:adt,variant_index:i};}
+  ty(body:Body<1>,tcx:TyCtxt<1>){if(!body.source||tcx!==cx)throw Error("bad ctx");return new BaseTy();}
 }
 class FieldPlace implements Place<T>{
   readonly local=local;

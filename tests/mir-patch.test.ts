@@ -170,6 +170,20 @@ test("local edits guard the initial body, reject duplicate patches and do not wr
   }
 });
 
+test("a queued nop also reaches statements in freshly appended blocks",()=>{
+  const {patch,body,block,live,end}=fixture(1);
+  const extra=BasicBlockData.new<unknown>({source_info:end,kind:TerminatorKind.Return},true);
+  const statement=Statement.new(end,live(9));
+  extra.statements.push(statement);
+  const bb=patch.new_block(extra);
+  patch.nop_statement({block:bb,statement_index:0});
+  patch.apply(body);
+  expect(body.basic_blocks.at(bb)).toBe(extra);
+  expect(extra.statements[0]).toBe(statement);
+  expect(statement.kind).toBe(StatementKind.Nop);
+  expect(block.statements[0].kind).toEqual(live(0));
+});
+
 test("make_nop retains AssignRef only when requested and a second nop is harmless",()=>{
   const place:Place<unknown>={local:Local.new(0),projection:[]};
   const from:Place<unknown>={local:Local.new(1),projection:[]};

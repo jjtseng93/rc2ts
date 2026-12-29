@@ -90,3 +90,4 @@ export function panicDebug(message:string,node:{debug():string},text?:string):ne
 }
 export {Tuple,type FnMut,OnceCell,type Deref,ptr,CountMutex,thread_local,type OwnedBox,Values,range,type Default,drop} from "./shared-slots";
 export {LocalCell as Cell} from "./shared-slots";
+export {scopedFn,Size,Cell as PtrCell,RefCell,scoped_tls} from "./scoped-pointer";

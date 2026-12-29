@@ -14,17 +14,21 @@ export function panic():never{return fail("explicit panic");}
 export {assert_eq} from "./std-deep";
 type ErrorKind="Empty"|"InvalidDigit"|"PosOverflow";
 function parse(text:string,base:number,max:bigint):Result<bigint,ErrorKind>{
+  const n=parseUnsigned(text,base,max);
+  return typeof n==="bigint"?Ok(n):Err(n);
+}
+export function parseUnsigned(text:string,base:number,max:bigint):bigint|ErrorKind{
   if(!Number.isInteger(base)||base<2||base>36)throw RangeError("radix must lie in [2, 36]");
-  if(!text.length)return Err("Empty");
+  if(!text.length)return "Empty";
   let i=Number(text[0]==="+"),n=0n;
-  if(i===text.length)return Err("InvalidDigit");
+  if(i===text.length)return "InvalidDigit";
   for(;i<text.length;i++){
     const c=text.charCodeAt(i),v=c>=48&&c<=57?c-48:c>=65&&c<=90?c-55:c>=97&&c<=122?c-87:-1;
-    if(v<0||v>=base)return Err("InvalidDigit");
+    if(v<0||v>=base)return "InvalidDigit";
     n=n*BigInt(base)+BigInt(v);
-    if(n>max)return Err("PosOverflow");
+    if(n>max)return "PosOverflow";
   }
-  return Ok(n);
+  return n;
 }
 export type u128=bigint;
 export namespace u128{

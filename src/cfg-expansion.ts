@@ -6,6 +6,31 @@ import {localModule} from "./scalar-cursor";
 import {signature,variantTags} from "./lint-handler";
 import {need} from "./traversal-model";
 
+export function attributeInputs(s:RecordIndex["scope"]){
+  const path=definition(s,"AttrPath","struct","rustc_attr_ir::attr");
+  signature(path,"pub struct AttrPath{pub segments:Box<[Symbol]>,pub span:Span,}");
+  const target=definition(s,"AstTarget","enum","rustc_attr_ir::target");
+  definition(s,"Target","enum",target.id);
+  signature(target,"None(Target),");
+  const parsed=definition(s,"ParsedDescription","enum","rustc_attr_parsing::diagnostics");
+  const safety=definition(s,"AttributeSafety","enum","rustc_attr_parsing::attributes");
+  const emit=definition(s,"ShouldEmit","enum","rustc_attr_parsing::context");
+  signature(emit,"ErrorsAndLints{recovery:Recovery,},");
+  const meta=definition(s,"MetaItemOrLitParser","enum","rustc_attr_parsing::parser");
+  definition(s,"AllowExprMetavar","enum",meta.id);
+  signature(meta,`pub fn parse_single<'sess>(parser:&mut Parser<'sess>,should_emit:ShouldEmit,
+    allow_expr_metavar:AllowExprMetavar,)->PResult<'sess,MetaItemOrLitParser>`);
+  const intf=definition(s,"AttributeParser","struct","rustc_attr_parsing::interface");
+  signature(intf,`pub fn parse_single_args<T,I>(sess:&'sess Session,attr_span:Span,inner_span:Span,
+    attr_style:AttrStyle,attr_path:AttrPath,attr_safety:Option<Safety>,expected_safety:AttributeSafety,
+    parsed_description:ParsedDescription,target_span:Span,target_node_id:NodeId,ast_target:AstTarget<'_>,
+    features:Option<&'sess Features>,should_emit:ShouldEmit,args:&I,
+    parse_fn:fn(cx:&mut AcceptContext<'_,'_>,item:&I)->T,template:&AttributeTemplate,)->T`);
+  const cfg=definition(s,"parse_cfg_entry","fn","rustc_attr_parsing::attributes::cfg");
+  signature(cfg,"pub fn parse_cfg_entry(cx:&mut AcceptContext<'_,'_>,item:&MetaItemOrLitParser,)->Result<CfgEntry,AttrErrorGuaranteed>");
+  return {cfg,target,parsed,safety,emit,meta};
+}
+
 function inputs(ctx:RecordIndex){
   const s=ctx.scope,{base}=macroDependencies(ctx);
   definition(s,"DummyResult","struct",base.id);
@@ -29,30 +54,10 @@ function inputs(ctx:RecordIndex){
   signature(ast,"pub enum AttrStyle{Outer,Inner,}");
   const name=s.find(["sym","cfg"]);
   need(name?.owner.id==="rustc_span::symbol::sym_generated"&&name.symbolValue==="cfg","configuration symbol");
-  const path=definition(s,"AttrPath","struct","rustc_attr_ir::attr");
-  signature(path,"pub struct AttrPath{pub segments:Box<[Symbol]>,pub span:Span,}");
-  const target=definition(s,"AstTarget","enum","rustc_attr_ir::target");
-  definition(s,"Target","enum",target.id);
-  signature(target,"None(Target),");
-  const parsed=definition(s,"ParsedDescription","enum","rustc_attr_parsing::diagnostics");
-  const safety=definition(s,"AttributeSafety","enum","rustc_attr_parsing::attributes");
-  const emit=definition(s,"ShouldEmit","enum","rustc_attr_parsing::context");
-  signature(emit,"ErrorsAndLints{recovery:Recovery,},");
-  const meta=definition(s,"MetaItemOrLitParser","enum","rustc_attr_parsing::parser");
-  definition(s,"AllowExprMetavar","enum",meta.id);
-  signature(meta,`pub fn parse_single<'sess>(parser:&mut Parser<'sess>,should_emit:ShouldEmit,
-    allow_expr_metavar:AllowExprMetavar,)->PResult<'sess,MetaItemOrLitParser>`);
-  const intf=definition(s,"AttributeParser","struct","rustc_attr_parsing::interface");
-  signature(intf,`pub fn parse_single_args<T,I>(sess:&'sess Session,attr_span:Span,inner_span:Span,
-    attr_style:AttrStyle,attr_path:AttrPath,attr_safety:Option<Safety>,expected_safety:AttributeSafety,
-    parsed_description:ParsedDescription,target_span:Span,target_node_id:NodeId,ast_target:AstTarget<'_>,
-    features:Option<&'sess Features>,should_emit:ShouldEmit,args:&I,
-    parse_fn:fn(cx:&mut AcceptContext<'_,'_>,item:&I)->T,template:&AttributeTemplate,)->T`);
-  const cfg=definition(s,"parse_cfg_entry","fn","rustc_attr_parsing::attributes::cfg");
+  const {cfg,target,parsed,safety,emit,meta}=attributeInputs(s);
   definition(s,"attr::eval_config_entry","fn",cfg.id);
   definition(s,"CFG_TEMPLATE","const",cfg.id);
   definition(s,"CfgEntry","enum","rustc_ast::attr::data_structures");
-  signature(cfg,"pub fn parse_cfg_entry(cx:&mut AcceptContext<'_,'_>,item:&MetaItemOrLitParser,)->Result<CfgEntry,AttrErrorGuaranteed>");
   signature(cfg,"pub fn eval_config_entry(sess:&Session,cfg_entry:&CfgEntry)->EvalConfigResult");
   signature(cfg,"pub fn as_bool(&self)->bool");
   const template=definition(s,"rustc_attr_parsing::AttributeTemplate","struct","rustc_attr_parsing::template");

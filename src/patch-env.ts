@@ -164,11 +164,10 @@ export function patchEnv(ctx:RecordIndex){
       if !drop_debuginfo {let Some(debuginfo)=replaced_stmt.as_debuginfo()else{bug!("debuginfo is not yet supported.")};self.debuginfos.push(debuginfo);}}`,
 `    make_nop(drop_debuginfo: bool) {
         const self = this;
-        if (self.kind.kind === StatementKind.Nop.kind) return;
-        let replaced_stmt = std.mem.replace(self, "kind", StatementKind.Nop);
+        if (self.kind.kind === StatementKind.Nop.kind) { return; }
+        let replaced_stmt = std.mem.replace(()=>self.kind, v=>self.kind=v, StatementKind.Nop);
         if (!drop_debuginfo) {
-            let debuginfo = StatementKind.as_debuginfo(replaced_stmt);
-            if (!debuginfo) throw Error("debuginfo is not yet supported.");
+            let debuginfo = StatementKind.as_debuginfo(replaced_stmt) ?? bug("debuginfo is not yet supported.");
             self.debuginfos.push(debuginfo);
         }
     }`);
@@ -190,7 +189,7 @@ export function patchEnv(ctx:RecordIndex){
   const {newBlock,newStatements,empty}=blockConstructors(s,blocks);
   checkSimilarity(info.id+"::constructors",blocks.rs.join("\n"),blocks.ts.join("\n"));
   checkSimilarity(statement.id+"::edits",statements.rs.join("\n"),statements.ts.join("\n"));
-  ctx.provide(s,"inputs",`import { Index as Key, Box, None, Option, Some, std } from "@rc2ts/compat";
+  ctx.provide(s,"inputs",`import { Index as Key, Box, None, Option, Some, std, bug } from "@rc2ts/compat";
 import { type bool, type usize } from "@rc2ts/compat";
 import { type Ty, type Span, SourceInfo, LocalInfo, compare, type Place, type Rvalue,
     type Location, type StatementKind as Kind, type LocalDecl as Decl, type Statement as Stmt, type StmtDebugInfo,

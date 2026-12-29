@@ -20,4 +20,5 @@ export type { Statement } from "type:rustc_middle::mir::statement::Statement";
 export type { Terminator } from "type:rustc_middle::mir::terminator::Terminator";
 export type { UnOp } from "enum:rustc_middle::mir::syntax::UnOp";
 export type { UnevaluatedConst } from "type:rustc_middle::mir::consts::UnevaluatedConst";
+export type { UnwindAction } from "type:rustc_middle::mir::syntax::UnwindAction";
 export type { UserTypeProjection } from "type:rustc_middle::mir::UserTypeProjection";

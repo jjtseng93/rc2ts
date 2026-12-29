@@ -15,12 +15,13 @@ export const id={} as LocalDefId,source_info={scope:0 as SourceScope,span};
 const bb=(n:number)=>n as BasicBlock;
 class Address implements Place<T>{
     readonly local;
+    readonly first;
     readonly projection:Place<T>["projection"];
     constructor(n:number,indirect=false){
         this.local=n as Local;
-        this.projection=indirect?[{kind:"Deref"}]:[];
+        this.first=indirect?{kind:"Deref" as const}:null;this.projection=this.first?[this.first]:[];
     }
-    is_indirect_first_projection(){return this.projection[0]?.kind==="Deref";}
+    is_indirect_first_projection(){return this.first?.kind==="Deref";}
 }
 class Arg<K extends "Move"|"Copy">{
     constructor(readonly tag:K,readonly payload:Address){}

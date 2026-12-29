@@ -20,3 +20,5 @@ export {AttrStyle} from "../output/rustc_ast/src/ast.partial";
 export type {AttributeTemplate} from "../output/rustc_attr_parsing/src/template.AttributeTemplate";
 export type {Features} from "../output/rustc_attr_parsing/src/interface.inputs";
 export type {Session} from "./interface";
+export {Token} from "../output/rustc_ast/src/token.partial";
+export {Span} from "./token-compat";
