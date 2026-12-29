@@ -1,5 +1,6 @@
-import {exercise} from "./mir-patch-aot";
+import {exercise} from "./patch-exercise";
 import {Projected} from "./place-prefixes";
-exercise(new Projected([]));
+import {Kind} from "./mir-handles";
+exercise(new Projected([]),new Kind());
 import {run} from "./deref-aot";
 console.log(run(false),run(true));

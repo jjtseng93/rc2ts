@@ -24,7 +24,7 @@ function cached(key:string,field:string,kind:string,cleanup:boolean):Operation{
     }
 
     let @varBb = self.@allocate(BasicBlockData.new<$@life>({
-        source_info: SourceInfo.outermost(self.@spanOf),
+        source_info: SourceInfo.outermost(self.#@spanOf),
         kind: TerminatorKind.${kind},
     }, ${cleanup}));
     self._@${field} = Some(@varBb);
@@ -75,7 +75,7 @@ export const operations:Operation[]=[
     @varResult
 }`,
    ts:`private constructor(body: Body<$@life>) {
-    this.@spanOf = body.span;
+    this.#@spanOf = body.span;
     this.@localBase = body.local_decls.length;
     this.@blockBase = body.basic_blocks.len();
 }
@@ -134,7 +134,7 @@ static @create<$@life>(@varBody: Body<$@life>): @owner<$@life> {
     }
 
     let @varBb = self.@allocate(BasicBlockData.new<$@life>({
-        source_info: SourceInfo.outermost(self.@spanOf),
+        source_info: SourceInfo.outermost(self.#@spanOf),
         kind: TerminatorKind.UnwindTerminate(@varReason),
     }, true));
     self._@terminate = Some([@varBb, @varReason]);

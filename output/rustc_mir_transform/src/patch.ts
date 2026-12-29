@@ -21,7 +21,7 @@ export class MirPatch<$tcx> {
     private _unreachable_no_cleanup_block: Option<BasicBlock> = None;
     // Cached block for UnwindTerminate (with reason)
     private _terminate_block: Option<[BasicBlock, UnwindTerminateReason]> = None;
-    private body_span: Span;
+    readonly #body_span: Span;
     /// The number of locals at the start of the transformation. New locals
     /// get appended at the end.
     private next_local: usize;
@@ -34,7 +34,7 @@ export class MirPatch<$tcx> {
     // Check if we already have an unreachable block
     // Check if we already have a terminate block
     private constructor(body: Body<$tcx>) {
-        this.body_span = body.span;
+        this.#body_span = body.span;
         this.next_local = body.local_decls.length;
         this.next_block = body.basic_blocks.len();
     }
@@ -73,7 +73,7 @@ export class MirPatch<$tcx> {
         }
 
         let bb = self.new_block(BasicBlockData.new<$tcx>({
-            source_info: SourceInfo.outermost(self.body_span),
+            source_info: SourceInfo.outermost(self.#body_span),
             kind: TerminatorKind.UnwindResume,
         }, true));
         self._resume_block = Some(bb);
@@ -87,7 +87,7 @@ export class MirPatch<$tcx> {
         }
 
         let bb = self.new_block(BasicBlockData.new<$tcx>({
-            source_info: SourceInfo.outermost(self.body_span),
+            source_info: SourceInfo.outermost(self.#body_span),
             kind: TerminatorKind.Unreachable,
         }, true));
         self._unreachable_cleanup_block = Some(bb);
@@ -101,7 +101,7 @@ export class MirPatch<$tcx> {
         }
 
         let bb = self.new_block(BasicBlockData.new<$tcx>({
-            source_info: SourceInfo.outermost(self.body_span),
+            source_info: SourceInfo.outermost(self.#body_span),
             kind: TerminatorKind.Unreachable,
         }, false));
         self._unreachable_no_cleanup_block = Some(bb);
@@ -116,7 +116,7 @@ export class MirPatch<$tcx> {
         }
 
         let bb = self.new_block(BasicBlockData.new<$tcx>({
-            source_info: SourceInfo.outermost(self.body_span),
+            source_info: SourceInfo.outermost(self.#body_span),
             kind: TerminatorKind.UnwindTerminate(reason),
         }, true));
         self._terminate_block = Some([bb, reason]);

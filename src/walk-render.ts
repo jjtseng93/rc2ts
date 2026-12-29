@@ -39,8 +39,12 @@ function records(c:WalkBody,imports:ProjectionImports,extension?:WalkExtension){
     if(t.binding&&!c.roles.has(t.name)&&!w.schema.defs.has(t.name)&&!imports.has(t.name))extra.add(t.name);
     for(const x of t.args)field(x);
     if(t.name==="CastKind"&&t.binding?.kind==="enum"){
-      const marker=enumChoices(t.binding).get("Subtype");
-      if(marker&&!marker.fields&&!marker.tuple)return show(t)+' | {tag:"Subtype"}';
+      const variants=enumChoices(t.binding);
+      const tags=["Subtype","BoxDerefTransmute"].filter(name=>{
+        const marker=variants.get(name);
+        return marker&&!marker.fields&&!marker.tuple;
+      });
+      if(tags.length)return show(t)+' | {tag:'+tags.map(k=>JSON.stringify(k)).join("|")+'}';
     }
     return show(t);
   }

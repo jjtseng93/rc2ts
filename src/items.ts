@@ -11,6 +11,7 @@ import {predicateEvaluation} from "./predicate-evaluation";
 import {tempBuilder} from "./temp-builder";
 import {profileQueries} from "./profile-queries";
 import {componentQueries} from "./component-queries";
+import {symbolExports} from "./symbol-exports";
 import {parentTrees} from "./parent-trees";
 import {guardBorrows} from "./guard-borrows";
 import {canonicalProviders} from "./canonical-providers";
@@ -20,6 +21,7 @@ import {debugScope} from "./debug-scope";
 import {inlineLint} from "./inline-lint";
 import {borrowLint} from "./borrow-lint";
 import {syntaxDerives} from "./syn-derive";
+import {boxFields} from "./box-fields";
 import {derefPass} from "./deref-pass";
 import {collectItemsPass} from "./collect-items-pass";
 import {requiredValues} from "./required-values";
@@ -132,6 +134,8 @@ import {levelRecords} from "./level-records";
 import {enumFamilies} from "./abi-family";
 import {expressionContext} from "./expression-context";
 import {attributeTable} from "./attribute-table";
+import {featureGates} from "./feature-gates";
+import {attributeStability} from "./attribute-stability";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
@@ -495,6 +499,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     return byteWrapper(tokens,resolveUse.recordIndex().scope,resolveUse.cRuntimePath).ts;
   if(!inactive){
     if(resolveUse.recordIndex){
+      const gates=featureGates(tokens,source,resolveUse.recordIndex);if(gates)return gates;
+      const stability=attributeStability(tokens,source,resolveUse.recordIndex);if(stability)return stability;
       const table=attributeTable(tokens,resolveUse.recordIndex);if(table)return table;
       const context=expressionContext(tokens,resolveUse.recordIndex);if(context)return context;
       const family=enumFamilies(tokens,resolveUse.recordIndex);if(family)return family;
@@ -766,6 +772,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(ffiOwner)return ffiOwner;
     const derives=deriveBuilders(tokens,resolveUse.recordIndex);
     if(derives)return derives;
+    const exportGroup=symbolExports(tokens,resolveUse);
+    if(exportGroup)return exportGroup;
     const componentGroup=componentQueries(tokens,resolveUse.recordIndex);
     if(componentGroup)return componentGroup;
     const profileGroup=profileQueries(tokens,resolveUse.recordIndex);
@@ -818,6 +826,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(gathered)return gathered;
     const collected=collectItemsPass(tokens,resolveUse.recordIndex);
     if(collected)return collected;
+    const fields=boxFields(tokens,resolveUse.recordIndex);
+    if(fields)return fields;
     const derefs=derefPass(tokens,resolveUse.recordIndex);
     if(derefs)return derefs;
     const drops=dropMoves(tokens,resolveUse.recordIndex);

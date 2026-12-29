@@ -6,7 +6,7 @@ import {Rvalue as Value} from "rustc_middle/mir/mut";
 export {type bool} from "@rc2ts/compat";
 export {Place,WithRetag,Operand} from "rustc_middle/mir/mut";
 export {BasicBlock} from "./patch.inputs";
-export {MutVisitor} from "rustc_middle/mir/visit";
+export {MutVisitor} from "rustc_middle/mir/visit/29991097c539e179";
 export {type PlaceContext,NonUseContextKind as NonUseContext} from "@/rustc_middle/mir/visit/walk";
 export type LocalDecls<T>=readonly m.LocalDecl<T>[];
 export type Location=m.Location;
@@ -14,7 +14,7 @@ type PlaceElem<T>=m.PlaceElem<T>;
 export type TyCtxt<T>=Ctx<T>&m.PlaceInterner<T>;
 export type Prefix<T>=m.PlaceRef<T>&{ty(locals:LocalDecls<T>,tcx:TyCtxt<T>):{ty:m.Ty<T>}};
 export type InputPlace<T>=m.Place<T>&{
-    iter_projections():{enumerate():Iterable<{idx:number,p_ref:Prefix<T>,p_elem:PlaceElem<T>}>};
+    iter_projections():{enumerate():ReadonlyArray<{idx:number,p_ref:Prefix<T>,p_elem:PlaceElem<T>}>};
 };
 type Places<T,L> = T extends m.Place<L> ? T & InputPlace<L> :
     T extends number|string|symbol|bigint|boolean ? T :

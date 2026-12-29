@@ -16,7 +16,9 @@ import type {RecordIndex,RecordScope} from "./record-index";
 import type {Capture} from "./record-repetitions";
 
 // Reuse the mutable visitor projection. Its Body extends the shared pass graph.
-export function sharedMir(ctx:RecordIndex){
+export function sharedMir(ctx:RecordIndex){return mutableViews(ctx).data;}
+
+export function mutableViews(ctx:RecordIndex){
   const s=ctx.scope,root=s.parent?.();
   const mir=definition(s,"Body","struct","rustc_middle::mir");
   binding(mir,"TyCtxt","struct");
@@ -28,9 +30,9 @@ export function sharedMir(ctx:RecordIndex){
     location:"Location",source:"CopyForDeref",target:"Use",operands:"Operand",copy:"Copy",mode:"WithRetag",flag:"No",
     test:"is_deref_temp",storage:"local_info",borrow:"as_mut",unwrap:"unwrap_crate_local",infoType:"LocalInfo",unit:"Boring"
   };
-  const {data}=publishMutable(ctx,trait,a,ty);
+  const views=publishMutable(ctx,trait,a,ty);
   publishPassGraph(ctx,root);
-  return data;
+  return views;
 }
 
 export function publishPassGraph(ctx:RecordIndex,root:RecordScope){

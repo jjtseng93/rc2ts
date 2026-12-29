@@ -43,7 +43,7 @@ export function publishMutable(ctx:RecordIndex,trait:RecordBinding,a:Capture,ty:
   callback(a.onValue,"fn @onValue(&mut self,@v:&mut @values<'@life>,@pos:@location,){");
   callback(a.onLocal,"fn @onLocal(&mut self,@k:@index,@p:&mut @locals<'@life>,){");
   const data=mutationInputs(c,a,route);
-  publishWalkBody(c);
+  const walker=publishWalkBody(c);
 
   const imports=trait.owner.source().uses.filter(row=>row.includes("*"));
   need(imports.length===1,"missing visitor import");
@@ -57,16 +57,27 @@ export function publishMutable(ctx:RecordIndex,trait:RecordBinding,a:Capture,ty:
   words.delete(w.a.context);words.delete(w.a.tyContext);
   const walk=raw.replace(w.forward,via.name).replace(access+"entries()",access+route.borrow+"().entries()")
     .replace(/(?<!\.)\b\w+\b/g,name=>words.has(name)?"m."+name:name);
-  const ts=["import { "+peer.name+", "+w.a.tyContext+' } from "'+("./"+ctx.relative(trait.owner,"walk").split("/").at(-1))+'";',
-    'import * as m from "'+data+'";',
-    'import type { '+a.receiver+' } from "'+ty+'";',"",
-    substitute("export abstract class @visitor<$@life> extends "+peer.name+"<$@life> {",a),
-    substitute("    @entry(@input: m.@bodyType<$@life>) { this.@forward(@input); }",arg),indent(walk),
-    substitute("    abstract @tcx(): @receiver<$@life>;",a),"}",""].join("\n");
-  checkSimilarity(trait.owner.id+"::mut",source,ts);
+  function emit(walkModule:string){
+    const ts=["import { "+peer.name+", "+w.a.tyContext+' } from "'+walkModule+'";',
+      'import * as m from "'+data+'";',
+      'import type { '+a.receiver+' } from "'+ty+'";',"",
+      substitute("export abstract class @visitor<$@life> extends "+peer.name+"<$@life> {",a),
+      substitute("    @entry(@input: m.@bodyType<$@life>) { this.@forward(@input); }",arg),indent(walk),
+      substitute("    abstract @tcx(): @receiver<$@life>;",a),"}",""].join("\n");
+    checkSimilarity(trait.owner.id+"::mut",source,ts);
+    return ts;
+  }
+  const local=(suffix:string)=>"./"+ctx.relative(trait.owner,suffix).split("/").at(-1);
+  const ts=emit(local("walk"));
   const path=moduleSpec(trait.owner).slice(2);
   ctx.provide(trait.owner,"mut",ts,path);
-  return {data,path};
+  function forInputs(contract:string){
+    const walk=walker.forInputs(contract),key=walk.split("/").at(-1)!;
+    const target=path+"/"+key;
+    ctx.provide(trait.owner,"mut."+key,emit(local("walk."+key)),target);
+    return target;
+  }
+  return {data,path,forInputs};
 }
 
 export function mutableVisitorPass(tokens:Row,get:()=>RecordIndex){

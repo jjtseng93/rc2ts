@@ -11,7 +11,7 @@ import {find,inputMethod,same} from "./query-contract";
 import {definition} from "./expansion-bridge";
 import {signature} from "./lint-handler";
 import {enumChoices} from "./walk-types";
-import {sharedMir} from "./patch-env";
+import {mutableViews} from "./patch-env";
 
 export function queueVisitor(ctx:RecordIndex,d:Directives,extra:readonly string[]=[]){
   const s=ctx.scope,patch=find(s,"MirPatch").owner;
@@ -34,13 +34,13 @@ export function queueVisitor(ctx:RecordIndex,d:Directives,extra:readonly string[
   for(const kind of ["Operand","CastKind","StatementKind","Rvalue","Place","Location","LocalDecls"])same(s,kind,find(mir,kind));
   const op=mir.child("statement");
   need(op,"missing MIR statement methods");
-  const data=sharedMir(ctx);
+  const {data,forInputs}=mutableViews(ctx);
   const index=find(mir,"IndexSlice").owner;
   signature(index,"pub fn iter_enumerated_mut(&mut self,)->impl DoubleEndedIterator<Item=(I,&mut T)>+ExactSizeIterator{let _=I::new(self.len());self.raw.iter_mut().enumerate().map(|(n,t)|(I::new(n),t))}");
   need(pass.parent?.()===root,"pass manager imports");
   const ty="./@"+pass.id.split("::").at(-1);
   signature(mir,"pub type LocalDecls<'tcx>=IndexSlice<Local,LocalDecl<'tcx>>;");
-  return {s,mir,op,patch,data,ty};
+  return {s,mir,op,patch,data,ty,forInputs};
 }
 
 function inputs(ctx:RecordIndex,d:Directives){

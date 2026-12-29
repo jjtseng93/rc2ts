@@ -143,7 +143,7 @@ class @DerefChecker<@life> extends MutVisitor<@life>{
                 let @elem=@place.projection[@idx];
                 if(@elem.kind==="Deref")@last_deref_idx=@idx;
             }
-            for(let {${entries}} of @place.iter_projections().enumerate()){
+            for(let {${entries}} of [...@place.iter_projections().enumerate()]){
                 if(@p_ref.projection.length && @p_elem.kind==="Deref"){
                     let @ty=@p_ref.ty(self.@local_decls,self._tcx).ty;
                     let @temp=self.@patcher.new_local_with_info(@ty,

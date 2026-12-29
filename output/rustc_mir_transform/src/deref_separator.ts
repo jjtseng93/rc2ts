@@ -17,7 +17,7 @@ class DerefChecker<tcx> extends MutVisitor<tcx>{
                 let elem=place.projection[idx];
                 if(elem.kind==="Deref")last_deref_idx=idx;
             }
-            for(let {idx,p_ref,p_elem} of place.iter_projections().enumerate()){
+            for(let {idx,p_ref,p_elem} of [...place.iter_projections().enumerate()]){
                 if(p_ref.projection.length && p_elem.kind==="Deref"){
                     let ty=p_ref.ty(self.local_decls,self._tcx).ty;
                     let temp=self.patcher.new_local_with_info(ty,

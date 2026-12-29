@@ -118,7 +118,7 @@ export function instanceResolution(ctx:RecordIndex,owner:RecordScope){
     GenericArgs, Ty, TyCtxt, TypeVisitable, TypeVisitor, Const, TypingEnv, Result, Option, Instance, Ok, None
 } from "./${basename(owner.file,".rs")}.resolve.inputs";
 
-`+substitute(`function type_length<$tcx>(@item: TypeVisitable<TyCtxt<$tcx>>): bigint {
+`+substitute(`export function type_length<$tcx>(@item: TypeVisitable<TyCtxt<$tcx>>): bigint {
     class @visitorTy extends TypeVisitor<TyCtxt<$tcx>> {
         type_length = 0n;
         cache = new FxHashMap<Ty<$tcx>, bigint>();

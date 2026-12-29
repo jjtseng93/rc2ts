@@ -13,7 +13,7 @@ import {enumChoices} from "./walk-types";
 // Only Local -> Place is constructed here. Empty lists form a closed
 // subdomain of multi_projection_ty. Projected input places retain their
 // original receiver and call their own ty implementation.
-function fromLocal(op:RecordScope,syntax:RecordScope){
+export function fromLocal(op:RecordScope,syntax:RecordScope,extra?:{source:string[],code:string}){
   const parts=[
     `pub struct PlaceTy<'tcx> { pub ty:Ty<'tcx>,pub variant_index:Option<VariantIdx>,}`,
     `impl<'tcx> PlaceTy<'tcx>{`,
@@ -38,7 +38,14 @@ function fromLocal(op:RecordScope,syntax:RecordScope){
     });
     need(impl,"pointer projection methods "+parts[header]);
   }
-  const source=parts.slice(0,4).join(" ")+"}"+parts.slice(4,9).join(" ")+"}"+parts.slice(9).join(" ")+"}";
+  if(extra){
+    const impl=op.source().implementations.filter(({row,start})=>bind(row.slice(start,row.indexOf("{")+1),parts[5]));
+    for(const method of extra.source){
+      const hits=impl.filter(({row})=>[...members(row,row.indexOf("{"))].some(m=>m.vis==="pub"&&bind(m.row.slice(m.start),method.replace(/^pub /,""))));
+      need(hits.length===1,"missing place field projection");
+    }
+  }
+  const source=parts.slice(0,4).join(" ")+"}"+[...parts.slice(4,9),...extra?.source??[]].join(" ")+"}"+parts.slice(9).join(" ")+"}";
   const ts=`export interface PlaceTy<tcx>{ty:Ty<tcx>,variant_index:Option<VariantIdx>,}
 export class PlaceTy<tcx> extends Pair<tcx>{
     public static from_ty<tcx>(ty:Ty<tcx>):PlaceTy<tcx>{
@@ -54,12 +61,12 @@ export class Place<tcx> extends Root<tcx>{
     public static ty_from<D,tcx>(
         local:Local,projection:List<PlaceElem<tcx>>,local_decls:D&HasLocalDecls<tcx>,tcx:TyCtxt<tcx>,
     ):PlaceTy<tcx>{
-        return PlaceTy.from_ty(local_decls.local_decls()[local>>>0].ty).multi_projection_ty(tcx,projection)
+        return PlaceTy.from_ty(local_decls${extra?"":".local_decls()"}[local>>>0].ty).multi_projection_ty(tcx,projection)
     }
     public ty<D extends HasLocalDecls<tcx>>(local_decls:D,tcx:TyCtxt<tcx>):PlaceTy<tcx>{
         const self=this;return Place.ty_from(self.local,self.projection,local_decls,tcx)
     }
-    public static from<tcx>(local:Local){
+${extra?.code??""}    public static from<tcx>(local:Local){
         return new Place<tcx>({local,projection:List.empty()})
     }
 }
@@ -153,35 +160,7 @@ export interface IndexVec<I,V>{
 }
 export type LocalDecls<T> = IndexVec<Local,LocalDecl<T>>;
 type HasLocalDecls<T> = {local_decls():readonly LocalDecl<T>[]};
-type PlaceElem<T>=Elem<T>&{is_indirect():boolean};
-function iter<T extends PlaceElem<unknown>>(items:List<T>){
-    if(items.length)throw TypeError("expected a local without projections");
-    return new Empty<T>();
-}
-// Empty Rust slice iterator. The guard above rejects forged JavaScript input
-// before either consumer, including a request to project a nonempty place.
-class Empty<T>{
-    any(test:(e:T)=>boolean):boolean{return false;}
-    fold<U>(value:U,step:(x:U,e:never)=>U){return value;}
-}
-function absurd(value:never):never{throw TypeError("nonempty projection");}
-type List<T>=readonly T[]&{readonly length:0};
-const List={empty<T>():List<T>{return [] as const;}};
-class Pair<T>{
-    ty:Ty<T>;
-    variant_index:Option<VariantIdx>;
-    constructor(fields:{ty:Ty<T>;variant_index:Option<VariantIdx>}){
-        this.ty=fields.ty;this.variant_index=fields.variant_index;
-    }
-}
-class Root<T>{
-    local:Local;
-    projection:List<PlaceElem<T>>;
-    protected constructor(fields:{local:Local;projection:List<PlaceElem<T>>}){
-        this.local=fields.local;this.projection=fields.projection;
-    }
-}
-${fromLocal(op,syntax)}${contract}export interface ThinVec<V>{
+${emptyLocalTypes()}${fromLocal(op,syntax)}${contract}export interface ThinVec<V>{
     raw:V[];
     split_off(i:number):ThinVec<V>;
     push(value:V):void;
@@ -225,3 +204,33 @@ export class Location{constructor(public block:BasicBlock,public statement_index
 `);
   return {api:ctx.relative(s,"api"),langs:lang};
 }
+
+export function emptyLocalTypes(){return `type PlaceElem<T>=Elem<T>&{is_indirect():boolean};
+function iter<T extends PlaceElem<unknown>>(items:List<T>){
+    if(items.length)throw TypeError("expected a local without projections");
+    return new Empty<T>();
+}
+// Empty Rust slice iterator. The guard above rejects forged JavaScript input
+// before either consumer, including a request to project a nonempty place.
+class Empty<T>{
+    any(test:(e:T)=>boolean):boolean{return false;}
+    fold<U>(value:U,step:(x:U,e:never)=>U){return value;}
+}
+function absurd(value:never):never{throw TypeError("nonempty projection");}
+type List<T>=readonly T[]&{readonly length:0};
+const List={empty<T>():List<T>{return [] as const;}};
+class Pair<T>{
+    ty:Ty<T>;
+    variant_index:Option<VariantIdx>;
+    constructor(fields:{ty:Ty<T>;variant_index:Option<VariantIdx>}){
+        this.ty=fields.ty;this.variant_index=fields.variant_index;
+    }
+}
+class Root<T>{
+    local:Local;
+    projection:List<PlaceElem<T>>;
+    protected constructor(fields:{local:Local;projection:List<PlaceElem<T>>}){
+        this.local=fields.local;this.projection=fields.projection;
+    }
+}
+`;}

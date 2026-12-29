@@ -22,7 +22,7 @@ const fields=[
   ["clean","private _@clean: Option<BasicBlock> = None;"],
   ["dead","private _@dead: Option<BasicBlock> = None;"],
   ["terminate","private _@terminate: Option<[BasicBlock, UnwindTerminateReason]> = None;"],
-  ["spanOf","private @spanOf: Span;"],
+  ["spanOf","readonly #@spanOf: Span;"],
   ["localBase","private @localBase: usize;"],
   ["blockBase","private @blockBase: usize;"],
 ];

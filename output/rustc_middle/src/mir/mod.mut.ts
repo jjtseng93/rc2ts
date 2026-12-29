@@ -154,7 +154,7 @@ export type Rvalue<$tcx> = NamedCases<{
     Ref: [Region<$tcx>, BorrowKind, Place<$tcx>],
     ThreadLocalRef: [DefId],
     RawPtr: [RawPtrKind, Place<$tcx>],
-    Cast: [CastKind | {tag:"Subtype"}, Operand<$tcx>, Ty<$tcx>],
+    Cast: [CastKind | {tag:"Subtype"|"BoxDerefTransmute"}, Operand<$tcx>, Ty<$tcx>],
     BinaryOp: [BinOp, [Operand<$tcx>, Operand<$tcx>]],
     UnaryOp: [UnOp, Operand<$tcx>],
     Discriminant: [Place<$tcx>],

@@ -36,20 +36,27 @@ export class Data<S extends Statement<unknown>,Term extends Terminator<unknown>>
 import {TerminatorKind,type Body} from "../output/rustc_mir_transform/src/patch.inputs";
 import {span} from "./mir-handles";
 import type {TyCtxt,Body as Evaluated} from "../output/rustc_mir_transform/src/simplify_branches.api";
-export class Cfg<B extends BasicBlockData<unknown>,D extends Body<unknown>["local_decls"]=Body<unknown>["local_decls"],E=ReturnType<Evaluated<unknown>["typing_env"]>> implements Body<unknown>{
-    readonly span=span;
+// A MIR source is an opaque handle passed to the query provider.
+type Origin=Evaluated<unknown>["source"];
+interface Source extends Origin{}
+class Source{}
+export class Cfg<B extends BasicBlockData<unknown>,D extends Body<unknown>["local_decls"]=Body<unknown>["local_decls"],E=ReturnType<Evaluated<unknown>["typing_env"]>,Info=never> implements Body<unknown>{
+    get span(){return span;}
     copies=0;
     at(b:BasicBlock){return this.basic_blocks.at(b);}
     basic_blocks_mut(){return this.basic_blocks.as_mut();}
     terminator_loc(block:BasicBlock){return {block,statement_index:this.at(block).statements.length};}
-    readonly source={} as Evaluated<unknown>["source"];
+    readonly source=new Source();
     typing_env(cx:TyCtxt<unknown>){
         if(this.context!==cx)throw Error("context");
         if(!this.env)throw Error("typing env");return this.env;
     }
-    constructor(public basic_blocks:Blocks<B>,readonly local_decls:D,readonly context?:TyCtxt<unknown>,readonly env?:E){}
+    get basic_blocks(){return this.graph;}
+    set basic_blocks(b:Blocks<B>){this.graph=b;}
+    constructor(private graph:Blocks<B>,readonly local_decls:D,readonly context?:TyCtxt<unknown>,readonly env?:E,readonly var_debug_info:Info[]=[]){}
     clone_kind(kind:TerminatorKind<unknown>){
         this.copies++;
+        if(kind.tag==="Return")return TerminatorKind.Return;
         if(kind.tag==="Goto")return TerminatorKind.Goto(kind.target,kind.loop_hint_attrs.slice());
         throw Error("unexpected clone");
     }

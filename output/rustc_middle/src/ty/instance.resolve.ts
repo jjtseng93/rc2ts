@@ -3,7 +3,7 @@ import { assert_matches, FxHashMap, ErrorGuaranteed, CtorKind, DefKind, DefId,
     GenericArgs, Ty, TyCtxt, TypeVisitable, TypeVisitor, Const, TypingEnv, Result, Option, Instance, Ok, None
 } from "./instance.resolve.inputs";
 
-function type_length<$tcx>(item: TypeVisitable<TyCtxt<$tcx>>): bigint {
+export function type_length<$tcx>(item: TypeVisitable<TyCtxt<$tcx>>): bigint {
     class Visitor extends TypeVisitor<TyCtxt<$tcx>> {
         type_length = 0n;
         cache = new FxHashMap<Ty<$tcx>, bigint>();

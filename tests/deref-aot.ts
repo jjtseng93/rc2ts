@@ -1,18 +1,20 @@
+import {PlaceElem} from "../output/rustc_mir_transform/src/elaborate_box_derefs.api";
 import {Projected} from "./place-prefixes";
 import {Derefer,deref_finder} from "../output/rustc_mir_transform/src/deref_separator";
 import {Place,WithRetag,type Body,type Block,type TyCtxt} from "../output/rustc_mir_transform/src/deref_separator.api";
 import {Statement,SourceInfo,TerminatorKind,LocalDecl,Local} from "../output/rustc_mir_transform/src/patch.inputs";
 import type * as m from "../output/rustc_middle/src/mir/mod.mut";
 import {Cfg,Data,Blocks} from "./patch-blocks";
-import {span,ty} from "./mir-handles";
+import {span,Kind} from "./mir-handles";
 
 type T=unknown;
 type Elem=m.PlaceElem<T>;
 type Ty=m.Ty<T>;
 type Field=Extract<Elem,{kind:"Field"}>["Field"];
+const ty=new Kind();
 const info=SourceInfo.outermost(span);
 function ensure(ok:boolean){if(!ok)throw Error("unexpected deref result");}
-class Context{
+export class PlaceInterner{
   readonly lists:(readonly Elem[])[]=[];
   mk_place_elems(elems:readonly Elem[]){
     for(const old of this.lists){
@@ -31,11 +33,11 @@ type Mention={kind:"PlaceMention",PlaceMention:Projected};
 class Stmt extends Statement<T>{
   constructor(public override kind:Mention,public override debuginfos:Debug[]){super(info,kind,debuginfos);}
 }
-function field(index:number,ty:Ty):Elem{return {kind:"Field",Field:[index as Field[0],ty]};}
+function field(index:number,ty:Kind):Elem{return PlaceElem.Field(index as Field[0],ty.asTy());}
 export function run(metadata:boolean){
-  const cx=new Context(),tcx=cx as Context&TyCtxt<T>;
-  const deref:Elem={kind:"Deref"};
-  const a={} as Ty,b={} as Ty;
+  const cx=new PlaceInterner(),tcx=cx as PlaceInterner&TyCtxt<T>;
+  const deref:Elem=PlaceElem.Deref;
+  const a=new Kind(),b=new Kind();
   const chain=cx.mk_place_elems([field(0,a),deref,field(1,b),deref,field(2,ty)]);
   const p=new Projected(chain),debug=new Projected(chain);
   const first=new Projected([deref,chain[0]]),empty=new Projected([]);
