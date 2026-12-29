@@ -40,11 +40,24 @@ export enum TyKind {
     View,
     Infer,
 }
+export enum LifetimeKind {
+    Param,
+    ImplicitObjectLifetimeDefault,
+    Error,
+    Infer,
+    Static,
+}
 export interface Ident{name:object}
 export interface Lifetime{hir_id:HirId;ident:Ident}
 export interface FnDecl{inputs:readonly TypeNode[]}
 export interface FnSig{decl:FnDecl&{output:{span():Span}};header:{is_async():boolean}}
-export interface PolyTraitRef{bound_generic_params:readonly GenericParam[];trait_ref:object}
+export type TraitSpan=Span&{shrink_to_hi():Span};
+export interface TraitId{index:number;krate:number}
+export interface PolyTraitRef{
+    bound_generic_params:readonly GenericParam[];
+    trait_ref:{trait_def_id():TraitId|null};
+    span:TraitSpan;
+}
 export type GenericParam=object;
 export type GenericBound=object;
 export type TyPat=object;
@@ -62,7 +75,7 @@ export type Kind=
     |{tag:TyKind.OpaqueDef;opaque:OpaqueTy}
     |{tag:TyKind.TraitAscription;bounds:readonly GenericBound[]}
     |{tag:TyKind.Array;ty:TypeNode;length:ConstArg}
-    |{tag:TyKind.TraitObject;bounds:readonly PolyTraitRef[];lifetime:Lifetime}
+    |{tag:TyKind.TraitObject;bounds:readonly PolyTraitRef[];lifetime:Lifetime&{kind:LifetimeKind}}
     |{tag:TyKind.Pat;ty:TypeNode;pat:TyPat}
     |{tag:TyKind.FieldOf;ty:TypeNode;variant:Ident|null;field:Ident}
     |{tag:TyKind.View;ty:TypeNode;fields:readonly Ident[]};
@@ -78,10 +91,16 @@ export interface Walk{
     walk_qpath<T extends {}|null>(visitor:Visitor<T>,qpath:QPath,id:HirId):Result<T>;
     walk_unambig_const_arg<T extends {}|null>(visitor:Visitor<T>,value:ConstArg):Result<T>;
 }
+// The default Result of a visitor without a break value is (). Keep
+// its callback separate from methods returning ControlFlow.
+export class VisitTyUnit {
+    constructor(readonly visit_ty_unit:(t:Ty)=>void){}
+}
 export abstract class Visitor<T extends {}|null>{
     abstract readonly tcx:{intravisit:Walk};
     abstract maybe_tcx():{intravisit:Walk};
     abstract readonly visits:
+        |VisitTyUnit
         |{visit_ty:(t:Ty)=>Result<T>}
         |{lifetimes:{visit_ty:(t:Ty)=>Result<T>;visit_lifetime:(lt:Lifetime)=>Result<T>}};
     visit_ty_unambig(t:TypeNode):Result<T>{
@@ -91,6 +110,7 @@ export abstract class Visitor<T extends {}|null>{
     }
     visit_ty(ambig_ty:Ty):Result<T>{
         const methods=this.visits;
+        if(methods instanceof VisitTyUnit){methods.visit_ty_unit(ambig_ty);return Result.output()}
         return "lifetimes" in methods?methods.lifetimes.visit_ty(ambig_ty):methods.visit_ty(ambig_ty);
     }
     visit_id(_hir_id:HirId):Result<T>{return Result.output()}

@@ -1,3 +1,6 @@
+export type {Module as GlobalModule} from "./llvm";
+export {Global as GlobalValue,GlobalBindings,ByteBuffer} from "./llvm-globals";
+export {Align,Size} from "./abi-measures";
 export {ItemLocalId} from "./hir-id";
 export type {Span as Bounds} from "./token-compat";
 export {cmp,println,matchGroups,RecordSet,RecordLock,type ToString,to_string} from "./host-stats";
@@ -189,7 +192,7 @@ export const String={
 
 export const Stdio={inherit(){return "inherit" as const;}};
 type Output={stdout:Uint8Array;stderr:Uint8Array;status:number|null};
-export {BytePath,CliArg,asPath,split,lines,unwrap_err} from "./host-tool";
+export {OwnedPath,BytePath,CliArg,asPath,split,lines,unwrap_err} from "./host-tool";
 class OutputResult {
   map_err(map:(error:string)=>string):{ok:true;output:Output}|{ok:false;error:string}{
     if(!this.value)return {ok:false,error:map(globalThis.String(this.error))};

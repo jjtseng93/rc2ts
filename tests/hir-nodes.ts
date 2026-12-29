@@ -1,4 +1,4 @@
-import {TyKind,ControlFlow,type TypeNode,type Ty,type Visitor,type Lifetime,type Walk,type HirId,type FnDecl,type PolyTraitRef} from "../output/rustc_hir/src/intravisit.walk";
+import {TyKind,ControlFlow,type TypeNode,type Ty,type Visitor,type Lifetime,type Walk,type HirId,type FnDecl,type TraitId,type TraitSpan,type PolyTraitRef} from "../output/rustc_hir/src/intravisit.walk";
 import type {rbv} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.api";
 import type {Span} from "../output/rustc_hir/src/intravisit.walk";
 export const span={} as Span;
@@ -19,11 +19,14 @@ export function kind<K extends TyKind,T,L,S,F,B,P>(tag:K,ty:T,lifetime:L,tuple_e
 }
 export const empty=new Node(kind(TyKind.Never,null,null,null,null,null,null));
 export class Path{
-    constructor(readonly types:readonly TypeNode[],readonly lifetimes:readonly Lifetime[]){}
+    constructor(readonly types:readonly TypeNode[],readonly lifetimes:readonly Lifetime[],readonly def_id:TraitId|null=null){}
+    trait_def_id(){return this.def_id}
 }
+export function traitSpan(hi:Span){return {shrink_to_hi(){return hi}} as TraitSpan}
+const defaultSpan=traitSpan(span);
 export class Bound implements PolyTraitRef{
     readonly bound_generic_params=[];
-    constructor(readonly trait_ref:Path){}
+    constructor(readonly trait_ref:Path,readonly span:TraitSpan=defaultSpan){}
 }
 export class Walks implements Walk{
     visits=0;

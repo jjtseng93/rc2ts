@@ -1,7 +1,6 @@
 export type i128=bigint;
 export type u128=bigint;
-export type Size=number;
-export const Size={from_bytes(bytes:number):Size{return bytes;}};
+export {Size} from "./abi-measures";
 export {Integer} from "../output/rustc_abi/src/lib.Integer.enum";
 export type str=string;
 function signed(bits:bigint){

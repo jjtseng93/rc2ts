@@ -1,6 +1,6 @@
 import {find_anon_type} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type";
 import {rbv,type DefId,type LocalDefId,type Resolution,type TyCtxt} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.api";
-import {TyKind,type TypeNode,type Lifetime,type HirId} from "../output/rustc_hir/src/intravisit.walk";
+import {TyKind,LifetimeKind,type TypeNode,type Lifetime,type HirId} from "../output/rustc_hir/src/intravisit.walk";
 import {DebruijnIndex} from "../output/rustc_type_ir/src/lib.binder";
 import {newtype_index} from "../src/collections";
 import type {DefIndex,CrateNum} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.api";
@@ -39,10 +39,10 @@ export class Search implements TyCtxt<never>{
     }
     fn_sig(){return this.available?this.sig:null}
     named_bound_var(id:HirId){this.lookups++;return this.resolution.get(id)??null}
-    lifetime(value:Resolution|null):Lifetime{
+    lifetime(value:Resolution|null):Lifetime&{kind:LifetimeKind}{
         const hir_id=hirId();
         if(value)this.resolution.set(hir_id,value);
-        return {hir_id,ident:{name:{}}};
+        return {hir_id,ident:{name:{}},kind:LifetimeKind.Param};
     }
     find(items:TypeNode[]){
         this.inputs.length=0;

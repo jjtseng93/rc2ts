@@ -1,3 +1,4 @@
+import {Global} from "./llvm-globals";
 import {FunctionDeclaration} from "./llvm-declarations";
 import {scalarLLVM,overflow,Immediate,Layout} from "./llvm-scalar";
 export * from "./llvm-scalar";
@@ -29,9 +30,19 @@ export class Module{
   readonly globals:string[]=[];
   readonly declarations=new Set<string>();
   readonly allocations:string[]=[];
+  private named?:Map<string,Global>;
+  get_named_global(name:string){return this.named?.get(name)??null;}
+  define_global(name:string,size:number){
+    const table=this.named??=new Map<string,Global>();
+    if(table.has(name)||this.external?.has(name))return null;
+    const global=new Global(this.globals,this.globals.length,name,size);
+    table.set(name,global);
+    return global;
+  }
   private external?:Map<string,FunctionDeclaration>;
   get_declared_value(name:string){return this.external?.get(name)??null;}
   declare_fn(name:string,sig:FunctionSignature){
+    if(this.named?.has(name))throw TypeError("LLVM name already used by global");
     const table=this.external??=new Map<string,FunctionDeclaration>();
     const prev=table.get(name);
     if(prev){

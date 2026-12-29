@@ -12,7 +12,7 @@ import {deriveRegistration} from "./derivation";
 import {predicateSources} from "./predicate-sources";
 import {auditProbe,buildProbe} from "./native-audit";
 import {walk_ty} from "../output/rustc_hir/src/intravisit.walk_ty";
-import {Visitor,ControlFlow,TyKind,type Kind,type HirId,type Span,type TypeNode,type Ty} from "../output/rustc_hir/src/intravisit.walk";
+import {Visitor,ControlFlow,TyKind,LifetimeKind,type Kind,type HirId,type Span,type TraitSpan,type TypeNode,type Ty} from "../output/rustc_hir/src/intravisit.walk";
 
 const root=join(import.meta.dir,".."),compiler=join(root,"compiler"),output=join(root,"output");
 const name="rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type",file=join(compiler,name+".rs");
@@ -101,7 +101,7 @@ test("HIR type traversal and both search visitors retain binder depth and stop a
 },180_000);
 
 test("HIR type arms propagate early returns before visiting the next field",()=>{
-    const ident={name:{}},life={hir_id:{} as HirId,ident};
+    const ident={name:{}},life={hir_id:{} as HirId,ident,kind:LifetimeKind.Infer};
     const log:string[]=[];
     let stop="";
     function step(kind:string){
@@ -149,7 +149,7 @@ test("HIR type arms propagate early returns before visiting the next field",()=>
     check({tag:TyKind.TraitAscription,bounds:[{},{}]},["bound","bound"]);
     check({tag:TyKind.Array,ty,length:{}},["ty","const"]);
     check({tag:TyKind.Array,ty,length:{}},["ty"],"ty");
-    check({tag:TyKind.TraitObject,bounds:[{bound_generic_params:[],trait_ref:{}}],lifetime:life},["poly","life"]);
+    check({tag:TyKind.TraitObject,bounds:[{bound_generic_params:[],trait_ref:{trait_def_id(){return null}},span:{shrink_to_hi(){return {} as Span}} as TraitSpan}],lifetime:life},["poly","life"]);
     check({tag:TyKind.Pat,ty,pat:{}},["ty","pat"]);
     check({tag:TyKind.FieldOf,ty,variant:null,field:ident},["ty","name"]);
     check({tag:TyKind.FieldOf,ty,variant:ident,field:ident},["ty","name","name"]);

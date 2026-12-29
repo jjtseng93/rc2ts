@@ -8,7 +8,7 @@ export type CfgHideShow = { readonly [$rustType]: readonly ["rustc_attr_ir::data
 export type CguFields = { readonly [$rustType]: readonly ["rustc_attr_ir::data_structures::CguFields"] };
 export type CguKind = { readonly [$rustType]: readonly ["rustc_attr_ir::data_structures::CguKind"] };
 export type CoverageAttrKind = { readonly [$rustType]: readonly ["rustc_attr_ir::data_structures::CoverageAttrKind"] };
-export type DebuggerVisualizerType = { readonly [$rustType]: readonly ["rustc_attr_ir::data_structures::DebuggerVisualizerType"] };
+export type { DebuggerVisualizerType } from "./data_structures.DebuggerVisualizerType.enum";
 export type DebugVisualizer = { readonly [$rustType]: readonly ["rustc_attr_ir::data_structures::DebugVisualizer"] };
 export type DeprecatedSince = { readonly [$rustType]: readonly ["rustc_attr_ir::data_structures::DeprecatedSince"] };
 export type Deprecation = { readonly [$rustType]: readonly ["rustc_attr_ir::data_structures::Deprecation"] };

@@ -69,3 +69,21 @@ export class IndexMap<K,V> {
   }
   get(key:K){return new Lookup(this.entries.get(checkedIndex(this.member(key))));}
 }
+
+// Preserve insertion order even when consecutive keys are from different
+// crates. The two indices of DefId need not fit in one safe JS integer.
+export class DefIndexSet<K extends {krate:number;index:number}>{
+  private readonly byCrate=new Map<number,Set<number>>();
+  private readonly values:K[]=[];
+  static default<T extends {krate:number;index:number}>(){return new DefIndexSet<T>()}
+  insert(key:K){
+    const krate=checkedIndex(key.krate),index=checkedIndex(key.index);
+    let items=this.byCrate.get(krate);
+    if(!items)this.byCrate.set(krate,items=new Set());
+    if(items.has(index))return false;
+    items.add(index);
+    this.values.push(key);
+    return true;
+  }
+  iter():readonly K[]{return this.values}
+}

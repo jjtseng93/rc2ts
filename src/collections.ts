@@ -1,6 +1,6 @@
 export {valueOrder,ScalarSlot,ValueSlot,ordTriple,ordPair,chooseValue,matchGroupsOfValues} from "./collection-cmp";
 export {ScanRows,ScopedSet,type ScopedKey,ScopedMap,scopedEq,PeekRows,swapPair} from "./filtered-sequence";
-export {IndexSet,IndexMap,IndexListMap} from "./index-collections";
+export {IndexSet,IndexMap,IndexListMap,DefIndexSet} from "./index-collections";
 export {DenseBitSet,equalBits} from "./bit_set";
 export {Indexed,Ordering,Ord,mem,assert_eq,assert_ne,debug_assert,debug_assert_eq,type Idx} from "./indexed-storage";
 // Host storage for compiler collections. IndexVec carries its Rust index

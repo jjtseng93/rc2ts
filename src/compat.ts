@@ -757,7 +757,7 @@ export function bug(message:string,debug?:string|object,other?:object):never {
     const p=message.split("{:?}");
     throw Error(p[0]+debugValue(debug)+p[1]+debugValue(other)+p[2]);
   }
-  throw new Error(debug===undefined ? message : message.replace("{:?}",()=>debug));
+  throw new Error(debug===undefined ? message : message.replace(/\{(?::\?)?\}/u,()=>debug));
 }
 
 export class Chars {

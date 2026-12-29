@@ -18,7 +18,7 @@ export class LayoutSize {
 }
 function octetCount(size:LayoutSize){if(!(size instanceof LayoutSize))throw TypeError("layout size");return Number(size.octets);}
 const zero=new LayoutSize(0);
-export const Align={ONE:1};
+export {Align} from "./abi-measures";
 export const FieldsShape={
   Array(stride:LayoutSize,count:number){return {stride,count,offsets:[] as LayoutSize[],in_memory_order:[] as number[]};},
   Arbitrary(offsets:LayoutSize[],in_memory_order:number[]){return {stride:LayoutSize.ZERO,count:offsets.length,offsets,in_memory_order};}

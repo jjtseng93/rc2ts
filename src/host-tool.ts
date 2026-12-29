@@ -45,6 +45,18 @@ export class BytePath {
     }
     return out;
   }
+  cmp(other:BytePath){
+    const left=this.components(),right=other.components();
+    for(let i=0;i<left.length&&i<right.length;i++){
+      const l=left[i],r=right[i];
+      if(l!==r){
+        const a=l==="/"?1:l==="2e"?2:l==="2e2e"?3:4;
+        const b=r==="/"?1:r==="2e"?2:r==="2e2e"?3:4;
+        return a!==b?a-b:l<r?-1:1;
+      }
+    }
+    return left.length-right.length;
+  }
   starts_with(base:BytePath){
     const path=this.components(),prefix=base.components();
     for(let i=0;i<prefix.length;i++)if(prefix[i]!==path[i])return false;
@@ -85,4 +97,16 @@ export function unwrap_err<T,E>(result:Result<T,E>):E{
 export function asPath(path:BytePath){
   if(!(path instanceof BytePath))throw TypeError("expected a Unix path");
   return path;
+}
+
+// An owned Unix path used by metadata and diagnostics. Rust Path::cmp
+// compares components (RootDir, CurDir, ParentDir, Normal), preserving
+// non-UTF-8 bytes in Normal without substituting lossy diagnostic text.
+export class OwnedPath {
+  private constructor(private readonly value:BytePath){}
+  static from(text:Uint8Array|string){return new OwnedPath(BytePath.from(text));}
+  display(){return this.value.display;}
+  raw(){return this.value.raw();}
+  clone(){return OwnedPath.from(this.raw());}
+  cmp(other:OwnedPath){return this.value.cmp(other.value);}
 }
