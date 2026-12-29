@@ -1,4 +1,5 @@
-import {Cfg,Blocks,Instruction,Data,Op,targets} from "./patch-blocks";
+import {SwitchTargets} from "../output/rustc_middle/src/mir/terminator.table";
+import {term,Cfg,Blocks,Instruction,Data,Op} from "./patch-blocks";
 import {UnreachableEnumBranching} from "../output/rustc_mir_transform/src/unreachable_enum_branching";
 import type {Ty,TyCtxt,Body,TyAndLayout,BasicBlockData,StatementKind,TerminatorKind as Kind} from "../output/rustc_mir_transform/src/unreachable_enum_branching.api";
 import {Assignment,Local,BasicBlock,SourceInfo,TerminatorKind} from "../output/rustc_mir_transform/src/patch.inputs";
@@ -56,7 +57,7 @@ class Address{
     ty(body:Body<T>,cx:TyCtxt<T>){if(cx!==tcx)throw Error("context");return {ty:this.value};}
 }
 function block(kind:Kind<T>,...statements:Instruction<StatementKind<T>>[]):BasicBlockData<T>{
-    return new Data(statements,{source_info:source,kind});
+    return new Data(statements,term(source,kind));
 }
 function branch(t:Ty<T>,move=true,correct=true){
     const dest=new Address(Local.new(1),t);
@@ -64,7 +65,7 @@ function branch(t:Ty<T>,move=true,correct=true){
     const assign=new Assignment(dest,{kind:"Discriminant" as const,Discriminant:p,Use:undefined,CopyForDeref:undefined});
     const k={kind:"Assign" as const,Intrinsic:undefined,Assign:assign,StorageLive:undefined,StorageDead:undefined};
     const discr=new Op<"Move"|"Copy",Address>(move?"Move":"Copy",correct?dest:p);
-    const table=targets([0n,1n],[bb(0),bb(1),bb(2)]);
+    const table=SwitchTargets.static_if(0n,bb(0),bb(2));table.add_target(1n,bb(1));
     const kind={tag:"SwitchInt" as const,data:undefined,target:undefined,loop_hint_attrs:undefined,discr,targets:table,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined} as const;return block(kind,new Instruction(source,k));
 }
 export function run(){
@@ -84,7 +85,7 @@ export function run(){
         const k=b.terminator.kind;
         if(k.tag==="SwitchInt"){
             const {targets}=k;
-            if(report.length===3&&targets.iter()[2].val!==high)throw Error("lost u128 discriminant");
+            if(report.length===3&&BigInt(targets.all_values().at(2))!==high)throw Error("lost u128 discriminant");
             report.push(targets.all_targets_mut().join(","));
         }else report.push(k.tag);
     }

@@ -1,3 +1,5 @@
+import {top} from "./fragment";
+import {rustTokens} from "./rust";
 import {variants,typeName} from "./record-fields";
 import type {RecordScope} from "./record-index";
 import {shape} from "./record-repetitions";
@@ -64,12 +66,15 @@ export function listedPatterns(scope:RecordScope,macro:string,args:Row,id:string
 }
 
 function listCases(owner:RecordScope,last:Row|undefined,list:string,pattern:string,result:string){
+  // find_attr! forwards both pieces but places the guard after Parsed(...).
+  const tokens=rustTokens(pattern),at=top(tokens,"if");
+  const pat=tokens.slice(0,at).join(" "),guard=tokens.slice(at).join(" ");
   if(!last||!shape(last,`{ 'done: {
     for i in ${list} {
       #[allow(unused_imports)] use crate::AttributeKind::*;
       let i:&crate::Attribute=i;
       match i {
-        crate::Attribute::Parsed(${pattern})=>{break 'done Some(${result});}
+        crate::Attribute::Parsed(${pat}) ${guard}=>{break 'done Some(${result});}
         crate::Attribute::Tool{..} | crate::Attribute::DeriveHelper(..)=>{}
         #[deny(unreachable_patterns)] _=>{}
       }

@@ -1,4 +1,5 @@
-import {Cfg,Blocks,Instruction,Data,Op,targets as switchTargets,TypingEnv} from "./patch-blocks";
+import {SwitchTargets} from "../output/rustc_middle/src/mir/terminator.table";
+import {term,Cfg,Blocks,Instruction,Data,Op,TypingEnv} from "./patch-blocks";
 import {SimplifyConstCondition,Pass} from "../output/rustc_mir_transform/src/simplify_branches";
 import type {Operand,Block,Body,Branch,TyCtxt,Place,StatementKind} from "../output/rustc_mir_transform/src/simplify_branches.api";
 import {Assignment,Local,BasicBlock,SourceInfo,TerminatorKind} from "../output/rustc_mir_transform/src/patch.inputs";
@@ -13,7 +14,7 @@ type Assert=Extract<Branch<T>,{tag:"Assert"}>;
 type Env=ReturnType<Body<T>["typing_env"]>;
 const tcx={} as TyCtxt<T>,env=new TypingEnv() as TypingEnv&Env;
 const source=SourceInfo.outermost(span);
-class Assume{readonly tag="Assume";constructor(readonly payload:Operand<T>){} }
+import {Assume} from "../output/rustc_mir_transform/src/unreachable_prop.api";
 class Literal {
     readonly tag="Val";
     readonly data:Val=[{} as Val[0],ty];
@@ -35,7 +36,7 @@ function assertion(cond:Operand<T>,expected:boolean){
     return {tag:"Assert" as const,data:undefined,target:BasicBlock.new(0),loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond,expected,msg:{} as Assert["msg"],unwind:{} as Assert["unwind"],place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined};
 }
 function select(discr:Operand<T>){
-    const targets=switchTargets([127n],[BasicBlock.new(1),BasicBlock.new(2)]);
+    const targets=SwitchTargets.static_if(127n,BasicBlock.new(1),BasicBlock.new(2));
     return {tag:"SwitchInt" as const,data:undefined,target:undefined,loop_hint_attrs:undefined,discr,targets,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined};
 }
 
@@ -49,7 +50,7 @@ function assign(p:Place<T>,n:bigint){
 }
 
 function block(kind:Branch<T>,...statements:Instruction<StatementKind<T>>[]):Block<T>{
-    return new Data(statements,{source_info:source,kind});
+    return new Data(statements,term(source,kind));
 }
 export function run(){
     const p={local:Local.new(1),projection:[]};

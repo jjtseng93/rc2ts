@@ -77,6 +77,7 @@ export class LocalDefIdMap<V extends {},K extends Local=Local>{
     this.values.splice(old,1,value);
     return previous;
   }
+  contains_key(key:Local){return this.inner.has(key.local_def_index);}
   get(key:Local){
     const i=this.inner.get(key.local_def_index);
     return i===undefined?null:this.values.at(i)!;

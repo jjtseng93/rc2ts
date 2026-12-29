@@ -90,10 +90,11 @@ export type StatementKind<T>=Exclude<m.StatementKind<T>,{kind:"Assign"}>|
     {kind:"Assign";Assign:{lhs:Place<T>;rvalue:Rvalue<T>}};
 export type Targets=Extract<m.TerminatorKind<unknown>,{tag:"SwitchInt"}>["targets"]&{
     clone():Targets;
-    iter():readonly {val:bigint,bb:p.BasicBlock}[];
+    iter():Iterable<{val:bigint,bb:p.BasicBlock}>&{readonly length:number};
+    all_values():{at(i:number):bigint};
     otherwise():p.BasicBlock;
     add_target(value:bigint,bb:p.BasicBlock):void;
-    all_targets_mut():p.BasicBlock[];
+    all_targets_mut():{set(i:number,b:p.BasicBlock):void;join(separator:string):string};
 };
 export type TerminatorKind<T>=Exclude<m.TerminatorKind<T>,{tag:"SwitchInt"}>|
     {tag:"SwitchInt";discr:Operand<T>;targets:Targets};

@@ -130,7 +130,7 @@ export class UnreachableEnumBranching<tcx> extends crate.MirPass<tcx,Body<tcx>>{
                 unreachable_targets.push(targets.iter().length);
             }
             for(let index of unreachable_targets){
-                targets.all_targets_mut().fill(unreachable_block,index,index+1);
+                targets.all_targets_mut().set(index,unreachable_block);
             }
             patch.patch_terminator(bb,TerminatorKind.switch_int(targets,discr.clone()));
         }

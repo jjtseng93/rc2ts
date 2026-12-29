@@ -189,8 +189,8 @@ export class Postorder<tcx> implements Iterator<BasicBlock> {
 ///   postorder itself.
 ///
 /// See [`Postorder`]'s docs to learn what is postorder traversal.
-export function postorder<tcx>(body: Body<tcx>): ExactSizeIterator<[BasicBlock, BasicBlockData<tcx>]>
-    & DoubleEndedIterator<[BasicBlock, BasicBlockData<tcx>]> {
+export function postorder<tcx, B extends BasicBlockData<tcx> = BasicBlockData<tcx>, I extends BasicBlock = BasicBlock>(body: Body<tcx,B,I>): ExactSizeIterator<[I,B]>
+    & DoubleEndedIterator<[I,B]> {
     return reverse_postorder(body).rev();
 }
 export function mono_reachable_reverse_postorder<tcx>(body: Body<tcx>, tcx: TyCtxt<tcx>, instance: Instance<tcx>): Vec<BasicBlock> {

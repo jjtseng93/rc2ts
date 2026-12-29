@@ -1,3 +1,4 @@
+import {parserLibrary} from "./trait-library";
 import {test,expect} from "bun:test";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -17,10 +18,7 @@ test("shared constants and tuple helpers verify each Symbol payload and imported
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-tuples-"));
   try{
     const rs=readFileSync(file,"utf8");
-    const sys=join(dir,"library");
-    for(const crate of ["std","core"])await Bun.write(join(sys,crate,"Cargo.toml"),'[package]\nname="'+crate+'"\nedition="2024"\n');
-    await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::str;");
-    await Bun.write(join(sys,"core/src/lib.rs"),"pub mod str {pub mod traits {pub trait FromStr{}} pub use traits::FromStr;}");
+    const sys=await parserLibrary(dir,"str");
     for(const arch of ["arm64","x64"] as const){
       const index=moduleIndex(src,dir,hostCfg(arch),undefined,sys,[],undefined,undefined,new Map([["CFG_RELEASE","測試"]]));
       const target=index.target(file);

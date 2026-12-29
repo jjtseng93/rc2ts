@@ -176,10 +176,9 @@ function methods(rows:Row[],base:Captures,checked:boolean){
   return out;
 }
 
-function scalarIntervals(ctx:RecordIndex){
+export function scalarIntervals(ctx:RecordIndex){
   const s=ctx.scope;
   const abi=definition(s,"Size","struct","rustc_abi");
-  definition(s,"Signedness","enum",abi.id);
   signature(abi,"impl Signedness { pub fn is_signed(self)->bool{match self{Self::Signed=>true,Self::Unsigned=>false,}}");
   signature(abi,'impl fmt::Debug for Size {fn fmt(&self,f:&mut fmt::Formatter<\'_>)->fmt::Result{write!(f,"Size({} bytes)",self.bytes())}}');
   const reg=abi.find(["Reg"]);
@@ -216,6 +215,7 @@ export function wrappingIntervals(tokens:Row,open:(()=>RecordIndex)|undefined,ch
   const declarations=[...members(impl,2),...trait];
   need(declarations.every(d=>d.attrs.every(at=>bind(at,"inline")||bind(at,"inline(always)"))),"interval method attribute");
   const body=methods(declarations.map(d=>d.row.slice(attributes(d.row).end)),a,checked);
+  definition(ctx.scope,"Signedness","enum","rustc_abi");
   scalarIntervals(ctx);
   return [...header,`import {RangeFull,fmt,byKey as iter,array_windows,u128,i128,bool,Result,success as Ok,failure as Err,debug_assert,assert,write_pair as write,Option,None,Some} from "@rc2ts/compat/range";
 import {Signedness,Size} from "@/rustc_abi/scalars";`,"",

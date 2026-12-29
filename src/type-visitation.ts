@@ -171,21 +171,26 @@ export function markedValues(owner:RecordScope,entry:string){
   need(impls.length===1,"marker constructor impl");
   const impl=impls[0].row,open=impl.indexOf("{"),source:string[]=[],lines:string[]=[],names:string[]=[];
   for(const m of members(impl,open)){
+    if(shape(m.row,"pub fn skip_normalization(self)->T{self.value}")){
+      names.push("skip_normalization");source.push(...m.row);
+      lines.push("    skip_normalization(): T { return this.value }");
+      continue;
+    }
     const p=shape(m.row,"pub fn @name(value:T)->Unnormalized<I,T>{Unnormalized{value,_tcx:PhantomData}}");
     if(!p)continue;
     names.push(p.name);source.push(...m.row);
     lines.push("    static "+memberName(p.name)+"<I, T>(value: T): Unnormalized<I, T> {",
-      "        return { value, _tcx: PhantomData }","    }");
+      "        return new Unnormalized<I,T>({ value, _tcx: PhantomData })","    }");
   }
-  need(names.includes(entry)&&new Set(names).size===names.length,"marker constructor");
+  need(names.includes(entry)&&names.includes("skip_normalization")&&new Set(names).size===names.length,"marker constructor");
   const rust=["use std::marker::PhantomData;",...row,...impl.slice(0,open+1),...source,"}"].join(" ");
-  const ts=`import { PhantomData } from "@rc2ts/host";
+  const ts=`import { PhantomData, Row } from "@rc2ts/host";
 
 export interface Unnormalized<I, T> {
     value: T;
     _tcx: PhantomData<() => I>;
 }
-export abstract class Unnormalized<I, T> {
+export class Unnormalized<I, T> extends Row {
 ${lines.join("\n")}
 }
 `;

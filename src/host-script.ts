@@ -41,6 +41,14 @@ class Lines{
 }
 const write:(fd:number,bytes:Uint8Array,at:number,size:number)=>number=writeSync;
 const read:(path:string)=>Buffer=readFileSync;
+// Operands have already been rendered by Display / Debug at the caller.
+export function format_io(pattern:string,...args:(string|number|bigint)[]){
+  return render_io(pattern,args);
+}
+function render_io(pattern:string,args:readonly(string|number|bigint)[]){
+  let i=0;
+  return pattern.replace(/\{(?:[a-zA-Z_]\w*)?(?::\?)?\}/g,()=>String(args[i++]));
+}
 class File {
   constructor(private readonly fd:number){}
   async write_all(bytes:Uint8Array){
@@ -50,20 +58,25 @@ class File {
       i+=n;
     }
   }
+  async writeln(pattern:string,...args:string[]){
+    await this.write_all(Buffer.from(render_io(pattern,args)+"\n"));
+  }
   async close(){try{await Promise.try(closeSync,this.fd);}catch{/* Rust Drop ignores close errors. */}}
 }
 class OpenOptions{
   private createFile=false;
   private writable=false;
   private trunc=false;
+  private appendFile=false;
   static new(){return new OpenOptions();}
   create(on:boolean){this.createFile=on;return this;}
+  append(on:boolean){this.appendFile=on;return this;}
   write(on:boolean){this.writable=on;return this;}
   truncate(on:boolean){this.trunc=on;return this;}
   async open(path:string){
-    if(!this.writable)throw Error("no access mode set");
-    if(!this.createFile||!this.trunc)throw Error("invalid mode");
-    const fd=Number(await Promise.try(openSync,path,"w"));
+    if(!this.writable&&!this.appendFile)throw Error("no access mode set");
+    if(!this.createFile||this.trunc===this.appendFile)throw Error("invalid mode");
+    const fd=Number(await Promise.try(openSync,path,this.appendFile?"a":"w"));
     if(!Number.isSafeInteger(fd)||fd<0)throw Error("invalid file descriptor");
     return fd;
   }

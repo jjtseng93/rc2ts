@@ -53,3 +53,12 @@ export function instrument_ret<T>(name:string,fields:Record<string,unknown>,run:
     return value;
   }finally{exit();}
 }
+
+export function trace2(name:string,a:string,first:unknown,b?:string,second?:unknown){
+  if(spans?.size)for(const sink of spans){
+    sink({name,field:a,value:first});
+    if(b!==undefined)sink({name,field:b,value:second});
+  }
+  if(transitions?.size)for(const sink of transitions)sink(name,"enter");
+  return ()=>{if(transitions)for(const sink of transitions)sink(name,"exit")};
+}

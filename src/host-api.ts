@@ -1,3 +1,4 @@
+export {ItemLocalId} from "./hir-id";
 export type {Span as Bounds} from "./token-compat";
 export {cmp,println,matchGroups,RecordSet,RecordLock,type ToString,to_string} from "./host-stats";
 export {primary_span} from "./host-diagnostics";
@@ -14,6 +15,11 @@ export {Simd,Mask,ptr,type Raw,type RawMut} from "./host-portable";
 export {simd_transmute,simd_minimum_number_nsz,simd_maximum_number_nsz,assert_lanes_eq,type Lanes} from "./host-simd";
 export {bytes,ByteSlice,compare_bytes} from "./host-bytes";
 export {MutU64,assert_slice_eq as assert_bytes} from "./compat";
+// Shared construction for translated records. Only the generated,
+// typed factories can construct rows and choose the stored fields.
+export class Row {
+  protected constructor(fields:object){Object.assign(this,fields);}
+}
 export {Bytes,ConstPtr,PhantomData,size_of,div_ceil,type Writers,type Readers} from "./host-byte-ptr";
 export {ByteVec,type Writer,type Reader} from "./host-byte-vec";
 export {unwrap} from "./compat";
@@ -288,7 +294,7 @@ export {WideWord,PackedWord,packed_fmt} from "./host-packed-value";
 export {U64,U128,unsigned_fmt,format_word,write_hex_pair,format_hex_pair,format_unsigned_hex,assert_pair_eq} from "./host-unsigned";
 export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmetic";
 export {fs,RowVec,pair,eprintln} from "./host-lines";
-export {Script} from "./host-script";
+export {Script,format_io} from "./host-script";
 export {match_env,panic_env} from "./host-exec";
 export {type ident,type expr,extra} from "./host-fragments";
 export {type Result,Ok,Err} from "./compat";
@@ -300,7 +306,7 @@ export {FluentValue,FluentResource,FluentArgs,diag_iter,type ArgIterator,type Di
 export type Into<T> = T;
 export {type fmt,write,AppendVec} from "./compat";
 export {type Variant,type Arms,type DebugPayload,variant,write_fields} from "./host-variants";
-export {span as instrument,instrument_ret} from "./host-spans";
+export {span as instrument,instrument_ret,trace2} from "./host-spans";
 export {slice_index as index} from "./collection-pair-set";
 // A Rust Span is passed by value. Snapshot its UTF-8 byte range before the diagnostic escapes.
 export function span_bug(span:{lo:number; hi?:number},message:string):never{

@@ -1,8 +1,10 @@
+import {SwitchTargets as PackedTargets} from "../output/rustc_middle/src/mir/terminator.table";
 import {BasicBlock,type BasicBlockData} from "../output/rustc_mir_transform/src/patch.inputs";
 export class Blocks<B extends BasicBlockData<unknown>> {
   changes=0;
   preserves=0;
-  constructor(readonly values:B[]){}
+  constructor(readonly values:B[],readonly order?:BasicBlock[]){}
+  reverse_postorder(){if(!this.order)throw Error('expected cached order');return new SliceView(this.order);}
   at(bb:BasicBlock){
     const a=this.values,i=Number(bb)>>>0;
     if(i>=a.length)throw RangeError("block");
@@ -24,6 +26,9 @@ export class Instruction<K extends StatementKind<unknown>> extends Statement<unk
 }
 export class Data<S extends Statement<unknown>,Term extends Terminator<unknown>>{
     readonly after_last_stmt_debuginfos=[];
+    mono_successors(this:{terminator:{successors():import("../output/rustc_middle/src/mir/traversal.imports").Successors}}){
+        return this.terminator.successors();
+    }
     is_cleanup=false;
     is_empty_unreachable(){return this.statements.length===0&&this.terminator.kind.tag==="Unreachable";}
     constructor(public statements:S[],public terminator:Term){}
@@ -34,6 +39,9 @@ import type {TyCtxt,Body as Evaluated} from "../output/rustc_mir_transform/src/s
 export class Cfg<B extends BasicBlockData<unknown>,D extends Body<unknown>["local_decls"]=Body<unknown>["local_decls"],E=ReturnType<Evaluated<unknown>["typing_env"]>> implements Body<unknown>{
     readonly span=span;
     copies=0;
+    at(b:BasicBlock){return this.basic_blocks.at(b);}
+    basic_blocks_mut(){return this.basic_blocks.as_mut();}
+    terminator_loc(block:BasicBlock){return {block,statement_index:this.at(block).statements.length};}
     readonly source={} as Evaluated<unknown>["source"];
     typing_env(cx:TyCtxt<unknown>){
         if(this.context!==cx)throw Error("context");
@@ -52,34 +60,30 @@ export class TypingEnv {
     as_query_input(value:Ty<unknown>){return {typing_env:this,value};}
 }
 
-import type {Targets} from "../output/rustc_mir_transform/src/unreachable_enum_branching.api";
 export class Op<K extends string,P>{
-    constructor(readonly tag:K,readonly payload:P){}
-    clone(){return new Op(this.tag,this.payload);}
+    constructor(readonly tag:K,readonly payload:P,private dtype?:import("../output/rustc_mir_transform/src/unreachable_prop.api").Ty<unknown>){}
+    ty(){
+        if(!this.dtype)throw Error("missing operand type");
+        return this.dtype;
+    }
+    to_copy(){return this.tag==="Move"?{tag:"Copy" as const,payload:this.payload}:this.clone();}
+    clone(){return new Op(this.tag,this.payload,this.dtype);}
 }
-class BranchTable{
-    target_for_value(value:bigint){
-        const i=this.values.indexOf(value);
-        return i<0?this.otherwise():this.branch_blocks[i>>>0];
-    }
-    readonly branch_blocks:BasicBlock[]=[];
-    constructor(readonly values:bigint[],bs:BasicBlock[]){for(let b of bs)this.branch_blocks.push(b);}
-    clone(){
-        const values:bigint[]=[],blocks:BasicBlock[]=[];
-        for(let v of this.values)values.push(v);
-        for(let b of this.branch_blocks)blocks.push(b);
-        return targets(values,blocks);
-    }
-    otherwise(){return this.branch_blocks[(this.branch_blocks.length-1)>>>0];}
-    all_targets_mut(){return this.branch_blocks;}
-    add_target(value:bigint,block:BasicBlock){
-        if(this.values.includes(value))throw Error("duplicate");
-        const old=this.otherwise();this.branch_blocks.pop();this.values.push(value);this.branch_blocks.push(block,old);
-    }
-    iter(){
-        const out:{val:bigint,bb:BasicBlock}[]=[];
-        for(let i=0;i<this.values.length;i++)out.push({val:this.values[i>>>0],bb:this.branch_blocks[i>>>0]});
-        return out;
-    }
+
+import {SliceView} from "../src/collection-bi";
+// Keep the same data representation as the terminators allocated by MirPatch.
+// The traversal probe visits switch, goto, unreachable and return terminators.
+export function term<K extends TerminatorKind<unknown>>(source_info:SourceInfo,kind:K){
+    return {source_info,kind,
+        successors(){
+            const edges:number[]=[];
+            const kind=this.kind;
+            if(kind.tag==="SwitchInt"){
+                const targets=(kind.targets as PackedTargets).all_targets();
+                for(let i=0;i<targets.len();i++)edges.push(targets.at(i));
+            }else if(kind.tag==="Goto")edges.push(kind.target);
+            else if(kind.tag!=="Unreachable"&&kind.tag!=="Return")throw Error("unexpected traversal");
+            return new SliceView(edges).iter().map(v=>v);
+        }
+    };
 }
-export function targets(a:bigint[],bs:BasicBlock[]){return new BranchTable(a,bs) as BranchTable&Targets;}

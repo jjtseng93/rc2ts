@@ -27,18 +27,14 @@ export function project(ctx:RecordIndex,s:RecordScope,key:string,items:(string|[
   return ctx.provide(s,key,ts);
 }
 
-export function temporaryTypes(ctx:RecordIndex,mir:RecordScope){
-  const co=definition(ctx.scope,"Const","enum","rustc_middle::mir::consts");
+export function unsignedScalar(ctx:RecordIndex,co:RecordScope){
   const int=definition(co,"ScalarInt","struct","rustc_middle::ty::consts::int");
   const scalar=definition(co,"Scalar","enum","rustc_middle::mir::interpret::value");
-  const ty=definition(co,"ty::TypingEnv","struct","rustc_middle::ty");
-  definition(co,"ty::ParamEnv","struct",ty.id);
   definition(co,"bug","macro","rustc_span::macros");
   definition(scalar,"Size","struct","rustc_abi");
   same(scalar,"bug",find(co,"bug"));
   same(scalar,"ScalarInt",find(co,"ScalarInt"));
   same(int,"Size",find(scalar,"Size"));
-  same(co,"Ty",find(ctx.scope,"Ty"));
   signature(scalar,"Int(ScalarInt),");
   signature(co,"Scalar(Scalar),");
   signature(co,"Val(ConstValue,Ty<'tcx>),");
@@ -88,64 +84,6 @@ export class Scalar<Prov> {
     }
 }
 `);
-  const tyPath=project(ctx,ty,"queryEnv",[
-    `pub struct ParamEnv<'tcx> { caller_bounds: Clauses<'tcx>, }`,
-    ["impl<'tcx> ParamEnv<'tcx>",
-      `pub fn empty() -> Self { Self { caller_bounds: ListWithCachedTypeInfo::empty() } }`,
-    ],
-    `pub struct TypingEnv<'tcx> { #[type_foldable(identity)] #[type_visitable(ignore)] typing_mode: TypingModeEqWrapper<'tcx>, pub param_env: ParamEnv<'tcx>, }`,
-    ["impl<'tcx> TypingEnv<'tcx>",
-      `pub fn new(param_env: ParamEnv<'tcx>, typing_mode: TypingMode<'tcx>) -> Self { Self { typing_mode: TypingModeEqWrapper(typing_mode), param_env } }`,
-      `pub fn fully_monomorphized() -> TypingEnv<'tcx> { Self::new(ParamEnv::empty(), TypingMode::Codegen) }`,
-      `pub fn as_query_input<T>(self, value: T) -> PseudoCanonicalInput<'tcx, T> where T: TypeVisitable<TyCtxt<'tcx>>, { PseudoCanonicalInput { typing_env: self, value } }`,
-    ],
-    `pub struct PseudoCanonicalInput<'tcx, T> { pub typing_env: TypingEnv<'tcx>, pub value: T, }`,
-  ],`import {Self,Clauses,ListWithCachedTypeInfo,TypingMode,TypingModeEqWrapper} from "./mod.ty";
-export interface ParamEnv<tcx>{caller_bounds:Clauses<tcx>,}
-export class ParamEnv<tcx>{
-    static empty<tcx>(){ return Self(this<tcx>,{caller_bounds:ListWithCachedTypeInfo.empty()}) }
-}
-export interface TypingEnv<tcx>{
-    typing_mode:TypingModeEqWrapper<tcx>,
-    param_env:ParamEnv<tcx>,
-}
-export class TypingEnv<tcx>{
-    static new<tcx>(param_env:ParamEnv<tcx>,typing_mode:TypingMode<tcx>){
-        return {typing_mode:TypingModeEqWrapper(typing_mode),param_env}
-    }
-    static fully_monomorphized<tcx>():TypingEnv<tcx>{
-        return TypingEnv.new(ParamEnv.empty(),TypingMode.Codegen)
-    }
-    static as_query_input<tcx,T>(self:TypingEnv<tcx>,value:T):PseudoCanonicalInput<tcx,T>{
-        return {typing_env:self,value}
-    }
-}
-export interface PseudoCanonicalInput<tcx,T>{
- typing_env:TypingEnv<tcx>,
- value:T,
-}
-`);
-  const coPath=project(ctx,co,"bits",[
-    ["impl<'tcx> Const<'tcx>",
-      `pub fn from_bits( tcx: TyCtxt<'tcx>, bits: u128, typing_env: ty::TypingEnv<'tcx>, ty: Ty<'tcx>, ) -> Self { let size = tcx .layout_of(typing_env.as_query_input(ty)) .unwrap_or_else(|e| bug!("could not compute layout for {ty:?}: {e:?}")) .size; let cv = ConstValue::Scalar(Scalar::from_uint(bits, size)); Self::Val(cv, ty) }`,
-      `pub fn from_usize(tcx: TyCtxt<'tcx>, n: u64) -> Self { let ty = tcx.types.usize; let typing_env = ty::TypingEnv::fully_monomorphized(); Self::from_bits(tcx, n as u128, typing_env, ty) }`,
-    ],
-  ],`import {TyCtxt,Ty,u64,u128,ty,bug,ConstValue,Scalar,Val,Into} from "./consts.api";
-export class Const<tcx>{
-    static from_bits<tcx>(tcx:TyCtxt<tcx>,bits:u128,typing_env:ty.TypingEnv<tcx>,ty_:Ty<tcx>){
-        let size=tcx.layout_of(ty.TypingEnv.as_query_input(typing_env,ty_))
-           .unwrap_or_else(e=>bug("could not compute layout for {ty:?}: {e:?}",ty_,e)).size;
-        let cv=ConstValue.Scalar(Scalar.from_uint(Into(bits),size));
-        return Val(cv,ty_)
-    }
-    static from_usize<tcx>(tcx:TyCtxt<tcx>,n:u64){
-        let ty_=tcx.types.usize;
-        let typing_env=ty.TypingEnv.fully_monomorphized<tcx>();
-        return Const.from_bits(tcx,u128(n),typing_env,ty_)
-    }
-}
-`);
-  const {mirPath}=temporaryDeclaration(ctx,mir);
   // JS interop. Keep the nonzero byte width, and retain the original
   // scalar alongside the existing MIR backend's text representation.
   const size=ctx.provide(int,"u",`import {NonZero as Raw} from "@rc2ts/compat";
@@ -174,14 +112,37 @@ export function bug(format:string,i:bigint,n:number):never{
   throw Error(format.replace("{:#x}","0x"+i.toString(16)).replace("{}",String(n)));
 }
 `);
-  ctx.provide(ty,"ty",`export type Clauses<T>=readonly T[];
-export const ListWithCachedTypeInfo={empty():readonly never[]{return [];}};
-export const TypingMode={Codegen:"Codegen" as const};
-export type TypingMode<T>=T|typeof TypingMode.Codegen;
-export type TypingModeEqWrapper<T>=readonly [TypingMode<T>];
-export function TypingModeEqWrapper<T>(mode:TypingMode<T>):TypingModeEqWrapper<T>{return [mode];}
-export function Self<T extends object>(type:new()=>T,fields:T):T{return Object.assign(new type(),fields);}
+  return {scalarPath,size};
+}
+
+export function temporaryTypes(ctx:RecordIndex,mir:RecordScope){
+  const co=definition(ctx.scope,"Const","enum","rustc_middle::mir::consts");
+  const ty=definition(co,"ty::TypingEnv","struct","rustc_middle::ty");
+  definition(co,"ty::ParamEnv","struct",ty.id);
+  same(co,"Ty",find(ctx.scope,"Ty"));
+  const {scalarPath,size}=unsignedScalar(ctx,co);
+  const tyPath=queryEnvironment(ctx,ty);
+  const coPath=project(ctx,co,"bits",[
+    ["impl<'tcx> Const<'tcx>",
+      `pub fn from_bits( tcx: TyCtxt<'tcx>, bits: u128, typing_env: ty::TypingEnv<'tcx>, ty: Ty<'tcx>, ) -> Self { let size = tcx .layout_of(typing_env.as_query_input(ty)) .unwrap_or_else(|e| bug!("could not compute layout for {ty:?}: {e:?}")) .size; let cv = ConstValue::Scalar(Scalar::from_uint(bits, size)); Self::Val(cv, ty) }`,
+      `pub fn from_usize(tcx: TyCtxt<'tcx>, n: u64) -> Self { let ty = tcx.types.usize; let typing_env = ty::TypingEnv::fully_monomorphized(); Self::from_bits(tcx, n as u128, typing_env, ty) }`,
+    ],
+  ],`import {TyCtxt,Ty,u64,u128,ty,bug,ConstValue,Scalar,Val,Into} from "./consts.api";
+export class Const<tcx>{
+    static from_bits<tcx>(tcx:TyCtxt<tcx>,bits:u128,typing_env:ty.TypingEnv<tcx>,ty_:Ty<tcx>){
+        let size=tcx.layout_of(ty.TypingEnv.as_query_input(typing_env,ty_))
+           .unwrap_or_else(e=>bug("could not compute layout for {ty:?}: {e:?}",ty_,e)).size;
+        let cv=ConstValue.Scalar(Scalar.from_uint(Into(bits),size));
+        return Val(cv,ty_)
+    }
+    static from_usize<tcx>(tcx:TyCtxt<tcx>,n:u64){
+        let ty_=tcx.types.usize;
+        let typing_env=ty.TypingEnv.fully_monomorphized<tcx>();
+        return Const.from_bits(tcx,u128(n),typing_env,ty_)
+    }
+}
 `);
+  const {mirPath}=temporaryDeclaration(ctx,mir);
   const cfg=ctx.provide(co,"api",`import * as ty from "${tyPath}";
 import {Scalar} from "${scalarPath}";
 import type {Size} from "${size}";
@@ -262,4 +223,53 @@ declare const opaque:unique symbol;
 export type UserTypeProjections={readonly [opaque]:"UserTypeProjections"};
 `);
   return {mirPath,temp};
+}
+
+export function queryEnvironment(ctx:RecordIndex,ty:RecordScope){
+  const tyPath=project(ctx,ty,"queryEnv",[
+    `pub struct ParamEnv<'tcx> { caller_bounds: Clauses<'tcx>, }`,
+    ["impl<'tcx> ParamEnv<'tcx>",
+      `pub fn empty() -> Self { Self { caller_bounds: ListWithCachedTypeInfo::empty() } }`,
+    ],
+    `pub struct TypingEnv<'tcx> { #[type_foldable(identity)] #[type_visitable(ignore)] typing_mode: TypingModeEqWrapper<'tcx>, pub param_env: ParamEnv<'tcx>, }`,
+    ["impl<'tcx> TypingEnv<'tcx>",
+      `pub fn new(param_env: ParamEnv<'tcx>, typing_mode: TypingMode<'tcx>) -> Self { Self { typing_mode: TypingModeEqWrapper(typing_mode), param_env } }`,
+      `pub fn fully_monomorphized() -> TypingEnv<'tcx> { Self::new(ParamEnv::empty(), TypingMode::Codegen) }`,
+      `pub fn as_query_input<T>(self, value: T) -> PseudoCanonicalInput<'tcx, T> where T: TypeVisitable<TyCtxt<'tcx>>, { PseudoCanonicalInput { typing_env: self, value } }`,
+    ],
+    `pub struct PseudoCanonicalInput<'tcx, T> { pub typing_env: TypingEnv<'tcx>, pub value: T, }`,
+  ],`import {Self,Clauses,ListWithCachedTypeInfo,TypingMode,TypingModeEqWrapper} from "./mod.ty";
+export interface ParamEnv<tcx>{caller_bounds:Clauses<tcx>,}
+export class ParamEnv<tcx>{
+    static empty<tcx>(){ return Self(this<tcx>,{caller_bounds:ListWithCachedTypeInfo.empty()}) }
+}
+export interface TypingEnv<tcx>{
+    typing_mode:TypingModeEqWrapper<tcx>,
+    param_env:ParamEnv<tcx>,
+}
+export class TypingEnv<tcx>{
+    static new<tcx>(param_env:ParamEnv<tcx>,typing_mode:TypingMode<tcx>){
+        return {typing_mode:TypingModeEqWrapper(typing_mode),param_env}
+    }
+    static fully_monomorphized<tcx>():TypingEnv<tcx>{
+        return TypingEnv.new(ParamEnv.empty(),TypingMode.Codegen)
+    }
+    static as_query_input<tcx,T>(self:TypingEnv<tcx>,value:T):PseudoCanonicalInput<tcx,T>{
+        return {typing_env:self,value}
+    }
+}
+export interface PseudoCanonicalInput<tcx,T>{
+ typing_env:TypingEnv<tcx>,
+ value:T,
+}
+`);
+  ctx.provide(ty,"ty",`export type Clauses<T>=readonly T[];
+export const ListWithCachedTypeInfo={empty():readonly never[]{return [];}};
+export const TypingMode={Codegen:"Codegen" as const};
+export type TypingMode<T>=T|typeof TypingMode.Codegen;
+export type TypingModeEqWrapper<T>=readonly [TypingMode<T>];
+export function TypingModeEqWrapper<T>(mode:TypingMode<T>):TypingModeEqWrapper<T>{return [mode];}
+export function Self<T extends object>(type:new()=>T,fields:T):T{return Object.assign(new type(),fields);}
+`);
+  return tyPath;
 }

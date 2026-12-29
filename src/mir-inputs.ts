@@ -25,3 +25,4 @@ export class Vec{
  and(index:number,value:bigint){this.set(index,BigInt(this.get(index))&BigInt(value))}
 }
 export {Operand as TempOperand,IndexVec as TempLocals} from "./mir-values";
+export {Pu128,SmallVec,type Slice as SwitchSlice,Iterator as SwitchIterator,iter as switchIter,smallvec,bug as switchBug} from "./switch-store";

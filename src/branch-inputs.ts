@@ -48,7 +48,7 @@ export function branchInputs(ctx:RecordIndex,d:Directives,label:string){
   const source=ctx.typeImport(s,["rustc_middle","mir","MirSource"],true);
   ctx.provide(s,"api",`import type * as m from "${data}";
 import type * as p from "${ctx.relative(patch,"inputs")}";
-import {TerminatorKind as Kind} from "${ctx.relative(patch,"inputs")}";
+import {BasicBlock,TerminatorKind as Kind} from "${ctx.relative(patch,"inputs")}";
 import type {TyCtxt} from "${ty}";
 import type {MirSource} from "${source}";
 import type {TypingEnv} from "${env}";
@@ -65,7 +65,7 @@ export const Operand={Constant:"Constant",Copy:"Copy",Move:"Move",RuntimeChecks:
 export const TerminatorKind={
     SwitchInt:"SwitchInt" as const,Assert:"Assert" as const,
     Unreachable:Kind.Unreachable,
-    goto(target:p.BasicBlock){return Kind.Goto(target,[]);}
+    goto(target:p.BasicBlock){return Kind.Goto(BasicBlock.new(Number(target)),[]);}
 };
 type Eval<T>=m.Const<T>&{
     try_eval_bool(tcx:TyCtxt<T>,env:TypingEnv<T>):boolean|null;

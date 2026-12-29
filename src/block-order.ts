@@ -291,8 +291,8 @@ ${notes(8, "let", "upper")}        let @upper = this.basic_blocks.len();
         return [@lower, Some(@upper)];
     }
 }
-${notes(0, "fn", "postorder")}export function @postorder<@tcx>(@body: Body<@tcx>): ExactSizeIterator<[BasicBlock, BasicBlockData<@tcx>]>
-    & DoubleEndedIterator<[BasicBlock, BasicBlockData<@tcx>]> {
+${notes(0, "fn", "postorder")}export function @postorder<@tcx, B extends BasicBlockData<@tcx> = BasicBlockData<@tcx>, I extends BasicBlock = BasicBlock>(@body: Body<@tcx,B,I>): ExactSizeIterator<[I,B]>
+    & DoubleEndedIterator<[I,B]> {
     return @reverse_postorder(@body).rev();
 }
 ${notes(0, "fn", "mono_reachable_reverse_postorder")}export function @mono_reachable_reverse_postorder<@tcx>(@body: Body<@tcx>, @tcx: TyCtxt<@tcx>, @instance: Instance<@tcx>): Vec<BasicBlock> {
