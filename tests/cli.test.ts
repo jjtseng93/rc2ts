@@ -4,6 +4,7 @@ import {mkdtempSync,readdirSync,renameSync,rmSync,symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import pkg from "../package.json";
+import {demos} from "../src/demos";
 import {compileRust} from "../src/rustc";
 import {similarity} from "../src/similarity";
 import {buildProbe} from "./native-audit";
@@ -98,15 +99,22 @@ async function checkDemos(cwd:string,cmd:string[]){
     return result.stdout;
   }
   const list=demo("--demo-list").toString();
+  const readme=await Bun.file(resolve(import.meta.dir,"../README.md")).text();
+  expect(Array.from(demos.keys()).sort()).toEqual(files.map(file=>file.slice(0,-3)));
   for(const file of files){
-    const flag="--demo-"+file.slice(0,-3);
-    expect(list).toContain(flag+"  examples/"+file);
+    const name=file.slice(0,-3),flag="--demo-"+name;
+    const spec=demos.get(name)!;
+    const line=list.split("\n").find(row=>row.startsWith(flag+"  examples/"+file));
+    expect(line).toContain(spec.description);
+    expect(line).toContain("["+spec.defaults+"]");
+    expect(line).toContain(spec.output.replaceAll("\n"," / "));
+    expect(readme).toContain("| `"+name+"` | `"+spec.defaults+"` | "+spec.description+" |");
     expect(demo(flag).equals(await Bun.file(join(dir,file)).bytes())).toBeTrue();
   }
   expect(list.trimEnd().split("\n")).toHaveLength(files.length);
   expect(list).not.toContain(".ts");
   expect(demo("--demo")).toEqual(demo("--demo-hello"));
-  for(const args of [["--demo-missing"],["--demo-../rustc"],["--demo-hello","-o","copy.rs"]]){
+  for(const args of [["--demo-missing"],["--demo-../rustc"],["--demo-hello","-o","copy.rs"],["--demo-check","extra"]]){
     const result=Bun.spawnSync([...cmd,...args],{cwd});
     expect(result.exitCode).toBe(1);
     expect(result.stdout.length).toBe(0);
@@ -288,8 +296,12 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
   try{
     expect(run(cwd,["--help"])).toContain("--build-aot");
     expect(run(cwd,["--build-aot",input],"",false)).toContain("alone");
-    run(cwd,["--build-aot"]);
     const name=process.platform==="win32"?"rustc.exe":"rustc";
+    const dest=join(cwd,name);
+    await Bun.write(dest,"previous build");
+    const built=Bun.spawnSync([process.execPath,entry,"--build-aot"],{cwd});
+    expect(built.exitCode,built.stderr.toString()).toBe(0);
+    expect(built.stderr.toString()).toContain("will replace "+dest);
     expect(readdirSync(cwd)).toEqual([name]);
     const bin=join(other,name);
     renameSync(join(cwd,name),bin);
@@ -312,6 +324,10 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
     expect(native("--readme")).toBe(run(cwd,["--readme"]));
     expect(native("--explain","E0004")).toBe(run(cwd,["--explain","E0004"]));
     expect(native("--help")).not.toContain("--build-aot");
+    expect(native("--help")).not.toContain("--demo-check");
+    const check=Bun.spawnSync([bin,"--demo-check"],{cwd:other});
+    expect(check.exitCode).toBe(1);
+    expect(check.stderr.toString()).toContain("SKIP --demo-check");
     await Bun.write(join(other,"hello.rs"),await readmeHello());
     expect(native("hello.rs","--emit=llvm-ir=-")).toBe(await compileRust(input)+"\n");
     expect(native("hello.rs","--emit=ts=-")).toBe(run(cwd,[input,"--emit=ts=-"]));

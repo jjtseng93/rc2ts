@@ -4,12 +4,10 @@ import {tmpdir} from "node:os";
 import {basename, dirname, join, parse, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
 import pkg from "./package.json";
+import {demoDescription} from "./src/demos";
 import {hostCfg,targetTriple} from "./src/rust";
-import {depInfo,emitMir} from "./src/rustc-output";
 
 import {EarlyDiagCtxt, extensions} from "./src/session";
-import {invoke,Invocation} from "./src/driver-interface";
-import * as rustc from "./output/rustc/src/main.partial";
 import {build_session_options,opt_levels} from "./output/rustc_session/src/config.partial";
 
 const errorCodes="output/rustc_error_codes/src/error_codes";
@@ -26,7 +24,7 @@ const help=`Usage: rustc [OPTIONS] INPUT
 Options:
     -h, --help                  Display this message
     -V, --version               Print version, runtime, platform and tool availability
-        --demo-list             List bundled Rust examples
+        --demo-list             Show bundled examples, arguments and expected output
         --demo, --demo-<name>   Print examples/<name>.rs to stdout (default: hello)
         --readme, --docs        Render README.md in the terminal and exit
         --docs-dev              Show the development guide
@@ -34,7 +32,9 @@ Options:
         --docs-roadmap          Show milestones and release criteria
         --docs-license          Show project and bundled upstream licenses
         --docs-notice           Show third-party notices and sources
-${Bun.isStandaloneExecutable?"":"        --build-aot             Build a native rustc executable in the current directory\n"}    -v, --verbose               Use verbose output
+${Bun.isStandaloneExecutable?"":`        --build-aot             Build a native rustc executable in the current directory
+        --demo-check            Run every demo via JIT and Native AOT, TS and LLVM IR
+`}    -v, --verbose               Use verbose output
         --explain CODE          Explain a Rust error code
         --emit KIND[=PATH],...  ${[...extensions.keys()].join(", ")} (default: link)
     -o FILENAME                 Write output to FILENAME
@@ -94,7 +94,13 @@ function demoFiles(){
 async function printDemo(option:string){
   const files=demoFiles();
   if(option==="--demo-list"){
-    for(const file of files)console.log("--demo-"+file.slice(0,-3)+"  examples/"+file);
+    for(const file of files)console.log(demoDescription(file));
+    return;
+  }
+  if(option==="--demo-check"){
+    if(Bun.isStandaloneExecutable)throw Error("SKIP --demo-check needs the Bun source CLI. Run bunx "+pkg.name+" --demo-check");
+    const {checkDemos}=await import("./src/demo-check");
+    if(!checkDemos(join(import.meta.dir,"rustc.ts"),files,findClang(),aotUnavailable()))process.exitCode=1;
     return;
   }
   const name=option==="--demo"?"hello":option.slice("--demo-".length);
@@ -151,14 +157,27 @@ async function printDocs(option:string){
   await Bun.write(Bun.stdout,rendered.endsWith("\n")?rendered:rendered+"\n");
 }
 
+const executable=process.platform==="win32"?"rustc.exe":"rustc";
+
+function aotUnavailable(){
+  if(Bun.isStandaloneExecutable)return "requires the Bun source CLI";
+  // Canary releases have shipped --aot before the corresponding stable version.
+  const help=Bun.spawnSync([process.execPath,"compile","--help"],{cwd:import.meta.dir});
+  const flags=help.stdout.toString()+"\n"+help.stderr.toString();
+  if(help.exitCode!==0 || !/^\s*--aot\s/m.test(flags) || !/^\s*--asset[=\s]/m.test(flags))
+    return "requires Bun with native 'bun compile --aot' and --asset (running "+Bun.version+
+      "). Upgrade Bun to a build that supports both options, e.g. Bun 1.5.0 Canary. Check 'bun compile --help'.";
+}
+
 function buildAot(){
-  if(Bun.isStandaloneExecutable)throw Error("--build-aot requires the Bun source CLI");
-  const name=process.platform==="win32"?"rustc.exe":"rustc";
-  const dest=resolve(name);
+  const reason=aotUnavailable();
+  if(reason)throw Error("--build-aot "+reason);
+  const dest=resolve(executable);
+  if(existsSync(dest))console.error("warning: a successful build will replace "+dest);
   // Stage on the same filesystem so a failed build leaves any prior binary intact.
   const tmp=mkdtempSync(resolve(".rustc-aot-"));
   try{
-    const file=join(tmp,name);
+    const file=join(tmp,executable);
     const result=Bun.spawnSync([process.execPath,"compile","--no-script","--aot",
       "--tsconfig-override=output/tsconfig.json",
       ...[...docs.values(),"LICENSE-RUST"].flatMap(path=>["--asset",path]),
@@ -234,6 +253,10 @@ async function cli(argv:string[]){
   if(v.target && !targets.includes(v.target))throw Error("unsupported target: "+target);
   if(positionals.length>1)throw Error("multiple input filenames provided");
   const input=positionals[0];
+  // Older Bun releases must reach the build diagnostics without parsing
+  // every generated compiler module first.
+  const {invoke,Invocation}=await import("./src/driver-interface");
+  const {depInfo,emitMir}=await import("./src/rustc-output");
   const request=new Invocation(emit,input,v.edition,v["crate-name"],v.o,dir);
   for(const token of tokens){
     if(token.kind!=="option")continue;
@@ -245,6 +268,7 @@ async function cli(argv:string[]){
     request.options=build_session_options(new EarlyDiagCtxt(),request,!!input);
   }else{
     request.trace=process.env.RC2TS_TRACE==="1";
+    const rustc=await import("./output/rustc/src/main.partial");
     const status=await invoke(request,rustc.main);
     if(request.trace){
       console.error("rustc::main",request.entry?.stack?.split("\n").slice(1).join("\n")??"");

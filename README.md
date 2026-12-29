@@ -50,7 +50,7 @@ bunx @drxiaozhi/rustc hello.rs
 
 ### 取得範例原始碼
 
-使用支援 `--demo` 的 npm 版本時，在任意目錄用 `bunx` 就能列出、查看或儲存套件內的 Rust 範例，無需下載 Git 專案。
+使用支援 `--demo` 的 npm 版本時，在任意目錄用 `bunx` 就能列出、查看或儲存套件內的 Rust 範例，無需下載 Git 專案。`--demo-list` 會列出每份範例的用途、中括號內的預設參數，以及預期輸出。多行輸出以 ` / ` 分隔。
 
 ```sh
 bunx @drxiaozhi/rustc --demo-list
@@ -228,7 +228,8 @@ bun ./rustc.ts --demo-dispatch | bun ./rustc.ts - --emit=llvm-ir=- | clang -x ir
 
 | 選項 | 目前行為 |
 |---|---|
-| `--demo-list` | 列出範例選項和來源檔名 |
+| `--demo-list` | 列出範例選項、來源檔名、用途、預設參數和預期輸出 |
+| `--demo-check` | 從 Bun 入口建置暫用的 Native AOT 編譯器並執行[四象限驗收](#發佈前的四象限驗收) |
 | `--demo`、`--demo-<檔名>` | 將[範例原始碼](#取得範例原始碼)寫到標準輸出，預設為 Hello World |
 | `--build-aot` | 以 Bun Native AOT 在目前工作目錄建立單一 rustc 執行檔 |
 | `--help`、`-h` | 列出已支援的選項。無參數也顯示說明 |
@@ -276,7 +277,9 @@ bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
 | Linux ARM64（PRoot） | `1.5.0-canary.1+086e1593d` | `1.4.6-canary.1+25c4fca9e` |
 | Android ARM64（Termux） | `1.5.0-canary.1+086e1593d` | `1.4.6-canary.1+eaeb8564c` |
 
-在希望存放執行檔的目錄執行以下指令。請先確認該目錄沒有需要保留的同名 `rustc` 檔案。
+建置前會以 `bun compile --help` 檢查 `--aot` 和 `--asset`。若缺少這些功能，請換用支援兩者的版本，例如上表的 Bun 1.5.0 Canary。較早的 Canary 只要提供所需功能也能嘗試建置。
+
+在希望存放執行檔的目錄執行以下指令。若已有同名 `rustc`，CLI 會先在標準錯誤印出將被替換的完整路徑，然後繼續建置，不會等待確認。若想保留舊檔，請先換到其他目錄。建置失敗時會保留舊檔。
 
 ```sh
 bunx @drxiaozhi/rustc --build-aot
@@ -300,6 +303,10 @@ clang hello.ll -o hello
 ## 目前進度與限制
 
 ### 發佈前的四象限驗收
+
+在專案根目錄執行 `bun ./rustc.ts --demo-check`，或用已包含這個選項的 npm 版本執行 `bunx @drxiaozhi/rustc --demo-check`。需要支援 Native AOT 的 Bun、Clang 和系統連結工具。
+
+這個指令會在暫存目錄建置一份獨立編譯器，用預設參數和另一組參數各執行一次每個產物，核對預期輸出，並逐位元組比對 JIT 與 AOT 產生的 TS、LLVM IR。成功時會顯示 `11/11 demos passed`。任何一項失敗或缺少必要工具而跳過，結束碼都非零。獨立執行檔缺少 JIT 原始碼入口，請由 Bun 啟動這項檢查。
 
 **公開宣稱支援的功能必須在四個象限全部通過。** JIT 和 AOT 指執行編譯器的方式。每個象限都使用同一份 Rust 原始碼，並執行產物核對結果。
 
