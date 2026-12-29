@@ -4,7 +4,7 @@ import {mkdtempSync,readdirSync,renameSync,rmSync,symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import pkg from "../package.json";
-import {demos} from "../src/demos";
+import {parseDemo} from "../src/demos";
 import {compileRust} from "../src/rustc";
 import {similarity} from "../src/similarity";
 import {buildProbe} from "./native-audit";
@@ -100,15 +100,22 @@ async function checkDemos(cwd:string,cmd:string[]){
   }
   const list=demo("--demo-list").toString();
   const readme=await Bun.file(resolve(import.meta.dir,"../README.md")).text();
-  expect(Array.from(demos.keys()).sort()).toEqual(files.map(file=>file.slice(0,-3)));
   for(const file of files){
     const name=file.slice(0,-3),flag="--demo-"+name;
-    const spec=demos.get(name)!;
+    const spec=parseDemo(await Bun.file(join(dir,file)).text());
     const line=list.split("\n").find(row=>row.startsWith(flag+"  examples/"+file));
-    expect(line).toContain(spec.description);
-    expect(line).toContain("["+spec.defaults+"]");
-    expect(line).toContain(spec.output.replaceAll("\n"," / "));
-    expect(readme).toContain("| `"+name+"` | `"+spec.defaults+"` | "+spec.description+" |");
+    expect(line,file).toBeDefined();
+    if(spec){
+      expect(line).toContain(spec.description);
+      const args=spec.defaults??spec.usage;
+      if(args)expect(line).toContain("["+args+"]");
+      expect(line).toContain(spec.cases[0].stdout.replace(/\r?\n$/,"").replace(/\r?\n/g," / ")||"(empty)");
+    }
+    // Cross-check documented rows without making README a registry.
+    if(readme.includes("| `"+name+"` | `")){
+      expect(spec,file).toBeDefined();
+      expect(readme).toContain("| `"+name+"` | `"+(spec!.defaults??spec!.usage)+"` | "+spec!.description+" |");
+    }
     expect(demo(flag).equals(await Bun.file(join(dir,file)).bytes())).toBeTrue();
   }
   expect(list.trimEnd().split("\n")).toHaveLength(files.length);

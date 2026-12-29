@@ -12,3 +12,7 @@ fn main() {
     let y = std::env::args().nth(3).and_then(|s| s.parse::<i32>().ok()).unwrap_or(14);
     transform(initial, x, y);
 }
+
+// @demo {"description":"指定偏移量及兩個輸入，分別加上原偏移量和乘上更新後的偏移量","defaults":"2 40 14"}
+// @case {"args":[],"stdout":"✨ 42 42\n"}
+// @case {"args":["6","4","2"],"stdout":"✨ 10 14\n"}

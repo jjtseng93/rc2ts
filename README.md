@@ -50,7 +50,7 @@ bunx @drxiaozhi/rustc hello.rs
 
 ### 取得範例原始碼
 
-使用支援 `--demo` 的 npm 版本時，在任意目錄用 `bunx` 就能列出、查看或儲存套件內的 Rust 範例，無需下載 Git 專案。`--demo-list` 會列出每份範例的用途、中括號內的預設參數，以及預期輸出。多行輸出以 ` / ` 分隔。
+使用支援 `--demo` 的 npm 版本時，在任意目錄用 `bunx` 就能列出、查看或儲存套件內的 Rust 範例，無需下載 Git 專案。`--demo-list` 自動列出 `examples/*.rs`。範例有提供說明時，會一併顯示用途、參數與預期輸出。中括號表示預設值，角括號表示必填參數，多行輸出以 ` / ` 分隔。
 
 ```sh
 bunx @drxiaozhi/rustc --demo-list
@@ -150,7 +150,7 @@ gcd(1071, 462) = 21
 
 ### 執行時傳入參數
 
-Git 版的 11 個範例都接受位置參數。把參數放在產物名稱後面，同一份產物可以重複執行。接續上面的指令，以下兩行都會印出 `fib(10) = 55` 和 `gcd(48, 18) = 6`。
+Git 版的範例都接受位置參數。把參數放在產物名稱後面，同一份產物可以重複執行。接續上面的指令，以下兩行都會印出 `fib(10) = 55` 和 `gcd(48, 18) = 6`。
 
 ```sh
 bun build/control_flow.ts 10 48 18
@@ -172,6 +172,10 @@ bun build/control_flow.ts 10 48 18
 | `iterator` | `1 7` | 從起點累加至終點之前，顯示總和與停止位置 |
 | `closures` | `2 40 14` | 指定偏移量及兩個輸入，分別加上原偏移量和乘上更新後的偏移量 |
 | `dispatch` | `21 8` | 透過兩種實作將第一個值加倍、第二個值加二 |
+| `bat` | `<file>` | 為每行文字加上行號 |
+| `grep` | `<pattern> <file>` | 列出含指定文字的行與行號 |
+| `tokei` | `<file>` | 統計程式碼、單行註解與空白行數 |
+| `wc` | `<file>` | 統計行數、單字數、檔案位元組數與最長行的位元組數 |
 
 可在 Git 工作樹一次翻譯整個範例目錄，再選擇執行其中一份。
 
@@ -181,6 +185,26 @@ bun build/examples/tree.ts 6 4 2
 ```
 
 執行 `tree.ts` 會先印出 `🌳 18`，接著印出兩行型別布局。打開 `build/examples/tree.ts` 可看到 `Tree.Branch(left, middle)`、`root.sum()` 和遞迴方法本身。
+
+### 搜尋與統計文字檔
+
+四個單檔工具都讀取執行時指定的 UTF-8 檔案。以下兩個產物都會印出 `1:甲🦀` 和 `3:🦀`。
+
+```sh
+printf '甲🦀\r\nbeta\r\n🦀' > input.txt
+bun ./rustc.ts examples/grep.rs --emit=ts,llvm-ir --out-dir build
+bun build/grep.ts '🦀' input.txt
+clang build/grep.ll -o build/grep
+./build/grep '🦀' input.txt
+```
+
+也可用已包含這些範例的 npm 版本，直接在管線裡執行。
+
+```sh
+bunx @drxiaozhi/rustc --demo-wc | bunx @drxiaozhi/rustc - --emit=ts=- | bun - input.txt
+```
+
+`grep` 以字面子字串比對，`bat` 為每行加上行號。`wc` 依序印出行數、以 Unicode 空白分隔的單字數、檔案位元組數及最長行位元組數。`tokei` 將去掉開頭空白後以 `//` 起始的行算作註解。四者沿用 Rust `str::lines` 的行尾規則，支援 CRLF 和末行沒有換行的檔案。
 
 ### 樹、切片與釋放順序
 
@@ -306,7 +330,7 @@ clang hello.ll -o hello
 
 在專案根目錄執行 `bun ./rustc.ts --demo-check`，或用已包含這個選項的 npm 版本執行 `bunx @drxiaozhi/rustc --demo-check`。需要支援 Native AOT 的 Bun、Clang 和系統連結工具。
 
-這個指令會在暫存目錄建置一份獨立編譯器，用預設參數和另一組參數各執行一次每個產物，核對預期輸出，並逐位元組比對 JIT 與 AOT 產生的 TS、LLVM IR。成功時會顯示 `11/11 demos passed`。任何一項失敗或缺少必要工具而跳過，結束碼都非零。獨立執行檔缺少 JIT 原始碼入口，請由 Bun 啟動這項檢查。
+這個指令會在暫存目錄建置一份獨立編譯器，掃描 `examples/*.rs`，逐位元組比對 JIT 與 AOT 產生的 TS、LLVM IR。每份產物都會執行範例尾端的 [`@case` 測資](DEVELOPMENT.md#新增可執行範例)，包括位置參數、輸入檔與預期 stdout。沒有測資的新檔案則以無參數執行，交叉比對四份輸出。最後顯示通過數及總數。任何一項失敗或缺少必要工具而跳過，結束碼都非零。獨立執行檔缺少 JIT 原始碼入口，請由 Bun 啟動這項檢查。
 
 **公開宣稱支援的功能必須在四個象限全部通過。** JIT 和 AOT 指執行編譯器的方式。每個象限都使用同一份 Rust 原始碼，並執行產物核對結果。
 
@@ -315,9 +339,9 @@ clang hello.ll -o hello
 | Bun JIT | ① 產生 TS，用 Bun 執行 | ② 產生 IR，用 Clang 連結並執行 |
 | 獨立 Native AOT | ③ 產生 TS，用 Bun 執行 | ④ 產生 IR，用 Clang 連結並執行 |
 
-[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs)、[資料結構](#樹切片與釋放順序)和[泛型範例](#泛型與動態分派)都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
+[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs)、[資料結構](#樹切片與釋放順序)、[泛型範例](#泛型與動態分派)和[文字檔工具](#搜尋與統計文字檔)都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
 
-每份範例還須符合 [TS 結構與整檔門檻](ROADMAP.md#ts-翻譯必須保留原始結構)。目前 11 份範例整檔相似度為 60.04% 至 78.28%，TS 產物均為 AOT 0 causes。[查看逐檔結果與限制](TRANSPILE.md#範例直接翻譯驗收)。
+每份範例還須符合 [TS 結構與整檔門檻](ROADMAP.md#ts-翻譯必須保留原始結構)。目前範例整檔相似度為 60.04% 至 78.28%，TS 產物均為 AOT 0 causes。[查看逐檔結果與限制](TRANSPILE.md#範例直接翻譯驗收)。
 
 ### 共同支援範圍
 

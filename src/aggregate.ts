@@ -1,4 +1,5 @@
 import {ProgramRuntime} from "./program-args";
+import {lowerFileProgram} from "./file-program";
 import {Specializer,hasGenericItems} from "./generics";
 import {build_scope_drops,record_operands_moved} from "../output/rustc_mir_build/src/builder/scope.partial";
 import {ValueScope} from "./mir-scopes";
@@ -521,11 +522,15 @@ class Aggregates extends RecordLayouts {
 }
 
 export function lowerAggregates(source:string,dispatch=new ProgramRuntime()){
-  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait")&&!source.includes("args"))return source;
+  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait")&&!source.includes("args")&&!source.includes("read_to_string"))return source;
   const groups=new Groups(source);
   const root=groups.root;
   const entry=root.indexOf("main");
   if(root[entry-1]!=="fn"||!root[entry+2]?.startsWith("{")||groups.body(root[entry+1]).length)return source;
+  if(source.includes("read_to_string")){
+    const text=lowerFileProgram(groups,source,dispatch);
+    if(text!==undefined)return text;
+  }
   if(source.includes("args"))dispatch.resolveArgumentCalls(groups,source);
   if(hasGenericItems(groups)){
     new Specializer(groups,source,dispatch).run();

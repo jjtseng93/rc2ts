@@ -94,7 +94,7 @@ function demoFiles(){
 async function printDemo(option:string){
   const files=demoFiles();
   if(option==="--demo-list"){
-    for(const file of files)console.log(demoDescription(file));
+    for(const file of files)console.log(demoDescription(file,await Bun.file(join(import.meta.dir,"examples",file)).text()));
     return;
   }
   if(option==="--demo-check"){

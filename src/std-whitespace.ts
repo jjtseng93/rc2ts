@@ -10,7 +10,7 @@ export function $split_whitespace(s: string) {
     return {count() {
         let n = 0;
         const word = /\P{White_Space}+/gu;
-        while (word.test(s)) n++;
+        while (RegExp.prototype.test.call(word, s)) n++;
         return n;
     }};
 }

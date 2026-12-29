@@ -1,6 +1,8 @@
 import type {Groups} from "./source-groups";
 import {Dispatch} from "./vtable";
 
+export class FileCall { constructor(readonly inputs:string[],readonly output:string){} }
+
 // Target program runtime. Never inspect the compiler's own argv here.
 // The compiler uses scalar signatures for these borrowed/parsed results,
 // so no intermediate String, Option or Result crosses an ABI boundary.
@@ -83,6 +85,8 @@ function method(g:Groups,row:string[],at:number,name:string){
 // token groups keep literals, comments and nested arguments out of matching.
 export class ProgramRuntime extends Dispatch {
   readers=new Map<string,ArgumentReader>();
+  readonly fileCalls=new Map<string,FileCall>();
+  filePrefix="";
   resolveArgumentCalls(g:Groups,source:string){
     let prefix="__rust_arg_";
     while(source.includes(prefix))prefix+="_";
@@ -118,7 +122,7 @@ export class ProgramRuntime extends Dispatch {
     }
   }
   entry(){
-    if(!this.readers.size)return "define i32 @main() {";
+    if(!this.readers.size&&!this.filePrefix)return "define i32 @main() {";
     let code="@args.count = internal global i64 0\n@args.base = internal global ptr null\n";
     for(const reader of this.readers.values())code+=reader.llvm();
     return code+`define i32 @main(i32 %argc, ptr %argv) {

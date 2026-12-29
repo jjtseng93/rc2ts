@@ -34,3 +34,7 @@ fn main() {
     }
     println!("gcd({}, {}) = {}", a, b, gcd(a, b));
 }
+
+// @demo {"description":"Fibonacci 索引及求 GCD 的兩數","defaults":"20 1071 462"}
+// @case {"args":[],"stdout":"fib(20) = 6765\ngcd(1071, 462) = 21\n"}
+// @case {"args":["6","4","2"],"stdout":"fib(6) = 8\ngcd(4, 2) = 2\n"}

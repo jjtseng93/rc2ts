@@ -41,3 +41,7 @@ fn main() {
     let c = std::env::args().nth(3).and_then(|s| s.parse::<i32>().ok()).unwrap_or(20);
     inspect_tree(a, b, c);
 }
+
+// @demo {"description":"第一個葉值加倍後求樹的總和","defaults":"5 12 20"}
+// @case {"args":[],"stdout":"🌳 42\n12 4 4\n24 8\n"}
+// @case {"args":["6","4","2"],"stdout":"🌳 18\n12 4 4\n24 8\n"}

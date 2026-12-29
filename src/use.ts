@@ -1,6 +1,6 @@
 import type { TuplePattern } from "./tuple-enum";
 import type { IndexConstant } from "./index-type";
-import { groupEnd, identifierName, identifierToken } from "./rust";
+import { groupEnd, identifierName, identifierToken } from "./rust-tokens";
 
 // Keep the Rust path until name resolution. A glob imports names into scope,
 // whereas a grouped self imports the module under its own name.
@@ -168,7 +168,7 @@ export function readDirective(tokens: string[], start: number, output: Directive
   }
   function take(s: string) {
     skipComments();
-    if (tokens[i] !== s) return false;
+    if (tokens.at(i) !== s) return false;
     i++;
     return true;
   }
@@ -189,7 +189,7 @@ export function readDirective(tokens: string[], start: number, output: Directive
     file = tokens[i++].slice(1, -1);
     expect("]");
   }
-  const vis = visibility(tokens, i);
+  const vis = flatVisibility(tokens, i);
   i = vis.end;
   if (take("mod")) {
     const name = ident();
@@ -218,7 +218,7 @@ export function readDirective(tokens: string[], start: number, output: Directive
   if (!take("use")) return start;
   if (file !== undefined) throw new SyntaxError("path 只適用於 mod");
   function tree(prefix: string[], grouped: boolean) {
-    const path = [...prefix];
+    const path = prefix.slice();
     if (take("::")) {
       if (prefix.length) throw new SyntaxError("絕對路徑不得接在模組名稱之後");
       path.push("");
@@ -233,7 +233,7 @@ export function readDirective(tokens: string[], start: number, output: Directive
         }
         let seenSelf = false;
         while (!take("}")) {
-          if (tokens[i] === "self" && tokens[i+1] !== "::") {
+          if (tokens.at(i) === "self" && tokens[i+1] !== "::") {
             if (seenSelf) throw new SyntaxError("重複的 self 匯入");
             seenSelf = true;
           }
@@ -252,7 +252,7 @@ export function readDirective(tokens: string[], start: number, output: Directive
       if (take("::")) {
         if (name==="self" && path.length) throw new SyntaxError("self 只能位於路徑開頭或末端");
         path.push(name);
-        onPrefix?.([...path],leaf);
+        onPrefix?.(path.slice(),leaf);
         continue;
       }
       // A terminal self selects the prefix, or the current module if bare.
@@ -281,9 +281,15 @@ export function publicTupleField(row:string[],i=0){
 export function visibility(tokens: string[], i: number, groups?:{body(id:string):string[]}): {scope: Visibility; end: number} {
   if (tokens[i] !== "pub") return {scope: "", end: i};
   if(groups&&tokens[i+1]?.startsWith("(")){
-    const {scope}=visibility(["pub","(",...groups.body(tokens[i+1]),")"],0);
+    const {scope}=flatVisibility(["pub","(",...groups.body(tokens[i+1]),")"],0);
     return {scope,end:i+2};
   }
+  return flatVisibility(tokens,i);
+}
+
+// The flat parser receives ordinary token arrays and never needs a group resolver.
+function flatVisibility(tokens:string[],i:number):{scope:Visibility;end:number}{
+  if (tokens[i] !== "pub") return {scope: "", end: i};
   if (tokens[i+1] !== "(") return {scope: "pub", end: i+1};
   const end = tokens.indexOf(")", i+2);
   if (end < 0) throw new SyntaxError("未結束的可見性");
@@ -291,9 +297,15 @@ export function visibility(tokens: string[], i: number, groups?:{body(id:string)
   if (scope.length === 1 && ["crate","super","self"].includes(scope[0])) {
     return {scope: scope[0] as Visibility, end: end+1};
   }
-  if (scope[0] === "in" && scope.length>=2 && scope.length%2===0 &&
-      scope.slice(1).every((token,i)=>i%2?token==="::":identifierToken(token)))
-    return {scope: `in ${scope.slice(1).map(identifierName).join("")}`,end:end+1};
+  if (scope[0] === "in" && scope.length>=2 && scope.length%2===0) {
+    let path="";
+    for(let p=1;p<scope.length;p++){
+      const token=scope[p];
+      if(p%2?!identifierToken(token):token!=="::")throw new SyntaxError("不支援的可見性");
+      path+=identifierName(token);
+    }
+    return {scope:`in ${path}`,end:end+1};
+  }
   throw new SyntaxError("不支援的可見性");
 }
 

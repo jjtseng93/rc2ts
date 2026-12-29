@@ -54,12 +54,17 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
   for(const reader of code.files.dispatch.readers.values()){
     signatures.set("crate::"+reader.symbol,new Signature(["usize",reader.result],reader.result));
   }
+  for(const [name,sig] of code.files.dispatch.fileCalls){
+    signatures.set("crate::"+name,new Signature(sig.inputs,sig.output));
+  }
   function scalar(ty:Ty,allowUnit=false){
     if(!(ty instanceof Ty))throw TypeError("invalid scalar type");
     const kind=ty.kind;
     if(allowUnit && kind.tag==="Tup" && !kind.arg.length)return "()";
     if(kind.tag==="Path" && kind.second.segments.length===1){
       const name=kind.second.segments[0].ident.name;
+      const prefix=code.files.dispatch.filePrefix;
+      if(prefix&&name===prefix+"str")return "&str";
       if(scalarType(name).width)return name;
     }
     throw SyntaxError("expected scalar type at byte "+ty.span.lo);
@@ -196,6 +201,7 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
       const scope=visitor.ribs[0].last_mut().bindings;
       for(const id of ["$if","$while","$loop","$return","$break","$continue","$unreachable"])scope.map.set(id,new Definition("Fn",id));
       for(const name of code.files.dispatch.readers.keys())scope.map.set(name,new Definition("Fn","crate::"+name));
+      for(const name of code.files.dispatch.fileCalls.keys())scope.map.set(name,new Definition("Fn","crate::"+name));
       for(const sibling of krate.items){
         const name=functionItem(sibling.kind).ident.name;
         scope.map.set(name,new Definition("Fn","crate::"+name));

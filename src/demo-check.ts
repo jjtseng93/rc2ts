@@ -1,7 +1,7 @@
-import {mkdtempSync,readFileSync,rmSync} from "node:fs";
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname,join} from "node:path";
-import {demos} from "./demos";
+import {parseDemo,type DemoCase} from "./demos";
 
 function run(cmd:string[],cwd:string){
   const result=Bun.spawnSync(cmd,{cwd,stdin:"ignore"});
@@ -10,10 +10,16 @@ function run(cmd:string[],cwd:string){
   return result.stdout;
 }
 
-function checkOutput(program:string[],cwd:string,args:string[],expected:string){
+function checkOutput(program:string[],dir:string,test?:DemoCase,reference?:Buffer){
+  // No paths are taken from metadata. Isolate the fixture from all binaries.
+  const cwd=mkdtempSync(join(dir,"case-"));
+  const args=test?.args.map(arg=>arg==="$file"?"input.txt":arg)??[];
+  if(test?.input!==undefined)writeFileSync(join(cwd,"input.txt"),test.input,{flag:"wx"});
   const out=run([...program,...args],cwd);
-  if(!out.equals(Buffer.from(expected+"\n")))
-    throw Error("args "+JSON.stringify(args)+" expected "+JSON.stringify(expected+"\n")+", got "+JSON.stringify(out.toString()));
+  const expected=test?Buffer.from(test.stdout):reference;
+  if(expected&&!out.equals(expected))
+    throw Error("args "+JSON.stringify(args)+" expected "+JSON.stringify(expected.toString())+", got "+JSON.stringify(out.toString()));
+  return out;
 }
 
 type Status="PASS"|"FAIL"|"SKIP";
@@ -27,20 +33,23 @@ export function checkDemos(entry:string,files:string[],clang:string|null,unavail
     if(unavailable)console.error("SKIP Native AOT: "+unavailable);
     else run([...jit,"--build-aot"],work);
     let passed=0;
-    const names=new Set([...files.map(f=>f.slice(0,-3)),...demos.keys()]);
     console.log("Example         JIT TS  JIT IR  AOT TS  AOT IR  TS/IR bytes");
-    for(const name of names){
-      const spec=demos.get(name);
-      if(!spec||!files.includes(name+".rs")){
-        console.error(name+" FAIL: missing "+(spec?"source file":"expected output"));
+    for(const file of files){
+      const name=file.slice(0,-3);
+      const source=join(dirname(entry),"examples",file);
+      let spec;
+      try{spec=parseDemo(readFileSync(source,"utf8"));}
+      catch(error){
+        console.error(name+" FAIL:",error instanceof Error?error.message:error);
         continue;
       }
-      const source=join(dirname(entry),"examples",name+".rs");
+      if(!spec)console.log("NOTE "+name+": 交叉比對輸出（無獨立期望值）");
+      let reference:Buffer|undefined;
       const results:Status[]=[];
       const baseline=new Map<string,Buffer>();
       let equal=0;
       for(const [mode,cmd] of [["JIT",jit],["AOT",unavailable?null:[native]]] as const){
-        const dir=join(work,mode);
+        const dir=mkdtempSync(join(work,mode+"-"));
         if(!cmd){results.push("SKIP","SKIP");continue;}
         try{
           run([...cmd,source,"--emit=ts,llvm-ir","--out-dir",dir],work);
@@ -63,8 +72,8 @@ export function checkDemos(entry:string,files:string[],clang:string|null,unavail
               run([clang,"-Wno-override-module",path,"-lm","-o",bin],work);
               program=[bin];
             }else program=[process.execPath,path];
-            checkOutput(program,dir,[],spec.output);
-            checkOutput(program,dir,spec.args,spec.withArgs);
+            if(spec){for(const test of spec.cases)checkOutput(program,dir,test);}
+            else reference=checkOutput(program,dir,undefined,reference);
             results.push("PASS");
           }catch(error){
             results.push("FAIL");
@@ -73,10 +82,10 @@ export function checkDemos(entry:string,files:string[],clang:string|null,unavail
         }
       }
       const bytes:Status=unavailable?"SKIP":equal===2?"PASS":"FAIL";
-      console.log(name.padEnd(16)+results.map(x=>x.padEnd(8)).join("")+bytes);
+      console.log(name.padEnd(15)+" "+results.map(x=>x.padEnd(8)).join("")+bytes);
       if(bytes==="PASS"&&results.every(x=>x==="PASS"))passed++;
     }
-    console.log(passed+"/"+names.size+" demos passed (default and custom arguments)");
-    return passed===names.size&&names.size>0;
+    console.log(passed+"/"+files.length+" demos passed");
+    return passed===files.length&&files.length>0;
   }finally{rmSync(work,{recursive:true,force:true});}
 }

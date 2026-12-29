@@ -32,3 +32,7 @@ fn main() {
     let updated = std::env::args().nth(3).and_then(|s| s.parse::<i32>().ok()).unwrap_or(5);
     copy_pair(original, height, updated);
 }
+
+// @demo {"description":"複製座標後修改原本的 x，對照新舊值","defaults":"8 13 5"}
+// @case {"args":[],"stdout":"moved 2\ndrop 2\ndrop 3\n5 8 13\ndrop 1\n"}
+// @case {"args":["6","4","2"],"stdout":"moved 2\ndrop 2\ndrop 3\n2 6 4\ndrop 1\n"}

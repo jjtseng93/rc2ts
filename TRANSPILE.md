@@ -7680,3 +7680,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - `--emit=ts` 的讀檔與 TS rustc 自己的 `File.open` 共用 [Bun 檔案讀取和嚴格解碼](src/std-file-bytes.ts)。資料保留 BOM 和合法的 U+FFFD，遇到無效 UTF-8 回報錯誤。既有同步主機呼叫仍使用 `Bun.mmap`，共用解碼器及 [lines 分行器](src/std-lines.ts)。一行沒有固定長度上限，只有 CRLF 的 CR 會被移除。
 - [文字運算式](src/text-expressions.ts) 保留迴圈、向量、條件、閉包、同名遮蔽和靜態方法。[呼叫圖](src/text-program.ts) 只對能到達檔案操作的函式傳遞 `await`。`?` 和 `if let Err` 先求值一次，再決定是否走原本的錯誤分支。標準庫檔案結果和使用者記錄共用一種結果 API，分別建立儲存類別，避免 AOT 將字串與記錄的欄位合併。
 - [測試](tests/minigrep.test.ts) 的目錄輸出 `main.rs` 為 62.88%，`lib.rs` 為 63.47%，兩份原始檔依嵌入順序與單一 TS 比較為 64.05%。三份產物均為 Native AOT 0 causes。直接執行函式庫 TS 會驗證原有兩個測試函式。匯入函式庫或執行主程式不啟動測試。相似度包含具名匯入和完整函式，只扣除既有正規化項目和精確辨認的原生標準庫實作。
+
+## 2026-12-30 · 四個文字工具的兩條路徑
+
+- [grep](examples/grep.rs)、[bat](examples/bat.rs)、[tokei](examples/tokei.rs) 與 [wc](examples/wc.rs) 同時走保留原始結構的 TS 翻譯和 TS rustc 的 LLVM 路徑。呼叫端整檔相似度依序為 65.48%、69.77%、64.54%、64.39%。標準庫以外的具名匯入、函式、方法和迴圈都計分。
+- [LLVM 端的轉換](src/file-program.ts) 在共用的詞法分組與 `use` 解析之後，將檔案字串、命令列參數和迭代操作對應到 [目標端執行期](src/file-llvm.ts)。控制流程、算術、格式化和函式呼叫仍進入編譯器的 HIR、THIR 和 MIR。檔案與行以指標和位元組長度表示，保留內嵌 NUL，容量可擴充。8 KiB 是起始緩衝區大小，長行不會切段。現階段讀取整個檔案，於主程式結束時才回收。
+- 共用匯入解析器時，分組解析回呼與路徑展開會令 Bun 的 AOT 型別分析波及整個編譯器。分出直接讀取 token 陣列的可見性解析、用 `slice()` 複製匯入前綴、讓目標端函式描述和型別檢查用的 `Signature` 分別配置後，`src/rustc.ts` 和 `tests/aot.ts` 均恢復 0 causes。
+- [四個工具的回歸測試](tests/file-tools.test.ts) 涵蓋空檔、長行、無尾換行、CRLF、單獨的 CR、Unicode 空白、BOM、NUL、中文、emoji 和非法 UTF-8。以 Bun `1.5.0-canary.1+086e1593d` 重測，四份產物的 `--explain=text` 和 `--explain=guards` 分別為 `Nothing to fix` 與 `No type guard can fail`。手動使用 rustc 對照輸出，另在 LF 純文字上對照 `grep -n`。自動測試不需 rustc。
+- `--demo-list` 和 `--demo-check` 直接掃描範例目錄，[尾端註解](DEVELOPMENT.md#新增可執行範例) 可指定獨立預期值。新增檔案無須登記。原生 Termux 的 bunproot Android 容器以離線 npm 套件和獨立編譯器重跑 15 份範例，四象限及逐位元組比對通過，15 份 TS 產物均為 AOT 0 causes。

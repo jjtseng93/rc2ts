@@ -1,4 +1,5 @@
 import {ProgramRuntime} from "./program-args";
+import {fileLLVM} from "./file-llvm";
 import {Signature} from "./scalar";
 import {lowerParsed,LoweredCrate} from "./driver";
 import {Session,CompilerInput} from "./interface";
@@ -59,10 +60,10 @@ define internal void @"std::io::stdio::_eprint"(%slice %s) {
 }
 
 `;
-const mainBody=`
+function mainBody(prefix:string){return `
   call void @rust_main()
-  ret i32 0
-}`;
+${prefix?'  call void @"crate::'+prefix+'cleanup"()\n':""}  ret i32 0
+}`;}
 
 type SingleBody=ReturnType<Builder<unknown>["build"]>;
 export type MirBody=SingleBody & {siblings?:SingleBody[],runtime?:ProgramRuntime};
@@ -123,7 +124,8 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
   }
   let header="%slice = type { ptr, i64 }\n";
   for(const decl of declarations)header+=decl+"\n";
-  return header+code+runtime+dispatch.entry()+mainBody;
+  const files=dispatch.filePrefix;
+  return header+code+runtime+(files?fileLLVM(files):"")+dispatch.entry()+mainBody(files);
 }
 
 export class CompilerQueries {

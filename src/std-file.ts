@@ -42,10 +42,15 @@ function $message(error: unknown) {
     if (code === "EACCES") return "Permission denied (os error 13)";
     return String(error);
 }
-const $argv = Array.from(Bun.argv, String);
 export const std = {
     env: {
-        args() { return {collect() { return $argv.slice(1); }}; },
+        args() { return {collect() {
+            // Bun supplies the launcher before the script. Rust starts at
+            // the program name. Give each collect its own mutable Vec.
+            const args = Array.from(Bun.argv, String);
+            Array.prototype.shift.call(args);
+            return args;
+        }}; },
         var(name: string): $File<string> {
             const value = Reflect.get(Bun.env, name);
             return typeof value === "string" ? new $FileResult<string, string>(value, null) : new $FileResult<string, string>(undefined, "environment variable not found");

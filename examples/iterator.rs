@@ -34,3 +34,7 @@ fn main() {
     let stop = std::env::args().nth(2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(7);
     sum_range(start, stop);
 }
+
+// @demo {"description":"從起點累加至終點之前，顯示總和與停止位置","defaults":"1 7"}
+// @case {"args":[],"stdout":"🌱 21 7\n"}
+// @case {"args":["6","4"],"stdout":"🌱 0 6\n"}

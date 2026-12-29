@@ -21,3 +21,7 @@ fn main() {
     let c = std::env::args().nth(3).and_then(|s| s.parse::<i32>().ok()).unwrap_or(21);
     inspect_slice(a, b, c);
 }
+
+// @demo {"description":"第一個值加倍後求切片總和","defaults":"4 13 21"}
+// @case {"args":[],"stdout":"3 42 🌱\n10 true false\n"}
+// @case {"args":["6","4","2"],"stdout":"3 18 🌱\n10 true false\n"}

@@ -9,3 +9,7 @@ fn main() {
     unsafe { *p = *p * factor; }
     println!("{}", n);
 }
+
+// @demo {"description":"起始值加上增量後乘以倍率","defaults":"5 4 2"}
+// @case {"args":[],"stdout":"18\n"}
+// @case {"args":["6","4","2"],"stdout":"20\n"}

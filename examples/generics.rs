@@ -42,3 +42,7 @@ fn main() {
     let extra = std::env::args().nth(2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(2);
     summarize(base, extra);
 }
+
+// @demo {"description":"第一個值加倍再加第二個值，顯示批次長度","defaults":"20 2"}
+// @case {"args":[],"stdout":"🦀 42 2\n"}
+// @case {"args":["6","4"],"stdout":"🦀 16 2\n"}

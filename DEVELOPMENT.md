@@ -618,6 +618,20 @@ bun test --timeout 60000 tests/comments.test.ts tests/attr-fragment.test.ts test
 
 測試涵蓋 5,000 層巢狀區塊、4,096 個連續文件註解、每個 token 間隙、非法 UTF-8 與原生 AOT。字串內直接輸入 `👩🏽‍💻` 或使用 `\u{1F469}\u{1f3fd}\u{200d}\u{1f4bb}` 應得到相同的輸出。註解內的反斜線維持原文。
 
+### 新增可執行範例
+
+把可單獨執行的 Rust 檔案放進 `examples/` 第一層。`--demo-list`、`--demo-檔名`、`--demo-check`、`--build-aot` 的資產和 [Android 驗收](tests/release-android.sh) 會自動納入新的 `.rs`。已建好的獨立編譯器會使用建置當時的檔案，更新後須重新建置。檔名請使用有效的 crate 名稱，避開 `list` 和 `check`。
+
+未提供測資時，`--demo-check` 以無參數執行四份產物，標記 `NOTE` 並比對實際輸出。正式範例應在檔尾提供連續的 Rust 行註解，以 [`grep.rs`](examples/grep.rs) 為例。
+
+```rust
+// @demo {"description":"列出含指定文字的行與行號","usage":"<pattern> <file>"}
+// @case {"args":["🦀","$file"],"input":"甲🦀\r\nbeta\r\n🦀","stdout":"1:甲🦀\n3:🦀\n"}
+// @case {"args":["z","$file"],"input":"alpha\nbeta\n","stdout":""}
+```
+
+`@demo` 的 `description` 必填，有預設參數用 `defaults`，必填參數用 `usage`。每個 `@case` 都會傳入 `args`，比對 `stdout` 的每個位元組，包括尾端的換行。`$file` 由驗收程式代換成獨立測試檔的路徑，內容為 `input`。來源輸出會保留這些註解。範例列表與兩種驗收共用 [同一個解析器](src/demos.ts)。
+
 ### 在 Android 容器驗證
 
 在原生 Termux 安裝 Bun、npm、Clang 和 LLD，從專案根目錄執行[發佈驗收腳本](tests/release-android.sh)。預設使用 `$HOME/bunproot/proot`，可用 `BUNPROOT` 指定其他位置。腳本只在本機打包及離線安裝，不會發佈。
