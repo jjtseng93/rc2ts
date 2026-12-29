@@ -632,6 +632,20 @@ bun test --timeout 60000 tests/comments.test.ts tests/attr-fragment.test.ts test
 
 `@demo` 的 `description` 必填，有預設參數用 `defaults`，必填參數用 `usage`。每個 `@case` 都會傳入 `args`，比對 `stdout` 的每個位元組，包括尾端的換行。`$file` 由驗收程式代換成獨立測試檔的路徑，內容為 `input`。來源輸出會保留這些註解。範例列表與兩種驗收共用 [同一個解析器](src/demos.ts)。
 
+### 文字工具與同套件函式庫
+
+[四個單檔工具](tests/file-tools.test.ts) 放在 `examples/`，由 `--demo-check` 自動收錄。[minigrep](tests/fixtures/minigrep/) 要保留兩份原始碼與套件資訊，因此由[獨立測試](tests/minigrep.test.ts)和 Android 發佈驗收執行。這幾項測試直接使用專案內的輸入，不需要 `../rust`、Cargo 或官方 rustc。重新翻譯上游 `compiler/` 所需的額外來源另見整樹翻譯指令。
+
+```sh
+bun test tests/minigrep.test.ts tests/file-tools.test.ts tests/integer-division.test.ts
+```
+
+使用支援 Native AOT 的 Bun。請安裝 Clang 以實際執行 LLVM 產物。有 `llvm-as` 和 `opt` 時，測試會另外組譯與驗證 IR。目錄翻譯保留具名匯入，單檔 TS 則內嵌函式庫。JIT 及獨立編譯器各自產生的 TS、MIR、LLVM IR 應逐位元組相同。
+
+[CLI 的套件讀取器](src/package-library.ts) 以輸入檔上兩層為套件根目錄，用 `Bun.TOML.parse` 讀取 `Cargo.toml`。入口為預設的 `src/main.rs` 或在該層明列的 `[[bin]].path`，函式庫預設為 `src/lib.rs`。支援 `[lib].path`、`[lib].name` 及套件名稱中的連字號轉底線。只解析明列的同套件公開函式，拒絕越過套件邊界的函式庫路徑。編譯時不執行 Cargo 或建置腳本。`--emit=dep-info` 會列出實際讀取的資訊檔與函式庫來源。
+
+嵌入 [TS rustc](src/rustc.ts) 時，可將 `packageLibrary` 作為 `compileRust(path, packageLibrary)` 或 `buildMir(path, packageLibrary)` 的第二個引數。省略時不會自動尋找其他 crate。[AOT 測試入口](tests/file-library-aot.ts) 示範如何改由呼叫端提供 `crate=library.rs`。兩種載入方式使用相同的編譯邏輯。
+
 ### 在 Android 容器驗證
 
 在原生 Termux 安裝 Bun、npm、Clang 和 LLD，從專案根目錄執行[發佈驗收腳本](tests/release-android.sh)。預設使用 `$HOME/bunproot/proot`，可用 `BUNPROOT` 指定其他位置。腳本只在本機打包及離線安裝，不會發佈。
@@ -645,6 +659,7 @@ bash tests/release-android.sh
 3. 完成編譯器隔離測試後，兩個容器各自使用 Bun 執行 TS，再掛入 Clang、LLD 和函式庫，直接連結先前輸出的 LLVM IR 並執行。容器內的 Clang 加上 `-no-canonical-prefixes`，避免尋找自身路徑時誤用 Bun 啟動 `-cc1`。腳本也會另測預設連結和標準輸入管線。
 4. 測試也涵蓋泛型、Iterator、closure 與動態分派。兩個入口都要在兩種輸出模式下拒絕缺少 trait 實作的反例，檢查非零結束碼、空 stdout 和 stderr 中的 E0277。
 5. [四象限驗收](ROADMAP.md#發佈前的四象限驗收)逐項核對結束碼、空的 stderr 及預期 stdout，涵蓋 Hello World、加法、Fib、GCD、巢狀註解、中文、emoji、常值 `match`、`loop`、`continue`、借用樹、布局、切片、區域指標與釋放順序。另測的混合格式化案例只驗證 LLVM 路徑，預期為 `🚀 30 2.25 true`。
+6. 兩個容器另外編譯原始 minigrep，核對 `main.d` 記錄的套件依賴，並在 TS 和機器碼測試大小寫、Unicode、缺少參數和檔案錯誤。預期失敗的案例會比對 stderr 及非零結束碼。
 
 成功時會看到 `PASS app`、`PASS solo` 和 tarball 的 SHA-256。暫存目錄保留兩個容器、測試產物及 `app/build.log`，可用 LLVM 19 的 `llvm-as-19` 和 `opt-19 -passes=verify` 再檢查每份 IR。
 

@@ -77,6 +77,8 @@
 
 初期可從外部路徑提供 `library/` 與相依套件。已經使用的標準庫巨集原文與型別投影只提供編譯器所需資料，完整 sysroot 仍待建立。
 
+以 [minigrep](README.md#rust-book-的-minigrep) 為例，TS 產物使用 Bun 檔案 API。LLVM 產物在目標機器上用 libc 讀檔，搭配暫時的 UTF-8、字串切片、向量及結果型別支援，執行時無須 Bun。這個案例驗證了同套件公開函式的解析和兩條輸出路徑。完整的跨 crate 型別、Rust ABI、配置器與 Drop 仍按後續階段驗收。
+
 ## 品質門檻
 
 ### TS 翻譯必須保留原始結構

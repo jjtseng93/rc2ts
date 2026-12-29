@@ -1,9 +1,13 @@
 // Temporary target-side std support for the 64-bit %slice ABI. Only argv
 // and the copy passed to fopen use C strings. Text may contain NUL bytes.
 // File slices and their subslices borrow storage until main exits.
-export function fileLLVM(prefix:string):string {
+export function fileLLVM(prefix:string,os:string,hasSnprintf:boolean):string {
+  const errno=os==="android"?"__errno":os==="darwin"?"__error":"__errno_location";
   const fn='@"crate::'+prefix;
   return `
+declare ptr @${errno}()
+declare ptr @strerror(i32)
+${hasSnprintf?"":"declare i32 @snprintf(ptr, i64, ptr, ...)"}
 declare i64 @strlen(ptr)
 declare ptr @memchr(ptr, i32, i64)
 declare i32 @memcmp(ptr, ptr, i64)
@@ -20,8 +24,12 @@ declare i32 @fclose(ptr)
 @io.mode = private constant [3 x i8] c"rb\\00"
 @io.index = private constant [44 x i8] c"thread 'main' panicked: index out of bounds\\0A"
 @io.argv = private constant [47 x i8] c"thread 'main' panicked: invalid UTF-8 argument\\0A"
-@io.encoding = private constant [37 x i8] c": stream did not contain valid UTF-8\\0A"
-@io.read = private constant [22 x i8] c": failed to read file\\0A"
+@io.encoding = private constant [34 x i8] c"stream did not contain valid UTF-8"
+@io.nul = private constant [42 x i8] c"file name contained an unexpected NUL byte"
+@io.format = private constant [17 x i8] c"%s (os error %d)\\00"
+@io.panic = private constant [24 x i8] c"thread 'main' panicked: "
+@io.sep = private constant [2 x i8] c": "
+@io.newline = private constant [1 x i8] c"\\0A"
 @io.oom = private constant [18 x i8] c"allocation failed\\0A"
 
 ; Keep all borrowed data live through the last call in main. Each node
@@ -107,29 +115,76 @@ done:
   ret %slice %s
 }
 
-define internal %slice ${fn}read_to_string"(%slice %path, %slice %message) {
+define internal i64 @io.os_error(i32 %code) {
 entry:
+  %reason = call ptr @strerror(i32 %code)
+  %count = call i32 (ptr, i64, ptr, ...) @snprintf(ptr null, i64 0, ptr @io.format, ptr %reason, i32 %code)
+  %ok = icmp sgt i32 %count, 0
+  br i1 %ok, label %format, label %fallback
+format:
+  %len = zext i32 %count to i64
+  %cap = add i64 %len, 1
+  %dest = call ptr @io.alloc(i64 %cap)
+  call i32 (ptr, i64, ptr, ...) @snprintf(ptr %dest, i64 %cap, ptr @io.format, ptr %reason, i32 %code)
+  %message = call %slice @io.slice(ptr %dest, i64 0, i64 %len)
+  %err = call i64 ${fn}err"(%slice %message)
+  ret i64 %err
+fallback:
+  %bytes = call i64 @strlen(ptr %reason)
+  %text = call %slice @io.slice(ptr %reason, i64 0, i64 %bytes)
+  %other = call i64 ${fn}err"(%slice %text)
+  ret i64 %other
+}
+
+define internal %slice ${fn}expect_text"(i64 %result, %slice %message) {
+  %ok = call i1 ${fn}is_ok"(i64 %result)
+  br i1 %ok, label %read, label %panic
+read:
+  %payload = call %slice ${fn}text_value"(i64 %result)
+  ret %slice %payload
+panic:
+  %reason = call %slice ${fn}error"(i64 %result)
+  call void @write_slice(i32 2, %slice { ptr @io.panic, i64 24 })
+  call void @write_slice(i32 2, %slice %message)
+  call void @write_slice(i32 2, %slice { ptr @io.sep, i64 2 })
+  call void @io.fail(%slice %reason, %slice { ptr @io.newline, i64 1 })
+  unreachable
+}
+
+define internal i64 ${fn}read_to_string"(%slice %path) {
+entry:
+  %errno = call ptr @${errno}()
   %base = extractvalue %slice %path, 0
   %len = extractvalue %slice %path, 1
   %empty = icmp eq i64 %len, 0
-  br i1 %empty, label %failed, label %check
+  br i1 %empty, label %missing, label %check
+missing:
+  %enoent = call i64 @io.os_error(i32 2)
+  ret i64 %enoent
 check:
   %zero = call ptr @memchr(ptr %base, i32 0, i64 %len)
   %clean = icmp eq ptr %zero, null
-  br i1 %clean, label %copy, label %failed
+  br i1 %clean, label %copy, label %nul
+nul:
+  %name_error = call i64 ${fn}err"(%slice { ptr @io.nul, i64 42 })
+  ret i64 %name_error
 copy:
   %size = add i64 %len, 1
   %name = call ptr @malloc(i64 %size)
   %allocated = icmp ne ptr %name, null
-  br i1 %allocated, label %open, label %failed
+  br i1 %allocated, label %open, label %alloc_error
 open:
   call ptr @memcpy(ptr %name, ptr %base, i64 %len)
   %tail = getelementptr i8, ptr %name, i64 %len
   store i8 0, ptr %tail
   %file = call ptr @fopen(ptr %name, ptr @io.mode)
+  %open_code = load i32, ptr %errno
   call void @free(ptr %name)
   %opened = icmp ne ptr %file, null
-  br i1 %opened, label %grow, label %failed
+  br i1 %opened, label %grow, label %unopened
+unopened:
+  %open_error = call i64 @io.os_error(i32 %open_code)
+  ret i64 %open_error
 grow:
   %old = phi ptr [ null, %open ], [ %buf, %read ]
   %used = phi i64 [ 0, %open ], [ %cap, %read ]
@@ -144,7 +199,10 @@ reserve:
 oom:
   call void @free(ptr %old)
   call i32 @fclose(ptr %file)
-  br label %failed
+  br label %alloc_error
+alloc_error:
+  call void @io.fail(%slice zeroinitializer, %slice { ptr @io.oom, i64 18 })
+  unreachable
 read:
   %data = getelementptr ptr, ptr %buf, i64 1
   %dest = getelementptr i8, ptr %data, i64 %used
@@ -157,8 +215,10 @@ close:
   %prev = load ptr, ptr @io.files
   store ptr %prev, ptr %buf
   store ptr %buf, ptr @io.files
+  %read_code = load i32, ptr %errno
   %error = call i32 @ferror(ptr %file)
   %closed = call i32 @fclose(ptr %file)
+  %close_code = load i32, ptr %errno
   %status = or i32 %error, %closed
   %success = icmp eq i32 %status, 0
   br i1 %success, label %validate, label %failed
@@ -168,13 +228,16 @@ validate:
   br i1 %valid, label %done, label %invalid
 done:
   %s = call %slice @io.slice(ptr %data, i64 0, i64 %total)
-  ret %slice %s
+  %result = call i64 ${fn}ok_text"(%slice %s)
+  ret i64 %result
 invalid:
-  call void @io.fail(%slice %message, %slice { ptr @io.encoding, i64 37 })
-  unreachable
+  %bad = call i64 ${fn}err"(%slice { ptr @io.encoding, i64 34 })
+  ret i64 %bad
 failed:
-  call void @io.fail(%slice %message, %slice { ptr @io.read, i64 22 })
-  unreachable
+  %read_failed = icmp ne i32 %error, 0
+  %code = select i1 %read_failed, i32 %read_code, i32 %close_code
+  %read_error = call i64 @io.os_error(i32 %code)
+  ret i64 %read_error
 }
 
 define internal i64 ${fn}len"(%slice %s) {

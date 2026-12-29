@@ -206,6 +206,35 @@ bunx @drxiaozhi/rustc --demo-wc | bunx @drxiaozhi/rustc - --emit=ts=- | bun - in
 
 `grep` 以字面子字串比對，`bat` 為每行加上行號。`wc` 依序印出行數、以 Unicode 空白分隔的單字數、檔案位元組數及最長行位元組數。`tokei` 將去掉開頭空白後以 `//` 起始的行算作註解。四者沿用 Rust `str::lines` 的行尾規則，支援 CRLF 和末行沒有換行的檔案。
 
+### Rust Book 的 minigrep
+
+Git 工作樹內保留了 [Rust Book 第 12 章的原始套件](tests/fixtures/minigrep/)。直接指定 `src/main.rs`，兩條路徑都會讀取同套件的 `src/lib.rs`。原始檔無須修改，也不用安裝 Cargo 或 rustc。
+
+```sh
+p=tests/fixtures/minigrep
+bun ./rustc.ts "$p/src/main.rs" --emit=ts,llvm-ir --out-dir build/minigrep
+bun build/minigrep/main.ts nobody "$p/poem.txt"
+clang build/minigrep/main.ll -o build/minigrep/search
+./build/minigrep/search nobody "$p/poem.txt"
+IGNORE_CASE=1 ./build/minigrep/search NOBODY "$p/poem.txt"
+```
+
+三次搜尋都會印出以下兩行。程式以環境變數是否存在決定要不要忽略大小寫，所以 `IGNORE_CASE=0` 和空字串也會啟用。缺少參數或讀檔失敗時，錯誤訊息寫到 stderr，結束碼為 1。
+
+```text
+I'm nobody! Who are you?
+Are you nobody, too?
+```
+
+上面的 `main.ts` 可單獨移動。要保留兩個來源檔的對應關係和具名匯入，可改以目錄為輸入。
+
+```sh
+bun ./rustc.ts "$p" --emit=ts --out-dir build/book
+bun build/book/src/main.ts nobody "$p/poem.txt"
+```
+
+目前只涵蓋這類[同套件的公開函式](DEVELOPMENT.md#文字工具與同套件函式庫)，還不能建置任意 Cargo 專案。要從管線取得單檔搜尋工具，請用 `--demo-grep`。
+
 ### 樹、切片與釋放順序
 
 Git 版可從專案根目錄試跑下列範例。第一行走 TS，第二行用 Clang 連結 LLVM IR。
@@ -339,7 +368,7 @@ clang hello.ll -o hello
 | Bun JIT | ① 產生 TS，用 Bun 執行 | ② 產生 IR，用 Clang 連結並執行 |
 | 獨立 Native AOT | ③ 產生 TS，用 Bun 執行 | ④ 產生 IR，用 Clang 連結並執行 |
 
-[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs)、[資料結構](#樹切片與釋放順序)、[泛型範例](#泛型與動態分派)和[文字檔工具](#搜尋與統計文字檔)都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
+[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs)、[資料結構](#樹切片與釋放順序)、[泛型範例](#泛型與動態分派)和[文字檔工具](#搜尋與統計文字檔)都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑，另驗證兩個來源檔的 [minigrep](#rust-book-的-minigrep)。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
 
 每份範例還須符合 [TS 結構與整檔門檻](ROADMAP.md#ts-翻譯必須保留原始結構)。目前範例整檔相似度為 60.04% 至 78.28%，TS 產物均為 AOT 0 causes。[查看逐檔結果與限制](TRANSPILE.md#範例直接翻譯驗收)。
 
@@ -351,6 +380,7 @@ clang hello.ll -o hello
 - `print!`、`println!`、`eprint!`、`eprintln!` 的基本字串格式，包含 `{}`、`{0}` 和 `{name}`。
 - 局部 struct、tuple、固定陣列、可靜態判定的 enum 變體、常值切片和正常離開作用域的 Drop。TS 保留物件與方法，LLVM 對區域物件採純量替換。尚無完整借用檢查或通用記憶體模型。詳見[實作範圍](DEVELOPMENT.md#資料結構與記憶體)。
 - 單檔泛型函式、局部泛型資料、`const N: usize`、受限的 trait 與關聯型別、非逃逸 closure、單一 i32 欄位的動態分派。缺少必要實作時回報 `E0277`。詳見[泛型的實作範圍](DEVELOPMENT.md#泛型與單態化)。
+- 文字工具可用 `env::args().collect()`、`fs::read_to_string`、`lines`、`enumerate`、`contains`、`to_lowercase`、`trim`、`trim_start`、`starts_with` 和 `split_whitespace().count()`。兩條路徑都讀取整份檔案，嚴格檢查 UTF-8，字串長度以位元組計算。
 
 **部分支援**　目前只有 TS 路徑可使用 `.pow()`、`.powi()`、`.powf()`。位元運算、寬整數、數字進位、固定寬度和精度則以 LLVM 路徑為主。這些功能尚未通過四象限驗收。詳見[兩條路徑的差異](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
 

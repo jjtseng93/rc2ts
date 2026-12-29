@@ -1,3 +1,4 @@
+import type {LibraryLoader} from "./package-library";
 import type {Groups} from "./source-groups";
 import {Dispatch} from "./vtable";
 
@@ -87,6 +88,11 @@ export class ProgramRuntime extends Dispatch {
   readers=new Map<string,ArgumentReader>();
   readonly fileCalls=new Map<string,FileCall>();
   filePrefix="";
+  readonly fileRecords=new Map<string,string[]>();
+  readonly fileDependencies:string[]=[];
+  loadLibrary?:LibraryLoader;
+  fileLowercase=false;
+  targetOS:string=process.platform;
   resolveArgumentCalls(g:Groups,source:string){
     let prefix="__rust_arg_";
     while(source.includes(prefix))prefix+="_";

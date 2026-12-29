@@ -9,7 +9,9 @@ export function emitMir(body:MirBody,include_extra_comments=false){
   return output.join("");
 }
 
-export function depInfo(input:string,outputs:string[]){
-  const source=input==="-"?"":input.replaceAll(" ","\\ ");
-  return outputs.map(path=>path+": "+source+"\n\n").join("")+(source?source+":\n":"");
+export function depInfo(input:string,outputs:string[],dependencies:string[]=[]){
+  const paths=input==="-"?dependencies:[input,...dependencies];
+  const sources=Array.from(new Set(paths),path=>path.replaceAll(" ","\\ "));
+  return outputs.map(path=>path+": "+sources.join(" ")+"\n\n").join("")+
+    sources.map(path=>path+":\n").join("");
 }

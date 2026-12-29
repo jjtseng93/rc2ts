@@ -59,6 +59,41 @@ cp tests/fixtures/control_flow.rs "$app/recursive.rs"
 cp "$work/control_flow.expected" "$work/recursive.expected"
 cases="recursive unicode branches"
 
+# The book project has two source files, so it is a separate input rather
+# than a single-file demo. Supply just the unmodified package to both roots.
+for root in "$app" "$solo"; do
+  cp -R tests/fixtures/minigrep "$root/book"
+done
+head -2 tests/fixtures/minigrep/poem.txt >"$work/poem.expected"
+printf 'Rust 🦀\r\nTrust me.\nΟΣ\r\nİstanbul\n中文 🦀' >"$work/cases/data.txt"
+printf '\377' >"$work/cases/invalid"
+printf 'Rust 🦀\nTrust me.\n' >"$work/fold.expected"
+printf 'Rust 🦀\n中文 🦀\n' >"$work/emoji.expected"
+printf 'ΟΣ\n' >"$work/sigma.expected"
+printf 'İstanbul\n' >"$work/dot.expected"
+printf 'Problem parsing arguments: not enough arguments\n' >"$work/usage.expected"
+printf 'Application error: No such file or directory (os error 2)\n' >"$work/missing.expected"
+printf 'Application error: stream did not contain valid UTF-8\n' >"$work/invalid.expected"
+cat >"$work/cases/book.sh" <<'SH'
+check_book(){
+  mode=$1; shift
+  unset IGNORE_CASE
+  "$@" nobody book/poem.txt > "poem.$mode.out" 2> "poem.$mode.err"
+  "$@" 🦀 cases/data.txt > "emoji.$mode.out" 2> "emoji.$mode.err"
+  IGNORE_CASE= "$@" rUsT cases/data.txt > "fold.$mode.out" 2> "fold.$mode.err"
+  IGNORE_CASE=0 "$@" ος cases/data.txt > "sigma.$mode.out" 2> "sigma.$mode.err"
+  IGNORE_CASE=1 "$@" i̇ cases/data.txt > "dot.$mode.out" 2> "dot.$mode.err"
+  status=0
+  "$@" > "usage.$mode.out" 2> "usage.$mode.err" || status=$?
+  test "$status" -eq 1
+  for bad in missing invalid; do
+    status=0
+    "$@" Rust "cases/$bad" > "$bad.$mode.out" 2> "$bad.$mode.err" || status=$?
+    test "$status" -eq 1
+  done
+}
+SH
+
 # Supply the same script to both shells, without mounting a checkout.
 emit=$(cat <<'SH'
 export HOME=/ TMPDIR=/
@@ -92,6 +127,7 @@ RS
   fi
   test ! -s "missing.$target.out"
 done
+rc book/src/main.rs --emit=ts,llvm-ir,mir,dep-info --out-dir .
 rc mixed.rs --emit=llvm-ir,mir
 rc --demo-control_flow | rc - --emit=llvm-ir -o pipe.ll
 if [ -d /node_modules ]; then
@@ -108,7 +144,7 @@ for file in examples/*.rs; do
   cmp "$file" "$app/${file##*/}"
   cmp "$file" "$solo/${file##*/}"
 done
-for file in "$app"/*.{ll,ts,mir} "$app"/{list,readme,explain} "$app"/docs-*; do
+for file in "$app"/*.{ll,ts,mir} "$app/main.d" "$app"/{list,readme,explain} "$app"/docs-*; do
   cmp "$file" "$solo/${file##*/}"
 done
 
@@ -131,6 +167,8 @@ for root in "$app" "$solo"; do
       /bin/bun - "$@" < "$n.ts" > "cases/$id.stdin" 2> "cases/$id.stdin.err"
     }
     . /cases/run.sh
+    . /cases/book.sh
+    check_book ts /bin/bun main.ts
   '
   mkdir -p "$root/tools" "$root/tmp" "$root$PREFIX/bin" "$root$PREFIX/lib"
   cat > "$root/tools/clang" <<'SHIM'
@@ -146,7 +184,7 @@ SHIM
     -b "$(realpath "$PREFIX/bin/ld.lld"):$PREFIX/bin/ld.lld" \
     -b "$PREFIX/lib:$PREFIX/lib" /bin/sh -ec '
       export HOME=/ TMPDIR=/tmp PATH="/tools:$PREFIX/bin:/system/bin"
-      for n in $DEMOS $CASES mixed pipe; do
+      for n in $DEMOS $CASES mixed pipe main; do
         clang -Wno-override-module "$n.ll" -lm -o "$n"
       done
       for n in $CASES mixed pipe; do
@@ -157,6 +195,8 @@ SHIM
         "/$n" "$@" > "cases/$id.ll" 2> "cases/$id.ll.err"
       }
       . /cases/run.sh
+      . /cases/book.sh
+      check_book ll /main
       if [ -d /node_modules ]; then
         /bin/bun /node_modules/.bin/rustc control_flow.rs -o linked
       else
@@ -182,16 +222,28 @@ SHIM
       test ! -s "$root/cases/$id.$mode.err"
     done
   done
+  grep -q 'book/src/lib.rs' "$root/main.d"
+  grep -q 'book/Cargo.toml' "$root/main.d"
+  for mode in ts ll; do
+    for n in poem emoji fold sigma dot; do
+      cmp "$work/$n.expected" "$root/$n.$mode.out"
+      test ! -s "$root/$n.$mode.err"
+    done
+    for n in usage missing invalid; do
+      test ! -s "$root/$n.$mode.out"
+      cmp "$work/$n.expected" "$root/$n.$mode.err"
+    done
+  done
   cmp "$work/control_flow.expected" "$root/stdin.out"
   for n in pipe.ll linked; do
     cmp "$work/control_flow.expected" "$root/$n.out"
     test ! -s "$root/$n.err"
   done
-  echo "PASS ${root##*/}: $demos $cases"
+  echo "PASS ${root##*/}: $demos $cases minigrep"
 done
 bun tests/example-audit.ts "$app" "$solo"
 # Both isolated compilers produced byte-identical TS. Audit each demo once.
-probes=()
+probes=("$app/main.ts")
 for n in $demos; do probes+=("$app/$n.ts"); done
 bun tests/native-audit.ts "${probes[@]}"
 sha256sum "$work"/*.tgz

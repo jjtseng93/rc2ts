@@ -5,7 +5,8 @@ import {Groups} from "./source-groups";
 import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {parameter} from "./item-syntax";
 import {configuredItems} from "./rust";
-import {readDirective,type Directives,type Use} from "./use";
+import type {Use} from "./use";
+import {fileImports,standardFilePath} from "./file-imports";
 import {ref,type Ref,sameType,typeText} from "./record-schema";
 
 export type FunctionInfo={
@@ -14,8 +15,6 @@ export type FunctionInfo={
 };
 export type TestGroup={name:string;items:Item[]};
 export type Peer={name:string;items:TextItems;spec?:string};
-const modules=new Set(["std::env","std::fs","std::process","std::io"]);
-const functions=new Set(["std::env::args","std::env::var","std::fs::read_to_string","std::process::exit"]);
 const primitives=new Set(["str","bool","String","Vec","Ok","Err","Result","Box","usize","i32","u32","std"]);
 
 export const stringType=(t:Ref)=>t.name==="str"||t.name==="string";
@@ -52,7 +51,7 @@ function testModule(g:Groups,body:Row){
 }
 
 export function textItems(source:string,cfg:ReadonlySet<string>){
-  const g=new Groups(source),directives:Directives={uses:[],modules:[]};
+  const g=new Groups(source);
   const suites:{name:string;body:Row}[]=[];
   for(let i=0;i<g.root.length;i++){
     if(g.root[i]!=="#"||g.root[i+2]!=="mod"||!g.root[i+4]?.startsWith("{"))continue;
@@ -66,15 +65,7 @@ export function textItems(source:string,cfg:ReadonlySet<string>){
     if(ready.inactive)throw SyntaxError("inactive text module");
     g.regroup(ready.tokens);
   }
-  const root:Row=[];
-  for(let i=0;i<g.root.length;){
-    if(g.root[i]!=="use"){root.push(g.root[i++]);continue;}
-    const end=g.root.indexOf(";",i);
-    if(end<0)throw SyntaxError("expected ; after use");
-    readDirective(g.flat(g.root.slice(i,end+1)),0,directives);
-    i=end+1;
-  }
-  g.root=root;
+  const uses=fileImports(g);
   const items=new TextItems(g);
   for(const suite of suites){
     const group=new Groups("");
@@ -84,7 +75,7 @@ export function textItems(source:string,cfg:ReadonlySet<string>){
     const append=(row:Row):Row=>row.map(t=>group.nodes.has(t)?g.add(t[0],append(group.body(t))):t);
     items.tests.push({name:suite.name,items:items.read(append(group.root),new Item("mod",suite.name,[]))});
   }
-  items.uses=directives.uses;
+  items.uses=uses;
   return items;
 }
 
@@ -128,7 +119,7 @@ export class TextItems extends SourceItems {
       const key=path.split("::").at(-1)!,parent=path.slice(0,-key.length-2);
       const fn=peer&&parent===peer.name?peer.items.signatures.get(key):undefined;
       if(fn?.item.vis==="pub")this.signatures.set(path,fn);
-      else if(!modules.has(path)&&!functions.has(path))throw SyntaxError("unresolved text program import "+path);
+      else if(!standardFilePath(path))throw SyntaxError("unresolved text program import "+path);
       else this.native.add("file");
       if(group?.parent!==parent){flush();group={parent,names:[]};}
       const imported=peer?.spec&&parent===peer.name;

@@ -22,3 +22,10 @@ export function groupEnd(tokens: string[], start: number): number {
   }
   throw new SyntaxError("未結束的 " + tokens[start]);
 }
+
+// Rust permits names such as rustc_ast::util::case that cannot be JS bindings.
+// '$' is not a Rust identifier character, so this escape is unambiguous.
+const reserved = new Set("arguments case catch class debugger default delete do eval extends finally function instanceof interface new null package switch throw typeof var void with".split(" "));
+export function tsName(name: string) {
+  return reserved.has(name) ? "$" + name : name;
+}

@@ -9,9 +9,10 @@ test("every demo keeps the full Rust main caller above 60% excluding only its na
     const rust=await Bun.file(file).text();
     const ts=withoutNativeLibrary(translate(rust));
     const source=rust.match(/fn main\(\) \{[^]*?\n\}/)?.[0];
-    const output=ts.match(/function main\(\) \{[^]*?\n\}/)?.[0];
+    const output=ts.match(/(?:async )?function main\(\) \{[^]*?\n\}/)?.[0];
     if(!source||!output)throw Error(file);
-    expect(output).toContain("$std.env.args().nth(");
+    if(source.includes("args().nth("))expect(output).toContain("$std.env.args().nth(");
+    if(source.includes("args().collect("))expect(output).toContain("args().collect(");
     checkSimilarity(file+" main",source,output);
   }
 });

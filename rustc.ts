@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import {packageLibrary} from "./src/package-library";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join, parse, resolve, sep} from "node:path";
@@ -258,6 +259,8 @@ async function cli(argv:string[]){
   const {invoke,Invocation}=await import("./src/driver-interface");
   const {depInfo,emitMir}=await import("./src/rustc-output");
   const request=new Invocation(emit,input,v.edition,v["crate-name"],v.o,dir);
+  if(input&&input!=="-")request.loadLibrary=packageLibrary;
+  if(v.target)request.targetOS=v.target.includes("apple")?"darwin":"linux";
   for(const token of tokens){
     if(token.kind!=="option")continue;
     if(token.name==="O")request.opt_positions("O").push(token.index);
@@ -317,6 +320,10 @@ async function cli(argv:string[]){
     if(dest!=="-" && inputStat && existsSync(dest)){
       const stat=statSync(dest);
       if(stat.dev===inputStat.dev && stat.ino===inputStat.ino)throw Error("output would overwrite input");
+      for(const dependency of request.dependencies){
+        const dep=statSync(dependency);
+        if(dep.dev===stat.dev&&dep.ino===stat.ino)throw Error("output would overwrite dependency "+dependency);
+      }
     }
     const key=resolve(dest);
     if(used.has(key))throw Error("multiple outputs share path "+dest);
@@ -340,7 +347,7 @@ async function cli(argv:string[]){
     for(const [kind,path] of paths){
       const out=path==="-"?Bun.stdout:path;
       if(kind==="mir" && mir){await Bun.write(out,emitMir(mir));continue;}
-      if(kind==="dep-info" && request.depInfo){await Bun.write(out,depInfo(input,[...paths.values()]));continue;}
+      if(kind==="dep-info" && request.depInfo){await Bun.write(out,depInfo(input,[...paths.values()],request.dependencies));continue;}
       // rustc writes an empty metadata file for a bin crate.
       if(kind==="metadata" && request.metadata){await Bun.write(out,"");continue;}
       if(!ir)throw Error("driver did not emit "+kind);

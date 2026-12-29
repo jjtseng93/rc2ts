@@ -1,3 +1,4 @@
+import type {LibraryLoader} from "./package-library";
 import {File} from "./source";
 import {CompilerInput,Session,Diagnostics} from "./interface";
 import {CompilerQueries,type MirBody} from "./rustc";
@@ -32,6 +33,9 @@ export class Invocation extends Matches {
   mir?:MirBody;
   ir?:string;
   depInfo=false;
+  loadLibrary?:LibraryLoader;
+  dependencies:string[]=[];
+  targetOS:string=process.platform;
   metadata=false;
   constructor(emit:string[],readonly input:string|undefined,edition?:string,crate_name?:string,
     readonly output_file?:string,readonly output_dir?:string){
@@ -85,6 +89,10 @@ export class DriverSession {
   private readonly diagnostics=new DriverDiagnostics();
   constructor(readonly config:Config){
     this.session=new Session({input:CompilerInput.File(config.input.input??"")},config.opts);
+    const runtime=this.session.files.dispatch;
+    runtime.loadLibrary=config.input.loadLibrary;
+    runtime.targetOS=config.input.targetOS;
+    config.input.dependencies=runtime.fileDependencies;
   }
   dcx(){return this.diagnostics;}
   finish_diagnostics(){this.config.input.events.push("finish_diagnostics");}

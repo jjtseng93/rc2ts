@@ -25,7 +25,7 @@ type SessionOptions={unstable_opts:UnstableOptions,cg:CodegenOptions,debug_asser
 class CrateSourceMap extends SourceMap {
   dispatch=new ProgramRuntime();
   override new_source_file(filename:string,src:string){
-    return super.new_source_file(filename,lowerAggregates(src,this.dispatch));
+    return super.new_source_file(filename,lowerAggregates(src,this.dispatch,filename));
   }
 }
 

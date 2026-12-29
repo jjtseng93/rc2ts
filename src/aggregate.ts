@@ -251,6 +251,7 @@ class Aggregates extends RecordLayouts {
   // Scalar replacement for local, non-escaping places. A constructor's
   // expressions execute once, in source order, regardless of memory order.
   bind(name:string,rhs:string[],mut:boolean,annotation:string[]=[]):LocalPlace{
+    if(!Array.isArray(annotation))throw TypeError("invalid type annotation");
     const previous=rhs.length===1?this.locals.get(rhs[0]):undefined;
     if(previous instanceof LocalPlace&&(previous.fields.size||this.refs.has(previous)||previous.text!==undefined))
       return this.transfer(previous,name,mut);
@@ -521,14 +522,14 @@ class Aggregates extends RecordLayouts {
   }
 }
 
-export function lowerAggregates(source:string,dispatch=new ProgramRuntime()){
+export function lowerAggregates(source:string,dispatch=new ProgramRuntime(),filename=""){
   if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait")&&!source.includes("args")&&!source.includes("read_to_string"))return source;
   const groups=new Groups(source);
   const root=groups.root;
   const entry=root.indexOf("main");
   if(root[entry-1]!=="fn"||!root[entry+2]?.startsWith("{")||groups.body(root[entry+1]).length)return source;
   if(source.includes("read_to_string")){
-    const text=lowerFileProgram(groups,source,dispatch);
+    const text=lowerFileProgram(groups,source,dispatch,filename);
     if(text!==undefined)return text;
   }
   if(source.includes("args"))dispatch.resolveArgumentCalls(groups,source);

@@ -1,5 +1,5 @@
 import {closers, groupEnd, identifierToken} from "./rust-tokens";
-export {groupEnd, identifierName, identifierToken} from "./rust-tokens";
+export {groupEnd, identifierName, identifierToken, tsName} from "./rust-tokens";
 import { openSync, readSync, closeSync } from "node:fs";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 // Shared lexer for import discovery and the item translator. A raw string or
@@ -502,13 +502,6 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     } else out.push(...attrs);
   }
   return out;
-}
-
-// Rust permits names such as rustc_ast::util::case that cannot be JS bindings.
-// '$' is not a Rust identifier character, so this escape is unambiguous.
-const reserved = new Set("arguments case catch class debugger default delete do eval extends finally function instanceof interface new null package switch throw typeof var void with".split(" "));
-export function tsName(name: string) {
-  return reserved.has(name) ? "$" + name : name;
 }
 
 // Match a complete immutable string item. Keep the literal token intact so

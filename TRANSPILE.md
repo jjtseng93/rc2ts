@@ -7688,3 +7688,12 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 共用匯入解析器時，分組解析回呼與路徑展開會令 Bun 的 AOT 型別分析波及整個編譯器。分出直接讀取 token 陣列的可見性解析、用 `slice()` 複製匯入前綴、讓目標端函式描述和型別檢查用的 `Signature` 分別配置後，`src/rustc.ts` 和 `tests/aot.ts` 均恢復 0 causes。
 - [四個工具的回歸測試](tests/file-tools.test.ts) 涵蓋空檔、長行、無尾換行、CRLF、單獨的 CR、Unicode 空白、BOM、NUL、中文、emoji 和非法 UTF-8。以 Bun `1.5.0-canary.1+086e1593d` 重測，四份產物的 `--explain=text` 和 `--explain=guards` 分別為 `Nothing to fix` 與 `No type guard can fail`。手動使用 rustc 對照輸出，另在 LF 純文字上對照 `grep -n`。自動測試不需 rustc。
 - `--demo-list` 和 `--demo-check` 直接掃描範例目錄，[尾端註解](DEVELOPMENT.md#新增可執行範例) 可指定獨立預期值。新增檔案無須登記。原生 Termux 的 bunproot Android 容器以離線 npm 套件和獨立編譯器重跑 15 份範例，四象限及逐位元組比對通過，15 份 TS 產物均為 AOT 0 causes。
+
+## 2026-12-30 · 讓原始 minigrep 經由 MIR 產生 LLVM IR
+
+- **同套件匯入已解決**　原先 LLVM 路徑只能處理單檔文字工具。現在兩條路徑共用 [use 解析](src/file-imports.ts) 與[套件讀取器](src/package-library.ts)。[函式宣告與型別](src/file-items.ts) 先解析同套件的公開函式與別名，再處理函式本體。更換套件名稱、函式別名或函式庫路徑仍能編譯。拒絕非公開函式、越界的符號連結及覆寫輸入依賴。
+- **錯誤傳遞已接通**　[LLVM 路徑](src/file-program.ts) 將結構、字串向量和 `Result` 對應到[目標端儲存](src/file-values-llvm.ts)，函式呼叫和控制流程繼續經過 HIR、THIR、MIR。`?`、`if let Err`、以 `process::exit` 結束的 `unwrap_or_else` 都只求值一次。讀檔失敗保留目標平台的 OS 錯誤碼，讓 Rust 程式自行決定如何顯示及退出。Linux、Android 和 macOS 依目標選擇取得 errno 的函式，本輪實跑 Linux 和 Android。
+- **大小寫與 UTF-8**　使用 `to_lowercase` 時才由 Bun 產生 [Unicode 對照資料](src/file-unicode-llvm.ts)，由目標端處理會展開的 `İ` 與依前後文判斷的希臘字母 `Σ`。測試涵蓋空的環境變數、中文與 emoji 檔名、內嵌 NUL、長行、超過千筆結果及損壞的 UTF-8。向量保留指向原文的切片，忽略大小寫時仍印出原文。
+- **Native AOT 已恢復 0 causes**　把解析 TOML 的動態物件直接帶入編譯器會影響整個呼叫圖。改由 CLI 提供型別明確的來源讀取函式，並在 Unicode 對照表建置處固定 `TextEncoder` 的呼叫型別。編譯器核心和[自行提供函式庫的測試入口](tests/file-library-aot.ts) 均通過。相似度仍按上方原始兩份 Rust 與 TS 計算，沒有排除使用者的匯入或函式。
+- **驗證**　[minigrep 測試](tests/minigrep.test.ts) 比對 JIT 與獨立編譯器產生的 TS、MIR、LLVM IR，並用 LLVM 19 的 `llvm-as`、`opt -passes=verify` 和 Clang 檢查。另用官方 rustc 作參考，18 組輸入在四象限與 QEMU x86-64 共 90 次比對，stdout、stderr 和結束碼相同。[Android 隔離驗收](tests/release-android.sh) 另行核對兩個容器的套件依賴及實際輸出。
+- **範圍**　目前只處理文字工具需要的同套件公開函式和部分型別，仍缺一般跨 crate 型別解析、完整標準庫和所有權檢查。LLVM 端讀取整個檔案，借用的文字與暫存配置保留到程式結束，大檔案和大量大小寫轉換會增加記憶體用量。

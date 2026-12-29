@@ -1,7 +1,7 @@
 // The module index has flat tokens after cfg/include expansion. The program
 // reader has balanced groups from rustc_lexer. Keep each reader's original
 // tokens and positions, and share the grammar for declaration headers.
-import {groupEnd,identifierName,identifierToken,tsName} from "./rust";
+import {groupEnd,identifierName,identifierToken,tsName} from "./rust-tokens";
 
 export type Row=string[];
 type Groups={body(id:string):Row};
@@ -38,12 +38,13 @@ export function unsupportedItem(row:Row,start:number){
 }
 
 function next(row:Row,i:number){
-  return ["(","[","{"].includes(row[i])?groupEnd(row,i):i+1;
+  return ["(","[","{"].includes(String(row.at(i)))?groupEnd(row,i):i+1;
 }
 
 // Split only at commas outside both generic arguments and token trees.
 // In particular, a comparison in a const block is not an angle bracket.
 export function parts(row:Row,expressions=false):Row[]{
+  if(!Array.isArray(row))throw TypeError("expected token array");
   const result:Row[]=[];
   let start=0,depth=0;
   for(let i=0;i<row.length;i=next(row,i)){
@@ -67,7 +68,7 @@ export function close(row:Row,i:number){
 export function parametersAt(row:Row,i:number){
   const end=row[i]==="<"?close(row,i)+1:i;
   const params=end===i?[]:parts(row.slice(i+1,end-1));
-  if(params.some(p=>!p.length))throw SyntaxError("empty generic parameter");
+  for(const p of params)if(!p.length)throw SyntaxError("empty generic parameter");
   return {end,params};
 }
 
@@ -103,8 +104,8 @@ export function functionHeader(row:Row,start:number,groups?:Groups){
   const params=parts(groups?groups.body(opener):row.slice(end+1,i-1));
   function until(stop?:string){
     const from=i;
-    while(i<row.length&&row[i]!==";"&&!row[i].startsWith("{")&&row[i]!==stop)
-      i=row[i]==="<"?close(row,i)+1:next(row,i);
+    while(i<row.length&&row.at(i)!==";"&&!row.at(i)?.startsWith("{")&&row.at(i)!==stop)
+      i=row.at(i)==="<"?close(row,i)+1:next(row,i);
     return row.slice(from,i);
   }
   const typed=row[i]==="->";

@@ -1,0 +1,150 @@
+// Resolve declarations before projecting their values to the scalar IR.
+// Function headers, field definitions and imports share the source grammar.
+import {Groups,RecordDef,addField,fieldIndex} from "./source-groups";
+import {identifierToken} from "./rust-tokens";
+import {functionHeader,parameter,parts,type Row} from "./item-syntax";
+import {standardFilePath,fileImports} from "./file-imports";
+import {FileCall,ProgramRuntime} from "./program-args";
+
+export const str="&str",size="usize",vector="Vec<&str>";
+export function need(ok:unknown,message:string):asserts ok{
+  if(!ok)throw SyntaxError(message);
+}
+export function abi(ty:string){
+  return ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty==="()"?ty:size;
+}
+export class FileFunction {
+  readonly params=new Map<string,string>();
+  readonly mutable=new Set<string>();
+  result="()";
+  constructor(readonly name:string,readonly symbol:string,readonly owner:string,readonly visible:boolean,
+    readonly body:Row,readonly argumentsList:Row[],readonly output:Row){}
+}
+export class FileItems {
+  readonly defs=new Map<string,RecordDef>();
+  readonly imports=new Map<string,string>();
+  readonly functions=new Map<string,FileFunction>();
+  readonly local:FileFunction[]=[];
+  readonly constructors=new Map<string,string>();
+  constructor(readonly g:Groups,readonly runtime:ProgramRuntime,readonly tag:string){
+    if(!(g instanceof Groups)||!(runtime instanceof ProgramRuntime))throw TypeError("expected program input");
+  }
+  private declarations(row:Row,owner:string){
+    for(let i=0;i<row.length;){
+      if(!owner&&row[i]==="#"&&row[i+2]==="mod"&&row[i+4]?.startsWith("{")&&
+         this.g.flat([row[i+1]]).join("")==="[cfg(test)]"){
+        i+=5;
+        continue;
+      }
+      const pub=row[i]==="pub";
+      if(pub)i++;
+      const name=row[i+1],body=row[i+2];
+      if(!owner&&row[i]==="struct"&&identifierToken(name)&&body?.startsWith("{")){
+        need(!this.defs.has(name),"duplicate struct "+name);
+        const def=new RecordDef(name);
+        for(const field of parts(this.g.body(body)))addField(def,field,body);
+        this.defs.set(name,def);
+        this.constructors.set(name,this.tag+"record"+this.constructors.size);
+        i+=3;
+      }else if(!owner&&row[i]==="impl"&&!pub&&identifierToken(name)&&body?.startsWith("{")){
+        this.declarations(this.g.body(body),name);
+        i+=3;
+      }else{
+        const header=functionHeader(row,i,this.g);
+        need(header&&!header.predicates.length&&row.at(header.body)?.startsWith("{"),"unsupported file program item "+row[i]);
+        for(const param of header.generics)
+          need(param.length===1&&param[0].startsWith("'"),"expected lifetime argument");
+        const path=owner?owner+"::"+name:name;
+        need(!this.functions.has(path),"duplicate function "+path);
+        const symbol=path==="main"&&!this.tag?"main":this.runtime.filePrefix+this.tag+"fn"+this.local.length+"_"+name;
+        const fn=new FileFunction(path,symbol,owner,pub,this.g.body(String(row.at(header.body))),header.params,header.result);
+        this.functions.set(path,fn);
+        this.local.push(fn);
+        i=header.body+1;
+      }
+    }
+  }
+  type(row:Row,owner=""):string{
+    if(!Array.isArray(row))throw SyntaxError("invalid type tokens");
+    if(!row.length)return "()";
+    if(row[0]==="&")row=row.slice(row[1]?.startsWith("'")?2:1);
+    const head=row[0];
+    if(row.length===1){
+      if(head==="Self"&&owner)return owner;
+      if(head==="String"||head==="str")return str;
+      if(head==="usize"||head==="i32"||head==="u32"||head==="bool"||this.defs.has(head))return head;
+      if(head.startsWith("(")&&!this.g.body(head).length)return "()";
+      if(head.startsWith("[")&&this.g.body(head).join("")==="String")return "argv";
+    }
+    if(row[1]==="<"&&row.at(-1)===">"){
+      const params=parts(row.slice(2,-1));
+      if(head==="Vec"&&params.length===1&&this.type(params[0])===str)return vector;
+      if(head==="Result"&&params.length===2){
+        const error=params[1],trait=this.imports.get(error[3]);
+        const boxed=error.length===5&&error[0]==="Box"&&error[1]==="<"&&error[2]==="dyn"&&error[4]===">"&&
+          (trait==="std::error::Error"||trait==="std::io::Error");
+        need(boxed||this.type(error)===str,"unsupported Result error type");
+        return "Result:"+this.type(params[0],owner);
+      }
+    }
+    throw SyntaxError("unknown file program type "+row.join(" "));
+  }
+  fieldName(record:string,name:string){
+    const def=this.defs.get(record);
+    need(def&&def.fields.has(name),"E0609 unknown field "+record+"."+name);
+    return this.constructors.get(record)+"_"+fieldIndex(def,name);
+  }
+  private signatures(){
+    for(const [name,def] of this.defs){
+      const key=this.constructors.get(name)!;
+      const types:Row=[];
+      for(const [field,row] of def.fields){
+        const ty=this.type(row);
+        need(ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty===size,"unsupported record field "+field);
+        types.push(ty);
+        this.runtime.fileCalls.set(this.runtime.filePrefix+this.fieldName(name,field),new FileCall([size],ty));
+      }
+      this.runtime.fileRecords.set(key,types);
+      this.runtime.fileCalls.set(this.runtime.filePrefix+key,new FileCall(types,size));
+    }
+    for(const fn of this.local){
+      need(!fn.owner||this.defs.has(fn.owner),"unknown impl target "+fn.owner);
+      for(const row of fn.argumentsList){
+        const arg=parameter(row);
+        need(arg&&!fn.params.has(arg.name),"invalid parameter in "+fn.name);
+        fn.params.set(arg.name,this.type(arg.type,fn.owner));
+        if(arg.mutable)fn.mutable.add(arg.name);
+      }
+      fn.result=this.type(fn.output,fn.owner);
+    }
+  }
+  load(input:string){
+    const uses=fileImports(this.g);
+    this.declarations(this.g.root,"");
+    let sibling:FileItems|undefined;
+    let crate="";
+    for(const use of uses){
+      const local=use.local,path=use.path.join("::").replace(/^::/,"");
+      need(!use.glob&&!this.imports.has(local)&&local!=="std"&&!this.functions.has(local)&&!this.defs.has(local),
+        "conflicting file import "+local);
+      if(!standardFilePath(path)&&path!=="std::error::Error"&&path!=="std::io::Error"){
+        const segments=path.split("::");
+        need(!this.tag&&segments.length===2&&segments[0]!=="std","unresolved file import "+path);
+        if(!sibling){
+          const lib=this.runtime.loadLibrary?.(input,segments[0]);
+          need(lib,"unresolved library "+segments[0]);
+          crate=lib.name;
+          this.runtime.fileDependencies.push(lib.manifest,lib.file);
+          sibling=new FileItems(new Groups(lib.source),this.runtime,"lib_");
+          sibling.load("");
+        }
+        const fn=sibling.functions.get(segments[1]);
+        need(crate===segments[0]&&fn?.visible&&!fn.owner,"unresolved library function "+path);
+        this.functions.set(path,fn);
+      }
+      this.imports.set(local,path);
+    }
+    this.signatures();
+    return sibling;
+  }
+}

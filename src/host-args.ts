@@ -1,3 +1,4 @@
+import {mappedFile} from "./mapped-file";
 import {quoted} from "./host-numbers";
 import {$lines} from "./std-lines";
 import {$decodeUTF8} from "./std-file-bytes";
@@ -74,13 +75,8 @@ export const fs={
     let bytes:Uint8Array;
     const name=path.to_string();
     if(name.includes("\0"))return new ReadResult("",new io.Error(io.ErrorKind.Other,"path contains a NUL byte"));
-    // A private mapping of a regular argument file. A zero-length mapping
-    // is rejected by mmap, while Rust treats the file as the empty string.
-    try{bytes=Bun.mmap(name,{shared:false});}
-    catch(e){
-      if(/^Error: EINVAL: [^,]+, mmap$/.test(String(e)))return new ReadResult("",null);
-      return new ReadResult("",new io.Error(io.ErrorKind.Other,String(e)));
-    }
+    try{bytes=mappedFile(name);}
+    catch(e){return new ReadResult("",new io.Error(io.ErrorKind.Other,String(e)));}
     try{return new ReadResult($decodeUTF8(bytes),null);}
     catch{return new ReadResult("",new io.Error(io.ErrorKind.InvalidData,"invalid utf8"));}
   }

@@ -1,3 +1,6 @@
+import {fileValuesLLVM,fileRecordsLLVM} from "./file-values-llvm";
+import {fileUnicodeLLVM} from "./file-unicode-llvm";
+import type {LibraryLoader} from "./package-library";
 import {ProgramRuntime} from "./program-args";
 import {fileLLVM} from "./file-llvm";
 import {Signature} from "./scalar";
@@ -125,7 +128,13 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
   let header="%slice = type { ptr, i64 }\n";
   for(const decl of declarations)header+=decl+"\n";
   const files=dispatch.filePrefix;
-  return header+code+runtime+(files?fileLLVM(files):"")+dispatch.entry()+mainBody(files);
+  let support="";
+  if(files){
+    support=fileLLVM(files,dispatch.targetOS,header.includes("declare i32 @snprintf("))+
+      fileValuesLLVM(files)+fileRecordsLLVM(files,dispatch.fileRecords);
+    if(dispatch.fileLowercase)support+=fileUnicodeLLVM(files);
+  }
+  return header+code+runtime+support+dispatch.entry()+mainBody(files);
 }
 
 export class CompilerQueries {
@@ -157,19 +166,20 @@ export class CompilerQueries {
   }
 }
 
-async function queries(input:string){
+async function queries(input:string,loadLibrary?:LibraryLoader){
   const sess=new Session({input:CompilerInput.File(input)});
+  sess.files.dispatch.loadLibrary=loadLibrary;
   const krate=await parse(sess);
   if(!(krate instanceof Crate))throw Error("crate");
   return new CompilerQueries(sess,krate);
 }
-export async function buildMir(input:string){
-  const tcx=await queries(input);
+export async function buildMir(input:string,loadLibrary?:LibraryLoader){
+  const tcx=await queries(input,loadLibrary);
   if(!(tcx instanceof CompilerQueries))throw Error("queries");
   return tcx.mir_built();
 }
-export async function compileRust(input:string){
-  const tcx=await queries(input);
+export async function compileRust(input:string,loadLibrary?:LibraryLoader){
+  const tcx=await queries(input,loadLibrary);
   if(!(tcx instanceof CompilerQueries))throw Error("queries");
   return tcx.codegen();
 }

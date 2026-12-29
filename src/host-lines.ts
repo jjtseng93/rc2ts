@@ -1,3 +1,4 @@
+import {mappedFile} from "./mapped-file";
 import {canonicalize} from "./host-paths";
 import {$lines} from "./std-lines";
 import {$decodeUTF8} from "./std-file-bytes";
@@ -57,13 +58,8 @@ export const fs={
   canonicalize,
   read_to_string(path:string){
     let bytes:Uint8Array;
-    try{bytes=Bun.mmap(path,{shared:false});}
-    catch(e){
-      // A whole-file map without offsets on an empty regular file has
-      // zero length. Match the mmap failure only, never an open error.
-      if(!/^Error: EINVAL: [^,]+, mmap$/.test(String(e)))return new Read(null,e);
-      bytes=new Uint8Array();
-    }
+    try{bytes=mappedFile(path);}
+    catch(e){return new Read(null,e);}
     try{return new Read(new Text($decodeUTF8(bytes)));}
     catch(e){return new Read(null,e);}
   },

@@ -2,18 +2,14 @@
 // macros and ordinary calls to rustc. Only the LLVM path projects String
 // and line iterators to the current %slice ABI.
 import {Groups,split} from "./source-groups";
-import {readDirective,type Directives} from "./use";
+import {FileItems,FileFunction,need,abi,str,size,vector} from "./file-items";
 import {identifierToken} from "./rust-tokens";
 import {ProgramRuntime,FileCall} from "./program-args";
 
 type Row=string[];
 type Locals=Map<string,string>;
-const str="&str",size="usize";
 class Operand{
   constructor(readonly ty:string,readonly code:string){}
-}
-function need(ok:unknown,message:string):asserts ok{
-  if(!ok)throw SyntaxError(message);
 }
 function compatible(actual:string,expected:string){
   return actual===expected||actual==="integer"&&(expected===size||expected==="i32"||expected==="u32");
@@ -23,20 +19,40 @@ function expectType(expr:Operand,ty:string){
   return expr.code;
 }
 class FileProgram {
-  readonly imports=new Map<string,string>();
+  private fn!:FileFunction;
+  readonly g:Groups;
+  readonly runtime:ProgramRuntime;
+  readonly prefix:string;
   private serial=0;
-  constructor(readonly g:Groups,readonly runtime:ProgramRuntime,readonly prefix:string){
-    if(!(g instanceof Groups)||!(runtime instanceof ProgramRuntime))throw TypeError("bad program input");
+  constructor(readonly items:FileItems){
+    if(!(items instanceof FileItems))throw TypeError("expected file items");
+    this.g=items.g;
+    this.runtime=items.runtime;
+    this.prefix=items.runtime.filePrefix;
   }
   fresh(){return this.prefix+(this.serial++);}
   native(name:string,inputs:Row,output:string){
     this.runtime.fileCalls.set(this.prefix+name,new FileCall(inputs,output));
   }
   init(){
-    this.runtime.filePrefix=this.prefix;
     this.native("argc",[],size);
     this.native("arg",[size],str);
-    this.native("read_to_string",[str,str],str);
+    this.native("read_to_string",[str],size);
+    this.native("expect_text",[size,str],str);
+    this.native("vec_new",[],size);
+    this.native("vec_push",[size,str],"()");
+    this.native("vec_len",[size],size);
+    this.native("vec_get",[size,size],str);
+    this.native("env_is_ok",[str],"bool");
+    this.native("exit",["i32"],"()");
+    this.native("ok",[size],size);
+    this.native("ok_text",[str],size);
+    this.native("err",[str],size);
+    this.native("is_ok",[size],"bool");
+    this.native("error",[size],str);
+    this.native("value",[size],size);
+    this.native("text_value",[size],str);
+    this.native("lowercase",[str],str);
     this.native("len",[str],size);
     this.native("line_end",[str,size],size);
     this.native("line",[str,size,size],str);
@@ -54,19 +70,30 @@ class FileProgram {
   private method(base:Operand,name:string,args:Operand[]){
     const text=base.code,type=base.ty;
     if(type==="Args"&&name==="collect"&&!args.length)return new Operand("argv",this.call("argc",[]).code);
-    if(type==="Read"&&(name==="unwrap"||name==="expect")){
+    if(type===vector&&name==="push"&&args.length===1)return this.call("vec_push",[text,expectType(args[0],str)]);
+    if(type==="Result:"+str&&(name==="unwrap"||name==="expect")){
       need(args.length===(name==="unwrap"?0:1),"bad file result arguments");
       const message=name==="unwrap"?'"called Result::unwrap() on an Err value"':expectType(args[0],str);
-      return this.call("read_to_string",[text,message]);
+      return this.call("expect_text",[text,message]);
     }
     if(type===str&&args.length===1&&(name==="contains"||name==="starts_with"))
       return this.call(name,[text,expectType(args[0],str)]);
     need(!args.length,"unexpected arguments to "+name);
+    if(type==="Env"&&name==="is_ok")return this.call("env_is_ok",[text]);
+    if(type.startsWith("Result:")&&(name==="is_ok"||name==="is_err")){
+      const ok=this.call("is_ok",[text]);
+      return name==="is_ok"?ok:new Operand("bool","!"+ok.code);
+    }
+    if(type===vector&&name==="len")return this.call("vec_len",[text]);
     if(type==="argv"&&name==="len")return new Operand(size,text);
     if(type==="Lines"&&name==="enumerate")return new Operand("Enumerated",text);
     if(type==="Words"&&name==="count")return this.call("words",[text]);
     if(type===str){
       if(name==="as_str"||name==="clone"||name==="to_string"||name==="to_owned")return base;
+      if(name==="to_lowercase"){
+        this.runtime.fileLowercase=true;
+        return this.call("lowercase",[text]);
+      }
       if(name==="lines")return new Operand("Lines",text);
       if(name==="split_whitespace")return new Operand("Words",text);
       if(name==="len"||name==="trim"||name==="trim_start")return this.call(name,[text]);
@@ -81,25 +108,70 @@ class FileProgram {
   }
   private invoke(path:string,args:Operand[]){
     if(path==="std::env::args"&&!args.length)return new Operand("Args","");
-    if(path==="std::fs::read_to_string"&&args.length===1)return new Operand("Read",expectType(args[0],str));
+    if(path==="std::env::var"&&args.length===1)return new Operand("Env",expectType(args[0],str));
+    if(path==="std::process::exit"&&args.length===1)
+      return new Operand("!",this.call("exit",[expectType(args[0],"i32")]).code);
+    if(path==="std::fs::read_to_string"&&args.length===1)
+      return new Operand("Result:"+str,this.call("read_to_string",[expectType(args[0],str)]).code);
+    if(path==="Vec::new"&&!args.length)return new Operand(vector,this.call("vec_new",[]).code);
+    if((path==="Ok"||path==="Err")&&args.length===1){
+      const result=this.fn.result;
+      need(result.startsWith("Result:"),"expected function returning a Result");
+      if(path==="Err")return new Operand(result,this.call("err",[expectType(args[0],str)]).code);
+      const ty=result.slice(7),arg=expectType(args[0],ty);
+      need(ty==="()"||ty===str||abi(ty)===size,"unsupported result payload");
+      return new Operand(result,this.call(ty===str?"ok_text":"ok",[ty==="()"?"0usize":arg]).code);
+    }
+    const fn=this.items.functions.get(path);
+    if(fn instanceof FileFunction){
+      need(args.length===fn.params.size,"E0061 incorrect argument count for "+path);
+      const params:Row=[];
+      for(const type of fn.params.values())params.push(expectType(args.at(params.length)!,type));
+      return new Operand(fn.result,fn.symbol+"("+params.join(", ")+")");
+    }
     throw SyntaxError("unknown file call "+path);
+  }
+  private record(path:string,body:Row,locals:Locals){
+    const name=path==="Self"?this.fn.owner:path;
+    const def=this.items.defs.get(name),key=this.items.constructors.get(name);
+    need(def&&key,"unresolved record "+name);
+    const args:Row[]=split(body),values:Row=[];
+    for(const [field,ty] of def.fields){
+      const arg=args.at(values.length);
+      need(arg&&arg[0]===field&&(arg.length===1||arg[1]===":"),"expected field "+field+" in declaration order");
+      const value=this.expr(arg.length===1?arg:arg.slice(2),locals);
+      values.push(expectType(value,this.items.type(ty)));
+    }
+    need(args.length===values.length,"unexpected field in "+name);
+    return new Operand(name,this.call(key,values).code);
+  }
+  private conditional(row:Row,locals:Locals){
+    let end=1;
+    while(end<row.length&&!row[end].startsWith("{"))end++;
+    need(end+3===row.length&&row[end+1]==="else"&&row[end+2].startsWith("{"),"expected if-else expression");
+    const condition=this.expr(row.slice(1,end),locals);
+    const yes=this.expr(this.g.body(row[end]),locals),no=this.expr(this.g.body(row[end+2]),locals);
+    return new Operand(yes.ty,"if "+expectType(condition,"bool")+" { "+yes.code+" } else { "+expectType(no,yes.ty)+" }");
   }
   private expr(row:Row,locals:Locals):Operand{
     need(row.length,"empty file expression");
     const first=row[0];
     let i=1,base:Operand;
+    if(first==="if")return this.conditional(row,locals);
     if(first==="&")return this.expr(row.slice(1),locals);
     if(first==="!")return new Operand("bool","!"+expectType(this.expr(row.slice(1),locals),"bool"));
     if(first.startsWith('"')||/^r#*"/.test(first))base=new Operand(str,first);
     else if(/^\d/.test(first))base=new Operand(first.endsWith(size)?size:"integer",first);
     else if(first==="true"||first==="false")base=new Operand("bool",first);
     else if(first.startsWith("(")){
+      if(!this.g.body(first).length&&row.length===1)return new Operand("()","()");
       const inner=this.expr(this.g.body(first),locals);
       base=new Operand(inner.ty,"("+inner.code+")");
     }else{
-      let path=this.imports.get(first)??first;
+      let path=this.items.imports.get(first)??first;
       while(row[i]==="::"&&row[i+1]!=="<"){path+="::"+row[i+1];i+=2;}
-      if(row[i]?.startsWith("("))base=this.invoke(path,this.args(row[i++],locals));
+      if(row[i]?.startsWith("{"))base=this.record(path,this.g.body(row[i++]),locals);
+      else if(row[i]?.startsWith("("))base=this.invoke(path,this.args(row[i++],locals));
       else{
         const ty=locals.get(first);
         need(ty&&i===1,"unresolved file binding "+first);
@@ -110,16 +182,16 @@ class FileProgram {
       const token=row[i++];
       if(token.startsWith("[")){
         const index=expectType(this.expr(this.g.body(token),locals),size);
-        need(base.ty==="argv","expected argument vector");
-        base=this.call("arg",[index]);
+        need(base.ty==="argv"||base.ty===vector,"expected string vector");
+        base=base.ty==="argv"?this.call("arg",[index]):this.call("vec_get",[base.code,index]);
       }else if(token==="."){
         const name=row[i++];
         if(name==="collect"&&row[i]==="::"){
           need(row.slice(i,i+7).join("")==="::<Vec<String>>","expected argument Vec");
           i+=7;
         }
-        need(row[i]?.startsWith("("),"expected method "+name);
-        base=this.method(base,name,this.args(row[i++],locals));
+        if(row[i]?.startsWith("("))base=this.method(base,name,this.args(row[i++],locals));
+        else base=this.call(this.items.fieldName(base.ty,name),[base.code]);
       }else{
         need(["+","-","*","/","%","==","!=","<",">","<=",">=","&&","||"].includes(token),"unexpected file token "+token);
         const right=this.expr(row.slice(i),locals);
@@ -132,7 +204,7 @@ class FileProgram {
   private lineLoop(row:Row,body:Row,locals:Locals){
     need(row[1]==="in","expected a for binding");
     const iter=this.expr(row.slice(2),locals),enumerate=iter.ty==="Enumerated";
-    need(enumerate||iter.ty==="Lines","expected a line iterator");
+    need(enumerate||iter.ty==="Lines"||iter.ty===vector,"expected a line iterator");
     const names=enumerate?this.g.body(row[0]):row;
     need(!enumerate||names.length===3&&names[1]===",","expected (index, line)");
     const name=names[enumerate?2:0];
@@ -142,6 +214,11 @@ class FileProgram {
     nested.set(name,str);
     if(enumerate)nested.set(names[0],size);
     let code="let "+source+" = "+iter.code+"; let mut "+pos+" = 0usize; ";
+    if(iter.ty===vector){
+      code+="while "+pos+" < "+this.call("vec_len",[source]).code+" { ";
+      if(name!=="_")code+="let "+name+" = "+this.call("vec_get",[source,pos]).code+"; ";
+      return code+pos+" += 1usize; "+this.block(body,nested)+" } ";
+    }
     if(enumerate)code+="let mut "+index+" = 0usize; ";
     code+="while "+pos+" < "+this.call("len",[source]).code+" { ";
     code+="let "+end+" = "+this.call("line_end",[source,pos]).code+"; ";
@@ -154,13 +231,56 @@ class FileProgram {
     }
     return code+this.block(body,nested)+" } ";
   }
+  // Evaluate the result once. A failing '?' returns the same error to
+  // the caller. An unwrap_or_else handler must diverge or yield a value.
+  private initializer(row:Row,locals:Locals,out:Row){
+    const propagate=row.at(-1)==="?";
+    const fallback=row.at(-3)==="."&&row.at(-2)==="unwrap_or_else"&&row.at(-1)?.startsWith("(");
+    if(!propagate&&!fallback)return this.expr(row,locals);
+    const result=this.expr(row.slice(0,propagate?-1:-3),locals);
+    need(result.ty.startsWith("Result:"),"E0277 expected Result");
+    const tmp=this.fresh(),payload=result.ty.slice(7);
+    out.push("let "+tmp+" = "+result.code+"; if !"+this.call("is_ok",[tmp]).code+" { ");
+    if(propagate){
+      need(this.fn.result.startsWith("Result:"),"E0277 cannot propagate a Result here");
+      out.push("return "+tmp+"; ");
+    }else{
+      const closure=this.g.body(row[row.length-1]),name=closure[1];
+      need(closure[0]==="|"&&identifierToken(name)&&closure[2]==="|","expected an error handler");
+      const body=closure.length===4&&closure[3].startsWith("{")?this.g.body(closure[3]):closure.slice(3);
+      const nested=new Map(locals);
+      nested.set(name,str);
+      if(name!=="_")out.push("let "+name+" = "+this.call("error",[tmp]).code+"; ");
+      // Only a diverging handler may fall through to the success projection.
+      const end=body.length-(body.at(-1)===";"?1:0);
+      const last=body.slice(body.lastIndexOf(";",end-1)+1,end);
+      const exit=this.expr(last,nested);
+      need(exit.ty==="!","expected a diverging unwrap_or_else handler");
+      out.push(this.block(body.slice(0,end-last.length),nested),exit.code+"; ");
+    }
+    out.push("} ");
+    return new Operand(payload,this.call(payload===str?"text_value":"value",[tmp]).code);
+  }
+  private resultBranch(arg:Row,body:Row,locals:Locals){
+    need(arg[1]==="Err"&&arg[2]?.startsWith("(")&&arg[3]==="=","expected if let Err");
+    const pattern=this.g.body(arg[2]),name=pattern[0];
+    need(pattern.length===1&&identifierToken(name),"expected an error binding");
+    const result=this.expr(arg.slice(4),locals),tmp=this.fresh();
+    need(result.ty.startsWith("Result:"),"expected a Result");
+    const nested=new Map(locals);
+    nested.set(name,str);
+    const binding=name==="_"?"":"let "+name+" = "+this.call("error",[tmp]).code+"; ";
+    return "let "+tmp+" = "+result.code+"; if !"+this.call("is_ok",[tmp]).code+" { "+
+      binding+this.block(body,nested)+" } ";
+  }
   private statement(stmt:Row,locals:Locals){
     const head=stmt[0];
     if(head==="let"){
       if(!stmt.includes("=")&&stmt.includes(">="))stmt.splice(stmt.indexOf(">="),1,">","=");
       const eq=stmt.indexOf("="),at=stmt[1]==="mut"?2:1,name=stmt[at];
       need(eq>at&&identifierToken(name),"expected let binding");
-      const rhs=this.expr(stmt.slice(eq+1),locals);
+      const before:Row=[];
+      const rhs=this.initializer(stmt.slice(eq+1),locals,before);
       let type=rhs.ty,ann="";
       if(at+1!==eq){
         const hint=stmt.slice(at+2,eq).join("");
@@ -169,9 +289,9 @@ class FileProgram {
         else if(type===str)need(hint==="String"||hint===str||hint==="&String","expected text type");
         else {need(compatible(type,hint),"invalid type "+hint);type=hint;ann=": "+hint;}
       }
-      need(type==="argv"||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32","unsupported binding "+type);
+      need(this.items.defs.has(type)||type===vector||type.startsWith("Result:")||type==="argv"||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32","unsupported binding "+type);
       locals.set(name,type);
-      return "let "+(at===2?"mut ":"")+name+ann+" = "+rhs.code;
+      return before.join("")+"let "+(at===2?"mut ":"")+name+ann+" = "+rhs.code;
     }
     if(stmt[1]==="!"&&stmt.length===3&&["println","print","eprintln","eprint"].includes(head)){
       const args=split(this.g.body(stmt[2])),text:Row=[];
@@ -179,6 +299,7 @@ class FileProgram {
       return head+"!("+text.join(", ")+")";
     }
     if(head==="continue"||head==="break"||head==="return"&&stmt.length===1)return head;
+    if(head==="return")return "return "+expectType(this.expr(stmt.slice(1),locals),this.fn.result);
     if(["+=","-=","="].includes(stmt[1])&&locals.has(head))
       return head+" "+stmt[1]+" "+this.expr(stmt.slice(2),locals).code;
     return this.expr(stmt,locals).code;
@@ -199,6 +320,7 @@ class FileProgram {
         need(i<row.length,"expected control flow block");
         const arg=row.slice(start,i),body=this.g.body(row[i++]);
         if(head==="for")out+=this.lineLoop(arg,body,locals);
+        else if(head==="if"&&arg[0]==="let")out+=this.resultBranch(arg,body,locals);
         else out+=head+" "+expectType(this.expr(arg,locals),"bool")+" { "+this.block(body,new Map(locals))+" } ";
         continue;
       }
@@ -208,31 +330,25 @@ class FileProgram {
     }
     return out;
   }
+  private annotation(ty:string){
+    return ty===str?this.prefix+"str":abi(ty);
+  }
   lower(){
-    const directives:Directives={uses:[],modules:[]},root=this.g.root;
-    let main="";
-    for(let i=0;i<root.length;){
-      if(root.at(i)==="use"){
-        const end=Number(root.indexOf(";",i+1));
-        need(end>=0,"expected ; after use");
-        readDirective(this.g.flat(root.slice(i,end+1)),0,directives);
-        i=end+1;
-      }else if(root.at(i)==="fn"&&root[i+1]==="main"&&root[i+3]?.startsWith("{")&&!main){
-        main=root[i+3];i+=4;
-      }else throw SyntaxError("unsupported file program item "+root.at(i));
+    let code="";
+    for(const fn of this.items.local){
+      if(!(fn instanceof FileFunction))throw TypeError("expected file function");
+      this.fn=fn;
+      const params:Row=[];
+      for(const [key,ty] of fn.params)
+        params.push((fn.mutable.has(key)?"mut ":"")+key+": "+this.annotation(ty));
+      const result=fn.result==="()"?"":" -> "+this.annotation(fn.result);
+      code+="fn "+fn.symbol+"("+params.join(", ")+")"+result+" { "+this.block(fn.body,new Map(fn.params))+" }\n";
     }
-    for(const use of directives.uses){
-      const path=use.path.join("::").replace(/^::/,"");
-      need(!use.glob&&!this.imports.has(use.local)&&use.local!=="std"&&
-        ["std::env","std::fs","std::env::args","std::fs::read_to_string"].includes(path),"unsupported file import "+path);
-      this.imports.set(use.local,path);
-    }
-    this.init();
-    return "fn main() { "+this.block(this.g.body(main),new Map())+" }";
+    return code;
   }
 }
 
-export function lowerFileProgram(g:Groups,source:string,dispatch:ProgramRuntime){
+export function lowerFileProgram(g:Groups,source:string,dispatch:ProgramRuntime,input=""){
   if(!g.root.includes("read_to_string")){
     let uses=false;
     for(const tokens of g.nodes.values())if(tokens.includes("read_to_string"))uses=true;
@@ -240,5 +356,10 @@ export function lowerFileProgram(g:Groups,source:string,dispatch:ProgramRuntime)
   }
   let prefix="__rust_io_";
   while(source.includes(prefix))prefix+="_";
-  return new FileProgram(g,dispatch,prefix).lower();
+  dispatch.filePrefix=prefix;
+  const unit=new FileItems(g,dispatch,"");
+  const sibling=unit.load(input);
+  const program=new FileProgram(unit);
+  program.init();
+  return (sibling?new FileProgram(sibling).lower():"")+program.lower();
 }

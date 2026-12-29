@@ -124,6 +124,14 @@ export class RecordDef {
   repr=new ReprOptions();
   constructor(readonly name:string){}
 }
+export function addField(def:RecordDef,field:string[],id:string){
+  if(field[0]==="pub")field.shift();
+  if(id.startsWith("{")){
+    if(field[1]!==":")throw SyntaxError("field declaration");
+    if(field[0]==="__proto__"||def.fields.has(field[0]))throw SyntaxError("invalid or duplicate field "+field[0]);
+    def.fields.set(field[0],field.slice(2));
+  }else def.fields.set(String(def.fields.size),field);
+}
 export function fieldIndex(def:RecordDef,name:string){
   let i=0;for(const key of def.fields.keys()){if(key===name)return i;i++;}return -1;
 }
@@ -203,7 +211,7 @@ export class RecordLayouts {
         def.variants.set(field[0],child);
         continue;
       }
-      this.addField(def,field,id);
+      addField(def,field,id);
     }
     for(const attr of attrs){
       const [kind,group]=this.g.body(attr);
@@ -221,17 +229,9 @@ export class RecordLayouts {
       }else throw SyntaxError("unsupported attribute "+kind);
     }
   }
-  addField(def:RecordDef,field:string[],id:string){
-      if(field[0]==="pub")field.shift();
-      if(id.startsWith("{")){
-        if(field[1]!==":")throw SyntaxError("field declaration");
-        if(field[0]==="__proto__"||def.fields.has(field[0]))throw SyntaxError("invalid or duplicate field "+field[0]);
-        def.fields.set(field[0],field.slice(2));
-      }else def.fields.set(String(def.fields.size),field);
-  }
   declarePayload(name:string,id:string){
     const child=new RecordDef(name);
-    for(const field of split(this.g.body(id)))this.addField(child,field,id);
+    for(const field of split(this.g.body(id)))addField(child,field,id);
     return child;
   }
 }

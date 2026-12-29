@@ -1,3 +1,4 @@
+import {mappedFile} from "./mapped-file";
 // Rust str slices are indexed by bytes. Validate at the file boundary, then
 // borrow the same backing store and reject cuts inside a code point.
 const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
@@ -102,10 +103,7 @@ export const Script={
   }},
   str:{from_utf8(bytes:Uint8Array){return TextDecoder.prototype.decode.call(decoder,bytes);}},
   fs:{
-    read(file:string){
-      try{return Bun.mmap(file,{shared:false});}
-      catch(e){if(/^Error: EINVAL: [^,]+, mmap$/.test(String(e)))return new Uint8Array();throw e;}
-    },
+    read(file:string){return mappedFile(file);},
     async read_to_string(path:string,map_err?:(e:string)=>string){
       try{
         const data=await Promise.try(read,path);
