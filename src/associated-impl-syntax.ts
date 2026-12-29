@@ -7,7 +7,7 @@ import {itemEnd} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
 export type Entry={d:Declaration;at:number;kind:string};
-export function implementationItems(tokens:Row,kinds:Row,requireImpl=true){
+export function implementationItems(tokens:Row,kinds:Row,requireImpl=true,reexports=false){
   const row:Row=[],comments=new Map<number,Row>();
   const groups:Use[][]=[],items:Entry[]=[];
   for(const token of tokens){
@@ -17,9 +17,9 @@ export function implementationItems(tokens:Row,kinds:Row,requireImpl=true){
   for(let i=0;i<row.length;){
     const start=visibility(row,attributes(row,i).end).end,kind=row[start],end=itemEnd(row,start);
     if(end<=start)return;
-    if(kind==="use"&&start===i&&!items.length){
+    if(kind==="use"&&(start===i||reexports&&start===i+1&&row[i]==="pub")&&!items.length){
       const dir:Directives={uses:[],modules:[]};
-      if(readDirective(row,i,dir)!==end||dir.uses.some(u=>u.vis||u.extern))return;
+      if(readDirective(row,i,dir)!==end||dir.uses.some(u=>u.vis&&!reexports||u.extern))return;
       groups.push(dir.uses);
     }else{
       if(!kinds.includes(kind)){

@@ -82,9 +82,12 @@ export function blockConstructors(s:RecordScope,group?:Part){
 `    static new_stmts<$tcx>(statements: ThinVec<Statement<$tcx>>, terminator: Terminator<$tcx>, is_cleanup: bool) {
         return new BasicBlockData(statements, StmtDebugInfos.default(), terminator, is_cleanup);
     }`);
+  const empty=part("is_empty_unreachable",
+    `fn is_empty_unreachable(&self)->bool{self.statements.is_empty()&&matches!(self.terminator.kind,TerminatorKind::Unreachable)}`,
+`    is_empty_unreachable?(){return !this.statements.length&&this.terminator.kind.tag==="Unreachable";}`);
   checkSimilarity(target.owner.id+"::"+target.name,rs.join("\n"),ts.join("\n"));
   if(group){group.rs.push(...rs);group.ts.push(...ts);}
-  return {newBlock,newStatements};
+  return {newBlock,newStatements,empty};
 }
 
 export function patchEnv(ctx:RecordIndex){
@@ -184,7 +187,7 @@ export function patchEnv(ctx:RecordIndex){
             ty, None, source_info,
         );
     }`);
-  const {newBlock,newStatements}=blockConstructors(s,blocks);
+  const {newBlock,newStatements,empty}=blockConstructors(s,blocks);
   checkSimilarity(info.id+"::constructors",blocks.rs.join("\n"),blocks.ts.join("\n"));
   checkSimilarity(statement.id+"::edits",statements.rs.join("\n"),statements.ts.join("\n"));
   ctx.provide(s,"inputs",`import { Index as Key, Box, None, Option, Some, std } from "@rc2ts/compat";
@@ -253,6 +256,7 @@ export class BasicBlockData<$tcx> {
     constructor(public statements: ThinVec<Statement<$tcx>>, public after_last_stmt_debuginfos: Stmt<$tcx>["debuginfos"], public terminator: Terminator<$tcx>,public is_cleanup: bool) {}
 ${newBlock}
 ${newStatements}
+${empty}
 }
 export interface Body<$tcx> {
     span: Span;

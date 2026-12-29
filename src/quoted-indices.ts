@@ -8,7 +8,7 @@ import {groupEnd,rustTokens} from "./rust";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
-export function quotedIndices(ctx:RecordIndex,path:string[],calls:string[][],encoded=false){
+export function quotedIndices(ctx:RecordIndex,path:string[],calls:string[][],encoded=false,ordering=true){
   const {scope}=ctx,m=scope.macro(path);
   need(m?.name==="newtype_index"&&m.owner.id==="rustc_index_macros","newtype origin");
   const origin=m.owner.id+"::"+m.name;
@@ -23,7 +23,7 @@ export function quotedIndices(ctx:RecordIndex,path:string[],calls:string[][],enc
     const restricted=expanded[start-1]===")";
     const gated=encoded&&input.includes("gate_rustc_only");
     const shape=gated?'#[encodable]#[orderable]#[debug_format=@@debug]#[gate_rustc_only]'+
-      (input.includes("stable_hash")?"#[stable_hash]":"")+"pub struct @name @@body":encoded?'#[stable_hash]#[encodable]#[orderable]#[debug_format=@@debug]pub struct @name @@body':restricted?'#[debug_format=@@debug]pub(crate) struct @name{}':'#[orderable]#[debug_format=@@debug]pub struct @name{}';
+      (input.includes("stable_hash")?"#[stable_hash]":"")+"pub struct @name @@body":encoded?'#[stable_hash]#[encodable]'+(ordering?"#[orderable]":"")+'#[debug_format=@@debug]pub struct @name @@body':restricted?'#[debug_format=@@debug]pub(crate) struct @name{}':'#[orderable]#[debug_format=@@debug]pub struct @name{}';
     const {debug}=read(input,shape,{name:[name]});
     if(encoded){
       const method=rustTokens(`impl ::std::fmt::Debug for ${name} {

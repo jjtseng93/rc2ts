@@ -1,4 +1,4 @@
-import {Cfg,Blocks,Instruction,Data,TypingEnv} from "./patch-blocks";
+import {Cfg,Blocks,Instruction,Data,Op,targets as switchTargets,TypingEnv} from "./patch-blocks";
 import {SimplifyConstCondition,Pass} from "../output/rustc_mir_transform/src/simplify_branches";
 import type {Operand,Block,Body,Branch,TyCtxt,Place,StatementKind} from "../output/rustc_mir_transform/src/simplify_branches.api";
 import {Assignment,Local,BasicBlock,SourceInfo,TerminatorKind} from "../output/rustc_mir_transform/src/patch.inputs";
@@ -10,13 +10,9 @@ import {span,ty} from "./mir-handles";
 type T=unknown;
 type Val=Extract<mir.Const<T>,{tag:"Val"}>["data"];
 type Assert=Extract<Branch<T>,{tag:"Assert"}>;
-type Switch=Extract<mir.TerminatorKind<T>,{tag:"SwitchInt"}>;
 type Env=ReturnType<Body<T>["typing_env"]>;
 const tcx={} as TyCtxt<T>,env=new TypingEnv() as TypingEnv&Env;
 const source=SourceInfo.outermost(span);
-class Op<K extends string,P>{
-    constructor(readonly tag:K,readonly payload:P){}
-}
 class Assume{readonly tag="Assume";constructor(readonly payload:Operand<T>){} }
 class Literal {
     readonly tag="Val";
@@ -38,11 +34,8 @@ function number(n:bigint|null):Operand<T>{
 function assertion(cond:Operand<T>,expected:boolean){
     return {tag:"Assert" as const,data:undefined,target:BasicBlock.new(0),loop_hint_attrs:undefined,discr:undefined,targets:undefined,cond,expected,msg:{} as Assert["msg"],unwind:{} as Assert["unwind"],place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined};
 }
-class Targets{
-    target_for_value(n:bigint){return BasicBlock.new(n===127n?1:2);}
-}
 function select(discr:Operand<T>){
-    const targets=new Targets() as Targets&Switch["targets"];
+    const targets=switchTargets([127n],[BasicBlock.new(1),BasicBlock.new(2)]);
     return {tag:"SwitchInt" as const,data:undefined,target:undefined,loop_hint_attrs:undefined,discr,targets,cond:undefined,expected:undefined,msg:undefined,unwind:undefined,place:undefined,replace:undefined,drop:undefined,operands:undefined,func:undefined};
 }
 

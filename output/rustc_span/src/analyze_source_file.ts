@@ -19,7 +19,7 @@ export function analyze_source_file(text: string): { _0: RelativeBytePos[], _1: 
     // it encounters. If that point is already outside the source_file, remove
     // it again.
     const last_line_start = lines.pop();
-    if (last_line_start !== undefined) {
+    if (typeof last_line_start === "number") {
         const source_file_end = RelativeBytePos.from_usize(src.len());
         assert(source_file_end >= last_line_start);
         if (last_line_start !== source_file_end) lines.push(last_line_start);

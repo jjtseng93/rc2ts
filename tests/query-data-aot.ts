@@ -1,0 +1,31 @@
+import {DropckConstraint,DropckOutlivesResult,NoSolution,OutlivesBound} from "../output/rustc_middle/src/traits/query";
+import {NoSolution as Unit} from "../output/rustc_type_ir/src/solve/mod.NoSolution";
+import type {DropCheckOverflow} from "../output/rustc_middle/src/diagnostics";
+import type {GenericArg} from "../output/rustc_middle/src/ty/generic_args.types";
+import type {Ty} from "../output/rustc_middle/src/ty/mod.types";
+import type {ParamTy,AliasTy} from "../output/rustc_middle/src/ty/sty.types";
+import type {Region} from "../output/rustc_middle/src/ty/region.types";
+import type {Span} from "../output/rustc_span/src/span_encoding.types";
+
+const a=DropckConstraint.empty<number>(),b=DropckConstraint.empty<number>();
+const ty={} as Ty<number>,one={} as Ty<number>,two={} as Ty<number>,span={} as Span,g={} as GenericArg<number>;
+a.overflows.push(one);
+b.overflows.push(two);
+b.outlives.push(g);
+a.dtorck_types.push(ty);
+const data=DropckConstraint.from_iter([a,b,a]);
+console.log(data.overflows.length,data.overflows[0]===one,data.overflows[1]===two,data.overflows[2]===one,data.outlives[0]===g,data.dtorck_types.length);
+const result=new DropckOutlivesResult<number>();
+let count=0;
+const tcx={dcx(){return {emit_err(e:DropCheckOverflow<number>){
+  if(e.span!==span||e.ty!==ty||e.overflow_ty!==one)throw Error("wrong payload");
+  count++;
+}}}};
+result.report_overflows(tcx,span,ty);
+console.log(count);
+result.overflows=data.overflows;
+result.report_overflows(tcx,span,ty);
+console.log(count,Unit===NoSolution);
+const r1={} as Region<number>,r2={} as Region<number>,p={} as ParamTy,t={} as AliasTy<number>;
+const x=OutlivesBound.RegionSubRegion(r1,r2),y=OutlivesBound.RegionSubParam(r1,p),z=OutlivesBound.RegionSubAlias(r1,t);
+console.log(x.tag==="RegionSubRegion"&&x.r_b===r2,y.tag==="RegionSubParam"&&y.param_b===p,z.tag==="RegionSubAlias"&&z.alias_b===t);

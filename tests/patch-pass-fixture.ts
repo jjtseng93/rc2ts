@@ -16,6 +16,8 @@ export async function verifyPass(name:string,probe:(source:string,gen:(text:stri
   try{
     const options=sourceOptions(["--compiler-targets"]),vec=join(dir,"thin-vec-0.2.21");
     const [tracing,hash,attr]=await passSources(dir);
+    const hashTypes=join(hash,"src/lib.rs");
+    await Bun.write(hashTypes,readFileSync(hashTypes,"utf8")+"\npub type FxHashSet<V> = std::collections::HashSet<V, FxBuildHasher>;");
     const macros=join(tracing,"src/macros.rs");
     await Bun.write(macros,readFileSync(macros,"utf8")+`
 #[macro_export]

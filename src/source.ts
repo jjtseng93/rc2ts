@@ -18,7 +18,7 @@ export const u32={
 };
 export type BytePos=u32;
 export type RelativeBytePos=u32;
-export const BytePos={from_u32:u32.try_from};
+export const BytePos={from_u32:u32.try_from,from_usize:u32.try_from};
 export const RelativeBytePos={from_u32:u32.try_from,from_usize:u32.try_from};
 export function cmp(a:number,b:number) { return a-b; }
 
@@ -26,6 +26,7 @@ export function cmp(a:number,b:number) { return a-b; }
 export class Vec<T> {
   private values:T[]=[];
   push(value:T) { this.values.push(value); }
+  map<U>(f:(x:T)=>U){return this.values.map(f);}
   last():T|undefined { return this.values[this.values.length-1]; }
   at(i:number) { return this.values[i]; }
   binary_search_by(compare:(value:T)=>number) {
@@ -180,3 +181,39 @@ export function Range<T extends number>(start:T,end:T):Range<T>{
     clone(){return Range(start,end);},
   };
 }
+
+export type SyntaxContext=u32;
+export const SyntaxContext={root:()=>0,from_u32(n:number){
+  if(n>0x1fff_ffff)throw RangeError("syntax context overflow");
+  return u32.try_from(n);
+}};
+type InlineConstructor<T>=new(lo:BytePos,hi:BytePos,ctxt:SyntaxContext,parent:null)=>T;
+
+// The local span representation is expanded. Never silently substitute a
+// cross-session interner or erase a parent when InlineCtxt cannot store it.
+export abstract class Inline<D extends {ctxt:SyntaxContext;with_ctxt(c:SyntaxContext):S},S>{
+  constructor(readonly start:BytePos,readonly end:BytePos,readonly context:SyntaxContext,readonly parent:null){
+    u32.try_from(start);u32.try_from(end);u32.try_from(context);
+    if(parent!==null||start>end||end-start>=32768||context>=65536)throw RangeError("expected ordered inline span");
+  }
+  static new<T>(this:InlineConstructor<T>,lo:BytePos,hi:BytePos,ctxt:SyntaxContext,parent:null){
+    if(lo>hi)[lo,hi]=[hi,lo];
+    return new this(lo,hi,ctxt,parent);
+  }
+  static new_ordered<T>(this:InlineConstructor<T>,lo:BytePos,hi:BytePos,ctxt:SyntaxContext,parent:null){
+    return new this(lo,hi,ctxt,parent);
+  }
+  abstract data_untracked():D;
+  data(){return this.data_untracked();}
+  map_ctxt(f:(ctxt:SyntaxContext)=>SyntaxContext):S{
+    const data=this.data();
+    return data.with_ctxt(f(data.ctxt));
+  }
+}
+interface SpanParts {readonly start:BytePos;readonly end:BytePos;readonly context:SyntaxContext;readonly parent:null}
+export function assert_span_eq(a:SpanParts|null,b:SpanParts|null){
+  if(a===b)return;
+  if(a===null||b===null||a.start!==b.start||a.end!==b.end||a.context!==b.context||a.parent!==b.parent)
+    throw Error("span mismatch");
+}
+export function SourceSome<T extends {}>(value:T):T{return value;}

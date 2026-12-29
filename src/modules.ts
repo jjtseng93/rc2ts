@@ -71,6 +71,7 @@ const snapshotSpecifier="@rc2ts/snapshot";
 const mirSpecifier="@rc2ts/mir";
 const branchParserSpecifier="@rc2ts/expand/parser";
 const intervalCompatSpecifier="@rc2ts/compat/range";
+const sourceRuntimeSpecifier="@rc2ts/source";
 const deriveBuilderSpecifier="@rc2ts/expand/derive";
 const matchSpecifier="@rc2ts/collections/match";
 const rangeSpecifier="@rc2ts/collections/range";
@@ -3951,6 +3952,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       (def.namedStruct || (def.braced && !!def.genericHeader) || (def.kind==="type" && !def.applied && !def.dynamicBounds && !def.regionAlias));
   }
 
+  // A generated module can retain Rust lifetimes as TS type parameters.
+  // The ordinary use resolver erases those lifetime arguments. Keep the
+  // real record identity and allow both callers through the same facade.
+  function recordProjection(ts:string,def:SymbolDef) {
+    if (def.kind!=="struct" || !def.namedStruct || def.parameters?.length ||
+        !/^\w+$/.test(def.name) || hasRuntimeExport(ts,def.name)) return;
+    const header="export interface "+def.name;
+    const match=ts.split("\n").find(line=>line.startsWith(header) && /[< ]/.test(line[header.length]))?.slice(header.length)
+      .match(/^(?:<(\$\w+(?:, *\$\w+)*)>)? *\{$/);
+    if (!match || !recordHeader(ts,header+match[0])) return;
+    const params=match[1]?.split(/, */) ?? [];
+    if (params.length && params.length!==def.lifetimes) return;
+    return params;
+  }
+
   function projectableUnit(def:SymbolDef) {
     return def.kind==="enum" && def.vis==="pub" && def.unitOnly && !!def.enumBody &&
       def.parameters?.length===0 && !def.lifetimes && !def.sharedName && !def.owner.localMacros.has(def.name) &&
@@ -5423,14 +5439,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (mixed || resolved.some(({item})=>item.def.kind==="type"))
           ? head.path[1]+".{"+resolved.map(({u})=>u.local).join(",")+"}" : undefined;
         const short=local && local.length<=200 ? local : undefined;
-        if ((!mixed || resolved.some(({item})=>projectableType(item.def))) &&
+        const eligible=(!mixed || resolved.some(({item})=>projectableType(item.def))) &&
             head.group!==undefined && provider!==scope && provider.crate.sourceRoot===root &&
             !provider.inline.length && resolved.every(({u,item})=>
               u.vis==="pub" && u.group===head.group && !u.glob && !u.extern && !u.selfImport &&
               u.local!=="_" && tsName(u.local)===u.local && !item.variant && !item.route &&
               item.via===provider && item.def.owner===provider && item.vis==="pub" &&
-              ((projectableType(item.def) && !asValue(item)) || projectableUnit(item.def))) &&
-            load(provider.file)===undefined) {
+              ((projectableType(item.def) && !asValue(item)) || projectableUnit(item.def)));
+        const implementation=eligible ? load(provider.file) : undefined;
+        const projections=implementation===undefined || mixed ? [] :
+          resolved.map(({item})=>recordProjection(implementation,item.def));
+        if (eligible && (implementation===undefined || (!mixed && projections.every(params=>params!==undefined)))) {
           const types=declaredTypes(provider);
           const locals=new Set<string>();
           const fields=resolved.map(({item,u})=>{
@@ -5440,7 +5459,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             return item.def.name+(item.def.name===u.local ? "" : " as "+u.local);
           });
           const origin=rustPath(provider);
-          const base=requestTypes(provider,types,origin);
+          const base=implementation===undefined ? requestTypes(provider,types,origin) : undefined;
           const key=origin+"::{"+fields.join(",")+"}";
           const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
           if (mixed) {
@@ -5460,8 +5479,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           const projection=short ? join(dirname(dest),short+".d.ts") :
             target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
-          const spec=typePaths.request(resolve(file),short ? key+"::@self" : key,projection,()=>
-            "export type { "+fields.join(", ")+" } from "+JSON.stringify(base)+";\n");
+          const spec=typePaths.request(resolve(file),short ? key+"::@self" : key,projection,()=>{
+            if (base) return "export type { "+fields.join(", ")+" } from "+JSON.stringify(base)+";\n";
+            const source=JSON.stringify(modulePath(projection,target(provider.file)));
+            return projections.map((params,i)=>{
+              const {item,u}=resolved[i];
+              if (!params?.length) return "export type { "+fields[i]+" } from "+source+";\n";
+              const head=params.map(param=>param+" = unknown").join(", ");
+              return "export type "+u.local+"<"+head+"> = import("+source+")."+item.def.name+
+                "<"+params.join(", ")+">;\n";
+            }).join("");
+          });
           if (publicScope(scope)) for (const local of locals) register(resolve(file),rustPath(scope,local),resolve(file));
           return ["export type * from "+JSON.stringify(short ? "./"+short : spec)+";"];
         }
@@ -7216,6 +7244,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},
       recordExport,
       testExport:(dep,name,header)=>scopeAt([]).crate.cfg.has("test")&&recordExport(dep,name,header,header==="export class "+name+" {"),
+      // Runtime code in a project may be imported through independent TS
+      // configurations. Keep those imports relative when src/ is adjacent.
+      // Standalone output uses its own managed alias for that dependency.
+      runtimePath:(dep,name)=>resolve(out,"../src")===resolve(import.meta.dir)
+        ? modulePath(target(dep.file),join(import.meta.dir,name)) : "@rc2ts/"+name,
       relative:(dep,key,directory)=>{
         if(directory){
           const path=modulePath(dest,join(dirname(target(dep.file)),"index.ts"));
@@ -10201,6 +10234,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const mirUsers=new Set<string>();
     const branchParserUsers=new Set<string>();
     const intervalCompatUsers=new Set<string>();
+    const sourceRuntimeUsers=new Set<string>();
     const deriveBuilderUsers=new Set<string>();
     const matchUsers=new Set<string>();
     const rangeUsers=new Set<string>();
@@ -10267,6 +10301,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.intervalCompatUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) intervalCompatUsers.add(path);
       }
+      for (const path of old.rc2ts?.sourceRuntimeUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) sourceRuntimeUsers.add(path);
+      }
       for (const path of old.rc2ts?.deriveBuilderUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) deriveBuilderUsers.add(path);
       }
@@ -10321,7 +10358,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===ffiSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===syncSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===columnSpecifier||name===snapshotSpecifier||name===mirSpecifier||name===branchParserSpecifier||name===intervalCompatSpecifier||name===deriveBuilderSpecifier||name===matchSpecifier||name===rangeSpecifier||name===edgeSpecifier||name===wordSpecifier||name===sliceSpecifier||name===termSpecifier||name===synSpecifier||name===argsSpecifier) continue;
+        if (name===compatSpecifier||name===ffiSpecifier||name===cRuntimeSpecifier||name===linkedSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===syncSpecifier||name===lexerSpecifier||name===expansionSpecifier||name===radixSpecifier||name===columnSpecifier||name===snapshotSpecifier||name===mirSpecifier||name===branchParserSpecifier||name===intervalCompatSpecifier||name===sourceRuntimeSpecifier||name===deriveBuilderSpecifier||name===matchSpecifier||name===rangeSpecifier||name===edgeSpecifier||name===wordSpecifier||name===sliceSpecifier||name===termSpecifier||name===synSpecifier||name===argsSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -10395,6 +10432,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         branchParserUsers.add(disk(file));
       if (dependencyPaths.imports(file,intervalCompatSpecifier)||ts.includes(' from "'+intervalCompatSpecifier+'";'))
         intervalCompatUsers.add(disk(file));
+      if (dependencyPaths.imports(file,sourceRuntimeSpecifier)||ts.includes(' from "'+sourceRuntimeSpecifier+'";'))
+        sourceRuntimeUsers.add(disk(file));
       if (dependencyPaths.imports(file,deriveBuilderSpecifier)||ts.includes(' from "'+deriveBuilderSpecifier+'";'))
         deriveBuilderUsers.add(disk(file));
       if (dependencyPaths.imports(file,matchSpecifier)||ts.includes(' from "'+matchSpecifier+'";'))
@@ -10662,6 +10701,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (mirUsers.size) paths.set(mirSpecifier,"./"+relative(out,join(import.meta.dir,"mir-inputs.ts")).split(sep).join("/"));
     if (branchParserUsers.size) paths.set(branchParserSpecifier,"./"+relative(out,join(import.meta.dir,"branch-source.ts")).split(sep).join("/"));
     if (intervalCompatUsers.size) paths.set(intervalCompatSpecifier,"./"+relative(out,join(import.meta.dir,"compat-range.ts")).split(sep).join("/"));
+    if (sourceRuntimeUsers.size) paths.set(sourceRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"source.ts")).split(sep).join("/"));
     if (deriveBuilderUsers.size) paths.set(deriveBuilderSpecifier,"./"+relative(out,join(import.meta.dir,"derive-runtime.ts")).split(sep).join("/"));
     if (matchUsers.size) paths.set(matchSpecifier,"./"+relative(out,join(import.meta.dir,"collection-match.ts")).split(sep).join("/"));
     if (rangeUsers.size) paths.set(rangeSpecifier,"./"+relative(out,join(import.meta.dir,"collection-range.ts")).split(sep).join("/"));
@@ -10680,7 +10720,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || ffiUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || syncUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || columnUsers.size || snapshotUsers.size || mirUsers.size || branchParserUsers.size || intervalCompatUsers.size || deriveBuilderUsers.size || matchUsers.size || rangeUsers.size || edgeUsers.size || wordUsers.size || sliceUsers.size || termUsers.size || argsUsers.size || synUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || ffiUsers.size || cRuntimeUsers.size || linkedUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || syncUsers.size || lexerUsers.size || expansionUsers.size || radixUsers.size || columnUsers.size || snapshotUsers.size || mirUsers.size || branchParserUsers.size || intervalCompatUsers.size || sourceRuntimeUsers.size || deriveBuilderUsers.size || matchUsers.size || rangeUsers.size || edgeUsers.size || wordUsers.size || sliceUsers.size || termUsers.size || argsUsers.size || synUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
@@ -10695,6 +10735,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       mirUsers:mirUsers.size ? [...mirUsers].sort() : undefined,
       branchParserUsers:branchParserUsers.size ? [...branchParserUsers].sort() : undefined,
       intervalCompatUsers:intervalCompatUsers.size ? [...intervalCompatUsers].sort() : undefined,
+      sourceRuntimeUsers:sourceRuntimeUsers.size ? [...sourceRuntimeUsers].sort() : undefined,
       deriveBuilderUsers:deriveBuilderUsers.size ? [...deriveBuilderUsers].sort() : undefined,
       matchUsers:matchUsers.size ? [...matchUsers].sort() : undefined,
       rangeUsers:rangeUsers.size ? [...rangeUsers].sort() : undefined,

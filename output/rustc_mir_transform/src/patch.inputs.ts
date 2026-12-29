@@ -98,6 +98,7 @@ export class BasicBlockData<$tcx> {
     static new_stmts<$tcx>(statements: ThinVec<Statement<$tcx>>, terminator: Terminator<$tcx>, is_cleanup: bool) {
         return new BasicBlockData(statements, StmtDebugInfos.default(), terminator, is_cleanup);
     }
+    is_empty_unreachable?(){return !this.statements.length&&this.terminator.kind.tag==="Unreachable";}
 }
 export interface Body<$tcx> {
     span: Span;

@@ -3,6 +3,7 @@ import {ssaClassification} from "./ssa-classification";
 import {clifPatterns} from "./clif-patterns";
 import {sliceProgram} from "./slice-pattern";
 import {modifierRecords} from "./modifier-records";
+import {manualDropRecords} from "./manual-drop-records";
 import {libpathRecords} from "./libpath-records";
 import {clockRecords} from "./clock-records";
 import {jitBuiltins} from "./jit-builtins";
@@ -71,6 +72,13 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)try{return sliceProgram(ready.tokens,resolveUse.recordIndex().scope);}
     catch(e){if(!(e instanceof SyntaxError))throw e;}
+  }
+  if(resolveUse?.recordIndex&&["ManuallyDrop","Drop","take","AsRef","unsafe"].every(k=>tokens.includes(k))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive){
+      const ts=manualDropRecords(ready.tokens,resolveUse.recordIndex());
+      if(ts)return ts;
+    }
   }
   if(resolveUse?.recordIndex&&["split_at_checked","opt_strs","map_or","split_once"].every(key=>tokens.includes(key))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());

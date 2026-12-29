@@ -133,7 +133,7 @@ export function localEffects(tokens:Row,index:()=>RecordIndex){
   const comments=(pos:number,space:number)=>out.push(...notes(pos).map(t=>" ".repeat(space)+t));
   const imports=["Tag","_","guard","DenseBitSet",n.localType,n.stmt,n.valueKind,n.borrowKind,n.headerType,n.termKind,n.bodyType,n.location,n.analysisType];
   out.push("import { "+imports.join(", ")+" } from "+JSON.stringify(ctx.relative(ctx.scope,"imports"))+";","");
-  emit('const @indirect = (e: Tag) => e.tag === "@deref" || e.tag === "@phantom";');
+  emit('let @indirect = (e: Tag) => "tag" in e && (e.tag === "@deref" || e.tag === "@phantom");');
   comments(helpers.at+1,0);
   emit(`export class @name<$@life> extends @analysisType<$@life> {
     static @genStmt(@state: DenseBitSet<@localType>, @arg: @stmt<_>) {
@@ -158,7 +158,7 @@ export function localEffects(tokens:Row,index:()=>RecordIndex){
         }
         guard(kind);
     }
-    public static @genTerm(@target: DenseBitSet<@localType>, @input: @headerType<_>) {
+    static @genTerm(@target: DenseBitSet<@localType>, @input: @headerType<_>) {
         switch (@input.@kind.tag) {
             case @termKind.@drop: {
                 let { @place: @dropped } = @input.@kind;`);
@@ -193,7 +193,7 @@ export function localEffects(tokens:Row,index:()=>RecordIndex){
         Self.@genTerm(@ts, @tt);
     }
 }
-const Self = @name;`);
+let Self = @name;`);
   comments(collect.at+1,0);
   emit(`export function @collect(@graph: @bodyType<_>): DenseBitSet<@localType> {
     let @all = DenseBitSet.new_empty<@localType>(@graph.@locals.length);

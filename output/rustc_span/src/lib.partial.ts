@@ -1,14 +1,47 @@
 import * as analyze_source_file from "./analyze_source_file";
-import {FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, FreezeLock, SourceFileLines, Range, partition_point} from "../../../src/source";
+import {Option, FileName, BytePos, RelativeBytePos, StableSourceFileId, u32, Vec, OffsetOverflowError, cmp, Err, MutString, CharPos, usize, u8, assert, FreezeLock, SourceFileLines, Range, partition_point} from "../../../src/source";
+
+export enum SourceFileHashAlgorithm { Md5, Sha1, Sha256, Blake3 }
+export class SourceFileHash {
+    private constructor(readonly kind: SourceFileHashAlgorithm, private readonly value=new ArrayBuffer(32)){}
+    static new_in_memory(kind: SourceFileHashAlgorithm, src: string): SourceFileHash {
+        let hash = new SourceFileHash(kind);
+        let len = hash.hash_len();
+        let value = new Uint8Array(hash.value,0,len);
+        let data = src;
+        switch(kind){
+            case SourceFileHashAlgorithm.Md5:Bun.MD5.hash(data,value);break;
+            case SourceFileHashAlgorithm.Sha1:Bun.SHA1.hash(data,value);break;
+            case SourceFileHashAlgorithm.Sha256:Bun.SHA256.hash(data,value);break;
+            default:throw RangeError("unsupported source hash algorithm");
+        }
+        return hash;
+    }
+    public hash_bytes():Readonly<Uint8Array>{
+        let self=this;
+        let len=self.hash_len();
+        return new Uint8Array(self.value,0,len);
+    }
+    hash_len(){
+        switch(this.kind){
+            case SourceFileHashAlgorithm.Md5:return 16;
+            case SourceFileHashAlgorithm.Sha1:return 20;
+            case SourceFileHashAlgorithm.Sha256:case SourceFileHashAlgorithm.Blake3:return 32;
+        }
+    }
+}
 
 export interface MultiByteChar { pos: RelativeBytePos, bytes: u8 }
 export interface NormalizedPos { pos: RelativeBytePos, diff: u32 }
 
 export class SourceFile {
     static get MAX_FILE_SIZE() { return u32.MAX - 1; }
-    constructor(public name: FileName, public src: string, public start_pos: BytePos, public normalized_source_len: RelativeBytePos, public unnormalized_source_len: u32, public readonly lines: FreezeLock<SourceFileLines>, public multibyte_chars: Array<MultiByteChar>, public normalized_pos: Vec<NormalizedPos>, public stable_id: StableSourceFileId) {}
-    public static new(name: FileName, input: string): SourceFile {
+    constructor(public name: FileName, public src: string, public src_hash: Option<SourceFileHash>, public checksum_hash: Option<SourceFileHash>, public start_pos: BytePos, public normalized_source_len: RelativeBytePos, public unnormalized_source_len: u32, public readonly lines: FreezeLock<SourceFileLines>, public multibyte_chars: Array<MultiByteChar>, public normalized_pos: Vec<NormalizedPos>, public stable_id: StableSourceFileId) {}
+    public static new(name: FileName, input: string, hash_kind?: SourceFileHashAlgorithm, checksum_hash_kind?: SourceFileHashAlgorithm): SourceFile {
         let src = {str: input};
+        let src_hash = hash_kind === undefined ? undefined : SourceFileHash.new_in_memory(hash_kind,src.str);
+        let checksum_hash = checksum_hash_kind === undefined ? undefined :
+            checksum_hash_kind === hash_kind ? src_hash : SourceFileHash.new_in_memory(checksum_hash_kind,src.str);
         let unnormalized_source_len = u32.try_from(Buffer.byteLength(src.str));
         if (unnormalized_source_len>SourceFile.MAX_FILE_SIZE) return Err(OffsetOverflowError);
         let normalized_pos = normalize_src(src);
@@ -16,7 +49,7 @@ export class SourceFile {
         let normalized_source_len = u32.try_from(Buffer.byteLength(src.str));
         if (normalized_source_len>SourceFile.MAX_FILE_SIZE) return Err(OffsetOverflowError);
         let { _0: lines, _1: multibyte_chars } = analyze_source_file.analyze_source_file(src.str);
-        return new SourceFile(name, src.str, BytePos.from_u32(0), RelativeBytePos.from_u32(normalized_source_len), unnormalized_source_len, FreezeLock.frozen(SourceFileLines.Lines(lines)), multibyte_chars, normalized_pos, stable_id);
+        return new SourceFile(name, src.str, src_hash, checksum_hash, BytePos.from_u32(0), RelativeBytePos.from_u32(normalized_source_len), unnormalized_source_len, FreezeLock.frozen(SourceFileLines.Lines(lines)), multibyte_chars, normalized_pos, stable_id);
     }
 
     public absolute_position(pos:RelativeBytePos): BytePos {
@@ -60,7 +93,7 @@ export class SourceFile {
     }
 
     private starts: readonly RelativeBytePos[] | null = null;
-    private line_starts() {
+    public line_starts() {
         return this.starts ??= [...this.lines.Lines];
     }
     public lookup_line(pos: RelativeBytePos): usize | null {
@@ -109,7 +142,7 @@ function remove_bom(src: MutString, normalized_pos: Vec<NormalizedPos>) {
     }
 }
 
-function normalize_newlines(src: MutString, normalized_pos: Vec<NormalizedPos>) {
+export function normalize_newlines(src: MutString, normalized_pos: Vec<NormalizedPos>) {
     if (!src.str.includes('\r')) return;
     let buf = src.str;
     let gap_len = 0;

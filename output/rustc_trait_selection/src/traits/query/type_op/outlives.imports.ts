@@ -11,7 +11,7 @@ export interface ParamEnvAnd<tcx, T> {
 }
 
 import type { Ty, TyCtxt as Context } from "../dropck_outlives.ty";
-import { DropckOutlivesResult } from "rustc_middle/traits/query/@DropckOutlivesResult";
+import { DropckOutlivesResult } from "rustc_middle/traits/query";
 export { DropckOutlivesResult };
 export { trivial_dropck_outlives } from "rustc_trait_selection::traits::query::dropck_outlives::trivial_dropck_outlives";
 export { type Result, type Option } from "@rc2ts/compat";

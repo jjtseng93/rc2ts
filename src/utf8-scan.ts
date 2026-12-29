@@ -111,7 +111,7 @@ export function scanProjection(m:Module,types:Module,name:string){
     let ${h.chars}: ${r}[] = [];
     ${s.scan}(${h.src}, ${h.src}.len(), 0, ${h.lines}, ${h.chars});
     const ${h.last} = ${h.lines}.pop();
-    if (${h.last} !== undefined) {
+    if (typeof ${h.last} === "number") {
         const ${h.end} = ${p}.from_usize(${h.src}.len());
         assert(${h.end} >= ${h.last});
         if (${h.last} !== ${h.end}) ${h.lines}.push(${h.last});

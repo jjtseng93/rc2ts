@@ -2,6 +2,7 @@ export type {Span as Bounds} from "./token-compat";
 export {cmp,println,matchGroups,RecordSet,RecordLock,type ToString,to_string} from "./host-stats";
 export {primary_span} from "./host-diagnostics";
 import {text} from "./host-text";
+export {ManuallyDrop,type Drop,type TempDir,type AsRefImpl} from "./manual-drop";
 export {TextView,formatCapture,MessageError} from "./host-text";
 export {Instant,Lock,MapLock} from "./host-clock";
 export {JITBuilder} from "./host-jit";
@@ -324,6 +325,8 @@ export {ValueDef,Opcode,Imm64,InstructionData,type FunctionBuilder,type Value} f
 export {ArgSlice,os} from "./os-slice";
 export {range} from "./mapped-range";
 export {Arc,BytePos,RelativeBytePos,Range} from "./source";
+export {FileName} from "./source-name";
+export {Inline,SyntaxContext,Vec as SourceVec,assert_span_eq,SourceSome} from "./source";
 export {IdIndexMap,JoinMap,Pair,CopiedRows} from "./collection-id-index";
 
 // The caller checks this pair's format string and evaluates both arguments

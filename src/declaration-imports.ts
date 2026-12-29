@@ -103,8 +103,15 @@ export function generatedImports(out:string,prefix:string) {
       if (!spec.startsWith(prefix) && paths.has(spec) && paths.get(spec)!==mapped)
         throw new SyntaxError("輔助模組路徑衝突 "+spec);
       const previous=existsSync(path)?readFileSync(path,"utf8"):undefined;
-      if(previous!==undefined&&!previous.startsWith(header))throw new SyntaxError("保留手寫檔案 "+path);
       const input=inputs.get(spec);
+      // A standalone generator can already own this exact projection.
+      // Reuse it without rewriting or claiming ownership. A single byte
+      // of difference still triggers the hand-written file guard.
+      if(previous===body&&!parent&&!input){
+        paths.set(spec,mapped);
+        continue;
+      }
+      if(previous!==undefined&&!previous.startsWith(header))throw new SyntaxError("保留手寫檔案 "+path);
       let result=header+(parent?sharedBody(parent,body):input&&[...input.readers].some(file=>outputs.has(file))?input.body!:body);
       // A partial build may omit the consumer that needs the interface.
       if(input&&retainedInputs.has(spec)&&previous&&previous!==header+body){

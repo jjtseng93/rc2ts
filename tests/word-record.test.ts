@@ -1,3 +1,4 @@
+import {stableHashSource} from "./stable-hash-source";
 import {expect,test} from "bun:test";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -17,13 +18,7 @@ test("word records verify external tuple arity and share their actual type with 
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-word-record-"));
   try{
     const file=join(root,rel+".rs"),source=readFileSync(file,"utf8");
-    const dep=join(dir,"rustc-stable-hash-0.1.2");
-    // Minimal external type declarations, with no copied implementation.
-    await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="rustc-stable-hash"\nversion="0.1.2"\nedition="2021"\n');
-    await Bun.write(join(dep,"src/lib.rs"),"mod sip128;mod stable_hasher;pub use sip128::SipHasher128Hash;pub use stable_hasher::FromStableHash;");
-    await Bun.write(join(dep,"src/stable_hasher.rs"),"pub trait FromStableHash:Sized{type Hash;fn from(hash:Self::Hash)->Self;}");
-    const tuple=(n:number)=>Bun.write(join(dep,"src/sip128.rs"),"pub struct SipHasher128Hash(pub [u64;"+n+"]);");
-    await tuple(2);
+    const {dep,tuple}=await stableHashSource(dir);
     function build(){
       const index=moduleIndex(root,dir,hostCfg(),new Map(),"../rust/library",[dep]);
       const dest=index.target(file),r=index.resolver(file,dest,()=>undefined,true);

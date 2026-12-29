@@ -1,0 +1,16 @@
+import {test_lookup_line,test_normalize_newlines,test_trim,test_unnormalized_source_length} from "../output/rustc_span/src/tests";
+import {Span} from "../output/rustc_span/src/lib.trim";
+import {SourceFileHashAlgorithm,SourceFile} from "../output/rustc_span/src/lib.partial";
+test_lookup_line();
+test_normalize_newlines();
+test_trim();
+test_unnormalized_source_length();
+const x=Span.new(10,8,0,null);
+const y=x.with_ctxt(999);
+const z=x.with_lo(4);
+console.log(x.data().ctxt,y.lo(),z.trim_end(y)?.hi(),x.trim_start(z)===null,x.contains(z),x.overlaps(y),x.shrink_to_lo().is_empty());
+const raw="\uFEFF中\r\n🌲\r\n";
+const sf=SourceFile.new("名",raw,SourceFileHashAlgorithm.Sha256,SourceFileHashAlgorithm.Sha256);
+console.log(sf.src,sf.src_hash!.hash_bytes()[0],sf.checksum_hash!.hash_bytes()[0],sf.src_hash===sf.checksum_hash);
+const plain=SourceFile.new("名",raw);
+console.log(plain.normalized_source_len);

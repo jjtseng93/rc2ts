@@ -73,6 +73,17 @@ function unitConversion(ctx:RecordIndex,items:Entry[],family:Family){
   const {unit,wrapper}=a,tag=a.case;
   const value=actual.find([unit]),choice=actual.find([wrapper]);
   need(value?.kind==="struct"&&choice?.kind==="enum"&&value.owner===choice.owner&&value.owner.local,"wrapper source");
+  const spec=unitWrapper(ctx,value,choice,tag);
+  const methods=[unit,wrapper].map((target,i)=>[
+    "export class From"+name+"For"+target+" {",
+    "    static from<"+param+" extends Interner>(_: "+type+"): "+target+" {",
+    "        return "+(i?wrapper+"."+tag+"("+unit+")":unit)+";","    }","}",""]);
+  return {unit,wrapper,spec,methods};
+}
+
+export function unitWrapper(ctx:RecordIndex,value:RecordBinding,choice:RecordBinding,tag:string){
+  const unit=value.name,wrapper=choice.name;
+  need(value.kind==="struct"&&choice.kind==="enum"&&value.owner===choice.owner&&value.owner.local,"unit pair");
   const owner=value.owner,d=decl(value),v=decl(choice);
   need(d.vis==="pub"&&v.vis==="pub"&&shape(d.row.slice(d.start),"struct "+unit+";")&&v.row[v.start+2]==="{","unit and enum");
   const options=variants(v.row.slice(v.start+3,-1)),payload=options.get(tag)?.tuple;
@@ -84,7 +95,10 @@ function unitConversion(ctx:RecordIndex,items:Entry[],family:Family){
   need(x?.kind==="struct"&&x.owner===owner&&decl(x).vis==="pub"&&
     shape(decl(x).row.slice(decl(x).start),"struct "+x.name+"(());"),"private unit argument");
   const code=[
-    "export const "+unit+" = { tag: "+JSON.stringify(unit)+" } as const;",
+    // A distinct class keeps the unit constructor separate from unrelated
+    // one-field discriminants in consumers with many tagged inputs.
+    "class Unit { readonly tag = "+JSON.stringify(unit)+" }",
+    "export const "+unit+" = new Unit();",
     "export type "+unit+" = typeof "+unit+";",
     "declare const privateField: unique symbol;",
     "export type "+x.name+" = { readonly [privateField]: void };",
@@ -96,12 +110,7 @@ function unitConversion(ctx:RecordIndex,items:Entry[],family:Family){
       " { return { tag: "+JSON.stringify(key)+", data }; },"),
     "};",""
   ];
-  const spec=ctx.provide(owner,unit,code.join("\n"));
-  const methods=[unit,wrapper].map((target,i)=>[
-    "export class From"+name+"For"+target+" {",
-    "    static from<"+param+" extends Interner>(_: "+type+"): "+target+" {",
-    "        return "+(i?wrapper+"."+tag+"("+unit+")":unit)+";","    }","}",""]);
-  return {unit,wrapper,spec,methods};
+  return ctx.provide(owner,unit,code.join("\n"));
 }
 
 function inputs(ctx:RecordIndex,resolve:Pick<ResolveUse,"recordIndex"|"deriveType"|"isDerive">,groups:Use[][],local:string,param:string,unit:string,wrapper:string,spec:string){

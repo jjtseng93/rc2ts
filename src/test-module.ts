@@ -1,3 +1,5 @@
+import {sourceTests} from "./source-tests";
+import {maskTests} from "./mask-tests";
 import {intervalTests} from "./interval-tests";
 import {reverseIndexTests} from "./reverse-index-tests";
 import {toolCommandTests} from "./tool-command";
@@ -227,6 +229,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(symbols)return symbols;
   const lineSuite=lineTests(tokens,resolver,compat);
   if(lineSuite)return lineSuite;
+  const positions=sourceTests(tokens,resolver);if(positions)return positions;
+  const masks=maskTests(tokens,resolver);if(masks)return masks;
   const intervals=intervalTests(tokens,resolver);if(intervals)return intervals;
   const reverse=reverseIndexTests(tokens,resolver);if(reverse)return reverse;
   const indices=indexSerializationTests(tokens,resolver);if(indices)return indices;

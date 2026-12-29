@@ -179,6 +179,7 @@ class CheckedU64 {
   }
 }
 export const u64 = {
+  MAX:0xffff_ffff_ffff_ffffn,
   is_power_of_two(x: u64): bool { return x > 0n && (x & (x - 1n)) === 0n; },
   check(n:u64):u64 {
     if(typeof n!=="bigint"||n<0n||n>0xffff_ffff_ffff_ffffn)throw RangeError("invalid u64");

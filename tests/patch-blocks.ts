@@ -25,6 +25,7 @@ export class Instruction<K extends StatementKind<unknown>> extends Statement<unk
 export class Data<S extends Statement<unknown>,Term extends Terminator<unknown>>{
     readonly after_last_stmt_debuginfos=[];
     is_cleanup=false;
+    is_empty_unreachable(){return this.statements.length===0&&this.terminator.kind.tag==="Unreachable";}
     constructor(public statements:S[],public terminator:Term){}
 }
 import {TerminatorKind,type Body} from "../output/rustc_mir_transform/src/patch.inputs";
@@ -50,3 +51,35 @@ import type {Ty} from "../output/rustc_const_eval/src/util/@alignment";
 export class TypingEnv {
     as_query_input(value:Ty<unknown>){return {typing_env:this,value};}
 }
+
+import type {Targets} from "../output/rustc_mir_transform/src/unreachable_enum_branching.api";
+export class Op<K extends string,P>{
+    constructor(readonly tag:K,readonly payload:P){}
+    clone(){return new Op(this.tag,this.payload);}
+}
+class BranchTable{
+    target_for_value(value:bigint){
+        const i=this.values.indexOf(value);
+        return i<0?this.otherwise():this.branch_blocks[i>>>0];
+    }
+    readonly branch_blocks:BasicBlock[]=[];
+    constructor(readonly values:bigint[],bs:BasicBlock[]){for(let b of bs)this.branch_blocks.push(b);}
+    clone(){
+        const values:bigint[]=[],blocks:BasicBlock[]=[];
+        for(let v of this.values)values.push(v);
+        for(let b of this.branch_blocks)blocks.push(b);
+        return targets(values,blocks);
+    }
+    otherwise(){return this.branch_blocks[(this.branch_blocks.length-1)>>>0];}
+    all_targets_mut(){return this.branch_blocks;}
+    add_target(value:bigint,block:BasicBlock){
+        if(this.values.includes(value))throw Error("duplicate");
+        const old=this.otherwise();this.branch_blocks.pop();this.values.push(value);this.branch_blocks.push(block,old);
+    }
+    iter(){
+        const out:{val:bigint,bb:BasicBlock}[]=[];
+        for(let i=0;i<this.values.length;i++)out.push({val:this.values[i>>>0],bb:this.branch_blocks[i>>>0]});
+        return out;
+    }
+}
+export function targets(a:bigint[],bs:BasicBlock[]){return new BranchTable(a,bs) as BranchTable&Targets;}

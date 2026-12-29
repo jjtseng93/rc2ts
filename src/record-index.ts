@@ -55,6 +55,7 @@ export type RecordIndex={
   includeText:(path:string)=>string;
   includedModule?:(path:string)=>{scope:RecordScope;source:string;spec:string}|undefined;
   relative:(scope:RecordScope,key?:string,directory?:boolean)=>string;
+  runtimePath?:(scope:RecordScope,name:string)=>string;
 };
 
 export function attributes(row:Row,i=0){

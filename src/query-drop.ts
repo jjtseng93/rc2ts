@@ -30,6 +30,11 @@ export function defaultVectorPair(ctx:RecordIndex,b:RecordBinding){
     need(t.owner.source().items.get(id)?.vis==="pub","vector element");
     return "export type "+id+"<tcx> = { readonly [identity]: readonly ["+JSON.stringify(t.owner.id+"::"+id)+", tcx] };";
   });
+  // Reuse a complete query module when available. A standalone caller
+  // with no provider can still request the independently checked projection.
+  const data=ctx.load(owner);
+  if(data?.includes("export class "+name+"<$tcx> {")&&[a.first[0],a.second[0]].every(k=>data.includes(k+": Vec<")))
+    return ctx.link(owner);
   const input=ctx.inputs(owner,["declare const identity: unique symbol;",...types,"export type Vec<T> = T[];",""].join("\n"));
   const source=[...imports(owner,fields),d.row.join(" ")].join("\n");
   const ts=print(a,'import { @x, @y, Vec } from ')+JSON.stringify(input)+print(a,`;
