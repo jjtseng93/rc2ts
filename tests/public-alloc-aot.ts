@@ -1,0 +1,27 @@
+import {try_new_scalar,try_new_indirect,try_new_slice,create_ty_and_layout,allocation_filter} from "../output/rustc_public_bridge/src/alloc";
+import {Lookups,Engine,Address,InternedType,Word,size} from "./alloc-host";
+import {alloc_range} from "../output/rustc_middle/src/mir/interpret/allocation.ranges";
+
+const cx=new Engine(),tables=new Lookups(),ty=new InternedType();
+const id=new Address(5),scalar=new Word(0xff81n,size(2));
+const r=create_ty_and_layout(cx,ty);
+if(!r.ok)throw Error(r.error.debug(false));
+const a=try_new_scalar(r.value,scalar,cx);
+if(!a.ok)throw Error(a.error.why);
+const b=try_new_slice(r.value,id,257n,cx);
+if(!b.ok)throw Error(b.error.why);
+const small=allocation_filter(a.value,alloc_range(size(0),size(2)),tables,cx);
+const big=allocation_filter(b.value,alloc_range(size(0),r.value.size),tables,cx);
+console.log(JSON.stringify(small.bytes),small.mutability,JSON.stringify(big.bytes),JSON.stringify(big.ptrs));
+cx.region.write_scalar(cx,alloc_range(size(2),size(2)),new Word(0xfa03n,size(2)));
+cx.region.set(size(1),id);
+cx.region.set(size(5),new Address(6));
+const borrowed=try_new_indirect(id,cx);
+const c=allocation_filter(borrowed[0],alloc_range(size(1),size(4)),tables,cx);
+console.log(JSON.stringify(c.bytes),JSON.stringify(c.ptrs),c.align.toString(),c.mutability,tables.calls);
+cx.miss=true;
+const bad=create_ty_and_layout(cx,ty);
+console.log(bad.ok?"oops":bad.error.debug(false));
+cx.failAt=2;
+const short=try_new_slice(r.value,id,0n,cx);
+console.log(short.ok?"oops":short.error.why);

@@ -36,7 +36,7 @@ export interface Local{id:number;span:Span;super_:Option<Span>;pat:Pat;ty:Option
 declare const type:unique symbol
 type Input<Name extends string>={readonly [type]:Name}
 export type Item=Input<"Item">
-export type Expr=Input<"Expr">
+export type Expr=Input<"Expr">&{span:Span}
 export type Ty=Input<"Ty">
 export type Pat=Input<"Pat">
 export type Attribute=Input<"Attribute">
@@ -44,11 +44,11 @@ export type MacCallStmt=Input<"MacCallStmt">
 export namespace hir{
     export type HirId={owner:{def_id:{local_def_index:number}};local_id:{index():number}}
     export type ItemId={owner_id:HirId["owner"]}
-    export type Expr<H>={hir_id:HirId;readonly [type]:["Expr",H]}
+    export type Expr<H>={hir_id:HirId;span:Span;readonly [type]:["Expr",H]}
     export type Ty<H>={readonly [type]:["Ty",H]}
     export type Pat<H>={readonly [type]:["Pat",H]}
-    export const LocalSource={Normal:0} as const
-    export type LocalSource=typeof LocalSource.Normal
+    export const LocalSource={Normal:0,Contract:4} as const
+    export type LocalSource=typeof LocalSource[keyof typeof LocalSource]
     export const UnsafeSource={CompilerGenerated:0,UserProvided:1} as const
     export type UnsafeSource=typeof UnsafeSource[keyof typeof UnsafeSource]
     export type BlockCheckMode={tag:0}|{tag:1;u:UnsafeSource}

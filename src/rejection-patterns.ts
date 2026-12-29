@@ -10,7 +10,7 @@ export type Notes=(indent:number,...anchor:string[])=>string;
 
 // A branch ending in a block may omit its comma. In particular, commas
 // inside the nested right-hand match never separate left-hand variants.
-function* arms(block:Row){
+export function* arms(block:Row){
   const t=inside(block);
   for(let i=0;i<t.length;){
     const arrow=top(t,"=>",i),start=arrow+1;
@@ -23,7 +23,7 @@ function* arms(block:Row){
   }
 }
 
-function shape(pattern:Row,kinds:Patterns){
+export function shape(pattern:Row,kinds:Patterns){
   const name=pattern[2],fields=kinds.get(name);
   need(fields&&pattern[0]==="ty"&&pattern[1]==="::","type pattern "+name);
   const args=pattern.length>3?parts(inside(pattern.slice(3),"(")):[];

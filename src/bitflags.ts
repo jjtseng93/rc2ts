@@ -16,12 +16,13 @@ export function flagName(args:string[]) {
 
 // Follow the public and internal macro arms. A same-named invocation alone
 // cannot establish either the flag values or the meaning of empty().
-export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undefined,bits:ReadonlySet<string>,storage?:string) {
+export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undefined,bits:ReadonlySet<string>,storage?:string,wide=false) {
   const {args}=input,name=flagName(args);
   if (!name || tsName(name)!==name) return;
   const existing=args[0]==="impl",start=existing?3:args.indexOf("struct")+3,type=args[start];
   if(existing&&storage!==type)return;
-  const width=({u8:8,u16:16,u32:32} as Record<string,number>)[type];
+  // Keep BigInt bitsets separate from number-valued consumers.
+  const width=wide?(type==="u64"&&!existing?64:0):({u8:8,u16:16,u32:32} as Record<string,number>)[type];
   if (!width || !Number.isInteger(width) || !bits.has(type)) return;
   function expand(id:string,params:string[]) {
     const rules=lookup(id);
@@ -80,7 +81,7 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
         " { type Output = Self ; fn bitor ( self , other : "+name+" ) -> Self { self . union ( other ) } }");
   }
   const deps=new Map<string,string[]>();
-  const lines=["type "+name+" = number;","export const empty = (): "+name+" => 0;"];
+  const lines=wide?["type "+name+" = bigint;","export const empty = (): "+name+" => 0n;"]:["type "+name+" = number;","export const empty = (): "+name+" => 0;"];
   const values=new Map<string,string>();
   for (let i=start+2;i<args.length-1;) {
     const id=args[i+1],literal=args[i+3];
@@ -88,7 +89,13 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
         args[i]!=="const" || args[i+2]!=="=") return;
     const shift=args[i+6];
     let text:string,original:string;
-    if (literal==="1" && args[i+4]==="<" && args[i+5]==="<" && args[i+7]===";" &&
+    if(wide){
+      if(args[i+4]!==";"||!/^(?:0x[\da-fA-F](?:_?[\da-fA-F])*|0b[01](?:_?[01])*|0|[1-9](?:_?\d)*)$/.test(literal)||
+          BigInt(literal.replaceAll("_",""))>0xffff_ffff_ffff_ffffn)return;
+      original=literal;
+      text=literal+"n";
+      i+=5;
+    }else if (literal==="1" && args[i+4]==="<" && args[i+5]==="<" && args[i+7]===";" &&
         /^(0|[1-9]\d*)$/.test(shift) && Number(shift)<Math.min(31,width)) {
       original="1 < < "+shift;
       text="1 << "+shift;

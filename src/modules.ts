@@ -3462,6 +3462,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const def=lookup(scope,name,new Set())?.def;
         if(def&&accepts(def))return recordScope(def.owner);
       },
+      wideFlags(path,args){
+        const def=definition(path),pkg=def?.owner.crate;
+        if(!def||def.kind!=="macro"||!pkg||pkg.name!=="bitflags"||def!==pkg.macros.get("bitflags")||
+            !packageRoots.has(pkg.sourceRoot))return;
+        const bits=lookup(rootScope(pkg),"Bits",new Set())?.def.owner.emptyBits;
+        const wide=bits&&flagInfo({path,args,source:args.join(" ")},
+          id=>exportedRules(pkg,[id],false,scope.crate.edition),bits,undefined,true);
+        if(wide?.bitOr)return wide.values;
+      },
       macro(path){
         const def=definition(path);
         if(def?.kind==="macro")return {name:def.name,owner:recordScope(def.owner),rules:invocationRules(def)};

@@ -4,9 +4,9 @@ import {AstTarget,Statement,BlockCheckMode,ImplTraitContext,ImplTraitPosition,Lo
 import {Features} from "../output/rustc_feature/src/unstable";
 import type {Span as SourceSpan} from "../output/rustc_ast_lowering/src/stability.api";
 import {ItemLocalId} from "../src/hir-id";
-const span={lo:0,hi:7},features=Features.default(),item={} as Item,e={} as Expr,p={} as Pat,ty={} as Ty;
+const span={lo:0,hi:7},features=Features.default(),item={} as Item,e={span} as Expr,p={} as Pat,ty={} as Ty;
 const attrs=[{} as Attribute],log:string[]=[];
-const value={hir_id:id(98)} as hir.Expr<void>;
+const value={hir_id:id(98),span} as hir.Expr<void>;
 const pattern={} as hir.Pat<void>,dtype={} as hir.Ty<void>;
 function id(n:number):hir.HirId{return {owner:{def_id:{local_def_index:8}},local_id:new ItemLocalId(n)}}
 class Lower extends LoweringContext<void>{

@@ -12,7 +12,7 @@ import type {RecordBinding,RecordIndex} from "./record-index";
 import {need} from "./traversal-model";
 import {readDirective,type Directives} from "./use";
 
-function inputs(ctx:RecordIndex,bridge:RecordBinding,tables:RecordBinding,context:RecordBinding,def:string,alloc:string){
+export function constructorInputs(ctx:RecordIndex,bridge:RecordBinding,tables:RecordBinding,context:RecordBinding,def:string,alloc:string){
   const s=ctx.scope,api=bridge.owner,view=context.owner;
   need(bridge.kind==="trait"&&api.local&&api===tables.owner&&tables.kind==="struct"&&
     view.local&&context.kind==="struct"&&sameBinding(view.find([bridge.name]),bridge),"common bridge bound");
@@ -95,7 +95,7 @@ export function constructorTraits(tokens:Row,get?:()=>RecordIndex){
     names.push(name);
   }
   need(names.length&&def!==p.id[0],"nonempty constructor family");
-  const {api,ctxt}=inputs(ctx,bridge,tables,context,def,p.id[0]);
+  const {api,ctxt}=constructorInputs(ctx,bridge,tables,context,def,p.id[0]);
   const B=bridge.name,arg="B extends "+B;
   const aliases=ctx.inputs(s,[
     "import type { "+B+" } from "+JSON.stringify(api)+";",

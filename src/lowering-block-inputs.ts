@@ -18,6 +18,7 @@ export function blockInputs(ctx:RecordIndex,gate:string,symbol:string){
   definition(s,"ImplTraitContext","enum",root.id);
   const vec=s.find(["SmallVec"]);
   need(vec?.external==="smallvec::SmallVec"||vec?.name==="SmallVec"&&vec.owner.id==="smallvec"&&vec.kind==="struct"&&!vec.owner.local,"smallvec storage");
+  signature(ast,"pub struct Expr{pub id:NodeId,pub kind:ExprKind,pub span:Span,");
   signature(ast,"pub struct Block{pub stmts:ThinVec<Stmt>,pub id:NodeId,pub rules:BlockCheckMode,pub span:Span,}");
   signature(ast,"pub struct Stmt{pub id:NodeId,pub kind:StmtKind,pub span:Span,}");
   signature(ast,"pub enum StmtKind{Let(Box<Local>),Item(Box<Item>),Expr(Box<Expr>),Semi(Box<Expr>),Empty,MacCall(Box<MacCallStmt>),}");
@@ -30,7 +31,8 @@ export function blockInputs(ctx:RecordIndex,gate:string,symbol:string){
   signature(hir,"pub struct Stmt<'hir>{#[stable_hash(ignore)]pub hir_id:HirId,pub kind:StmtKind<'hir>,pub span:Span,}");
   signature(hir,"pub enum StmtKind<'hir>{Let(&'hir LetStmt<'hir>),Item(ItemId),Expr(&'hir Expr<'hir>),Semi(&'hir Expr<'hir>),}");
   signature(hir,"pub struct LetStmt<'hir>{pub super_:Option<Span>,pub pat:&'hir Pat<'hir>,pub ty:Option<&'hir Ty<'hir>>,pub init:Option<&'hir Expr<'hir>>,pub els:Option<&'hir Block<'hir>>,#[stable_hash(ignore)]pub hir_id:HirId,pub span:Span,pub source:LocalSource,}");
-  signature(hir,"pub enum LocalSource{Normal,");
+  signature(hir,"pub enum LocalSource{Normal,AsyncFn,AwaitDesugar,AssignDesugar,Contract,}");
+  signature(hir,"pub struct Expr<'hir>{#[stable_hash(ignore)]pub hir_id:HirId,pub kind:ExprKind<'hir>,pub span:Span,");
   signature(hir,"pub struct ItemId{pub owner_id:OwnerId,}");
   signature(hir,"pub enum BlockCheckMode{DefaultBlock,UnsafeBlock(UnsafeSource),}");
   signature(hir,"pub enum UnsafeSource{CompilerGenerated,UserProvided,}");
@@ -101,7 +103,7 @@ export interface Local{id:number;span:Span;super_:Option<Span>;pat:Pat;ty:Option
 declare const type:unique symbol
 type Input<Name extends string>={readonly [type]:Name}
 export type Item=Input<"Item">
-export type Expr=Input<"Expr">
+export type Expr=Input<"Expr">&{span:Span}
 export type Ty=Input<"Ty">
 export type Pat=Input<"Pat">
 export type Attribute=Input<"Attribute">
@@ -109,11 +111,11 @@ export type MacCallStmt=Input<"MacCallStmt">
 export namespace hir{
     export type HirId={owner:{def_id:{local_def_index:number}};local_id:{index():number}}
     export type ItemId={owner_id:HirId["owner"]}
-    export type Expr<H>={hir_id:HirId;readonly [type]:["Expr",H]}
+    export type Expr<H>={hir_id:HirId;span:Span;readonly [type]:["Expr",H]}
     export type Ty<H>={readonly [type]:["Ty",H]}
     export type Pat<H>={readonly [type]:["Pat",H]}
-    export const LocalSource={Normal:0} as const
-    export type LocalSource=typeof LocalSource.Normal
+    export const LocalSource={Normal:0,Contract:4} as const
+    export type LocalSource=typeof LocalSource[keyof typeof LocalSource]
     export const UnsafeSource={CompilerGenerated:0,UserProvided:1} as const
     export type UnsafeSource=typeof UnsafeSource[keyof typeof UnsafeSource]
     export type BlockCheckMode={tag:0}|{tag:1;u:UnsafeSource}

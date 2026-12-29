@@ -64,7 +64,7 @@ test("the whole module and existing lowering pipeline agree on trailing expressi
         span,template:[FormatArgsPiece.Literal("前端🦀")],arguments:FormatArguments.new(),
         uncooked_fmt_str:[LitKind.Str,"前端🦀"],is_source_literal:true
     }),span,[],null);
-    const input={} as Expr;
+    const input={span} as Expr;
     const fresh=()=>new Partial(new TyCtxt(),{def_id:{local_def_index:3}});
     class Receiver extends LoweringContext<void>{
         readonly original=fresh();
@@ -75,7 +75,7 @@ test("the whole module and existing lowering pipeline agree on trailing expressi
         lower_expr(e:Expr){
             expect(e).toBe(input);
             const {hir_id}:{hir_id:hir.HirId}=this.original.lower_expr(expr);
-            return {hir_id} as hir.Expr<void>;
+            return {hir_id,span} as hir.Expr<void>;
         }
         lower_unsafe_source(u:UnsafeSource){return this.original.lower_unsafe_source(u===UnsafeSource.UserProvided?
             ast.UnsafeSource.UserProvided:ast.UnsafeSource.CompilerGenerated)===0?hir.UnsafeSource.CompilerGenerated:hir.UnsafeSource.UserProvided}

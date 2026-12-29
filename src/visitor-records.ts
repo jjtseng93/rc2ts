@@ -90,7 +90,7 @@ function @iterate<$@life>(self: @reference<$@life>, @i: usize): [@reference<$@li
   return {source,ts};
 }
 
-export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema:VisitorSchema,extend?:(imports:ProjectionImports)=>{source:string;ts:string},providers?:ReadonlyMap<string,string>){
+export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema:VisitorSchema,extend?:(imports:ProjectionImports)=>{source:string;ts:string},providers?:ReadonlyMap<string,string>,extras?:{fields:Map<string,Row>;suffix:Map<string,string>}){
   const {defs}=schema,body=defs.get(a.bodyType)!;
   const imports=new ProjectionImports(ctx,root);
   const source:Row=[],code:Row=[];
@@ -177,6 +177,7 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
         if(f.vis!=="pub")throw SyntaxError("private visitor field");
         return f.name+": "+ty(f.type)+",";
       });
+      members.push(...extras?.fields.get(b.name)??[]);
       code.push("export interface "+id+" {\n"+indent(members.join("\n"))+"\n}");
     }else{
       const options=variants(fields),members=[...options.values()].map(v=>{
@@ -187,7 +188,7 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
       const storage=layout(options);
       if(storage==="NamedCases")imports.add(storage,collections);
       else imports.compat(storage);
-      code.push("export type "+id+" = "+storage+"<{\n"+indent(members.join("\n"))+"\n}>;");
+      code.push("export type "+id+" = "+storage+"<{\n"+indent(members.join("\n"))+"\n}>"+(extras?.suffix.get(b.name)??"")+";");
     }
     if(b.name===a.location){source.push(start.source);code.push(start.ts);}
   }

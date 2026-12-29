@@ -30,7 +30,7 @@ export type WalkExtension={
 
 export function mutableRecords(c:WalkBody,extension:WalkExtension){
   const {w}=c;
-  return visitorRecords(c.ctx,w.root,w.a,w.schema,imports=>records(c,imports,extension),extension.providers);
+  return visitorRecords(c.ctx,w.root,w.a,w.schema,imports=>records(c,imports,extension),extension.providers,extension);
 }
 
 function records(c:WalkBody,imports:ProjectionImports,extension?:WalkExtension){
