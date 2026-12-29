@@ -2531,6 +2531,12 @@
       "rustc_infer/infer/canonical/instantiate/@inputs": [
         "./rustc_infer/src/infer/canonical/instantiate.inputs.ts"
       ],
+      "rustc_infer/infer/canonical/query_response/@constraints": [
+        "./rustc_infer/src/infer/canonical/query_response.constraints.ts"
+      ],
+      "rustc_infer/infer/canonical/query_response/@constraints.inputs": [
+        "./rustc_infer/src/infer/canonical/query_response.constraints.inputs.ts"
+      ],
       "rustc_infer/infer/free_regions/@inputs": [
         "./rustc_infer/src/infer/free_regions.inputs.ts"
       ],
@@ -5204,11 +5210,17 @@
       "rustc_trait_selection/traits/util/@implicit_fast_path": [
         "./rustc_trait_selection/src/traits/util.implicit_fast_path.ts"
       ],
+      "rustc_trait_selection/traits/util/@replaced": [
+        "./rustc_trait_selection/src/traits/util.replaced.ts"
+      ],
       "rustc_trait_selection/traits/util/@ty": [
         "./rustc_trait_selection/src/traits/util.ty.ts"
       ],
       "rustc_traits/codegen/@inputs": [
         "./rustc_traits/src/codegen.inputs.ts"
+      ],
+      "rustc_traits/coroutine_witnesses/@inputs": [
+        "./rustc_traits/src/coroutine_witnesses.inputs.ts"
       ],
       "rustc_traits/dropck_outlives/@inputs": [
         "./rustc_traits/src/dropck_outlives.inputs.ts"
@@ -5441,6 +5453,9 @@
       "rustc_type_ir/const_kind/@api": [
         "./rustc_type_ir/src/const_kind.api.ts"
       ],
+      "rustc_type_ir/const_kind/@construct": [
+        "./rustc_type_ir/src/const_kind.construct.ts"
+      ],
       "rustc_type_ir/const_kind/@rustc_index": [
         "./rustc_type_ir/src/const_kind.rustc_index.ts"
       ],
@@ -5564,6 +5579,12 @@
       "rustc_type_ir/sty/consts/@aliasTypes": [
         "./rustc_type_ir/src/sty/consts.aliasTypes.ts"
       ],
+      "rustc_type_ir/sty/consts/@api": [
+        "./rustc_type_ir/src/sty/consts.api.ts"
+      ],
+      "rustc_type_ir/sty/consts/@construct": [
+        "./rustc_type_ir/src/sty/consts.construct.ts"
+      ],
       "rustc_type_ir/sty/consts/@create": [
         "./rustc_type_ir/src/sty/consts.create.ts"
       ],
@@ -5585,11 +5606,20 @@
       "rustc_type_ir/term_kind/@alias": [
         "./rustc_type_ir/src/term_kind.alias.ts"
       ],
+      "rustc_type_ir/term_kind/@api": [
+        "./rustc_type_ir/src/term_kind.api.ts"
+      ],
       "rustc_type_ir/term_kind/@from": [
         "./rustc_type_ir/src/term_kind.from.ts"
       ],
+      "rustc_type_ir/term_kind/@inputs": [
+        "./rustc_type_ir/src/term_kind.inputs.ts"
+      ],
       "rustc_type_ir/transmute/@types": [
         "./rustc_type_ir/src/transmute.types.ts"
+      ],
+      "rustc_type_ir/ty_kind/@construct": [
+        "./rustc_type_ir/src/ty_kind.construct.ts"
       ],
       "rustc_type_ir/ty/alias": [
         "./rustc_type_ir/src/ty/alias.ts"
@@ -7430,6 +7460,10 @@
         "rustc_type_ir_macros"
       ],
       "./rustc_type_ir/src/solve/inspect.ts": [
+        "rustc_type_ir_macros"
+      ],
+      "./rustc_type_ir/src/term_kind.ts": [
+        "rustc_macros",
         "rustc_type_ir_macros"
       ],
       "./rustc_type_ir/src/ty_info.ts": [
@@ -10826,6 +10860,10 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_type_ir::solve::BuiltinImplSource"
       ],
+      "./rustc_traits/src/coroutine_witnesses.ts": [
+        "type:rustc_infer::traits::@inputs",
+        "type:rustc_span::def_id::DefId"
+      ],
       "./rustc_traits/src/dropck_outlives.ts": [
         "type:rustc_span::def_id::DefId"
       ],
@@ -10902,6 +10940,10 @@
         "type:rustc_type_ir::solve::Goal",
         "type:rustc_type_ir::solve::QueryResult",
         "type:rustc_type_ir::solve::inspect::@inputs"
+      ],
+      "./rustc_type_ir/src/term_kind.ts": [
+        "derive_where",
+        "type:rustc_type_ir::term_kind::AliasTermKind"
       ],
       "./rustc_type_ir/src/ty_info.ts": [
         "type:rustc_type_ir::ty_info::@inputs"
@@ -33295,6 +33337,15 @@
           "local": "ErrorGuaranteed"
         }
       ],
+      "./rustc_traits/src/coroutine_witnesses.ts": [
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        }
+      ],
       "./rustc_traits/src/dropck_outlives.ts": [
         {
           "module": "types/rustc_span/def_id",
@@ -33447,6 +33498,15 @@
           "source": "type:rustc_type_ir::canonical::Canonical",
           "name": "Canonical",
           "local": "Canonical"
+        }
+      ],
+      "./rustc_type_ir/src/term_kind.ts": [
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::term_kind::AliasTermKind",
+          "name": "AliasTermKind",
+          "local": "AliasTermKind"
         }
       ],
       "./rustc_type_ir/src/ty/alias.ts": [
@@ -38937,6 +38997,21 @@
         "rustc_middle/traits/@impl.inputs",
         "rustc_traits/codegen/@inputs"
       ],
+      "./rustc_traits/src/coroutine_witnesses.ts": [
+        "rustc_infer/infer/canonical/query_response/@constraints",
+        "rustc_infer/infer/canonical/query_response/@constraints.inputs",
+        "rustc_infer/infer/region_constraints/@outlives",
+        "rustc_infer/infer/region_constraints/@outlives.inputs",
+        "rustc_infer/traits/@Obligation",
+        "rustc_middle/traits/@cause",
+        "rustc_middle/traits/@cause.inputs",
+        "rustc_trait_selection/traits/util/@replaced",
+        "rustc_traits/coroutine_witnesses/@inputs",
+        "rustc_type_ir/@binder",
+        "rustc_type_ir/@idx",
+        "rustc_type_ir/fold/@region",
+        "rustc_type_ir/fold/@regions"
+      ],
       "./rustc_traits/src/dropck_outlives.ts": [
         "rustc_infer/infer/@query",
         "rustc_infer/infer/canonical/@query",
@@ -39083,6 +39158,14 @@
         "rustc_type_ir/search_graph/@path",
         "rustc_type_ir/search_graph/@solver",
         "rustc_type_ir/search_graph/stack/@inputs"
+      ],
+      "./rustc_type_ir/src/term_kind.ts": [
+        "rustc_type_ir/const_kind/@construct",
+        "rustc_type_ir/sty/consts/@api",
+        "rustc_type_ir/sty/consts/@construct",
+        "rustc_type_ir/term_kind/@api",
+        "rustc_type_ir/term_kind/@inputs",
+        "rustc_type_ir/ty_kind/@construct"
       ],
       "./rustc_type_ir/src/transmute.ts": [
         "rustc_type_ir/transmute/@types"
@@ -39869,6 +39952,7 @@
       "./rustc_trait_selection/src/traits/query/type_op/outlives.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_traits/src/codegen.ts",
+      "./rustc_traits/src/coroutine_witnesses.ts",
       "./rustc_traits/src/dropck_outlives.ts",
       "./rustc_traits/src/evaluate_obligation.ts",
       "./rustc_traits/src/implied_outlives_bounds.ts",
@@ -40225,6 +40309,7 @@
       "./rustc_trait_selection/src/traits/query/evaluate_obligation.ts",
       "./rustc_trait_selection/src/traits/query/type_op/prove_predicate.ts",
       "./rustc_traits/src/codegen.ts",
+      "./rustc_traits/src/coroutine_witnesses.ts",
       "./rustc_traits/src/dropck_outlives.ts",
       "./rustc_traits/src/evaluate_obligation.ts",
       "./rustc_traits/src/normalize_erasing_regions.ts",
@@ -40295,6 +40380,7 @@
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",
+      "./rustc_traits/src/coroutine_witnesses.ts",
       "./rustc_type_ir/src/data_structures/delayed_map.ts",
       "./rustc_type_ir/src/search_graph/global_cache.ts",
       "./rustc_type_ir/src/search_graph/stack.ts",
@@ -40489,6 +40575,7 @@
       "./rustc_trait_selection/src/traits/outlives_bounds.ts",
       "./rustc_trait_selection/src/traits/query/evaluate_obligation.ts",
       "./rustc_traits/src/codegen.ts",
+      "./rustc_traits/src/coroutine_witnesses.ts",
       "./rustc_traits/src/dropck_outlives.ts",
       "./rustc_traits/src/normalize_projection_ty.ts",
       "./rustc_traits/src/type_op.ts",

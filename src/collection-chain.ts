@@ -21,12 +21,40 @@ export const iter={
   once<T>(item:T){return new Once(item);},
   repeat<T extends {}>(value:T){return new Repeated(value);},
 };
+export interface Pull<T extends {}>{next():T|null}
 export class IntoIter<T extends {}>{
   private at=0;
   constructor(private items:readonly T[]){}
+  flat_map<U extends {}>(f:(item:T)=>Pull<U>){return new FlatItems(this,f);}
   zip<U extends {}>(other:Repeated<U>){return new ZipRepeat(this,other);}
   next():T|null{return this.at<this.items.length?this.items[this.at++]:null;}
 }
+class FlatItems<T extends {},U extends {}>{
+  private keep:((value:U)=>boolean)|null=null;
+  private inner:Pull<U>|null=null;
+  constructor(private readonly input:IntoIter<T>,private readonly f:(item:T)=>Pull<U>){}
+  next():U|null{
+    while(true){
+      if(this.inner){
+        const child=this.inner.next();
+        if(child!==null){
+          if(!this.keep||this.keep(child))return child;
+          continue;
+        }
+        this.inner=null;
+      }
+      const item=this.input.next();
+      if(item===null)return null;
+      this.inner=this.f(item);
+    }
+  }
+  filter(keep:(item:U)=>boolean):Pull<U>{
+    if(this.keep)throw TypeError("consumed iterator");
+    this.keep=keep;
+    return this;
+  }
+}
+
 class ZipRepeat<A extends {},B extends {}>{
   constructor(private left:IntoIter<A>,private right:Repeated<B>){}
   next():[A,B]|null{

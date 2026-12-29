@@ -14,7 +14,8 @@ export type Vec<T> = T[];
 export {Pairs,type Metric,checked_partition_point} from "./collection-pairs";
 export {MetricFamily} from "./collection-metric";
 
-import {IntoIter} from "./collection-chain";
+import {IntoIter,type Pull} from "./collection-chain";
+export {IntoIter,type Pull};
 export {iter,CopySlice,Chainable,CRATE_OWNER_ID,type RawOwnerId,type HirId} from "./collection-chain";
 export {PairSet,ClonePairs,slice_index} from "./collection-pair-set";
 export {type DefId,DefIdMap,SymbolIdMap,LocalDefIdMap} from "./collection-symbols";
@@ -60,11 +61,31 @@ export class OwnedVec<T>{
 }
 
 export function thin_vec<T>(...values:T[]){return ThinVec.collect(values);}
+// A borrowed sequence can be filtered or flattened without allocating
+// intermediate arrays. Like Option<T>, null is reserved for exhaustion.
+class MappedItems<T extends {},U extends {}>{
+  constructor(private readonly input:Pull<T>,private readonly f:(item:T)=>U){}
+  next(){
+    const item=this.input.next();
+    return item===null?null:this.f(item);
+  }
+}
+
+class FilterItems<T extends {}>{
+  constructor(private readonly input:SliceIter<T>,private readonly keep:(item:T)=>boolean){}
+  next():T|null{
+    for(let item=this.input.next();item!==null;item=this.input.next())if(this.keep(item))return item;
+    return null;
+  }
+  map<U extends {}>(f:(item:T)=>U):Pull<U>{return new MappedItems(this,f);}
+}
+
 // A borrowed slice iterator can look ahead without consuming the next
 // element. Stop exactly at the first error, including in the loop tail.
 export class SliceIter<T extends {}>{
   private at=0;
   constructor(private readonly items:readonly T[]){}
+  filter(keep:(item:T)=>boolean){return new FilterItems(this,keep);}
   peekable(){return this;}
   peek():T|null{return this.items[this.at]??null;}
   next():T|null{return this.at<this.items.length?this.items[this.at++]:null;}

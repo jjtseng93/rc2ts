@@ -22,6 +22,7 @@ import {signatureEncoding} from "./signature-encoding";
 import {graphStack} from "./graph-stack";
 import {graphCycles} from "./graph-cycles";
 import {graphStackTests} from "./graph-stack-tests";
+import {aliasRelations} from "./alias-relations";
 import {remapFolders} from "./remap-folders";
 import {inherentQueries} from "./coherence-queries";
 import {parentTrees} from "./parent-trees";
@@ -821,6 +822,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const stackGraph=graphStack(tokens,resolveUse);if(stackGraph)return stackGraph;
     const componentCheck=graphCycles(tokens,resolveUse);if(componentCheck)return componentCheck;
     const componentTests=graphStackTests(source,tokens,resolveUse);if(componentTests)return componentTests;
+    const termRelations=aliasRelations(tokens,resolveUse);if(termRelations)return termRelations;
     const abiMap=abiMappings(tokens,resolveUse);if(abiMap)return abiMap;
     const vRegions=regionVisitors(tokens,resolveUse);if(vRegions)return vRegions;
     const fresh=freshFolders(tokens,resolveUse);if(fresh)return fresh;
