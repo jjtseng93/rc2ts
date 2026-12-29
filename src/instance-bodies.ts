@@ -12,7 +12,7 @@ import {need} from "./traversal-model";
 
 // Preserve the receiver for shim queries. Other variants carry the
 // DefId directly, including the index on a virtual call.
-export function instanceBodies(ctx:RecordIndex){
+export function instanceMir(ctx:RecordIndex){
   const s=ctx.scope,item=find(s,"ty::Instance"),owner=item.owner;
   const ty=definition(s,"ty::TypingEnv","struct","rustc_middle::ty");
   const query=ty.parent?.()?.child("queries"),normalize=ty.child("normalize_erasing_regions");
@@ -21,11 +21,9 @@ export function instanceBodies(ctx:RecordIndex){
   const binder=definition(sty,"ir::EarlyBinder","struct","rustc_type_ir::binder");
   const fold=definition(binder,"TypeFoldable","trait","rustc_type_ir::fold");
   const marker=definition(fold,"ty::Unnormalized","struct","rustc_type_ir::unnormalized");
-  const generic=find(owner,"GenericArgs"),trait=find(s,"MutVisitor");
+  const generic=find(owner,"GenericArgs");
   definition(s,"TyCtxt","struct","rustc_middle::ty::context");
-  definition(s,"DefKind","enum","rustc_hir::def");
   definition(s,"ty::InstanceKind","enum",owner.id);
-  same(owner,"DefKind",find(s,"DefKind"));
   same(owner,"TyCtxt",find(s,"TyCtxt"));
   same(owner,"EarlyBinder",find(s,"ty::EarlyBinder"));
   signature(sty,"pub type EarlyBinder<'tcx,T>=ir::EarlyBinder<TyCtxt<'tcx>,T>;");
@@ -35,24 +33,9 @@ export function instanceBodies(ctx:RecordIndex){
   signature(normalize,"pub fn instantiate_and_normalize_erasing_regions<T>(self,param_args:GenericArgs<'tcx>,typing_env:ty::TypingEnv<'tcx>,value:EarlyBinder<'tcx,T>,"+bound);
   signature(normalize,"pub fn normalize_erasing_regions<T>(self,typing_env:ty::TypingEnv<'tcx>,value:Unnormalized<'tcx,T>,"+bound);
   signature(query,"query def_kind(def_id:DefId)->DefKind{");
-  signature(ty,"pub fn instance_mir(self,instance:ty::InstanceKind<'tcx>)->&'tcx Body<'tcx>{");
-  const mir=definition(s,"mir::Body","struct","rustc_middle::mir");
-  const co=definition(s,"mir::Const","enum","rustc_middle::mir::consts");
-  const err=definition(s,"mir::interpret::ErrorHandled","enum","rustc_middle::mir::interpret::error");
-  definition(s,"MutVisitor","trait","rustc_middle::mir::visit");
-  same(trait.owner,"ConstOperand",find(s,"mir::ConstOperand"));
-  same(trait.owner,"Location",find(s,"mir::Location"));
-  same(trait.owner,"TyCtxt",find(s,"TyCtxt"));
-  signature(mir.child("basic_blocks"),"pub fn as_mut(&mut self)->&mut IndexVec<BasicBlock,BasicBlockData<'tcx>>{self.invalidate_cfg_cache();&mut self.basic_blocks}");
-  signature(mir.child("statement"),"pub fn ty(&self)->Ty<'tcx>{self.const_.ty()}");
-  signature(co,"pub fn eval(self,tcx:TyCtxt<'tcx>,typing_env:ty::TypingEnv<'tcx>,span:Span,)->Result<ConstValue,ErrorHandled>{");
-  signature(co,"Val(ConstValue,Ty<'tcx>),");
-  signature(err,"pub enum ErrorHandled{Reported(ReportedErrorInfo,Span),TooGeneric(Span),}");
   inputMethod(ctx,owner,"impl<'tcx> ShimKind<'tcx>","fn def_id(self)->DefId");
   inputMethod(ctx,owner,"impl<'tcx> ShimKind<'tcx>","fn has_polymorphic_mir_body(&self)->bool");
   const cx=ctx.typeImport(s,["rustc_middle","ty","TyCtxt"],true);
-  const {data,forInputs}=publishMutable({...ctx,scope:mir},trait,{entry:"visit_body",bodyType:"Body",index:"Local",location:"Location",
-    life:"tcx",tcx:"tcx",receiver:"TyCtxt",onValue:"visit_const_operand",values:"ConstOperand",visitor:trait.name},cx);
   const env=queryEnvironment(ctx,ty),bind=aliasRigidity(ctx,sty);
   argumentBuilders({...ctx,scope:owner},query,generic,item,"identity_for_item","new_raw");
   const resolution=instanceResolution(ctx,owner);
@@ -80,9 +63,9 @@ export type TyCtxt<T>=Ctxt<T>&Interner&{
     normalize_erasing_regions<V>(env:TypingEnv<T>,value:Unnormalized<Interner,V>):V;
 };
 export class Data<T>{
-    def:InstanceKind<T>;
-    args:GenericArgs<T>;
-    constructor(d:{def:InstanceKind<T>,args:GenericArgs<T>}){this.def=d.def;this.args=d.args;}
+    get def(){return this.fields.def;}
+    get args(){return this.fields.args;}
+    constructor(private readonly fields:{def:InstanceKind<T>,args:GenericArgs<T>}){}
 }
 type Shim={def_id():DefId;has_polymorphic_mir_body():boolean};
 export class Kind<T>{
@@ -160,8 +143,8 @@ export const InstanceKind={Item:"Item",Virtual:"Virtual",Shim:"Shim",Intrinsic:"
     ],
   ],`import {DefId,GenericArgs,TyCtxt,ty,EarlyBinder,Data,Kind,InstanceKind,Option,bool,assert} from "./instance.bind";
 export interface Instance<tcx>{
-    def:InstanceKind<tcx>,
-    args:GenericArgs<tcx>,
+    get def():InstanceKind<tcx>,
+    get args():GenericArgs<tcx>,
 }
 export class CallKind<tcx> extends Kind<tcx>{
     public def_id(){
@@ -206,6 +189,30 @@ export class Instance<tcx> extends Data<tcx>{
     }
 }
 `);
+  return {fields,instance,inputs,env,bind,resolution,cx};
+}
+
+export function instanceBodies(ctx:RecordIndex){
+  const s=ctx.scope,owner=find(s,"ty::Instance").owner,trait=find(s,"MutVisitor");
+  const ty=definition(s,"ty::TypingEnv","struct","rustc_middle::ty");
+  const {fields,instance,inputs,env,bind,resolution,cx}=instanceMir(ctx);
+  definition(s,"DefKind","enum","rustc_hir::def");
+  same(owner,"DefKind",find(s,"DefKind"));
+  signature(ty,"pub fn instance_mir(self,instance:ty::InstanceKind<'tcx>)->&'tcx Body<'tcx>{");
+  const mir=definition(s,"mir::Body","struct","rustc_middle::mir");
+  const co=definition(s,"mir::Const","enum","rustc_middle::mir::consts");
+  const err=definition(s,"mir::interpret::ErrorHandled","enum","rustc_middle::mir::interpret::error");
+  definition(s,"MutVisitor","trait","rustc_middle::mir::visit");
+  same(trait.owner,"ConstOperand",find(s,"mir::ConstOperand"));
+  same(trait.owner,"Location",find(s,"mir::Location"));
+  same(trait.owner,"TyCtxt",find(s,"TyCtxt"));
+  signature(mir.child("basic_blocks"),"pub fn as_mut(&mut self)->&mut IndexVec<BasicBlock,BasicBlockData<'tcx>>{self.invalidate_cfg_cache();&mut self.basic_blocks}");
+  signature(mir.child("statement"),"pub fn ty(&self)->Ty<'tcx>{self.const_.ty()}");
+  signature(co,"pub fn eval(self,tcx:TyCtxt<'tcx>,typing_env:ty::TypingEnv<'tcx>,span:Span,)->Result<ConstValue,ErrorHandled>{");
+  signature(co,"Val(ConstValue,Ty<'tcx>),");
+  signature(err,"pub enum ErrorHandled{Reported(ReportedErrorInfo,Span),TooGeneric(Span),}");
+  const {data,forInputs}=publishMutable({...ctx,scope:mir},trait,{entry:"visit_body",bodyType:"Body",index:"Local",location:"Location",
+    life:"tcx",tcx:"tcx",receiver:"TyCtxt",onValue:"visit_const_operand",values:"ConstOperand",visitor:trait.name},cx);
   const value=ctx.typeImport(mir,["ConstValue"],true);
   const contract=`export enum ErrorHandled {Reported,TooGeneric}
 export const interpret={ErrorHandled};

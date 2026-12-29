@@ -89,19 +89,19 @@ export {type Result,Ok,Err,bug,unreachable} from "@rc2ts/compat";
 export {debug} from "@rc2ts/host";
 import type {ErrorGuaranteed} from "${guar}";
 export type {ErrorGuaranteed};
-export type CodegenObligationError={tag:"Ambiguity"}|{tag:"Unimplemented"}|{tag:"UnconstrainedParam";data:ErrorGuaranteed};
+export type CodegenObligationError={kind:"Ambiguity"}|{kind:"Unimplemented"}|{kind:"UnconstrainedParam";data:ErrorGuaranteed};
 export const CodegenObligationError={
-    get Ambiguity():CodegenObligationError{return {tag:"Ambiguity"}},
-    get Unimplemented():CodegenObligationError{return {tag:"Unimplemented"}},
-    UnconstrainedParam(data:ErrorGuaranteed):CodegenObligationError{return {tag:"UnconstrainedParam",data}},
+    get Ambiguity():CodegenObligationError{return {kind:"Ambiguity"}},
+    get Unimplemented():CodegenObligationError{return {kind:"Unimplemented"}},
+    UnconstrainedParam(data:ErrorGuaranteed):CodegenObligationError{return {kind:"UnconstrainedParam",data}},
 };
-export type SelectionError<T>={tag:"Unimplemented"}|{tag:${sel.filter(t=>t!=="Unimplemented").map(t=>JSON.stringify(t)).join("|")};data:Slot<T,"SelectionErrorData">};
+export type SelectionError<T>={kind:"Unimplemented"}|{kind:${sel.filter(t=>t!=="Unimplemented").map(t=>JSON.stringify(t)).join("|")};data:Slot<T,"SelectionErrorData">};
 export type PredicateObligation<T>=Obligation<T,Slot<T,"Predicate">>;
 type TraitObligation<T>=Obligation<T,Slot<T,"TraitClause">>;
 export type FulfillmentErrorCode<T>=
-    | {tag:"Ambiguity";overflow:boolean|null}
-    | {tag:"Cycle";data:readonly PredicateObligation<T>[]}
-    | {tag:${fulfill.filter(t=>t!=="Cycle"&&t!=="Ambiguity").map(t=>JSON.stringify(t)).join("|")}};
+    | {kind:"Ambiguity";overflow:boolean|null}
+    | {kind:"Cycle";data:readonly PredicateObligation<T>[]}
+    | {kind:${fulfill.filter(t=>t!=="Cycle"&&t!=="Ambiguity").map(t=>JSON.stringify(t)).join("|")}};
 export interface FulfillmentError<T>{obligation:PredicateObligation<T>;code:FulfillmentErrorCode<T>}
 interface TraitErrors<T>{no_errors():boolean;as_slice():readonly FulfillmentError<T>[]}
 export namespace ty{

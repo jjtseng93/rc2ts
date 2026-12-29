@@ -1,22 +1,22 @@
+import {Clause,ClauseCast} from "./trait-cast";
 import {codegen_select_candidate} from "../output/rustc_traits/src/codegen";
 import {Err,Ok,ObligationCause,type ErrorGuaranteed,type InferCtxt,type TyCtxt,type FulfillmentError,type PredicateObligation,type SelectionContext} from "../output/rustc_traits/src/codegen.inputs";
 import type {ImplSource as Source} from "../output/rustc_middle/src/traits/mod.impl";
 import {ImplSource,type BuiltinImplSource,type DefId} from "../output/rustc_middle/src/traits/mod.impl.inputs";
 import {ThinVec} from "../src/collections";
-import {onTrace} from "../src/flow";
+import {traceEvents} from "./trace-events";
 
 interface Ctx{
     Predicate:string;
-    TraitRef:Trait;
+    TraitRef:Clause;
     TraitClause:string;
     GenericArgs:readonly string[];
     TypingEnv:number;
     SelectionErrorData:string;
 }
-class Trait{readonly name="候選🦀"}
 // Opaque Rust identities. Codegen must forward the same values to the host.
 const id={} as DefId,builtin={} as BuiltinImplSource,guar={} as ErrorGuaranteed;
-const args=["生命週期"],trait_ref=new Trait(),key={typing_env:7,value:trait_ref};
+const args=["生命週期"],trait_ref=new Clause("候選🦀"),key={typing_env:7,value:trait_ref};
 class Env{caller_bounds(){return {}}}
 const env=new Env();
 type O=PredicateObligation<Ctx>;
@@ -26,11 +26,11 @@ function nested(predicate:string,span:bigint):O{
     return {predicate,cause:ObligationCause.misc(span,{local_def_index:1}),param_env:env,recursion_depth:1};
 }
 class Ambiguous{
-    readonly tag="Ambiguity";
+    readonly kind="Ambiguity";
     constructor(readonly overflow:boolean|null){}
 }
 class Cycle{
-    readonly tag="Cycle";
+    readonly kind="Cycle";
     constructor(readonly data:O[]){}
 }
 class Problems{
@@ -44,8 +44,8 @@ const selection:SelectionContext<Ctx>={
     select(o){
         if(o.predicate!==trait_ref.name||o.param_env!==env||o.recursion_depth!==0||o.cause.span!==0n)throw Error("input obligation");
         state.calls+="s";
-        if(state.action==="missing")return Err({tag:"Unimplemented"});
-        if(state.action==="other")return Err({tag:"Overflow",data:"遞迴"});
+        if(state.action==="missing")return Err({kind:"Unimplemented"});
+        if(state.action==="other")return Err({kind:"Overflow",data:"遞迴"});
         if(state.action==="ambiguous")return Ok(null);
         const children=ThinVec.collect([nested("甲",8n),nested("乙",9n)]);
         if(state.action==="builtin")return Ok(ImplSource.Builtin<Ctx,O>(builtin,children));
@@ -70,8 +70,12 @@ class Engine{
     evaluate_obligations_error_on_ambiguity(){state.calls+="e";return problems}
 }
 const engine=new Engine();
+class SelectionFactory{
+    new(icx:InferCtxt<Ctx>){if(icx!==infcx)throw Error("inference");return selection}
+}
+const cast=new ClauseCast<TyCtxt<Ctx>>(state);
 const infcx:InferCtxt<Ctx>={
-    SelectionContext:{new(icx){if(icx!==infcx)throw Error("inference");return selection}},
+    SelectionContext:new SelectionFactory(),
     ObligationCtxt:{new_with_diagnostics(icx){if(icx!==infcx)throw Error("diagnostics");return engine}},
     err_ctxt(){return diagnostics},
     deeply_resolve_ignoring_regions(value){state.calls+="r";return value},
@@ -94,7 +98,7 @@ const tcx:TyCtxt<Ctx>={
         state.calls+="n";
     },
     infer_ctxt(){return builder},
-    from_trait_ref:{upcast_from(t,cx){if(cx!==tcx)throw Error("upcast");state.calls+="u";return t.name}},
+    from_trait_ref:cast,
     def_span(d){if(d!==id)throw Error("def_id");state.calls+="d";return 12n},
     Span:{is_dummy(span){return span===0n}},
     erase_and_anonymize_regions(item){
@@ -104,12 +108,13 @@ const tcx:TyCtxt<Ctx>={
     dcx(){return delayed},
     arena:{alloc(item){state.arena++;state.calls+="!";return item}},
 };
-function query(action:string,errors:E[]=[],infer=false){
+cast.context=tcx;
+function query(action:string,errors:E[]=[],infer=false,f:typeof codegen_select_candidate<Ctx>=codegen_select_candidate){
     state.calls="";
     state.action=action;
     state.infer=infer;
     problems.items=errors;
-    return codegen_select_candidate(tcx,key);
+    return f(tcx,key);
 }
 function success(action:string,expected:string):Impl{
     const result=query(action);
@@ -118,7 +123,7 @@ function success(action:string,expected:string):Impl{
 }
 function failure(action:string,tag:string,errors:E[]=[],infer=false){
     const result=query(action,errors,infer);
-    if(result.ok||result.error.tag!==tag)throw Error("failure");
+    if(result.ok||result.error.kind!==tag)throw Error("failure");
     return result.error;
 }
 function raises(action:string,expected:string,errors:E[]=[],infer=false){
@@ -129,10 +134,7 @@ function raises(action:string,expected:string,errors:E[]=[],infer=false){
     }
     throw Error("missing diagnostic");
 }
-const off=onTrace(event=>{
-    if(event.fields?.selection!=="?"||event.pattern!=="")throw Error("selection trace");
-    state.events++;
-});
+const {events,off}=traceEvents();
 const user=success("user","nibus甲乙dera!");
 if(user.tag!=="UserDefined"||user.nested.impl_def_id!==id||user.nested.args!==args||user.nested.nested.len()!==2)throw Error("user");
 const param=success("param","nibus甲乙era!");
@@ -143,7 +145,7 @@ failure("ambiguous","Ambiguity");
 failure("missing","Unimplemented");
 raises("other","Encountered error");
 const a=nested("丙",0n),b=nested("丁",9n);
-failure("param","Unimplemented",[{code:{tag:"Select"},obligation:a},{code:new Ambiguous(null),obligation:a}]);
+failure("param","Unimplemented",[{code:{kind:"Select"},obligation:a},{code:new Ambiguous(null),obligation:a}]);
 raises("user","overflow",[{code:new Ambiguous(false),obligation:a}]);
 if(state.span!==12n||state.diagnostic!=="丙false")throw Error("dummy span");
 raises("user","overflow",[{code:new Ambiguous(true),obligation:b}]);
@@ -153,8 +155,18 @@ if(BigInt(state.span)!==0n)throw Error("no impl");
 raises("builtin","cycle",[{code:new Cycle([a,b]),obligation:b}]);
 if(String(state.diagnostic)!=="丙丁")throw Error("cycle");
 const invalid=failure("user","UnconstrainedParam",[],true);
-if(invalid.tag!=="UnconstrainedParam"||invalid.data!==guar||state.span!==12n||state.delayed!=="this impl has unconstrained generic parameters")throw Error("inference");
+if(invalid.kind!=="UnconstrainedParam"||invalid.data!==guar||state.span!==12n||state.delayed!=="this impl has unconstrained generic parameters")throw Error("inference");
 raises("param","entered unreachable",[],true);
 off();
+for(const event of events){
+    if(!event.fields||!("selection" in event.fields)||event.fields.selection!=="?"||event.pattern!=="")throw Error("selection trace");
+    state.events++;
+}
 if(state.events!==10||state.arena!==3)throw Error("missing events or leaked allocation");
 console.log(trait_ref.name,state.diagnostic,state.events,state.arena);
+export type {Ctx};
+export function testCandidate(f:typeof codegen_select_candidate<Ctx>){
+    const result=query("param",[],false,f);
+    if(!result.ok||result.value.tag!=="Param"||String(state.calls)!=="nibus甲乙era!")throw Error("provider selected the wrong source");
+    return result.value.tag;
+}

@@ -45,6 +45,7 @@ import {requiredValues} from "./required-values";
 import {pointerBuilder} from "./pointer-builder";
 import {instanceVisitor} from "./instance-visitor";
 import {operandOrdering} from "./operand-ordering";
+import {landingPads} from "./landing-pads";
 import {genKill} from "./gen-kill";
 import {zstRewrites} from "./zst-rewrites";
 import {pointerChecks} from "./pointer-checks";
@@ -859,6 +860,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(inline)return inline;
     const packed=borrowLint(tokens,resolveUse.recordIndex);
     if(packed)return packed;
+    const pads=landingPads(tokens,resolveUse.recordIndex);
+    if(pads)return pads;
     const liveOutput=genKill(tokens,resolveUse.recordIndex);
     if(liveOutput)return liveOutput;
     const zstOutput=zstRewrites(tokens,resolveUse.recordIndex);

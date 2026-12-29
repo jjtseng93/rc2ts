@@ -20,9 +20,9 @@ export type TyCtxt<T>=Ctxt<T>&Interner&{
     normalize_erasing_regions<V>(env:TypingEnv<T>,value:Unnormalized<Interner,V>):V;
 };
 export class Data<T>{
-    def:InstanceKind<T>;
-    args:GenericArgs<T>;
-    constructor(d:{def:InstanceKind<T>,args:GenericArgs<T>}){this.def=d.def;this.args=d.args;}
+    get def(){return this.fields.def;}
+    get args(){return this.fields.args;}
+    constructor(private readonly fields:{def:InstanceKind<T>,args:GenericArgs<T>}){}
 }
 type Shim={def_id():DefId;has_polymorphic_mir_body():boolean};
 export class Kind<T>{

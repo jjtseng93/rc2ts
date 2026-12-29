@@ -1,3 +1,4 @@
+import {Clause,ClauseCast} from "./trait-cast";
 import {type Pull} from "../src/collections";
 import {coroutine_hidden_types} from "../output/rustc_traits/src/coroutine_witnesses";
 import {ty,make_query_region_constraints,type GenericArg,type Region,type DefId,type TyCtxt,type Ty,type Folder,type InferCtxt,type Saved,type Edge,type Origin,type TypeFoldable,type Universes,type ObligationCtxt} from "../output/rustc_traits/src/coroutine_witnesses.inputs";
@@ -5,11 +6,11 @@ import {BoundVarIndexKind,RegionKind} from "../output/rustc_type_ir/src/fold.reg
 import {DebruijnIndex} from "../output/rustc_type_ir/src/lib.binder";
 import {Constraint,ConstraintKind} from "../output/rustc_infer/src/infer/region_constraints/mod.outlives";
 import {VisibleForLeakCheck} from "../output/rustc_infer/src/infer/region_constraints/mod.outlives.inputs";
-import {onTrace} from "../src/flow";
+import {traceEvents} from "./trace-events";
 
 interface Ctx{
     Category:string;
-    ClauseKind:string;
+    ClauseKind:Clause;
     Predicate:string;
     Regions:Map<number,string>;
     Types:Map<number,string>;
@@ -21,7 +22,7 @@ type T=Ty<Ctx>;
 type O=ty.ArgOutlivesClause<Ctx>;
 type Values=ty.CoroutineWitnessTypes<TyCtxt<Ctx>>;
 type Bound=ty.Binder<Ctx,Values>;
-const state={steps:"",replace:false,events:0};
+const state={calls:"",replace:false,events:0};
 const id={} as DefId;
 class Arg{
     constructor(readonly name:string,readonly region:R|null){}
@@ -91,7 +92,7 @@ class Eq{
 }
 class Cause{
     constructor(readonly name:string){}
-    to_constraint_category(){state.steps+=this.name;return this.name}
+    to_constraint_category(){state.calls+=this.name;return this.name}
 }
 class TypedEdge extends Constraint<Ctx>{
     declare readonly sub:R;
@@ -113,13 +114,13 @@ const initial=new Outlives(b.into(),a);
 class Placeholders{
     replace_bound_vars<V extends TypeFoldable<Ctx>>(cx:InferCtxt<Ctx>,u:Universes,v:V){
         if(cx!==infcx||u.length!==1||u[0]!==null)throw Error("initial universe");
-        state.steps+="[";
+        state.calls+="[";
         u.push(1);
         return {value:v,mapped_regions:maps.regions,mapped_types:maps.types,mapped_consts:maps.consts};
     }
     replace_placeholders<V extends TypeFoldable<Ctx>>(cx:InferCtxt<Ctx>,r:Ctx["Regions"],t:Ctx["Types"],c:Ctx["Consts"],u:Universes,v:V):V{
         if(cx!==infcx||u[1]!==1||r!==maps.regions||t!==maps.types||c!==maps.consts)throw Error("wrong maps");
-        state.steps+="]";
+        state.calls+="]";
         return v;
     }
 }
@@ -128,23 +129,27 @@ const engine:ObligationCtxt<Ctx>={
     register_obligations(items){
         for(let o=items.next();o!==null;o=items.next()){
             if(o.cause.span!==0n||o.param_env!==env||o.recursion_depth!==0)throw Error("obligation inputs");
-            state.steps+=o.predicate;
+            state.calls+=o.predicate;
         }
     },
-    evaluate_obligations_error_on_ambiguity(){state.steps+="!";return {}},
+    evaluate_obligations_error_on_ambiguity(){state.calls+="!";return {}},
 };
+class Obligations{
+    new(cx:InferCtxt<Ctx>){if(cx!==infcx)throw Error("ocx");return engine}
+}
+const cast=new ClauseCast<TyCtxt<Ctx>>(state);
 const infcx:InferCtxt<Ctx>={
     has_escaping_bound_vars(){return state.replace},
     BoundVarReplacer:repl,
     PlaceholderReplacer:repl,
-    ObligationCtxt:{new(cx){if(cx!==infcx)throw Error("ocx");return engine}},
-    take_registered_type_outlives_constraints(){state.steps+="t";return [typeConstraint]},
-    take_registered_region_assumptions(){state.steps+="a";return [initial]},
-    take_and_reset_region_constraints(){state.steps+="r";return {constraints,verifys:[]}},
+    ObligationCtxt:new Obligations(),
+    take_registered_type_outlives_constraints(){state.calls+="t";return [typeConstraint]},
+    take_registered_region_assumptions(){state.calls+="a";return [initial]},
+    take_and_reset_region_constraints(){state.calls+="r";return {constraints,verifys:[]}},
     deeply_resolve_via_unification_table(items){
         if(items.length!==4||items[0].category!=="="||items[0].visible_for_leak_check!==VisibleForLeakCheck.Yes||
           items[3].visible_for_leak_check!==VisibleForLeakCheck.Unreachable)throw Error("category or leak check");
-        state.steps+="d";
+        state.calls+="d";
         return items;
     },
 };
@@ -160,7 +165,7 @@ class Early{
 const opts={higher_ranked_assumptions:false},env={caller_bounds(){return {}}};
 const builder={build(mode:ty.Typeck){
     if(mode.tag!=="Typeck"||mode.defining_opaque_types_and_generators.length)throw Error("mode");
-    state.steps+="i";
+    state.calls+="i";
     return infcx;
 }};
 function named(x:GenericArg<Ctx>){
@@ -182,7 +187,7 @@ const tcx:TyCtxt<Ctx>={
         for(let t=items.next();t!==null;t=items.next())types.push(t);
         return types;
     },
-    mk_outlives_from_iter(items){state.steps+="o";return consume(items)},
+    mk_outlives_from_iter(items){state.calls+="o";return consume(items)},
     intern_bound_region(depth,r){
         if(r.kind!==ty.BoundRegionKind.Anon)throw Error("region");
         return new Lifetime("R"+r.var,depth);
@@ -190,20 +195,21 @@ const tcx:TyCtxt<Ctx>={
     mk_bound_variable_kinds(vars){return vars},
     EarlyBinder:{bind(cx,value){if(cx!==tcx)throw Error("early");return new Early(value)}},
     Binder:{bind_with_vars(value,kinds){return new Binder(value,kinds)}},
-    ClauseKind:{WellFormed(arg){return named(arg)}},
-    from_clause:{upcast_from(name,cx){if(cx!==tcx)throw Error("cast");return name}},
+    ClauseKind:{WellFormed(arg){return new Clause(named(arg))}},
+    from_clause:cast,
     OutlivesClause(sup,sub){return new Outlives(sup,sub)},
     RegionEqPredicate(sub,sup){return new Eq(sub,sup)},
 };
 
+cast.context=tcx;
 function consume<V extends {}>(items:Pull<V>){
     const out:V[]=[];
     for(let value=items.next();value!==null;value=items.next())out.push(value);
     return out;
 }
-function bound(){
-    state.steps="";
-    return coroutine_hidden_types(tcx,id).skip_binder();
+function bound(f:typeof coroutine_hidden_types<Ctx>=coroutine_hidden_types){
+    state.calls="";
+    return f(tcx,id).skip_binder();
 }
 function describe(v:Bound){
     let result="";
@@ -225,20 +231,20 @@ function display(items:readonly O[]){
     }
     return text.trim();
 }
-const off=onTrace(e=>{if(e.fields?.constraints==="?")state.events++});
+const {events,off}=traceEvents();
 inputs.fields=null;
 const empty=bound();
 if(empty.bound_vars().length||empty.skip_binder().types.length)throw Error("missing layout");
 inputs.fields=normal;
 const baseline=bound(),names=describe(baseline);
-if(baseline.bound_vars().length!==3||names!=="簡單🦀R0.0R1.0深L.0R2.1"||state.steps!==""||baseline.skip_binder().assumptions.length)throw Error(names);
+if(baseline.bound_vars().length!==3||names!=="簡單🦀R0.0R1.0深L.0R2.1"||state.calls!==""||baseline.skip_binder().assumptions.length)throw Error(names);
 opts.higher_ranked_assumptions=true;
 state.replace=true;
 const enabled=bound();
 const text=display(enabled.skip_binder().assumptions);
-if(String(state.steps)!=="i[簡單🦀深!tar=<?Tdo]"||text!=="乙:甲 甲:乙 乙:甲 簡單🦀:甲")throw Error(state.steps+" "+text);
+if(String(state.calls)!=="i[u簡單🦀u深!tar=<?Tdo]"||text!=="乙:甲 甲:乙 乙:甲 簡單🦀:甲")throw Error(state.calls+" "+text);
 state.replace=false;
-if(describe(bound())!==names||String(state.steps)!=="i簡單🦀深!tar=<?Tdo")throw Error("extra replacement "+state.steps);
+if(describe(bound())!==names||String(state.calls)!=="iu簡單🦀u深!tar=<?Tdo")throw Error("extra replacement "+state.calls);
 inputs.fields=[{ty:bad,ignore_for_traits:false}];
 let rejected=false;
 try{bound()}catch(e){rejected=String(e).includes("erased")}
@@ -248,5 +254,14 @@ try{make_query_region_constraints([],{constraints:[],verifys:[{}]},[],null,tcx)}
 catch(e){verifys=String(e).includes("verifys")}
 if(!verifys)throw Error("pending verification");
 off();
+for(const e of events)if(e.fields&&"constraints" in e.fields&&e.fields.constraints==="?")state.events++;
 if(state.events!==2)throw Error("lost trace");
 console.log(names,text,state.events);
+export type {Ctx};
+export function testWitness(f:typeof coroutine_hidden_types<Ctx>){
+    inputs.fields=normal;
+    opts.higher_ranked_assumptions=false;
+    const result=bound(f);
+    if(describe(result)!==names||result.skip_binder().assumptions.length)throw Error("wrong layout provider");
+    return result.bound_vars().length;
+}

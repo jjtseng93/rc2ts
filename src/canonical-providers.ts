@@ -1,3 +1,4 @@
+import {providerChildren} from "./provider-children";
 import {witnessQueries} from "./witness-queries";
 import {candidateQueries} from "./candidate-queries";
 import {traitQueryProviders} from "./trait-query-providers";
@@ -28,6 +29,8 @@ function imports(scope:RecordScope,row:Row,required:Row){
 }
 
 export function canonicalProviders(tokens:Row,get:()=>RecordIndex,debug:boolean){
+  const children=providerChildren(tokens,get);
+  if(children)return children;
   if(tokens.includes("fold_regions")&&tokens.includes("QueryRegionConstraint"))return witnessQueries(tokens,get,debug);
   if(tokens.includes("CodegenObligationError")&&tokens.includes("SelectionContext"))return candidateQueries(tokens,get);
   if(tokens.includes("enter_canonical_trait_query")&&tokens.includes("Providers"))return traitQueryProviders(tokens,get,debug);

@@ -117,7 +117,7 @@ ${notes(4,"let","(","infcx")}    let {infcx${a.infcx[0]==="infcx"?"":":"+a.infcx
     const $selected=@selcx.select(@obligation);
     if(!$selected.ok){
         let @e=$selected.error;
-        if(@e.tag==="Unimplemented")return Err(CodegenObligationError.Unimplemented);
+        if(@e.kind==="Unimplemented")return Err(CodegenObligationError.Unimplemented);
         bug(${JSON.stringify(problem)},@e,@trait_ref)
     }
     let @selection=$selected.value;
@@ -138,7 +138,7 @@ ${notes(4,"let","errors")}    let @errors=@ocx.evaluate_obligations_error_on_amb
     if(!@errors.no_errors()){
 ${notes(8,"for","mut","err")}        for(let @err of @errors.as_slice()){
             const code=@err.code;
-            if(code.tag==="Ambiguity"&&"overflow" in code){
+            if(code.kind==="Ambiguity"&&"overflow" in code){
                 let @suggest_increasing_limit=code.overflow;
                 if(@suggest_increasing_limit===null)continue;
                 if(@tcx.Span.is_dummy(@err.obligation.cause.span)){
@@ -149,7 +149,7 @@ ${notes(8,"for","mut","err")}        for(let @err of @errors.as_slice()){
                 }
                 @infcx.err_ctxt()
                     .report_overflow_obligation(@err.obligation,@suggest_increasing_limit);
-            }else if(code.tag==="Cycle"&&"data" in code){
+            }else if(code.kind==="Cycle"&&"data" in code){
                 let @cycle=code.data;
                 @infcx.err_ctxt().report_overflow_obligation_cycle(@cycle);
             }

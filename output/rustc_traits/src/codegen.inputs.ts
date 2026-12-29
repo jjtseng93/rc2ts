@@ -12,19 +12,19 @@ export {type Result,Ok,Err,bug,unreachable} from "@rc2ts/compat";
 export {debug} from "@rc2ts/host";
 import type {ErrorGuaranteed} from "types/rustc_span";
 export type {ErrorGuaranteed};
-export type CodegenObligationError={tag:"Ambiguity"}|{tag:"Unimplemented"}|{tag:"UnconstrainedParam";data:ErrorGuaranteed};
+export type CodegenObligationError={kind:"Ambiguity"}|{kind:"Unimplemented"}|{kind:"UnconstrainedParam";data:ErrorGuaranteed};
 export const CodegenObligationError={
-    get Ambiguity():CodegenObligationError{return {tag:"Ambiguity"}},
-    get Unimplemented():CodegenObligationError{return {tag:"Unimplemented"}},
-    UnconstrainedParam(data:ErrorGuaranteed):CodegenObligationError{return {tag:"UnconstrainedParam",data}},
+    get Ambiguity():CodegenObligationError{return {kind:"Ambiguity"}},
+    get Unimplemented():CodegenObligationError{return {kind:"Unimplemented"}},
+    UnconstrainedParam(data:ErrorGuaranteed):CodegenObligationError{return {kind:"UnconstrainedParam",data}},
 };
-export type SelectionError<T>={tag:"Unimplemented"}|{tag:"SignatureMismatch"|"TraitDynIncompatible"|"NotConstEvaluatable"|"Overflow"|"ConstArgHasWrongType";data:Slot<T,"SelectionErrorData">};
+export type SelectionError<T>={kind:"Unimplemented"}|{kind:"SignatureMismatch"|"TraitDynIncompatible"|"NotConstEvaluatable"|"Overflow"|"ConstArgHasWrongType";data:Slot<T,"SelectionErrorData">};
 export type PredicateObligation<T>=Obligation<T,Slot<T,"Predicate">>;
 type TraitObligation<T>=Obligation<T,Slot<T,"TraitClause">>;
 export type FulfillmentErrorCode<T>=
-    | {tag:"Ambiguity";overflow:boolean|null}
-    | {tag:"Cycle";data:readonly PredicateObligation<T>[]}
-    | {tag:"Select"|"Project"|"Outlives"|"Subtype"|"ConstEquate"};
+    | {kind:"Ambiguity";overflow:boolean|null}
+    | {kind:"Cycle";data:readonly PredicateObligation<T>[]}
+    | {kind:"Select"|"Project"|"Outlives"|"Subtype"|"ConstEquate"};
 export interface FulfillmentError<T>{obligation:PredicateObligation<T>;code:FulfillmentErrorCode<T>}
 interface TraitErrors<T>{no_errors():boolean;as_slice():readonly FulfillmentError<T>[]}
 export namespace ty{
