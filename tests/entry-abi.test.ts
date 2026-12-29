@@ -42,7 +42,7 @@ test("C entries preserve stdout, explicit exit, return values and signal termina
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-c-entry-"));
   try{
     for(const [id,status,stdout] of [
-      ["abort1",null,""],["abort2",null,""],["custom_abort",42,""],["slice",0,"5\n"],["tuple",0,"3\n"]
+      ["abort1",null,""],["abort2",null,""],["custom_abort",42,""],["exit",2,""],["slice",0,"5\n"],["tuple",0,"3\n"]
     ] as const){
       const base="rustc_codegen_gcc/tests/run/"+id;
       const entry=join(root,"output",base+".ts"),ts=readFileSync(entry,"utf8");

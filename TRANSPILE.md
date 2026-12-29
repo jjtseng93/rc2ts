@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 1,013／2,277 檔通過，其中 1,012 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 1,019／2,277 檔通過，其中 1,018 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 1013 份（44.49%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 963 份包含 `rustc_target` 437 份、`rustc_attr_parsing` 46 份、`rustc_middle` 45 份、`rustc_codegen_gcc` 37 份、`rustc_data_structures` 34 份、`rustc_mir_transform` 34 份、`rustc_lint` 31 份、`rustc_builtin_macros` 28 份、`rustc_codegen_cranelift` 22 份、`rustc_type_ir` 21 份、`rustc_borrowck` 15 份、`rustc_infer` 14 份、`rustc_mir_build` 12 份、`rustc_codegen_llvm` 10 份、`rustc_macros` 10 份、`rustc_hir_analysis` 10 份、`rustc_span` 9 份、`rustc_mir_dataflow` 8 份、`rustc_ast` 8 份、`rustc_session` 8 份、`rustc_trait_selection` 7 份、`rustc_abi` 7 份、`rustc_passes` 7 份、`rustc_next_trait_solver` 6 份、`rustc_structures` 5 份、`rustc_const_eval` 5 份、`rustc_codegen_ssa` 5 份、`rustc_attr_ir` 5 份、`rustc_metadata` 4 份、`rustc_index` 4 份、`rustc_feature` 4 份、`rustc_errors` 4 份、`rustc_serialize` 4 份、`rustc_pattern_analysis` 3 份、`rustc_hir` 3 份、`rustc_public` 3 份、`rustc_hir_typeck` 3 份、`rustc_ast_lowering` 3 份、`rustc_driver_impl` 3 份、`rustc_parse` 3 份、`rustc_incremental` 2 份、`rustc_ty_utils` 2 份、`rustc_parse_format` 2 份、`rustc_lexer` 2 份、`rustc_ast_pretty` 2 份、`rustc_graphviz` 2 份、`rustc_ast_ir` 2 份、`rustc_interface` 2 份、`rustc_traits` 2 份、`rustc_error_messages` 1 份、`rustc_resolve` 1 份、`rustc_lint_defs` 1 份、`rustc_fs_util` 1 份、`rustc_windows_rc` 1 份、`rustc_monomorphize` 1 份、`rustc_driver` 1 份、`rustc_hir_id` 1 份、`rustc_thread_pool` 1 份、`rustc_expand` 1 份、`rustc_ast_passes` 1 份、`rustc_sanitizers` 1 份、`rustc_hashes` 1 份、`rustc_error_codes` 1 份、`rustc_public_bridge` 1 份、`rustc_llvm` 1 份、`rustc` 1 份、`rustc_ty_walk` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 1019 份（44.75%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 969 份包含 `rustc_target` 437 份、`rustc_middle` 46 份、`rustc_attr_parsing` 46 份、`rustc_codegen_gcc` 39 份、`rustc_data_structures` 35 份、`rustc_mir_transform` 34 份、`rustc_lint` 31 份、`rustc_builtin_macros` 28 份、`rustc_codegen_cranelift` 23 份、`rustc_type_ir` 22 份、`rustc_borrowck` 15 份、`rustc_infer` 14 份、`rustc_mir_build` 12 份、`rustc_hir_analysis` 10 份、`rustc_codegen_llvm` 10 份、`rustc_macros` 10 份、`rustc_span` 9 份、`rustc_session` 8 份、`rustc_mir_dataflow` 8 份、`rustc_ast` 8 份、`rustc_passes` 7 份、`rustc_trait_selection` 7 份、`rustc_abi` 7 份、`rustc_next_trait_solver` 6 份、`rustc_attr_ir` 5 份、`rustc_structures` 5 份、`rustc_codegen_ssa` 5 份、`rustc_const_eval` 5 份、`rustc_index` 4 份、`rustc_metadata` 4 份、`rustc_errors` 4 份、`rustc_feature` 4 份、`rustc_serialize` 4 份、`rustc_hir` 3 份、`rustc_ast_lowering` 3 份、`rustc_parse` 3 份、`rustc_public` 3 份、`rustc_hir_typeck` 3 份、`rustc_driver_impl` 3 份、`rustc_pattern_analysis` 3 份、`rustc_interface` 2 份、`rustc_graphviz` 2 份、`rustc_traits` 2 份、`rustc_lexer` 2 份、`rustc_ast_pretty` 2 份、`rustc_ty_utils` 2 份、`rustc_incremental` 2 份、`rustc_parse_format` 2 份、`rustc_ast_ir` 2 份、`rustc_llvm` 1 份、`rustc_error_messages` 1 份、`rustc_hir_id` 1 份、`rustc_thread_pool` 1 份、`rustc_ast_passes` 1 份、`rustc_public_bridge` 1 份、`rustc_expand` 1 份、`rustc_fs_util` 1 份、`rustc` 1 份、`rustc_error_codes` 1 份、`rustc_driver` 1 份、`rustc_hashes` 1 份、`rustc_ty_walk` 1 份、`rustc_windows_rc` 1 份、`rustc_monomorphize` 1 份、`rustc_sanitizers` 1 份、`rustc_resolve` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4799,6 +4799,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | ABI、MIR 位置測試、模式借用、特化關係與移除多餘解構 | 5 | 1003 |
 | 常數與解構檢查、跳轉表、AST 列印、閉包報表和委派屬性 | 6 | 1009 |
 | ABI 與屬性穩定性、匯出符號和 Box 投影檢查 | 4 | 1013 |
+| 快速排除型別、借用身分、動態接收器和程式結束碼 | 6 | 1019 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -7414,3 +7415,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [AST lowering](compiler/rustc_ast_lowering/src/stability.rs) 61.41% 和[屬性穩定性](compiler/rustc_attr_parsing/src/stability.rs) 64.36%。共用語言功能名稱、issue 查表和 `feature_err`，涵蓋外部 ABI、屬性路徑、略過診斷、標籤順序和移除 `staged_api` 建議。功能表取自上游 269 份宣告，這一步只計入兩個呼叫檔。API 保留首個主要位置的語意，尚未整合的衛生資訊、Session 和診斷接收器由呼叫端提供。
 - [elaborate_box_derefs.rs](compiler/rustc_mir_transform/src/elaborate_box_derefs.rs) 68.39%。先跑 `Derefer` 再對同一個 MIR body 執行 `ElaborateBoxDerefs`。驗證新增區域變數、指標轉型、除錯資訊投影、沒有 `owned_box` 和包裝型別錯誤。依序完整消耗投影時先複製列舉結果，之後才修改 place。`deref_separator.rs` 重測 60.49%。
 - 獨立執行兩個轉換已達 0 causes，混合三套測試資料後仍有 141 個。除錯資訊與編輯清單原本各用只含 `value` 的物件。改為具名的除錯資訊型別，並讓編輯清單的來源位置使用 JS 私有欄位。`patch.rs` 重測 60.31%。另有一組 packed drop 測試混用不同型別控制代碼時出現 202 個 causes。把測試共用的編輯流程改成由使用端傳入實際型別和位置後，兩組都回到 0。
+
+### 快速排除型別、借用身分和動態接收器
+
+- [型別比對](compiler/rustc_type_ir/src/fast_reject.rs) 60.49% 與 [TyCtxt 接合](compiler/rustc_middle/src/ty/fast_reject.rs) 61.33%。保留列舉分支、遞迴上限、提早返回和 `Ty.kind`。對泛型引數、常數和值提供各自的 `arg_kind`、`const_kind`、`value_kind`。同一組型別引數透過共用建構函式取得一致的結構，混合呼叫從 147 個 AOT causes 降至 0。數字和 `DefId` 分別存放，重測特化圖 `Children` 的查找。尚未接上的 interner 和查詢由呼叫端提供，衍生的編解碼及雜湊方法另計。
+- [駐留物件的身分測試](compiler/rustc_data_structures/src/intern/tests.rs) 65.77%。核對 `ptr::eq` 解析來源、`new_unchecked` 和比較 trait 後，把借用轉交同一物件，以 JS 身分比較運算實作斷言。保留五個上游比較與會 panic 的 `S.eq`。不同物件即使資料相同也不能相等。直接用 `node:assert` 曾有 6 個 causes，改用原生比較後為 0。本輪只涵蓋借用控制代碼，尚未計入父模組或其他記憶體配置。
+- [Cranelift](compiler/rustc_codegen_cranelift/example/arbitrary_self_types_pointers_and_wrappers.rs) 60.08% 和 [GCC](compiler/rustc_codegen_gcc/example/arbitrary_self_types_pointers_and_wrappers.rs) 60.90%。以 JS 方法的 `this` 保留 `pw.ptr_wrapper()` 和 `wp.wrapper_ptr()`。目前支援來源的一種 `i32` 實作，在不同呼叫點混合兩張方法表已達 0 causes。額外的純 TS 實驗把兩張方法表交給同一個動態呼叫點，JIT 正常，Native 仍有 2 個 unknown-object causes，這種擴充情境尚未支援。
+- [程式結束碼](compiler/rustc_codegen_gcc/tests/run/exit.rs) 60.14%。依原始簽章排列具名匯入，在 C ABI 尾端省略可選的分號。一起回測 abort、自訂中止、slice 和 tuple 的標準輸出、訊號與結束碼。

@@ -1,3 +1,4 @@
+import {derefProgram} from "./host-deref";
 import {byteRecords} from "./byte-records";
 import {ssaClassification} from "./ssa-classification";
 import {clifPatterns} from "./clif-patterns";
@@ -70,6 +71,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&["main","DispatchFromDyn","Deref","dyn"].every(k=>tokens.includes(k))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)try{return derefProgram(ready.tokens,resolveUse.recordIndex().scope);}
+    catch(e){if(!(e instanceof SyntaxError))throw e;}
+  }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&["macro_rules","main","static","..","@"].every(k=>tokens.includes(k))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)try{return sliceProgram(ready.tokens,resolveUse.recordIndex().scope);}

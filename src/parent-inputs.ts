@@ -3,7 +3,7 @@ import {definition} from "./expansion-bridge";
 import {attributePatterns} from "./lint-find";
 import {signature} from "./lint-handler";
 import {find} from "./query-contract";
-import {variants} from "./record-fields";
+import {tagKeys} from "./rejection-aliases";
 import type {RecordIndex} from "./record-index";
 import {rustTokens} from "./rust";
 import {need} from "./traversal-model";
@@ -15,15 +15,7 @@ function keyType(ctx:RecordIndex){
   const owner=definition(ctx.scope,"SimplifiedType","type","rustc_middle::ty::fast_reject");
   signature(owner,"pub type SimplifiedType=rustc_type_ir::fast_reject::SimplifiedType<DefId>;");
   const source=definition(owner,"rustc_type_ir::fast_reject::SimplifiedType","enum","rustc_type_ir::fast_reject");
-  const item=source.source().items.get("SimplifiedType")!;
-  const open=item.row.indexOf("{",item.start);
-  return [...variants(item.row.slice(open+1,-1))].map(([tag,variant])=>{
-    need(!variant.fields,"simplified tuple");
-    if(!variant.tuple)return JSON.stringify(tag);
-    const t=variant.tuple[0]?.join("");
-    need(variant.tuple.length===1&&["ty::IntTy","ty::UintTy","ty::FloatTy","Mutability","DefId","usize"].includes(t),"unsupported simplified key");
-    return "\`"+tag+":"+(t==="DefId"?"\${number}:":"")+"\${number}\`";
-  }).join("|");
+  return tagKeys(source).type;
 }
 
 export function parentInputs(ctx:RecordIndex,resolve:ResolveUse,d:Directives,graph:string){

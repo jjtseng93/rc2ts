@@ -1805,6 +1805,9 @@
       "rustc_data_structures/graph/reversed": [
         "./rustc_data_structures/src/graph/reversed.ts"
       ],
+      "rustc_data_structures/intern/tests/@api": [
+        "./rustc_data_structures/src/intern/tests.api.ts"
+      ],
       "rustc_data_structures/owned_slice": [
         "./@deps/compiler/rustc_data_structures/owned_slice.exports.d.ts"
       ],
@@ -3581,6 +3584,15 @@
       "rustc_middle::ty::Expr": [
         "./rustc_middle/src/ty/consts/kind.ts"
       ],
+      "rustc_middle::ty::fast_reject": [
+        "./rustc_middle/src/ty/fast_reject.ts"
+      ],
+      "rustc_middle::ty::fast_reject::DeepRejectCtxt": [
+        "./rustc_middle/src/ty/fast_reject.ts"
+      ],
+      "rustc_middle::ty::fast_reject::SimplifiedType": [
+        "./rustc_middle/src/ty/fast_reject.ts"
+      ],
       "rustc_middle::ty::Instance": [
         "./rustc_middle/src/ty/instance.types.d.ts"
       ],
@@ -3856,6 +3868,9 @@
       ],
       "rustc_middle/ty/erase_regions/@inputs": [
         "./rustc_middle/src/ty/erase_regions.inputs.ts"
+      ],
+      "rustc_middle/ty/fast_reject/@api": [
+        "./rustc_middle/src/ty/fast_reject.api.ts"
       ],
       "rustc_middle/ty/generic_args/@GenericArgs": [
         "./rustc_middle/src/ty/generic_args.GenericArgs.ts"
@@ -4826,6 +4841,27 @@
       "rustc_type_ir::error::TypeError": [
         "./rustc_type_ir/src/error.ts"
       ],
+      "rustc_type_ir::fast_reject": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
+      "rustc_type_ir::fast_reject::DeepRejectCtxt": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
+      "rustc_type_ir::fast_reject::is_trivially_ground_ty": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
+      "rustc_type_ir::fast_reject::SimplifiedType": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
+      "rustc_type_ir::fast_reject::simplify_type": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
+      "rustc_type_ir::fast_reject::trait_impl_trivially_ground_self_ty": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
+      "rustc_type_ir::fast_reject::TreatParams": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
       "rustc_type_ir::FreeAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
       ],
@@ -4987,6 +5023,12 @@
       ],
       "rustc_type_ir/error/@variants": [
         "./rustc_type_ir/src/error.variants.ts"
+      ],
+      "rustc_type_ir/fast_reject": [
+        "./rustc_type_ir/src/fast_reject.ts"
+      ],
+      "rustc_type_ir/fast_reject/@api": [
+        "./rustc_type_ir/src/fast_reject.api.ts"
       ],
       "rustc_type_ir/flags/@bits.TypeFlags": [
         "./rustc_type_ir/src/flags.bits.TypeFlags.ts"
@@ -6863,6 +6905,9 @@
       ],
       "./rustc_type_ir/src/error.ts": [
         "rustc_type_ir_macros"
+      ],
+      "./rustc_type_ir/src/fast_reject.ts": [
+        "rustc_macros"
       ],
       "./rustc_type_ir/src/generic_arg.ts": [
         "rustc_macros",
@@ -31399,6 +31444,9 @@
       "./rustc_codegen_gcc/tests/run/custom_abort.ts": [
         "mini_core"
       ],
+      "./rustc_codegen_gcc/tests/run/exit.ts": [
+        "mini_core"
+      ],
       "./rustc_codegen_gcc/tests/run/packed_u128.ts": [
         "mini_core"
       ],
@@ -31496,6 +31544,9 @@
       ],
       "./rustc_data_structures/src/graph/vec_graph/tests.ts": [
         "rustc_data_structures/graph/@traversal"
+      ],
+      "./rustc_data_structures/src/intern/tests.ts": [
+        "rustc_data_structures/intern/tests/@api"
       ],
       "./rustc_data_structures/src/packed.ts": [
         "rustc_data_structures/packed/@api",
@@ -31996,6 +32047,9 @@
         "rustc_type_ir/flags/@bits.TypeFlags",
         "rustc_type_ir/fold/@folder",
         "rustc_type_ir/fold/@inputs"
+      ],
+      "./rustc_middle/src/ty/fast_reject.ts": [
+        "rustc_middle/ty/fast_reject/@api"
       ],
       "./rustc_middle/src/ty/significant_drop_order.ts": [
         "rustc_middle/ty/@queryEnv",
@@ -34988,6 +35042,9 @@
         "rustc_type_ir/error/@variants",
         "rustc_type_ir/solve/@NoSolution"
       ],
+      "./rustc_type_ir/src/fast_reject.ts": [
+        "rustc_type_ir/fast_reject/@api"
+      ],
       "./rustc_type_ir/src/generic_arg.ts": [
         "rustc_type_ir/generic_arg/@imports"
       ],
@@ -35175,6 +35232,7 @@
       "./rustc_const_eval/src/const_eval/fn_queries.ts",
       "./rustc_const_eval/src/diagnostics.ts",
       "./rustc_const_eval/src/util/compare_types.ts",
+      "./rustc_data_structures/src/intern/tests.ts",
       "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_data_structures/src/small_c_str/tests.ts",
       "./rustc_data_structures/src/thousands/mod.ts",
@@ -35991,6 +36049,7 @@
       "./rustc_codegen_cranelift/build_system/shared_utils.ts",
       "./rustc_codegen_cranelift/build_system/todo.ts",
       "./rustc_codegen_cranelift/build_system/utils.ts",
+      "./rustc_codegen_cranelift/example/arbitrary_self_types_pointers_and_wrappers.ts",
       "./rustc_codegen_cranelift/example/float-minmax-pass.ts",
       "./rustc_codegen_cranelift/example/gen_block_iterate.ts",
       "./rustc_codegen_cranelift/example/track-caller-attribute.ts",
@@ -36002,6 +36061,7 @@
       "./rustc_codegen_cranelift/src/compiler_builtins.ts",
       "./rustc_codegen_cranelift/src/config.ts",
       "./rustc_codegen_cranelift/src/optimize/peephole.ts",
+      "./rustc_codegen_gcc/example/arbitrary_self_types_pointers_and_wrappers.ts",
       "./rustc_codegen_gcc/example/track-caller-attribute.ts",
       "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
       "./rustc_codegen_gcc/tests/run/compare_bytes_signed_len.ts",
@@ -36288,6 +36348,7 @@
       "./rustc_middle/src/mir/traversal.ts",
       "./rustc_middle/src/traits/specialization_graph.ts",
       "./rustc_middle/src/traits/structural_impls.ts",
+      "./rustc_middle/src/ty/fast_reject.ts",
       "./rustc_middle/src/ty/significant_drop_order.ts",
       "./rustc_mir_build/src/builder/block.ts",
       "./rustc_mir_build/src/builder/cfg.ts",
@@ -36375,6 +36436,7 @@
       "./rustc_codegen_gcc/tests/run/closure.ts",
       "./rustc_codegen_gcc/tests/run/condition.ts",
       "./rustc_codegen_gcc/tests/run/custom_abort.ts",
+      "./rustc_codegen_gcc/tests/run/exit.ts",
       "./rustc_codegen_gcc/tests/run/fun_ptr.ts",
       "./rustc_codegen_gcc/tests/run/int_intrinsics.ts",
       "./rustc_codegen_gcc/tests/run/mut_ref.ts",

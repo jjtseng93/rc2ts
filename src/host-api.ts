@@ -347,3 +347,11 @@ export {odht,u8 as ByteArray,Little64,Little32} from "./host-odht";
 export {WordMap,BorrowedOption,byteRange} from "./collection-word-map";
 export {Json,JsonMap,Text as JsonText,Values as JsonValues,serde as JsonSerde,json,fromInteger,
     type Integer as JsonInteger,type Result as JsonResult,type FromStr as JsonFromStr,ParseResult as JsonParseResult} from "./host-json";
+
+// Structural bounds for immutable tuple wrappers. The translator checks
+// the actual Deref implementation and every coercion in the receiver chain.
+export {Box} from "./compat";
+export type Deref<T,V>={readonly v:T}&V;
+export type Unsize<U>=U;
+export type CoerceUnsized<U,T extends U=U>=T;
+export type DispatchFromDyn<U,T extends U=U>=T;

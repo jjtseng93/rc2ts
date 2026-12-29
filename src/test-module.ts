@@ -1,3 +1,4 @@
+import {identityTests} from "./identity-tests";
 import {pointTests} from "./point-tests";
 import {sessionFileTests} from "./session-file-tests";
 import {sourceTests} from "./source-tests";
@@ -223,6 +224,7 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(nums)return nums;
   const args=argumentTests(tokens,resolver);
   if(args)return args;
+  const identity=identityTests(tokens,resolver);if(identity)return identity;
   const interns=internTests(tokens,resolver,compat);
   if(interns)return interns;
   const sequence=sequenceTests(tokens,resolver,compat);

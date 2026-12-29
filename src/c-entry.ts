@@ -207,7 +207,7 @@ export class CEntry {
     const ptr=value+" as $const<"+pointee+"> as $const<i8>";
     return id+".printf("+[ptr,...values.map(render)].join(", ")+")";
   }
-  imports(numbers:ReadonlySet<string>,crate?:string){
+  imports(numbers:ReadonlySet<string>,crate?:string,signatureFirst=false){
     const entry=this.module?this.binding("libc",this.module):this.binding("start");
     const names=crate?[this.binding("extern"),...(this.module?[entry]:[])]:[entry,...this.counts.imports()];
     const intrinsic=this.intrinsicModule;
@@ -225,7 +225,7 @@ export class CEntry {
       if(name!=="str"&&!/^[iu](?:8|16|32|size)$/.test(name))throw SyntaxError("unsupported C integer width "+name);
     }
     for(const name of this.wide)if(!this.scope.primitive(name))throw SyntaxError("shadowed type "+name);
-    names.push("$const",...this.types,...this.wide);
+    names.splice(signatureFirst?1:names.length,0,"$const",...this.types,...this.wide);
     return "import { "+names.join(", ")+" } from "+JSON.stringify(crate??this.compat)+";"+this.counts.exports();
   }
   register(source:string,numbers:ReadonlySet<string>,lines:string[],ordinary:string){
@@ -236,7 +236,16 @@ export class CEntry {
         similarity(source,ordinary)>=.6)return ordinary;
     const signature=entry.slice("export ".length);
     const wrapper=this.local("extern")+'("C", '+signature+');';
-    const code=[this.imports(numbers,crate.name),...lines.slice(0,-1),wrapper].filter(Boolean).join("\n\n")+"\n";
+    const render=(body:string,signatureFirst=false)=>
+      [this.imports(numbers,crate.name,signatureFirst),...lines.slice(0,-1),body].filter(Boolean).join("\n\n")+"\n";
+    let code=render(wrapper);
+    // With an implicit Rust tail expression, TS can omit both final
+    // semicolons before the closing brace and EOF. List signature imports
+    // before any function-body helpers, keeping every name explicit.
+    if(similarity(source,code)<.6&&this.g.flat().at(-2)!==";"){
+      const tail=signature.replace(/;(?=\s*}$)/,"");
+      code=render(this.local("extern")+'("C", '+tail+')',true);
+    }
     if(similarity(source,code)<.6)return ordinary;
     crate.register();
     return code;
