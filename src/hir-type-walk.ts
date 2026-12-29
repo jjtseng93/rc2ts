@@ -126,7 +126,7 @@ function typeWalker(v:RecordScope){
   need(tags.size===cases.length,"incomplete HIR type arms");
   const stem=basename(v.file,".rs");
   const code=print(a,`import {Ty,Visitor,TyKind,Result,try_visit,walk_list,visit_opt} from "./${stem}.walk";
-export function walk_ty<T extends {}>(@visitor:Visitor<T>,@typ:Ty):Result<T>{
+export function walk_ty<T extends {}|null>(@visitor:Visitor<T>,@typ:Ty):Result<T>{
     let {hir_id,kind}=@typ;
     let br:Result<T>;
     if(try_visit(br=@visitor.visit_id(hir_id)))return br;
@@ -146,7 +146,10 @@ export function hirTypeWalk(ctx:RecordIndex,v:RecordScope,hir:RecordScope){
   const lib=ctx.link(ast);
   definition(v,"Ty","struct",hir.id);
   definition(v,"TyKind","enum",hir.id);
-  definition(v,"HirId","struct","rustc_hir_id");
+  const id=definition(v,"HirId","struct","rustc_hir_id");
+  signature(id,"pub struct HirId{pub owner:OwnerId,pub local_id:ItemLocalId,}");
+  signature(id,"pub struct OwnerId{pub def_id:LocalDefId,}");
+  need(id.find(["ItemLocalId"])?.indexType,"HIR local index");
   signature(hir,"pub enum AmbigArg{}");
   signature(hir,"pub fn is_async(self)->bool");
   signature(hir,"pub fn span(&self)->Span");
@@ -183,22 +186,22 @@ export function hirTypeWalk(ctx:RecordIndex,v:RecordScope,hir:RecordScope){
   const source=typeWalker(v);
   const api=ctx.provide(v,"walk",`import {VisitorResultForControlFlow} from "${lib}";
 import {ControlFlow} from "@rc2ts/compat";
-import type {HirId} from "${ctx.typeImport(v,["rustc_hir_id","HirId"],true)}";
+interface HirId{owner:{def_id:{local_def_index:number}};local_id:{index():number}}
 import type {Span} from "${ctx.typeImport(v,["rustc_span","Span"],true)}";
 export {ControlFlow,type Span,type HirId};
 
-export type Result<T extends {}>=ControlFlow<T>;
+export type Result<T extends {}|null>=ControlFlow<T>;
 export const Result=VisitorResultForControlFlow<never>();
-const ops=VisitorResultForControlFlow<{}>();
-export function try_visit<T extends {}>(e:Result<T>){return ops.branch(e)!==undefined}
-export function walk_list<T extends {},X>(visitor:Visitor<T>,method:(v:Visitor<T>,x:X)=>Result<T>,list:readonly X[]):Result<T>{
+const ops=VisitorResultForControlFlow<{}|null>();
+export function try_visit<T extends {}|null>(e:Result<T>){return ops.branch(e)!==undefined}
+export function walk_list<T extends {}|null,X>(visitor:Visitor<T>,method:(v:Visitor<T>,x:X)=>Result<T>,list:readonly X[]):Result<T>{
     for(const elem of list){
         const flow=method(visitor,elem);
         if(try_visit(flow))return flow;
     }
     return Result.output();
 }
-export function visit_opt<T extends {},X>(visitor:Visitor<T>,method:(v:Visitor<T>,x:X)=>Result<T>,value:X|null):Result<T>{
+export function visit_opt<T extends {}|null,X>(visitor:Visitor<T>,method:(v:Visitor<T>,x:X)=>Result<T>,value:X|null):Result<T>{
     return value===null?Result.output():method(visitor,value);
 }
 
@@ -232,11 +235,11 @@ export type Kind=
 export interface Ty{hir_id:HirId;span:Span;kind:Kind;as_unambig_ty():TypeNode}
 export interface TypeNode{hir_id:HirId;span:Span;kind:Kind|{tag:TyKind.Infer};try_as_ambig_ty():Ty|null}
 export interface Walk{
-${borrowed.map(([,,ty,method])=>"    walk_"+method+"<T extends {}>(visitor:Visitor<T>,value:"+ty+"):Result<T>;").join("\n")}
-    walk_qpath<T extends {}>(visitor:Visitor<T>,qpath:QPath,id:HirId):Result<T>;
-    walk_unambig_const_arg<T extends {}>(visitor:Visitor<T>,value:ConstArg):Result<T>;
+${borrowed.map(([,,ty,method])=>"    walk_"+method+"<T extends {}|null>(visitor:Visitor<T>,value:"+ty+"):Result<T>;").join("\n")}
+    walk_qpath<T extends {}|null>(visitor:Visitor<T>,qpath:QPath,id:HirId):Result<T>;
+    walk_unambig_const_arg<T extends {}|null>(visitor:Visitor<T>,value:ConstArg):Result<T>;
 }
-export abstract class Visitor<T extends {}>{
+export abstract class Visitor<T extends {}|null>{
     abstract readonly tcx:{intravisit:Walk};
     abstract maybe_tcx():{intravisit:Walk};
     abstract readonly visits:

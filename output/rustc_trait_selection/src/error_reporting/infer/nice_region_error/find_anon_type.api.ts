@@ -41,7 +41,7 @@ export interface TyCtxt<T>{
     is_suitable_region(scope:LocalDefId,region:Region<T>):Option<FreeRegionInfo>;
     hir_node_by_def_id(scope:LocalDefId):{fn_sig():Option<hir.FnSig<T>>};
 }
-export abstract class Visitor<T,B extends {}> extends nodes.Visitor<B>{
+export abstract class Visitor<T,B extends {}|null> extends nodes.Visitor<B>{
     abstract readonly Result:Flow<B>;
     abstract readonly NestedFilter:typeof nested_filter.OnlyBodies;
     declare MaybeTyCtxt:TyCtxt<T>;

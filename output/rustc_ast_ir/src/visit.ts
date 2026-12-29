@@ -2,7 +2,7 @@
 import { ControlFlow, expr, ident, extra, Result, Ok, Err } from "@rc2ts/compat";
 
 /// Similar to the `Try` trait, but also implemented for `()`.
-export interface VisitorResult<Self, SelfResidual extends {}> {
+export interface VisitorResult<Self, SelfResidual extends {}|null> {
     output(): Self;
     from_residual(residual: SelfResidual): Self;
     from_branch(b: ControlFlow<SelfResidual>): Self;
@@ -20,7 +20,7 @@ export const Unit: VisitorResult<Self, SelfResidual> = {
     }
 };
 
-export function VisitorResultForControlFlow<T extends {}>(): VisitorResult<ControlFlow<T>, T> {
+export function VisitorResultForControlFlow<T extends {}|null>(): VisitorResult<ControlFlow<T>, T> {
     type Self = ControlFlow<T>;
     type SelfResidual = T;
     return new class {

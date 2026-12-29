@@ -1,5 +1,5 @@
 import {NiceRegionError} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/util";
-import {type Span,type Ident,type DefId,type DefIndex,type CrateNum,type LocalDefId,
+import {type Span,type Ident,ty,type DefId,type DefIndex,type CrateNum,type LocalDefId,
   type Region,Kind,type Binder,type FnSig,type Ty,type Folder,type TyCtxt,type TypeFoldable,
   BoundRegionKind,type HirId,RegionKind,BoundVarIndexKind} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.api";
 import {DebruijnIndex} from "../output/rustc_type_ir/src/lib.binder";
@@ -17,8 +17,9 @@ class Param {
 }
 export class Key implements DefId,LocalDefId{
   krate=krate;
-  local_def_index=index.new(1);
-  index=this.local_def_index;
+  local_def_index:DefIndex;
+  index:DefIndex;
+  constructor(n=1){this.index=this.local_def_index=index.new(n)}
   local=true;
   to_def_id(){return this;}
   as_local(){return this.local?this:null;}
@@ -31,7 +32,7 @@ export class R {
   to_string(){return this.text}
   kind(){return this.value;}
 }
-export const first=new R(Kind.Late({scope:key,kind:{tag:"Anon",index:0}}));
+export const first=new R(Kind.Late({scope:key,kind:ty.LateParamRegionKind.Anon(0)}));
 export const early=new R(Kind.Early({index:0,name:"'甲🦀"}));
 export const other=new R(Kind.Other(RegionKind.ReStatic));
 export function bound(index:BoundVarIndexKind,depth:number){

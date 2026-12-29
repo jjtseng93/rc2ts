@@ -119,7 +119,10 @@ export namespace ty {
     export type LateParamRegionKind={tag:"Named";def_id:DefId}|{tag:"Anon";index:number}
         |{tag:"NamedAnon";index:number;name:string}|{tag:"ClosureEnv"};
     export const LateParamRegionKind={
-        Named(def_id:DefId):LateParamRegionKind{return {tag:"Named",def_id}}
+        Named(def_id:DefId):LateParamRegionKind{return {tag:"Named",def_id}},
+        Anon(index:number):LateParamRegionKind{return {tag:"Anon",index}},
+        NamedAnon(index:number,name:string):LateParamRegionKind{return {tag:"NamedAnon",index,name}},
+        ClosureEnv():LateParamRegionKind{return {tag:"ClosureEnv"}}
     };
 }
 export type EarlyParam={index:number;name:string};

@@ -4,22 +4,25 @@ export interface ParamEnv<tcx>{caller_bounds:Clauses<tcx>,}
 export class ParamEnv<tcx>{
     static empty<tcx>(){ return Self(this<tcx>,{caller_bounds:ListWithCachedTypeInfo.empty()}) }
 }
-export interface TypingEnv<tcx>{
-    typing_mode:TypingModeEqWrapper<tcx>,
-    param_env:ParamEnv<tcx>,
-}
+export interface TypingEnv<tcx>{typing_mode:TypingModeEqWrapper<tcx>,param_env:ParamEnv<tcx>}
 export class TypingEnv<tcx>{
     static new<tcx>(param_env:ParamEnv<tcx>,typing_mode:TypingMode<tcx>){
-        return {typing_mode:TypingModeEqWrapper(typing_mode),param_env}
+        return Object.assign(new TypingEnv<tcx>(),{typing_mode:TypingModeEqWrapper(typing_mode),param_env})
     }
     static fully_monomorphized<tcx>():TypingEnv<tcx>{
         return TypingEnv.new(ParamEnv.empty(),TypingMode.Codegen)
+    }
+    static post_analysis_no_rigid_aliases<tcx,K>(tcx:TyCtxt<tcx,K>,def_id:K):TypingEnv<tcx>{
+        return TypingEnv.new(tcx.param_env_normalized_for_post_analysis(def_id),TypingMode.PostAnalysis)
     }
     static codegen<tcx,K>(tcx:TyCtxt<tcx,K>,def_id:K):TypingEnv<tcx>{
         return TypingEnv.new(tcx.param_env_normalized_for_post_analysis(def_id),TypingMode.Codegen)
     }
     static as_query_input<tcx,T>(self:TypingEnv<tcx>,value:T):PseudoCanonicalInput<tcx,T>{
-        return {typing_env:self,value}
+        return self.as_query_input(value)
+    }
+    as_query_input<T>(value:T){
+        return {typing_env:this,value}
     }
 }
 export interface PseudoCanonicalInput<tcx,T>{

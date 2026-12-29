@@ -134,9 +134,9 @@ class FindNestedTypeVisitor<tcx> extends Visitor<tcx,hir.Ty<tcx>>{
 // and would walk the types like Vec<Ref> in the above example and Ref looking for the HIR
 // where that lifetime appears. This allows us to highlight the
 // specific part of the type in the error message.
-class TyPathVisitor<tcx> extends Visitor<tcx,[]>{
+class TyPathVisitor<tcx> extends Visitor<tcx,null>{
     constructor(readonly tcx:TyCtxt<tcx>,readonly region_def_id:DefId,readonly current_index:ty.DebruijnIndex){super()}
-    declare Result:ControlFlow<[]>;
+    declare Result:ControlFlow<null>;
     declare NestedFilter:typeof nested_filter.OnlyBodies;
     maybe_tcx():this["MaybeTyCtxt"]{return this.tcx}
 
@@ -151,7 +151,7 @@ class TyPathVisitor<tcx> extends Visitor<tcx,[]>{
                         let {id}=reg;
                         debug("EarlyBound id={:?}")?.(id);
                         if(eq(id.to_def_id(),self.region_def_id)){
-                            return ControlFlow.Break<[]>([]);
+                            return ControlFlow.Break(null);
                         }
                         break;
                     }
@@ -160,7 +160,7 @@ class TyPathVisitor<tcx> extends Visitor<tcx,[]>{
                         debug("FindNestedTypeVisitor::visit_ty: LateBound depth = {debruijn_index:?}")?.(debruijn_index);
                         debug("id={id:?}")?.(id);
                         if(debruijn_index.i===self.current_index.i&&eq(id.to_def_id(),self.region_def_id)){
-                            return ControlFlow.Break<[]>([]);
+                            return ControlFlow.Break(null);
                         }
                         break;
                     }

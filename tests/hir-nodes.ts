@@ -2,10 +2,13 @@ import {TyKind,ControlFlow,type TypeNode,type Ty,type Visitor,type Lifetime,type
 import type {rbv} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.api";
 import type {Span} from "../output/rustc_hir/src/intravisit.walk";
 export const span={} as Span;
-export function hirId(){return {} as HirId}
+import {ItemLocalId} from "../src/hir-id";
+import {CRATE_OWNER_ID} from "../output/rustc_hir_id/src/lib.partial";
+let next=0;
+export function hirId():HirId{return {owner:CRATE_OWNER_ID,local_id:new ItemLocalId(++next)}}
 export class Node implements TypeNode{
     readonly hir_id=hirId();
-    readonly span=span;
+    span=span;
     constructor(readonly kind:TypeNode["kind"]){}
     as_unambig_ty(){return this}
     private typed():this is this&Ty{return this.kind.tag!==TyKind.Infer}
@@ -25,7 +28,7 @@ export class Bound implements PolyTraitRef{
 export class Walks implements Walk{
     visits=0;
     bounds=0;
-    walk_qpath<T extends {}>(v:Visitor<T>,qpath:object):ControlFlow<T>{
+    walk_qpath<T extends {}|null>(v:Visitor<T>,qpath:object):ControlFlow<T>{
         if(!(qpath instanceof Path))throw Error("unexpected path");
         this.visits++;
         for(const lifetime of qpath.lifetimes){
@@ -38,14 +41,14 @@ export class Walks implements Walk{
         }
         return ControlFlow.Continue();
     }
-    walk_fn_decl<T extends {}>(v:Visitor<T>,decl:FnDecl):ControlFlow<T>{
+    walk_fn_decl<T extends {}|null>(v:Visitor<T>,decl:FnDecl):ControlFlow<T>{
         for(const ty of decl.inputs){
             const next=v.visit_ty_unambig(ty);
             if(next!==undefined)return next;
         }
         return ControlFlow.Continue();
     }
-    walk_poly_trait_ref<T extends {}>(v:Visitor<T>,bound:PolyTraitRef):ControlFlow<T>{
+    walk_poly_trait_ref<T extends {}|null>(v:Visitor<T>,bound:PolyTraitRef):ControlFlow<T>{
         this.bounds++;
         if(!(bound instanceof Bound))throw Error("unexpected bound");
         return this.walk_qpath(v,bound.trait_ref);

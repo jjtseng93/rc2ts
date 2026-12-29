@@ -163,7 +163,7 @@ function statements(t:Tokens,tail:boolean) {
   return stmts.map((s,i)=>statement(s,tail && i===stmts.length-1)).join("\n");
 }
 
-function method(head:Tokens,body:Tokens) {
+export function treeMethod(head:Tokens,body:Tokens) {
   const end=groupEnd(head,2);
   const [receiver,...args]=parts(head.slice(3,end-1));
   ensure(["&self","&mutself"].includes(receiver.join("")) && head[end]==="->",head);
@@ -205,7 +205,7 @@ export async function treeFragment(input?:string) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
     const vis=impl.body.slice(start-4,start).join("")==="pub(super)"?"pub(super) ":"";
     source.push(vis+m.head.join(" ")+" { "+body.join(" ")+" }");
-    methods.push(method(m.head,body));
+    methods.push(treeMethod(m.head,body));
   }
   source.push("}");
   const ts=imports.join("\n")+"\n\n"+block("export class Lexer extends Base",methods.join("\n\n"))+"\n";

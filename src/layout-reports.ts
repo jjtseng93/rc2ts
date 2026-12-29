@@ -123,9 +123,9 @@ export function layoutDump(tokens:Row,resolve:ResolveUse){
   const {a,d,notes,emit}=visitorSource(tokens,grammar),ctx=resolve.recordIndex();
   distinct([...Object.values(a).map(v=>v[0]),"tcx","ty","ty_","span","typing_env","param_env","result","kind","errors","data","normalized_ty",
     "HasDataLayout","TargetDataLayout","RustcDumpLayoutKind","find_attr","DefKind","LocalDefId","HasTyCtxt","HasTypingEnv","LayoutError","LayoutOfHelpers",
-    "Ty","TyCtxt","Unnormalized","Span","span_bug","InferCtxtErrorExt","TyCtxtInferExt","traits","TraitErrors","format","Predicate","RustcDumpLayout"]);
+    "Ty","TyCtxt","WfContext","Unnormalized","Span","span_bug","InferCtxtErrorExt","TyCtxtInferExt","traits","TraitErrors","format","Predicate","RustcDumpLayout"]);
   const inputs=layoutReports(ctx,d);
-  return emit`${notes(0,"use")}import {HasDataLayout,TargetDataLayout,RustcDumpLayoutKind,find_attr,RustcDumpLayout,DefKind,LocalDefId,HasTyCtxt,HasTypingEnv,LayoutError,LayoutOfHelpers,ty,Ty,TyCtxt,Unnormalized,Span,span_bug,InferCtxtErrorExt,TyCtxtInferExt,traits,TraitErrors,format,Predicate} from "${inputs}"
+  return emit`${notes(0,"use")}import {HasDataLayout,TargetDataLayout,RustcDumpLayoutKind,find_attr,RustcDumpLayout,DefKind,LocalDefId,HasTyCtxt,HasTypingEnv,LayoutError,LayoutOfHelpers,ty,Ty,TyCtxt,WfContext,Unnormalized,Span,span_bug,InferCtxtErrorExt,TyCtxtInferExt,traits,TraitErrors,format,Predicate} from "${inputs}"
 
 ${notes(0,"pub","fn","test_layout")}export function @test_layout(tcx:TyCtxt){
 ${notes(4,"return",";")}    if(!tcx.features().rustc_attrs())return
@@ -140,7 +140,7 @@ ${notes(12,"if","let","DefKind")}            switch(tcx.def_kind(@id)){
     }
 }
 
-${notes(0,"fn","ensure_wf")}export function @ensure_wf(tcx:TyCtxt,typing_env:ty.TypingEnv,ty_:Ty,@def_id:LocalDefId,span:Span):boolean{
+${notes(0,"fn","ensure_wf")}export function @ensure_wf(tcx:WfContext,typing_env:ty.TypingEnv,ty_:Ty,@def_id:LocalDefId,span:Span):boolean{
     const {infcx:@infcx,param_env}=tcx.infer_ctxt().build_with_typing_env(typing_env)
     const @ocx=traits.ObligationCtxt.new_with_diagnostics(@infcx)
     const @pred=ty.ClauseKind.WellFormed(ty_.into())

@@ -1,17 +1,21 @@
 import {try_report_named_anon_conflict as named} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/named_anon_conflict";
 import {type ExplicitLifetimeRequired,type NiceRegionError,type Diag,ty} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/named_anon_conflict.api";
-import {type DefId,type Region,type Ty,type Ident,type Span,Kind as K,RegionKind} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.api";
+import {type DefId,type Region,type Ty,type Ident,type Span,Kind as K,RegionKind,ty as param} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.api";
 import {rbv} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.api";
 import type {HirId} from "../output/rustc_hir/src/intravisit.walk";
 import {traceEvents} from "./trace-events";
 import {Walks,ref,resolved,hirId} from "./hir-nodes";
 import {Ctx,Term,Key,key,span,R as Lifetime} from "./region-params-aot";
 export const early=new Lifetime(K.Early({index:0,name:"'甲🦀"}),"'甲🦀");
-export const anon=new Lifetime(K.Late({scope:key,kind:{tag:"Anon",index:0}}),"");
-export const other=new Lifetime(K.Late({scope:key,kind:{tag:"Anon",index:1}}),"");
+export const anon=new Lifetime(K.Late({scope:key,kind:param.LateParamRegionKind.Anon(0)}),"");
+export const other=new Lifetime(K.Late({scope:key,kind:param.LateParamRegionKind.Anon(1)}),"");
 export const eternal=new Lifetime(K.Other(RegionKind.ReStatic),"'static");
 export const ident={} as Ident;
+import type {Failure,LifetimeMismatch,ErrorGuaranteed} from "../output/rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.api";
+export const guaranteed={} as ErrorGuaranteed;
 class ErrorSink implements Diag<never>{
+    report:LifetimeMismatch<never>|null=null;
+    emit_err(err:LifetimeMismatch<never>){this.report=err;this.count++;return guaranteed}
     created:ExplicitLifetimeRequired|null=null;
     count=0;
     create_err(e:ExplicitLifetimeRequired){this.created=e;return this}
@@ -26,12 +30,12 @@ export class Reporter extends Ctx implements NiceRegionError<never>{
     readonly last=hirId();
     readonly inputs=[ref({hir_id:this.first,ident:{name:{}}}),ref({hir_id:this.last,ident:{name:{}}})];
     readonly fn={decl:{inputs:this.inputs,output:{span(){return span}}},header:{is_async(){return false}}};
-    error:object|null=null;
+    error:Failure|null=null;
     proper=true;
     implicit=false;
     enabled=true;
     owner=key;
-    second=new Key();
+    second=new Key(2);
     sub=early;
     sup=anon;
     lookup=0;
@@ -40,6 +44,7 @@ export class Reporter extends Ctx implements NiceRegionError<never>{
         super();
         this.with_terms([new Term([other]),new Term([anon])],ident);
     }
+    dcx(){return this.sess}
     regions():[Span,Lifetime,Lifetime]|null{return this.enabled?[span,this.sub,this.sup]:null}
     is_suitable_region(_scope:object,r:object){
         return this.proper?{scope:key,region_def_id:r===other?this.second:this.owner,is_impl_item:this.implicit}:null;

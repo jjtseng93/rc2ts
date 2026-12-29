@@ -8,25 +8,8 @@ export function isSome<T>(value:T|null):value is T { return value!==null; }
 export namespace ty {
     export const BoundRegionKind = { Anon:0, NamedForPrinting:1, Named:2, ClosureEnv:3 } as const;
 }
-export enum RegionResolutionError {
-    ConcreteFailure,
-    GenericBoundFailure,
-    SubSupConflict,
-    UpperBoundUniverseConflict,
-    CannotNormalize,
-}
-export enum SubregionOrigin {
-    Subtype,
-    RelateObjectBound,
-    RelateParamBound,
-    RelateRegionParamBound,
-    Reborrow,
-    ReferenceOutlivesReferent,
-    CompareImplItemObligation,
-    CheckAssociatedTypeBounds,
-    AscribeUserTypeProvePredicate,
-    SolverRegionConstraint,
-}
+import {RegionResolutionError,SubregionOrigin} from "rustc_infer/infer/lexical_region_resolve/@kinds";
+export {RegionResolutionError,SubregionOrigin};
 export enum RegionKind {
     ReEarlyParam,
     ReBound,

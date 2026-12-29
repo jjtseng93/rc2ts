@@ -2,8 +2,8 @@
 export type Clauses<T>=readonly T[];
 export interface TyCtxt<T,K>{param_env_normalized_for_post_analysis(id:K):{caller_bounds:Clauses<T>}}
 export const ListWithCachedTypeInfo={empty():readonly never[]{return [];}};
-export const TypingMode={Codegen:"Codegen" as const};
-export type TypingMode<T>=T|typeof TypingMode.Codegen;
+export const TypingMode={Codegen:"Codegen" as const,PostAnalysis:"PostAnalysis" as const};
+export type TypingMode<T>=T|typeof TypingMode.Codegen|typeof TypingMode.PostAnalysis;
 export type TypingModeEqWrapper<T>=readonly [TypingMode<T>];
 export function TypingModeEqWrapper<T>(mode:TypingMode<T>):TypingModeEqWrapper<T>{return [mode];}
 export function Self<T extends object>(type:new()=>T,fields:T):T{return Object.assign(new type(),fields);}

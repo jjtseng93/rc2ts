@@ -80,7 +80,8 @@ export interface TyAndLayout extends Debug{
 }
 export const RustcDumpLayout=129
 export type Attr={tag:1|2}|{tag:0,v0:number|{tag:number}|{tag:typeof RustcDumpLayout,v0:readonly RustcDumpLayoutKind[]}}
-export interface TyCtxt extends Context<unknown>,HasDataLayout,TyCtxtInferExt{
+export interface WfContext extends Context<unknown>,TyCtxtInferExt{}
+export interface TyCtxt extends WfContext,HasDataLayout{
     features():{rustc_attrs():boolean}
     hir_crate_items():{definitions():readonly LocalDefId[]}
     local_def_id_to_hir_id(id:LocalDefId):object

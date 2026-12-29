@@ -71,10 +71,12 @@ export class Flags<I extends number,T extends boolean> extends IndexSlice<I,T>{
 }
 
 // Unit continuation. Break values must be neither null nor undefined.
-export type ControlFlow<T extends {}>=T|undefined;
+// Continue uses undefined. A break with the unit payload can use null,
+// distinct from both Continue and a break carrying an object.
+export type ControlFlow<T extends {}|null>=T|undefined;
 export const ControlFlow={
   Continue(){return undefined;},
-  Break<T extends {}>(v:T){return v;}
+  Break<T extends {}|null>(v:T){return v;}
 };
 export namespace fmt {
   export type Result=string;

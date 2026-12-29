@@ -944,6 +944,9 @@
       "rustc_ast/token/@units-CommentKind": [
         "./rustc_ast/src/token.units-CommentKind.ts"
       ],
+      "rustc_ast/tokenstream/@partial": [
+        "./rustc_ast/src/tokenstream.partial.ts"
+      ],
       "rustc_ast/util/classify/@api": [
         "./rustc_ast/src/util/classify.api.ts"
       ],
@@ -1634,6 +1637,9 @@
       "rustc_const_eval::interpret::InternKind": [
         "./rustc_const_eval/src/interpret/intern.types.d.ts"
       ],
+      "rustc_const_eval::interpret::ValueVisitor": [
+        "./rustc_const_eval/src/interpret/visitor.ts"
+      ],
       "rustc_const_eval::util::most_packed_projection": [
         "./rustc_const_eval/src/util/alignment.ts"
       ],
@@ -1666,6 +1672,9 @@
       ],
       "rustc_const_eval/interpret/intrinsics/atomic/@api": [
         "./rustc_const_eval/src/interpret/intrinsics/atomic.api.ts"
+      ],
+      "rustc_const_eval/interpret/visitor/@api": [
+        "./rustc_const_eval/src/interpret/visitor.api.ts"
       ],
       "rustc_const_eval/util/alignment": [
         "./rustc_const_eval/src/util/alignment.ts"
@@ -2584,6 +2593,9 @@
       ],
       "rustc_infer/infer/freshen/@inputs": [
         "./rustc_infer/src/infer/freshen.inputs.ts"
+      ],
+      "rustc_infer/infer/lexical_region_resolve/@kinds": [
+        "./rustc_infer/src/infer/lexical_region_resolve/mod.kinds.ts"
       ],
       "rustc_infer/infer/lexical_region_resolve/indexed_edges/@inputs": [
         "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.inputs.ts"
@@ -4628,11 +4640,23 @@
       "rustc_parse/diagnostics/@data.TokenSubstitution": [
         "./rustc_parse/src/diagnostics.data.TokenSubstitution.ts"
       ],
+      "rustc_parse/lexer/diagnostics": [
+        "./rustc_parse/src/lexer/diagnostics.ts"
+      ],
       "rustc_parse/lexer/diagnostics/@api": [
         "./rustc_parse/src/lexer/diagnostics.api.ts"
       ],
+      "rustc_parse/lexer/tokentrees/@api": [
+        "./rustc_parse/src/lexer/tokentrees.api.ts"
+      ],
       "rustc_parse/parser/cfg_select/@api": [
         "./rustc_parse/src/parser/cfg_select.api.ts"
+      ],
+      "rustc_passes::abi_test": [
+        "./rustc_passes/src/abi_test.ts"
+      ],
+      "rustc_passes::abi_test::test_abi": [
+        "./rustc_passes/src/abi_test.ts"
       ],
       "rustc_passes::delegation": [
         "./rustc_passes/src/delegation.ts"
@@ -4655,6 +4679,9 @@
       "rustc_passes::layout_test::test_layout": [
         "./rustc_passes/src/layout_test.ts"
       ],
+      "rustc_passes/abi_test/@inputs": [
+        "./rustc_passes/src/abi_test.inputs.ts"
+      ],
       "rustc_passes/delegation/@imports": [
         "./rustc_passes/src/delegation.imports.ts"
       ],
@@ -4663,6 +4690,9 @@
       ],
       "rustc_passes/diagnostics/@imports": [
         "./rustc_passes/src/diagnostics.imports.ts"
+      ],
+      "rustc_passes/layout_test": [
+        "./rustc_passes/src/layout_test.ts"
       ],
       "rustc_passes/layout_test/@inputs": [
         "./rustc_passes/src/layout_test.inputs.ts"
@@ -5204,6 +5234,9 @@
       "rustc_trait_selection::error_reporting::infer::nice_region_error::find_param_with_region": [
         "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts"
       ],
+      "rustc_trait_selection::error_reporting::infer::nice_region_error::suggest_adding_lifetime_params": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.ts"
+      ],
       "rustc_trait_selection::traits::outlives_bounds": [
         "./rustc_trait_selection/src/traits/outlives_bounds.ts"
       ],
@@ -5245,6 +5278,9 @@
       ],
       "rustc_trait_selection/diagnostics/@variants": [
         "./rustc_trait_selection/src/diagnostics.variants.ts"
+      ],
+      "rustc_trait_selection/error_reporting/infer/nice_region_error/different_lifetimes/@api": [
+        "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.api.ts"
       ],
       "rustc_trait_selection/error_reporting/infer/nice_region_error/find_anon_type": [
         "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts"
@@ -7142,9 +7178,6 @@
       "types/rustc_hir": [
         "./@deps/compiler/types/rustc_hir.exports.d.ts"
       ],
-      "types/rustc_hir_id": [
-        "./@deps/compiler/types/rustc_hir_id.exports.d.ts"
-      ],
       "types/rustc_hir/hir": [
         "./@deps/compiler/types/rustc_hir/hir.exports.d.ts"
       ],
@@ -7321,6 +7354,7 @@
       "rustc_codegen_ssa::traits::TypeMembershipCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::WriteBackendMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_const_eval::const_eval::provide": "./rustc_const_eval/src/const_eval/mod.ts",
+      "rustc_const_eval::interpret::ValueVisitor": "./rustc_const_eval/src/interpret/mod.ts",
       "rustc_const_eval::util::most_packed_projection": "./rustc_const_eval/src/util/mod.ts",
       "rustc_const_eval::util::place_unalignment": "./rustc_const_eval/src/util/mod.ts",
       "rustc_const_eval::util::relate_types": "./rustc_const_eval/src/util/mod.ts",
@@ -7394,6 +7428,7 @@
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts",
       "rustc_trait_selection::error_reporting::infer::nice_region_error::find_anon_type": "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mod.ts",
       "rustc_trait_selection::error_reporting::infer::nice_region_error::find_param_with_region": "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mod.ts",
+      "rustc_trait_selection::error_reporting::infer::nice_region_error::suggest_adding_lifetime_params": "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mod.ts",
       "rustc_type_ir::Alias": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::AliasConst": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::AliasTerm": "./rustc_type_ir/src/lib.ts",
@@ -10679,6 +10714,12 @@
       "./rustc_next_trait_solver/src/solve/project_goals/mod.ts": [
         "type:rustc_next_trait_solver::solve::project_goals::@inputs"
       ],
+      "./rustc_passes/src/abi_test.ts": [
+        "type:rustc_middle::ty::generic_args::@inputs",
+        "type:rustc_span::def_id::CrateNum::@input",
+        "type:rustc_span::def_id::DefId::@input",
+        "type:rustc_span::def_id::DefIndex::@input"
+      ],
       "./rustc_passes/src/canonical_symbols.ts": [
         "type:rustc_middle::ty::generic_args::@inputs",
         "type:rustc_middle::ty::instance::@inputs",
@@ -11038,8 +11079,11 @@
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx"
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.ts": [
+        "type:rustc_span::ErrorGuaranteed",
+        "type:rustc_span::span_encoding::Span"
+      ],
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts": [
-        "type:rustc_hir_id::HirId",
         "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts": [
@@ -31962,6 +32006,15 @@
           "local": "QueryResultOrRerunNonErased"
         }
       ],
+      "./rustc_passes/src/abi_test.ts": [
+        {
+          "module": "rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId::@input",
+          "name": "DefId",
+          "local": "DefId"
+        }
+      ],
       "./rustc_passes/src/canonical_symbols.ts": [
         {
           "module": "rustc_span/def_id",
@@ -33913,14 +33966,16 @@
           "local": "Hash64"
         }
       ],
-      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts": [
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.ts": [
         {
-          "module": "types/rustc_hir_id",
+          "module": "types/rustc_span",
           "pkg": "compiler",
-          "source": "type:rustc_hir_id::HirId",
-          "name": "HirId",
-          "local": "HirId"
-        },
+          "source": "type:rustc_span::ErrorGuaranteed",
+          "name": "ErrorGuaranteed",
+          "local": "ErrorGuaranteed"
+        }
+      ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts": [
         {
           "module": "types/rustc_span",
           "pkg": "compiler",
@@ -35976,6 +36031,9 @@
       "./rustc_const_eval/src/interpret/intrinsics/atomic.ts": [
         "rustc_const_eval/interpret/intrinsics/atomic/@api"
       ],
+      "./rustc_const_eval/src/interpret/visitor.ts": [
+        "rustc_const_eval/interpret/visitor/@api"
+      ],
       "./rustc_const_eval/src/util/compare_types.ts": [
         "rustc_attr_ir/lang_items/@LangItem",
         "rustc_infer/traits/@Obligation",
@@ -37233,11 +37291,26 @@
         "rustc_ast_pretty/pprust/state/@punctuation",
         "rustc_parse/lexer/diagnostics/@api"
       ],
+      "./rustc_parse/src/lexer/tokentrees.ts": [
+        "rustc_ast/tokenstream/@partial",
+        "rustc_parse/lexer/tokentrees/@api"
+      ],
       "./rustc_parse/src/lexer/unicode_chars.ts": [
         "rustc_parse/diagnostics/@data.TokenSubstitution"
       ],
       "./rustc_parse/src/parser/cfg_select.ts": [
         "rustc_parse/parser/cfg_select/@api"
+      ],
+      "./rustc_passes/src/abi_test.ts": [
+        "rustc_ast_ir/visit/@unit",
+        "rustc_middle/ty/@queryEnv",
+        "rustc_middle/ty/@ty",
+        "rustc_middle/ty/generic_args/@GenericArgs",
+        "rustc_middle/ty/instance/@resolve",
+        "rustc_middle/ty/instance/@resolve.inputs",
+        "rustc_passes/abi_test/@inputs",
+        "rustc_type_ir/visit/@inputs",
+        "rustc_type_ir/visit/@visitor"
       ],
       "./rustc_passes/src/canonical_symbols.ts": [
         "rustc_middle/ty/generic_args/@GenericArgs",
@@ -39726,6 +39799,10 @@
         "rustc_abi/canon_abi/@records.Target",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.ts": [
+        "rustc_infer/infer/lexical_region_resolve/@kinds",
+        "rustc_trait_selection/error_reporting/infer/nice_region_error/different_lifetimes/@api"
+      ],
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts": [
         "rustc_hir/intravisit/@walk",
         "rustc_hir/intravisit/@walk_ty",
@@ -39743,6 +39820,7 @@
         "rustc_error_messages/@labels",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api",
+        "rustc_infer/infer/lexical_region_resolve/@kinds",
         "rustc_trait_selection/diagnostics/@variant_derive",
         "rustc_trait_selection/diagnostics/@variants",
         "rustc_trait_selection/error_reporting/infer/nice_region_error/placeholder_relation/@api"
@@ -40126,6 +40204,7 @@
       "./rustc_const_eval/src/const_eval/fn_queries.ts",
       "./rustc_const_eval/src/diagnostics.ts",
       "./rustc_const_eval/src/interpret/intrinsics/atomic.ts",
+      "./rustc_const_eval/src/interpret/visitor.ts",
       "./rustc_const_eval/src/util/compare_types.ts",
       "./rustc_data_structures/src/intern/tests.ts",
       "./rustc_data_structures/src/profiling/tests.ts",
@@ -40290,6 +40369,7 @@
       "./rustc_next_trait_solver/src/solve/project_goals/mod.ts",
       "./rustc_parse/src/parser/token_type.ts",
       "./rustc_parse_format/src/tests.ts",
+      "./rustc_passes/src/abi_test.ts",
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/diagnostics.ts",
@@ -40757,6 +40837,7 @@
       "./rustc_target/src/spec/targets/xtensa_esp32s3_espidf.ts",
       "./rustc_target/src/spec/targets/xtensa_esp32s3_none_elf.ts",
       "./rustc_thread_pool/src/unwind.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/named_anon_conflict.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
@@ -40797,6 +40878,7 @@
       "./rustc_codegen_ssa/src/mir/locals.ts",
       "./rustc_const_eval/src/check_consts/post_drop_elaboration.ts",
       "./rustc_const_eval/src/interpret/intrinsics/atomic.ts",
+      "./rustc_const_eval/src/interpret/visitor.ts",
       "./rustc_const_eval/src/util/compare_types.ts",
       "./rustc_data_structures/src/profiling/tests.ts",
       "./rustc_data_structures/src/steal.ts",
@@ -41127,6 +41209,7 @@
       "./rustc_structures/src/crate_type.ts",
       "./rustc_structures/src/limit.ts",
       "./rustc_target/src/json.ts",
+      "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/find_anon_type.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/named_anon_conflict.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",
@@ -41389,6 +41472,7 @@
       "./rustc_mir_transform/src/unreachable_enum_branching.ts",
       "./rustc_mir_transform/src/unreachable_prop.ts",
       "./rustc_monomorphize/src/util.ts",
+      "./rustc_passes/src/abi_test.ts",
       "./rustc_passes/src/canonical_symbols.ts",
       "./rustc_passes/src/diagnostic_items.ts",
       "./rustc_passes/src/eii.ts",

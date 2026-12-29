@@ -5,10 +5,11 @@ import {read} from "./choice-head";
 import {signature} from "./lint-handler";
 import {stringToken} from "./record-code";
 import type {RecordIndex,RecordScope} from "./record-index";
+import {regionFailures} from "./region-report-inputs";
 import {regionNames} from "./region-names";
 import {need} from "./traversal-model";
 
-export function reporterInputs(ctx:RecordIndex){
+export function reporterInputs(ctx:RecordIndex,named:boolean){
   const s=ctx.scope;
   const nice=definition(s,"NiceRegionError","struct","rustc_trait_selection::error_reporting::infer::nice_region_error");
   signature(nice,"error:Option<RegionResolutionError<'tcx>>,");
@@ -18,12 +19,12 @@ export function reporterInputs(ctx:RecordIndex){
   need(util&&util.find(["NiceRegionError"])?.owner===nice,"region parameter helpers");
   const methods=ctx.load(util),query=ctx.load(search);
   need(methods?.includes("export class NiceRegionError ")&&query?.includes("export function find_anon_type<"),"translated region helpers");
-  for(const id of ["find_param_with_region","is_self_anon"])
+  for(const id of ["find_param_with_region",named?"is_self_anon":"is_return_type_anon"])
     need(methods?.includes("static "+id+"("),"missing "+id);
   const diag=definition(s,"Diag","struct","rustc_errors::diagnostic");
   signature(diag,"pub fn emit(mut self)");
-  const tcx=definition(s,"ty::TyCtxt","struct","rustc_middle::ty::context");
-  const reg=definition(s,"ty::Region","type","rustc_middle::ty::region");
+  const tcx=definition(s,named?"ty::TyCtxt":"TyCtxt","struct","rustc_middle::ty::context");
+  const reg=definition(s,named?"ty::Region":"Region","type","rustc_middle::ty::region");
   need(["Option","None","Some"].every(n=>s.prelude(n)),"region prelude");
   const base=`import {NiceRegionError as Methods} from "${ctx.link(util)}";
 import type * as params from "${ctx.relative(util,"api")}";
@@ -37,26 +38,26 @@ export type LocalDefId=params.LocalDefId;
 export type Ty<tcx>=search.hir.Ty<tcx>;
 export interface FreeRegionInfo extends search.FreeRegionInfo{scope:LocalDefId;region_def_id:params.DefId}
 export interface Region<tcx> extends params.Region {
-    is_named(tcx:TyCtxt<tcx>):boolean;
+${named?`    is_named(tcx:TyCtxt<tcx>):boolean;
     is_static():boolean;
-    to_string():string;
+    to_string():string;`:""}
 }
 export interface TyCtxt<tcx> extends params.TyCtxt,search.TyCtxt<tcx>{
     hir_node_by_def_id(scope:search.LocalDefId):{tag:string;kind?:string;fn_sig():Option<search.hir.FnSig<tcx>>};
     is_suitable_region(scope:search.LocalDefId,region:search.Region<tcx>):Option<FreeRegionInfo>;
-    item_name(id:params.DefId):string;
+${named?`    item_name(id:params.DefId):string;
     any_free_region_meets(value:params.Ty,predicate:(region:params.Region)=>boolean):boolean;
-    sess:{dcx():{create_err(err:ExplicitLifetimeRequired):Diag<tcx>}};
+    sess:{dcx():{create_err(err:ExplicitLifetimeRequired):Diag<tcx>}}`:"    dcx():{emit_err(err:LifetimeMismatch<tcx>):ErrorGuaranteed}"};
 }
 export const NiceRegionError=Methods;
 export interface NiceRegionError<tcx>{
     readonly generic_param_scope:LocalDefId;
-    readonly error:Option<object>;
+    readonly error:Option<${named?"object":"Failure"}>;
     tcx():TyCtxt<tcx>;
     regions():Option<[Span,Region<tcx>,Region<tcx>]>;
 }
 `;
-  const content=explicit(ctx,reg,tcx,diag);
+  const content=named?explicit(ctx,reg,tcx,diag):mismatch(ctx,nice,tcx,diag);
   ctx.provide(s,"api",base+content);
   ctx.link(search);
   return ctx.relative(search);
@@ -121,6 +122,82 @@ function required<K extends string,T>(tag:K,simple_ident:T,diagnostic:Metadata,f
 export const ExplicitLifetimeRequired={
     WithIdent(f:Fields&{simple_ident:params.Ident}):ExplicitLifetimeRequired{return required("WithIdent",f.simple_ident,withIdent,f)},
     WithParamType(f:Fields):ExplicitLifetimeRequired{return required("WithParamType",null,withParamType,f)}
+};
+`;
+}
+
+function mismatch(ctx:RecordIndex,nice:RecordScope,tcx:RecordScope,diag:RecordScope){
+  const s=ctx.scope;
+  definition(s,"AnonymousParamInfo","struct",nice.id+"::util");
+  definition(s,"Ty","struct","rustc_hir::hir");
+  definition(s,"LocalDefId","struct","rustc_span::def_id");
+  definition(s,"ErrorGuaranteed","struct","rustc_span");
+  definition(s,"Subdiagnostic","trait",diag.id);
+  signature(diag,"pub trait Subdiagnostic{fn add_to_diag(self,diag:&mut Diag<'_>);}");
+  signature(diag,"pub fn subdiagnostic(&mut self,subdiagnostic:impl Subdiagnostic)->&mut Self{subdiagnostic.add_to_diag(self);self}");
+  signature(diag.parent?.(),"pub fn emit_err(self,err:impl Diagnostic<'a>)->ErrorGuaranteed");
+  signature(tcx,"pub fn dcx(self)->DiagCtxtHandle<'tcx>{self.sess.dcx()}");
+  const {origin,types}=regionFailures(ctx,nice);
+  signature(origin,"ReferenceOutlivesReferent(Ty<'tcx>,Span),");
+  const d=definition(s,"LifetimeMismatch","struct","rustc_trait_selection::diagnostics");
+  definition(s,"LifetimeMismatchLabels","enum",d.id);
+  definition(s,"AddLifetimeParamsSuggestion","struct",d.id);
+  signature(d,`pub(crate) enum LifetimeMismatchLabels{
+    InRet{param_span:Span,ret_span:Span,span:Span,label_var1:Option<Ident>,},
+    Normal{hir_equal:bool,ty_sup:Span,ty_sub:Span,span:Span,sup:Option<Ident>,sub:Option<Ident>,},
+  }`);
+  signature(d,`pub(crate) struct AddLifetimeParamsSuggestion<'a>{
+    pub tcx:TyCtxt<'a>,pub generic_param_scope:LocalDefId,pub sub:Region<'a>,
+    pub ty_sup:&'a hir::Ty<'a>,pub ty_sub:&'a hir::Ty<'a>,pub add_note:bool,
+  }`);
+  signature(d,"impl Subdiagnostic for AddLifetimeParamsSuggestion<'_>{fn add_to_diag(self,diag:&mut Diag<'_>)");
+  const decl=d.source().items.get("LifetimeMismatch");
+  need(decl,"region mismatch diagnostic");
+  const a=read(decl.row,`#[derive(Diagnostic)] #[diag(@@message,code=@code)]
+    pub(crate) struct LifetimeMismatch<'a>{
+      #[primary_span]pub span:Span,
+      #[subdiagnostic]pub labels:LifetimeMismatchLabels,
+      #[subdiagnostic]pub suggestion:AddLifetimeParamsSuggestion<'a>,
+    }`);
+  const message=stringToken(a.message[0]);
+  need(message!==undefined&&/^E\d{4}$/.test(a.code[0]),"diagnostic message");
+  return `import type {ErrorGuaranteed} from "${ctx.typeImport(s,["rustc_span","ErrorGuaranteed"],true)}";
+import {RegionResolutionError,SubregionOrigin} from "${types}";
+export {RegionResolutionError,SubregionOrigin,type ErrorGuaranteed};
+export type Failure={kind:RegionResolutionError.ConcreteFailure;origin:{kind:SubregionOrigin}}
+    |{kind:Exclude<RegionResolutionError,RegionResolutionError.ConcreteFailure>};
+type HirId=Ty<never>["hir_id"];
+export function eq(a:HirId,b:HirId){
+    return a.owner.def_id.local_def_index===b.owner.def_id.local_def_index&&a.local_id.index()===b.local_id.index();
+}
+type Ident=Option<params.Ident>;
+type InRet={param_span:Span;ret_span:Span;span:Span;label_var1:Ident};
+type Normal={hir_equal:boolean;ty_sup:Span;ty_sub:Span;span:Span;sup:Ident;sub:Ident};
+export type LifetimeMismatchLabels=({tag:"InRet"}&InRet)|({tag:"Normal"}&Normal);
+function label<K extends string,P,R,V,E,S,B,U,D>(tag:K,span:Span,param_span:P,ret_span:R,label_var1:V,hir_equal:E,ty_sup:S,ty_sub:B,sup:U,sub:D){
+    return {tag,span,param_span,ret_span,label_var1,hir_equal,ty_sup,ty_sub,sup,sub};
+}
+export const LifetimeMismatchLabels={
+    InRet(x:InRet):LifetimeMismatchLabels{
+        return label("InRet",x.span,x.param_span,x.ret_span,x.label_var1,null,null,null,null,null);
+    },
+    Normal(x:Normal):LifetimeMismatchLabels{
+        return label("Normal",x.span,null,null,null,x.hir_equal,x.ty_sup,x.ty_sub,x.sup,x.sub);
+    }
+};
+export interface AddLifetimeParamsSuggestion<T>{
+    tcx:TyCtxt<T>;generic_param_scope:LocalDefId;sub:Region<T>;ty_sup:Ty<T>;ty_sub:Ty<T>;add_note:boolean;
+}
+type Mismatch<T>={span:Span;labels:LifetimeMismatchLabels;suggestion:AddLifetimeParamsSuggestion<T>};
+export type LifetimeMismatch<T>=Mismatch<T>&{code:string;message:string};
+export function LifetimeMismatch<T>(err:Mismatch<T>):LifetimeMismatch<T>{
+    return {code:"${a.code[0]}",message:${JSON.stringify(message)},span:err.span,labels:err.labels,suggestion:err.suggestion};
+}
+export interface Diag<T>{subdiagnostic(s:AddLifetimeParamsSuggestion<T>):this}
+// rustc_errors::Diag::subdiagnostic delegates to the borrowed trait
+// implementation. The diagnostic context owns rendering and emission.
+export const Subdiagnostic={
+    add_to_diag<T>(s:AddLifetimeParamsSuggestion<T>,err:Diag<T>){err.subdiagnostic(s)}
 };
 `;
 }

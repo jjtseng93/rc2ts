@@ -39,7 +39,7 @@ export function unitVisitor(owner:RecordScope){
   const rust=["use core::ops::ControlFlow;",...row,...impl].join(" ");
   const ts=`import { ControlFlow } from "@rc2ts/collections";
 
-export interface VisitorResult<Self, SelfResidual extends {}> {
+export interface VisitorResult<Self, SelfResidual extends {}|null> {
     output(): Self;
     from_residual(residual: SelfResidual): Self;
     from_branch(b: ControlFlow<SelfResidual>): Self;

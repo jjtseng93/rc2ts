@@ -142,6 +142,10 @@ export async function streamFragment(input?:string) {
   const token=index.resolvePath(file,["Token"]);
   ensure(token?.file && ["Delimiter","TokenKind"].every(id=>index.resolvePath(file,[id])?.file===token.file),["Token"]);
   const compat=modulePath(target,resolve(import.meta.dir,"stream"));
+  return {target,...renderStream(t,compat)};
+}
+
+export function renderStream(t:string[],compat:string) {
   const source=["use std::sync::{Arc,LazyLock};use rustc_span::{DUMMY_SP,Span};use std::mem;use crate::token::{self,Delimiter,Token,TokenKind};"];
   const out=[
     'import { Arc, Stack, std, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad, token, Delimiter, Token, TokenKind } from "'+compat+'";',
@@ -234,7 +238,7 @@ export async function streamFragment(input?:string) {
   out.push(record("TokenCursor",cursor.body,cursor.methods,true));
   const ts=out.join("\n\n")+"\n";
   const report=checkSimilarity("rustc_ast/src/tokenstream.rs 片段",source.join("\n"),ts);
-  return {target,report,ts:"// Partial translation by rc2ts. Token streams and tree cursor.\n"+ts};
+  return {report,ts:"// Partial translation by rc2ts. Token streams and tree cursor.\n"+ts};
 }
 if (import.meta.main) {
   const {target,report,ts}=await streamFragment();

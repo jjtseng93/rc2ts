@@ -89,7 +89,7 @@ function resolution(s:RecordScope,parent:Captures,hit:string,id:string,before:No
   distinct([...reserved,a.early[0]]);
   distinct([...reserved,a.late[0],a.index[0]]);
   const early=alias("id",a.early[0]),late=alias("id",a.late[0]),index=alias("debruijn_index",a.index[0]);
-  const action=hit==="()"?"ControlFlow.Break<[]>([])":"ControlFlow.Break("+print(a,hit)+")";
+  const action=hit==="()"?"ControlFlow.Break(null)":"ControlFlow.Break("+print(a,hit)+")";
   const code=`let reg=self.tcx.named_bound_var(${id});
 switch(reg?.tag){
 ${before("Some (",4)}    case rbv.ResolvedArg.EarlyBound:{
@@ -281,6 +281,6 @@ ${before("intravisit ::",8)}        return intravisit.walk_ty<hir.Ty<@tcx>>(self
     return new @owner(tcx,region_def_id,ty.INNERMOST)
         .visit_ty_unambig(@arg)??null;
 }`),"",...head(2),...items[3].docs,start(first,"hir.Ty<@tcx>"),"",one.fill(visitorTable(code1)),
-    "",...head(4),...items[5].docs,start(second,"[]"),"",two.fill(visitorTable(code2,true)),...footer,""].join("\n");
+    "",...head(4),...items[5].docs,start(second,"null"),"",two.fill(visitorTable(code2,true)),...footer,""].join("\n");
   return result;
 }

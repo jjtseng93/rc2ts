@@ -4,18 +4,25 @@ import {definition} from "./expansion-bridge";
 import {indexBrand} from "./index-type";
 import type {Row} from "./item-syntax";
 import {signature,variantTags} from "./lint-handler";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordScope} from "./record-index";
 import {need} from "./traversal-model";
+
+export function regionFailures(ctx:RecordIndex,nice:RecordScope){
+  const s=ctx.scope;
+  const failure=definition(s,"RegionResolutionError","enum","rustc_infer::infer::lexical_region_resolve");
+  const origin=definition(s,"SubregionOrigin","enum","rustc_infer::infer");
+  need(nice.find(["RegionResolutionError"])?.owner===failure&&failure.find(["SubregionOrigin"])?.owner===origin,"region origins");
+  signature(failure,"ConcreteFailure(SubregionOrigin<'tcx>,Region<'tcx>,Region<'tcx>),");
+  const types=ctx.provide(failure,"kinds",variantTags(failure,"RegionResolutionError")+"\n"+variantTags(origin,"SubregionOrigin")+"\n");
+  return {origin,types};
+}
 
 export function reportInputs(ctx:RecordIndex,owner:string,provider:string,derive:string,sites:Row){
   const s=ctx.scope;
   const nice=definition(s,owner,"struct","rustc_trait_selection::error_reporting::infer::nice_region_error");
   signature(nice,"error:Option<RegionResolutionError<'tcx>>,");
   signature(nice,"fn tcx(&self)->TyCtxt<'tcx>{self.cx.tcx}");
-  const failure=definition(s,"RegionResolutionError","enum","rustc_infer::infer::lexical_region_resolve");
-  const origin=definition(s,"SubregionOrigin","enum","rustc_infer::infer");
-  need(nice.find(["RegionResolutionError"])?.owner===failure&&failure.find(["SubregionOrigin"])?.owner===origin,"region origins");
-  signature(failure,"ConcreteFailure(SubregionOrigin<'tcx>,Region<'tcx>,Region<'tcx>),");
+  const {origin,types}=regionFailures(ctx,nice);
   signature(origin,"RelateRegionParamBound(Span,Option<Ty<'tcx>>),");
   const region=definition(s,"Region","type","rustc_middle::ty::region");
   signature(region,"pub type Region<'tcx>=IrRegion<TyCtxt<'tcx>>;");
@@ -54,8 +61,8 @@ export function isSome<T>(value:T|null):value is T { return value!==null; }
 export namespace ty {
     export const BoundRegionKind = { Anon:0, NamedForPrinting:1, Named:2, ClosureEnv:3 } as const;
 }
-${variantTags(failure,"RegionResolutionError")}
-${variantTags(origin,"SubregionOrigin")}
+import {RegionResolutionError,SubregionOrigin} from "${types}";
+export {RegionResolutionError,SubregionOrigin};
 ${tags}
 export const RePlaceholder = RegionKind.RePlaceholder;
 export type DefIndex = number & ${indexBrand(defs.id+"::DefIndex")};

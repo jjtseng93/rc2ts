@@ -10,8 +10,7 @@ export const u64=BigInt
 // Copy the by-value environment into its nominal carrier. Its shared
 // ParamEnv holds interned immutable clause data, not owned vectors.
 export class PseudoCanonicalInput<I,T>{
-    readonly typing_env:TypingEnv<I>
-    constructor(env:TypingEnv<I>,readonly value:T){this.typing_env=Object.assign(new TypingEnv<I>(),env)}
+    constructor(readonly typing_env:TypingEnv<I>,readonly value:T){}
 }
 export class Static<T>{constructor(readonly Static:T){}}
 export class Slice<T>{constructor(readonly Slice:T){}}

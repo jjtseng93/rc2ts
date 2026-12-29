@@ -20,7 +20,7 @@ function resultImpl(r:Row){
     fn from_branch(@b:Self)->Self{@b}
     fn branch(self)->Self{self}
   }`);
-  if(flow)return substitute(`export function VisitorResultForControlFlow<@t extends {}>(): VisitorResult<ControlFlow<@t>, @t> {
+  if(flow)return substitute(`export function VisitorResultForControlFlow<@t extends {}|null>(): VisitorResult<ControlFlow<@t>, @t> {
     type Self = ControlFlow<@t>;
     type SelfResidual = @t;
     return new class {
