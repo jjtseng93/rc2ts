@@ -52,6 +52,8 @@ export class StableHasher{
     this.used++;
     if(this.used===8){this.block(this.pending);this.used=0;this.pending=0n;}
   }
+  write_u64(value:bigint){hashInteger(this,value,64,false,false);}
+  write_u8(value:number){hashInteger(this,value,8,false,false);}
   write_usize(value:usize){
     if(this.finished)throw Error("hasher already consumed");
     if(!Number.isSafeInteger(value)||value<0)throw RangeError("invalid length");

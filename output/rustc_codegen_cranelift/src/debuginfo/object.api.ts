@@ -133,10 +133,11 @@ export function section_name(self:SectionId):string{
 }
 
 export enum DebugRelocName {Section,Symbol}
+export type DebugName={tag:DebugRelocName.Section,id:SectionId}|{tag:DebugRelocName.Symbol,id:bigint};
 export interface DebugReloc{
     offset:number;
     size:u8;
-    name:{tag:DebugRelocName.Section,id:SectionId}|{tag:DebugRelocName.Symbol,id:bigint};
+    name:DebugName;
     addend:bigint;
     kind:RelocationKind;
 }
@@ -150,11 +151,21 @@ export namespace object{
 }
 export class DataId{
     private constructor(readonly data:number){}
-    static from_u32(value:number){return new DataId(value);}
+    static from_u32(value:number){
+        if((value>>>0)!==value||(true&&value===0xffffffff))throw RangeError("invalid entity index");
+        return new DataId(value);
+    }
+    as_u32(){return this.data;}
+    into(){return {User:{namespace:1,index:this.data}};}
 }
 export class FuncId{
     private constructor(readonly func:number){}
-    static from_u32(value:number){return new FuncId(value);}
+    static from_u32(value:number){
+        if((value>>>0)!==value||(true&&value===0xffffffff))throw RangeError("invalid entity index");
+        return new FuncId(value);
+    }
+    as_u32(){return this.func;}
+    into(){return {User:{namespace:0,index:this.func}};}
 }
 type Id=object.write.SectionId;
 type Sym=object.write.SymbolId;

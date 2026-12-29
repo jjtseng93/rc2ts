@@ -185,6 +185,9 @@
       "@rc2ts/compat/range": [
         "./../src/compat-range.ts"
       ],
+      "@rc2ts/debug-line": [
+        "./../src/host-debug-lines.ts"
+      ],
       "@rc2ts/derive/rustc_macros": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
@@ -196,6 +199,9 @@
       ],
       "@rc2ts/derive/rustc_macros::Subdiagnostic": [
         "./rustc_macros/src/lib.derive.d.ts"
+      ],
+      "@rc2ts/dwarf": [
+        "./../src/host-dwarf.ts"
       ],
       "@rc2ts/expand": [
         "./../src/expansion-runtime.ts"
@@ -1487,6 +1493,18 @@
       "rustc_codegen_cranelift/common/@wrapper": [
         "./rustc_codegen_cranelift/src/common.wrapper.ts"
       ],
+      "rustc_codegen_cranelift/debuginfo/emit": [
+        "./rustc_codegen_cranelift/src/debuginfo/emit.ts"
+      ],
+      "rustc_codegen_cranelift/debuginfo/emit/@api": [
+        "./rustc_codegen_cranelift/src/debuginfo/emit.api.ts"
+      ],
+      "rustc_codegen_cranelift/debuginfo/line_info/@api": [
+        "./rustc_codegen_cranelift/src/debuginfo/line_info.api.ts"
+      ],
+      "rustc_codegen_cranelift/debuginfo/object": [
+        "./rustc_codegen_cranelift/src/debuginfo/object.ts"
+      ],
       "rustc_codegen_cranelift/debuginfo/object/@api": [
         "./rustc_codegen_cranelift/src/debuginfo/object.api.ts"
       ],
@@ -1531,6 +1549,9 @@
       ],
       "rustc_codegen_gcc/intrinsic/amx/@api": [
         "./rustc_codegen_gcc/src/intrinsic/amx.api.ts"
+      ],
+      "rustc_codegen_llvm/back/archive/@api": [
+        "./rustc_codegen_llvm/src/back/archive.api.ts"
       ],
       "rustc_codegen_llvm/back/owned_mc_subtarget_info/@ffi": [
         "./rustc_codegen_llvm/src/back/owned_mc_subtarget_info.ffi.ts"
@@ -1592,6 +1613,24 @@
       "rustc_codegen_llvm/llvm/@build_byte_buffer.write_function_mappings_to_buffer": [
         "./rustc_codegen_llvm/src/llvm/mod.build_byte_buffer.write_function_mappings_to_buffer.ts"
       ],
+      "rustc_codegen_llvm/llvm/@build_string.OptimizationDiagnostic.filename": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.OptimizationDiagnostic.filename.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_string.OptimizationDiagnostic.message": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.OptimizationDiagnostic.message.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_string.OptimizationDiagnostic.pass_name": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.OptimizationDiagnostic.pass_name.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_string.SrcMgrDiagnostic.buffer": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.SrcMgrDiagnostic.buffer.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_string.SrcMgrDiagnostic.message": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.SrcMgrDiagnostic.message.ts"
+      ],
+      "rustc_codegen_llvm/llvm/@build_string.twine_to_string": [
+        "./rustc_codegen_llvm/src/llvm/mod.build_string.twine_to_string.ts"
+      ],
       "rustc_codegen_llvm/llvm/@build_string.Type": [
         "./rustc_codegen_llvm/src/llvm/mod.build_string.Type.ts"
       ],
@@ -1613,8 +1652,14 @@
       "rustc_codegen_llvm/llvm/@setters": [
         "./rustc_codegen_llvm/src/llvm/mod.setters.ts"
       ],
+      "rustc_codegen_llvm/llvm/diagnostic/@api": [
+        "./rustc_codegen_llvm/src/llvm/diagnostic.api.ts"
+      ],
       "rustc_codegen_llvm/llvm/ffi": [
         "./rustc_codegen_llvm/src/llvm/ffi.enums.ts"
+      ],
+      "rustc_codegen_llvm/llvm/ffi/@diagnostic": [
+        "./rustc_codegen_llvm/src/llvm/ffi.diagnostic.ts"
       ],
       "rustc_codegen_llvm/llvm/ffi/@TypeKind.raw": [
         "./rustc_codegen_llvm/src/llvm/ffi.TypeKind.raw.ts"
@@ -2162,8 +2207,14 @@
       "rustc_data_structures/stable_hash/@api": [
         "./rustc_data_structures/src/stable_hash.api.ts"
       ],
+      "rustc_data_structures/stable_hash/@elements": [
+        "./rustc_data_structures/src/stable_hash.elements.ts"
+      ],
       "rustc_data_structures/stable_hash/@int": [
         "./rustc_data_structures/src/stable_hash.int.ts"
+      ],
+      "rustc_data_structures/stable_hash/@ops": [
+        "./rustc_data_structures/src/stable_hash.ops.ts"
       ],
       "rustc_data_structures/stable_hash/@text": [
         "./rustc_data_structures/src/stable_hash.text.ts"
@@ -4412,6 +4463,9 @@
       "rustc_middle/ty/generic_args/@GenericArgs": [
         "./rustc_middle/src/ty/generic_args.GenericArgs.ts"
       ],
+      "rustc_middle/ty/impls_ty/@api": [
+        "./rustc_middle/src/ty/impls_ty.api.ts"
+      ],
       "rustc_middle/ty/instance/@bind": [
         "./rustc_middle/src/ty/instance.bind.ts"
       ],
@@ -5308,6 +5362,9 @@
       ],
       "rustc_span/edition": [
         "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span/hygiene/@locations": [
+        "./rustc_span/src/hygiene.locations.ts"
       ],
       "rustc_span/profiling/@imports": [
         "./rustc_span/src/profiling.imports.ts"
@@ -36380,6 +36437,13 @@
       "./rustc_codegen_cranelift/src/compiler_builtins.ts": [
         "cranelift_codegen/ir"
       ],
+      "./rustc_codegen_cranelift/src/debuginfo/emit.ts": [
+        "rustc_codegen_cranelift/debuginfo/emit/@api"
+      ],
+      "./rustc_codegen_cranelift/src/debuginfo/line_info.ts": [
+        "rustc_codegen_cranelift/debuginfo/line_info/@api",
+        "rustc_span/hygiene/@locations"
+      ],
       "./rustc_codegen_cranelift/src/debuginfo/object.ts": [
         "rustc_codegen_cranelift/debuginfo/object/@api"
       ],
@@ -36456,6 +36520,9 @@
       "./rustc_codegen_gcc/tests/run/tuple.ts": [
         "mini_core"
       ],
+      "./rustc_codegen_llvm/src/back/archive.ts": [
+        "rustc_codegen_llvm/back/archive/@api"
+      ],
       "./rustc_codegen_llvm/src/back/owned_mc_subtarget_info.ts": [
         "rustc_codegen_llvm/back/owned_mc_subtarget_info/@ffi"
       ],
@@ -36516,6 +36583,17 @@
         "rustc_error_messages/@labels",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api"
+      ],
+      "./rustc_codegen_llvm/src/llvm/diagnostic.ts": [
+        "rustc_codegen_llvm/llvm/@build_string.OptimizationDiagnostic.filename",
+        "rustc_codegen_llvm/llvm/@build_string.OptimizationDiagnostic.message",
+        "rustc_codegen_llvm/llvm/@build_string.OptimizationDiagnostic.pass_name",
+        "rustc_codegen_llvm/llvm/@build_string.SrcMgrDiagnostic.buffer",
+        "rustc_codegen_llvm/llvm/@build_string.SrcMgrDiagnostic.message",
+        "rustc_codegen_llvm/llvm/@build_string.twine_to_string",
+        "rustc_codegen_llvm/llvm/diagnostic/@api",
+        "rustc_codegen_llvm/llvm/ffi/@diagnostic",
+        "rustc_span/@inner"
       ],
       "./rustc_codegen_llvm/src/llvm/ffi/branded.ts": [
         "rustc_codegen_llvm/llvm/@build_string.Type",
@@ -37160,6 +37238,11 @@
       ],
       "./rustc_middle/src/ty/fast_reject.ts": [
         "rustc_middle/ty/fast_reject/@api"
+      ],
+      "./rustc_middle/src/ty/impls_ty.ts": [
+        "rustc_data_structures/stable_hash/@elements",
+        "rustc_data_structures/stable_hash/@ops",
+        "rustc_middle/ty/impls_ty/@api"
       ],
       "./rustc_middle/src/ty/offload_meta.ts": [
         "rustc_middle/ty/@queryEnv",
@@ -41872,6 +41955,7 @@
     ],
     "stableHashRuntimeUsers": [
       "./rustc_errors/src/dedup_hash.ts",
+      "./rustc_middle/src/ty/impls_ty.ts",
       "./rustc_symbol_mangling/src/hashed.ts"
     ],
     "toolchainRuntimeUsers": [
@@ -41881,7 +41965,14 @@
       "./rustc_codegen_cranelift/src/debuginfo/object.ts"
     ],
     "gimliRuntimeUsers": [
-      "./rustc_codegen_cranelift/src/debuginfo/gcc_except_table.ts"
+      "./rustc_codegen_cranelift/src/debuginfo/gcc_except_table.ts",
+      "./rustc_codegen_cranelift/src/debuginfo/line_info.ts"
+    ],
+    "dwarfRuntimeUsers": [
+      "./rustc_codegen_cranelift/src/debuginfo/emit.ts"
+    ],
+    "lineRuntimeUsers": [
+      "./rustc_codegen_cranelift/src/debuginfo/line_info.ts"
     ],
     "mangleRuntimeUsers": [
       "./rustc_codegen_cranelift/src/allocator.ts",
@@ -42161,8 +42252,10 @@
       "./rustc_mir_dataflow/src/debuginfo.ts"
     ],
     "ffiUsers": [
+      "./rustc_codegen_llvm/src/back/archive.ts",
       "./rustc_codegen_llvm/src/back/profiling.ts",
       "./rustc_codegen_llvm/src/coverageinfo/llvm_cov.ts",
+      "./rustc_codegen_llvm/src/llvm/diagnostic.ts",
       "./rustc_codegen_llvm/src/llvm/ffi/branded.ts",
       "./rustc_codegen_llvm/src/value.ts",
       "./rustc_llvm/src/lib.ts",

@@ -1,8 +1,9 @@
 // The ABI shim passes borrowed byte views, never JS numbers as addresses.
 // The native owner of a foreign handle is responsible for dereferencing it.
 export type {fmt} from "./compat";
-export type {u8,u32,bool,usize as size_t} from "./compat";
+export type {u8,u32,u64,bool,usize as size_t} from "./compat";
 export type c_char=number;
+export type c_uint=number;
 export type FnOnce<T>=(value:T)=>void;
 export type String=string;
 export class Result<T,E>{
@@ -142,9 +143,11 @@ export class CStr{
   static from_ptr(bytes:CStrPtr){
     const end=Uint8Array.prototype.indexOf.call(bytes,0);
     if(end<0)throw RangeError("unterminated C string");
-    return new CStr(Uint8Array.prototype.subarray.call(bytes,0,end));
+    return new CStr(new Uint8Array(bytes.buffer,bytes.byteOffset,end));
   }
   to_str(){return String.from_utf8(this.bytes);}
+  to_bytes(){return new ByteSlice(this.bytes);}
+  to_string_lossy(){return TextDecoder.prototype.decode.call(lossy,this.bytes);}
 }
 
 // A pop transfers ownership. Dropping the remaining vector visits live
@@ -178,4 +181,57 @@ export function trim_matches(value:string,chars:readonly string[]){
     end-=n;
   }
   return value.slice(start,end);
+}
+
+const lossy=new TextDecoder("utf-8",{ignoreBOM:true});
+export class ByteSlice<T extends number=number>{
+  constructor(private readonly data:Uint8Array){}
+  as_ptr(){return this.data;}
+  len(){return this.data.length;}
+  starts_with(prefix:readonly T[]){
+    if(prefix.length>this.data.length)return false;
+    for(let i=0;i<prefix.length;i++)if(this.data[i]!==prefix[i])return false;
+    return true;
+  }
+}
+
+export type Box<T>=T;
+// Ownership passes through typed JS references instead of C addresses.
+// A callee can only hand back a live value of the specified payload type.
+export const Box={
+  new<T>(value:T):Box<T>{return value;},
+  into_raw<T>(value:Box<T>):T{return value;},
+  from_raw<T>(value:T):Box<T>{return value;},
+};
+export type FnMut<A,R>=(value:A)=>R;
+export type c_void<T>=T;
+export namespace io {
+  export type Result<T>=import("./std-ffi").Result<T,Error>;
+  export class Error {
+    constructor(readonly message:string){}
+    toString(){return this.message;}
+    static other(message:string){return new Error(message);}
+  }
+}
+export function eprintln(pattern:string,error:io.Error){
+  console.error(pattern.replace("{}",()=>error.message));
+}
+
+export class Mut<T>{constructor(public value:T){}}
+export function ok<T,E>(result:Result<T,E>):Option<T>{
+  return result.ok?result.value:None;
+}
+export function expect<T>(value:Option<T>,message:string):T{
+  if(value===null)throw Error(message);
+  return value;
+}
+export function unwrap<T>(value:Option<T>):T{
+  return expect(value,"called `Option::unwrap()` on a `None` value");
+}
+
+// Checked Rust indexing also for buffers whose written length came from an out parameter.
+export function at(data:Uint32Array,i:number){
+  const n=data[i];
+  if(n===undefined)throw RangeError("index out of bounds");
+  return n;
 }

@@ -30,7 +30,7 @@ export class Product implements ObjectProduct,ObjectWriter{
     }
     section_id(section:StandardSection){
         if(section!==StandardSection.EhFrame)throw Error("bad standard section");
-        return this.insert(new TextEncoder().encode(".eh_frame"),SectionKind.ReadOnlyData);
+        return this.insert(new Uint8Array(Buffer.from(".eh_frame")),SectionKind.ReadOnlyData);
     }
     private insert(name:Uint8Array,kind:SectionKind){
         const n=this.names.length;

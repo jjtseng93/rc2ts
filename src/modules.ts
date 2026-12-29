@@ -105,6 +105,8 @@ const namedRuntimes=[
   {key:"toolchainRuntimeUsers",spec:"@rc2ts/toolchain",entry:"host-toolchain.ts"},
   {key:"relocationRuntimeUsers",spec:"@rc2ts/relocation",entry:"host-relocation.ts"},
   {key:"gimliRuntimeUsers",spec:"@rc2ts/gimli",entry:"host-gimli.ts"},
+  {key:"dwarfRuntimeUsers",spec:"@rc2ts/dwarf",entry:"host-dwarf.ts"},
+  {key:"lineRuntimeUsers",spec:"@rc2ts/debug-line",entry:"host-debug-lines.ts"},
   {key:"mangleRuntimeUsers",spec:"@rc2ts/mangle",entry:"host-mangle.ts"},
 ];
 const fsSpecifier="@rc2ts/fs";

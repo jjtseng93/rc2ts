@@ -72,7 +72,10 @@ export function relocationInputs(ctx:RecordIndex,checked:boolean,ids:string[],ma
     const product=source(dep("ObjectProduct","struct","cranelift-object-0.138.0"));
     requireCode(product,"pub struct ObjectProduct{pub object:Object<'static>,");
     for(const [id,name] of [["FuncId","function"],["DataId","data"]]){
-        requireCode(source(dep(id,"struct","cranelift-module-0.138.0")),"pub struct "+id+'(u32); entity_impl!('+id+',"'+id.toLowerCase()+'");');
+        const module=source(dep(id,"struct","cranelift-module-0.138.0"));
+        requireCode(module,"pub struct "+id+'(u32); entity_impl!('+id+',"'+id.toLowerCase()+'");');
+        const ns=id==="FuncId"?"0":"1";
+        requireCode(module,"impl From<"+id+"> for ModuleRelocTarget{fn from(id:"+id+")->Self{Self::User{namespace:"+ns+",index:id.0,}}}");
         requireCode(product,"pub fn "+name+"_symbol(&self,id:"+id+")->SymbolId");
     }
     dep("FxHashMap","type","rustc-hash-2.1.4");
@@ -92,10 +95,11 @@ export const i64=new IntegerOps(${checked});
 ${types.join("\n")}
 ${section}
 export enum DebugRelocName {Section,Symbol}
+export type DebugName={tag:DebugRelocName.Section,id:SectionId}|{tag:DebugRelocName.Symbol,id:bigint};
 export interface DebugReloc{
     offset:number;
     size:u8;
-    name:{tag:DebugRelocName.Section,id:SectionId}|{tag:DebugRelocName.Symbol,id:bigint};
+    name:DebugName;
     addend:bigint;
     kind:RelocationKind;
 }
@@ -109,11 +113,21 @@ export namespace object{
 }
 export class DataId{
     private constructor(readonly data:number){}
-    static from_u32(value:number){return new DataId(value);}
+    static from_u32(value:number){
+        if((value>>>0)!==value||(${checked}&&value===0xffffffff))throw RangeError("invalid entity index");
+        return new DataId(value);
+    }
+    as_u32(){return this.data;}
+    into(){return {User:{namespace:1,index:this.data}};}
 }
 export class FuncId{
     private constructor(readonly func:number){}
-    static from_u32(value:number){return new FuncId(value);}
+    static from_u32(value:number){
+        if((value>>>0)!==value||(${checked}&&value===0xffffffff))throw RangeError("invalid entity index");
+        return new FuncId(value);
+    }
+    as_u32(){return this.func;}
+    into(){return {User:{namespace:0,index:this.func}};}
 }
 type Id=object.write.SectionId;
 type Sym=object.write.SymbolId;

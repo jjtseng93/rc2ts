@@ -6,9 +6,17 @@ import {read} from "./choice-head";
 import {parts} from "./fragment";
 import {need} from "./traversal-model";
 import {decl} from "./receiver-types";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordScope} from "./record-index";
 import {readDirective,type Directives} from "./use";
 import {memberName} from "./record-fields";
+
+export function wrapperEntry(s:RecordScope,name:string,namespace="llvm"){
+    const b=find(s,namespace+"::"+name);
+    need(b.foreignItem&&b.name===name&&b.kind==="fn","unknown C entry point "+name);
+    const {header,item}=b.foreignItem;
+    read(header,'#[link(name="llvm-wrapper",kind="static")] unsafe extern "C"');
+    return {b,item};
+}
 
 export function sliceInputs(ctx:RecordIndex){
     const s=ctx.scope,builder=find(s,"llvm::build_byte_buffer");
@@ -47,10 +55,7 @@ export function sliceInputs(ctx:RecordIndex){
     }
     const methods=new Map<string,string>();
     function method(name:string,safe:boolean,args:string[],result="",branded=false){
-        const b=find(s,"llvm::"+name);
-        need(b.foreignItem&&b.name===name&&b.kind==="fn","unknown writer "+name);
-        const {header,item}=b.foreignItem;
-        read(header,'#[link(name="llvm-wrapper",kind="static")] unsafe extern "C"');
+        const {b,item}=wrapperEntry(s,name);
         const a=read(item,`pub(crate) ${safe?"safe ":""}fn ${name}${branded?"<'@ll>":""} @@params ${result?"->"+result:""};`);
         const params=parts(a.params.slice(1,-1));
         need(params.length===args.length,"invalid external arity");

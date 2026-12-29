@@ -300,10 +300,7 @@ export function positionalModule(tokens:Row,ctx:RecordIndex){
   need(items.length===(formatted?14:10),"positional scanner declarations");
   const a:Capture={};
   requireShape(imports,"use rustc_span::InnerSpan; use super::@cursor as @cur;",a);
-  const span=s.find(["InnerSpan"]),cur=s.find([a.cur]);
-  need(span?.name==="InnerSpan"&&span.kind==="struct"&&span.owner.local&&span.owner.id==="rustc_span","byte range");
-  signature(span.owner,"pub struct InnerSpan {pub start:usize,pub end:usize,}");
-  signature(span.owner,"impl InnerSpan {pub fn new(start:usize,end:usize)->InnerSpan{InnerSpan{start,end}}}");
+  const cur=s.find([a.cur]);
   need(cur?.name===a.cursor&&cur.kind==="struct"&&cur.owner.local&&cur.owner.id===s.parent?.()?.id,"parent cursor");
   scalarTypes(s,["str","usize","char","bool","u8"],["Option","Some","None","String","ToString",
     "Iterator","Result","Ok","Err","Clone","Debug","PartialEq","format","FnMut"]);
@@ -330,6 +327,21 @@ export function positionalModule(tokens:Row,ctx:RecordIndex){
       ...iterator([entry,state,iter],a),scan(parse,a),skip(loop,a),ascii(head,a.isHead),ascii(tail,a.isTail)];
     distinct([a.cur,a.Substitution,a.Substitutions,a.iter,a.parse,a.skip,a.isHead,a.isTail,"Iterator","Item","match","pair","impl"]);
   }
+  const range=innerSpan(ctx);
+  ctx.provide(s,"api",(formatted?conversionApi:positionalApi)(a,localModule(s),range));
+  return [...header,
+    'import { InnerSpan, str, char, bool, '+(formatted?"u16":"u8")+', usize, Option, Result, String, Some, None, Ok, Err, Variant, '+
+      (formatted?'Translate, impl, Iterator, match, pair, std, format, write, then_some, parse, is_some, byte_len, and_then, Stop':
+        'Self, impl, Iterator, format, pair, match')+' } from '+JSON.stringify(ctx.relative(s,"api"))+';',
+    'import { '+a.cursor+' as '+a.cur+' } from '+JSON.stringify(path)+';',
+    ...body,...footer,""].join("\n");
+}
+
+export function innerSpan(ctx:RecordIndex,linked=false){
+  const span=ctx.scope.find(["InnerSpan"]);
+  need(span?.name==="InnerSpan"&&span.kind==="struct"&&span.owner.local&&span.owner.id==="rustc_span","byte range");
+  signature(span.owner,"pub struct InnerSpan {pub start:usize,pub end:usize,}");
+  signature(span.owner,"impl InnerSpan {pub fn new(start:usize,end:usize)->InnerSpan{InnerSpan{start,end}}}");
   const spanType=`type usize = number;
 
 export type InnerSpan = {
@@ -345,13 +357,6 @@ export const InnerSpan = {
   checkSimilarity(span.owner.id+"::"+span.name,
     `pub struct InnerSpan {pub start:usize,pub end:usize,}
 impl InnerSpan {pub fn new(start:usize,end:usize)->InnerSpan{InnerSpan{start,end}}}`,spanType);
-  ctx.provide(span.owner,"inner",spanType);
-  const range=ctx.relative(span.owner,"inner");
-  ctx.provide(s,"api",(formatted?conversionApi:positionalApi)(a,localModule(s),range));
-  return [...header,
-    'import { InnerSpan, str, char, bool, '+(formatted?"u16":"u8")+', usize, Option, Result, String, Some, None, Ok, Err, Variant, '+
-      (formatted?'Translate, impl, Iterator, match, pair, std, format, write, then_some, parse, is_some, byte_len, and_then, Stop':
-        'Self, impl, Iterator, format, pair, match')+' } from '+JSON.stringify(ctx.relative(s,"api"))+';',
-    'import { '+a.cursor+' as '+a.cur+' } from '+JSON.stringify(path)+';',
-    ...body,...footer,""].join("\n");
+  const spec=ctx.provide(span.owner,"inner",spanType);
+  return linked?spec:ctx.relative(span.owner,"inner");
 }

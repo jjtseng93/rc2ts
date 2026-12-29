@@ -46,6 +46,7 @@ export class IntegerOps{
 
 class Borrowed<T>{
     constructor(private readonly item:T|undefined){}
+    value(){return this.item;}
     unwrap(){if(this.item===undefined)throw Error("missing section");return this.item;}
 }
 export class FxHashMap<K,V>{

@@ -110,6 +110,7 @@ test("WriterError propagation and the dry-run unwrap are distinct",()=>{
     const error=failure(()=>types.write(w,encoding));
     expect(error).toBeInstanceOf(WriterError);
     expect(error).toEqual(new WriterError("InvalidAddress"));
+    expect(error instanceof WriterError&&error.message).toBe("InvalidAddress");
     const outer=failure(()=>types.encoded_size(encoding));
     expect(outer).toBeInstanceOf(Error);
     expect(outer instanceof Error&&outer.cause).toBeInstanceOf(WriterError);
@@ -119,6 +120,7 @@ test("WriterError propagation and the dry-run unwrap are distinct",()=>{
         [0x20,4,1n,"UnsupportedPointerEncoding"]] as const){
         const error=failure(()=>w.write_eh_pointer({Constant:v},new gimli.DwEhPe(tag),size));
         expect(error).toEqual(new WriterError(reason));
+        expect(error instanceof WriterError&&error.message).toBe(reason);
     }
     expect(sink.len()).toBe(0);
     const marker=new WriterError("downstream failure");

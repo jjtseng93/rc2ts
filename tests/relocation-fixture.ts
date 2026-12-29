@@ -15,7 +15,9 @@ export async function relocationDeps(dir:string,drift=false){
             pub fn data_symbol(&self,id:DataId)->SymbolId{unimplemented!()}
         }`);
     const module=await dep("cranelift-module","0.138.0",`pub struct FuncId(u32);entity_impl!(FuncId,"funcid");
-        pub struct DataId(u32);entity_impl!(DataId,"dataid");`);
+        pub struct DataId(u32);entity_impl!(DataId,"dataid");
+        impl From<DataId> for ModuleRelocTarget {fn from(id:DataId)->Self{Self::User{namespace:1,index:id.0,}}}
+        impl From<FuncId> for ModuleRelocTarget {fn from(id:FuncId)->Self{Self::User{namespace:0,index:id.0,}}}`);
     const gimli=await dep("gimli","0.33.0",`pub enum SectionId { DebugAbbrev, DebugAddr, DebugAranges, DebugCuIndex, DebugFrame, EhFrame, EhFrameHdr, DebugInfo, DebugLine, DebugLineStr, DebugLoc, DebugLocLists, DebugMacinfo, DebugMacro, DebugNames, DebugPubNames, DebugPubTypes, DebugRanges, DebugRngLists, DebugStr, DebugStrOffsets, DebugTuIndex, DebugTypes, }
         impl SectionId{pub fn name(self)->&'static str{match self{
             SectionId::DebugAbbrev => ".debug_abbrev",

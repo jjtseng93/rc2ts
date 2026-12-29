@@ -60,7 +60,7 @@ function slots(owner:RecordScope,name:string,invocation:Row){
   return result;
 }
 
-function backend(s:RecordScope){
+export function stableHashBackend(s:RecordScope){
   const h=s.find(["StableHasher"]);
   need(h?.owner.registry==="rustc-stable-hash-0.1.2"&&h.fixedAlias&&
     h.owner.id==="rustc_stable_hash::hashers"&&h.name==="StableSipHasher128","stable hashing backend");
@@ -86,7 +86,7 @@ export function hashEncoder(tokens:Row,resolve:ResolveUse){
     !u.vis&&!u.glob&&!u.extern&&u.path.join("::")===imports[i]&&u.local===u.path.at(-1)),"hash encoder imports");
   const hash=s.find(["Hash"]);
   need(hash?.name==="Hash"&&hash.kind==="trait"&&hash.owner.id==="core::hash","standard Hash");
-  backend(s);
+  stableHashBackend(s);
   const primitive=definition(s,"Encoder","trait","rustc_serialize::serialize");
   const references=definition(s,"SpanEncoder","trait","rustc_span");
   need(references.find(["Encoder"])?.owner.id===primitive.id,"encoder supertrait");
