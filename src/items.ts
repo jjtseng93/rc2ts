@@ -14,6 +14,7 @@ import {componentQueries} from "./component-queries";
 import {symbolExports} from "./symbol-exports";
 import {rejectionQueries} from "./rejection-queries";
 import {rejectionAliases} from "./rejection-aliases";
+import {inherentQueries} from "./coherence-queries";
 import {parentTrees} from "./parent-trees";
 import {guardBorrows} from "./guard-borrows";
 import {canonicalProviders} from "./canonical-providers";
@@ -31,6 +32,7 @@ import {pointerChecks} from "./pointer-checks";
 import {paramUsage} from "./param-usage";
 import {switchVariants} from "./switch-variants";
 import {tailCopies} from "./tail-copies";
+import {allocationRead} from "./allocation-read";
 import {machineQuery} from "./machine-query";
 import {unwindPass} from "./unwind-pass";
 import {ffiQueries} from "./ffi-queries";
@@ -137,6 +139,8 @@ import {enumFamilies} from "./abi-family";
 import {expressionContext} from "./expression-context";
 import {attributeTable} from "./attribute-table";
 import {featureGates} from "./feature-gates";
+import {featureState} from "./feature-state";
+import {featureLibrary} from "./feature-library";
 import {attributeStability} from "./attribute-stability";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
@@ -502,6 +506,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(!inactive){
     if(resolveUse.recordIndex){
       const gates=featureGates(tokens,source,resolveUse.recordIndex);if(gates)return gates;
+      const library=featureLibrary(tokens,resolveUse.recordIndex);if(library)return library;
+      const features=featureState(tokens,resolveUse.recordIndex);if(features)return features;
       const stability=attributeStability(tokens,source,resolveUse.recordIndex);if(stability)return stability;
       const table=attributeTable(tokens,resolveUse.recordIndex);if(table)return table;
       const context=expressionContext(tokens,resolveUse.recordIndex);if(context)return context;
@@ -774,6 +780,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(ffiOwner)return ffiOwner;
     const derives=deriveBuilders(tokens,resolveUse.recordIndex);
     if(derives)return derives;
+    const implQueries=inherentQueries(tokens,resolveUse);
+    if(implQueries)return implQueries;
     const reexport=rejectionAliases(tokens,resolveUse);
     if(reexport)return reexport;
     const rejection=rejectionQueries(tokens,resolveUse);
@@ -812,6 +820,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(variantOutput)return variantOutput;
     const tailCopiesOutput=tailCopies(tokens,resolveUse.recordIndex);
     if(tailCopiesOutput)return tailCopiesOutput;
+    const allocationOutput=allocationRead(tokens,resolveUse.recordIndex);
+    if(allocationOutput)return allocationOutput;
     const machineOutput=machineQuery(tokens,resolveUse.recordIndex);
     if(machineOutput)return machineOutput;
     const unwindOutput=unwindPass(tokens,resolveUse.recordIndex);

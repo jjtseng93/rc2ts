@@ -24,7 +24,7 @@ test("tuple index serializers preserve every usize bit, receiver identity and fa
   const src=(id:string)=>read(join(compiler,path+id+".rs"));
   const t=src("ty/tys"),parts=[t.slice(t.indexOf("macro_rules! index_impl"),t.indexOf("pub(crate) use index_impl"))];
   for(const [name,id] of Object.entries({CrateNum:"lib",DefId:"crate_def",Layout:"abi",AllocId:"mir/alloc",Ty:"ty/tys",
-    TyConstId:"ty/tys",MirConstId:"ty/tys",Span:"ty/tys",VariantIdx:"ty/tys",InstanceDef:"mir/mono"})){
+    TyConstId:"ty/tys",MirConstId:"ty/tys",Span:"ty/tys",VariantIdx:"ty/tys",InstanceDef:"mir/mono"}).sort(([a],[b])=>a<b?-1:a>b?1:0)){
     const rust=src(id);
     parts.push(rust.match(new RegExp("pub struct "+name+"\\(.*?;"))![0],rust.match(new RegExp("(?:serialize_)?index_impl!\\("+name+"\\);"))![0]);
   }

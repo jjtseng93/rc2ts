@@ -70,10 +70,12 @@ export class Size {
 }
 
 // Keep the callback and its result in the same slot. Bun can distinguish
-// the three call sites even when an enum and records share one TLS accessor.
+// the call sites even when an enum and records share one TLS accessor.
 // The input remains a synchronous generic fn, never a captured global value.
 type SlotFn<T,R>=(x:T)=>R;
 type Args<T,R>=
+  | {f:SlotFn<T,R>,allocation?:R}
+  | {v:SlotFn<T,R>,index?:R}
   | {m:SlotFn<T,R>,record?:R}
   | {s:SlotFn<T,R>,scalar?:R}
   | {e:SlotFn<T,R>,tag?:R};
@@ -83,10 +85,14 @@ export function scopedFn<T>(invoke:<R>(f:SlotFn<T,R>)=>R){
     invoke(cx=>{
       if("m" in slot)slot.record=slot.m(cx);
       else if("s" in slot)slot.scalar=slot.s(cx);
+      else if("f" in slot)slot.allocation=slot.f(cx);
+      else if("v" in slot)slot.index=slot.v(cx);
       else slot.tag=slot.e(cx);
     });
   }
   return {
+    f<R>(f:SlotFn<T,R>){const slot:Args<T,R>={f};apply(slot);return slot.allocation!;},
+    v<R>(v:SlotFn<T,R>){const slot:Args<T,R>={v};apply(slot);return slot.index!;},
     m<R>(m:SlotFn<T,R>){const slot:Args<T,R>={m};apply(slot);return slot.record!;},
     s<R>(s:SlotFn<T,R>){const slot:Args<T,R>={s};apply(slot);return slot.scalar!;},
     e<R>(e:SlotFn<T,R>){const slot:Args<T,R>={e};apply(slot);return slot.tag!;},

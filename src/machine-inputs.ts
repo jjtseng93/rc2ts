@@ -16,6 +16,16 @@ function bridge(s:RecordScope){
   signature(cx.owner,"pub struct CompilerCtxt<'tcx,B:Bridge>{pub tcx:TyCtxt<'tcx>,");
   signature(tables.owner,"pub struct Tables<'tcx,B:Bridge>{pub def_ids:IndexMap<DefId,B::DefId>,");
   const methods=cx.owner.child("impls");
+  signature(methods,"pub fn global_alloc(&self,alloc_id:AllocId)->GlobalAlloc<'tcx>{self.tcx.global_alloc(alloc_id)}");
+  signature(methods,"pub fn vtable_allocation(&self,ty:Ty<'tcx>,trait_ref:Option<Binder<'tcx,ExistentialTraitRef<'tcx>>>,)->AllocId{");
+  need(s.find(["RustcInternal"])?.owner===stable.owner,"RustcInternal lookup");
+  signature(stable.owner,"pub trait RustcInternal{type T<'tcx>;fn internal<'tcx>(&self,tables:&mut Tables<'_,BridgeTys>,tcx:impl InternalCx<'tcx>,)->Self::T<'tcx>;}");
+  const internal=stable.owner.child("convert")?.child("internal");
+  for(const ty of ["AllocId","Ty"])signature(internal,"impl RustcInternal for "+ty+"{type T<'tcx>=");
+  signature(internal,"impl<T> RustcInternal for Option<T> where T:RustcInternal,");
+  const mir=stable.owner.child("convert")?.child("stable")?.child("mir");
+  signature(mir,"impl<'tcx> Stable<'tcx> for mir::interpret::AllocId{type T=crate::mir::alloc::AllocId;");
+  signature(mir,"impl<'tcx> Stable<'tcx> for mir::interpret::GlobalAlloc<'tcx>{type T=GlobalAlloc;");
   signature(methods,"pub fn target_endian(&self)->Endian{self.tcx.data_layout.endian}");
   signature(methods,"pub fn target_pointer_size(&self)->usize{self.tcx.data_layout.pointer_size().bits().try_into().unwrap()}");
   signature(stable.owner,"fn stable<'cx>(&self,tables:&mut Tables<'cx,BridgeTys>,cx:&CompilerCtxt<'cx,BridgeTys>,)->Self::T;");
@@ -66,6 +76,26 @@ function projection(s:RecordScope,target:string,api:string){
       pointer_width:MachineSize::from_bits(cx.target_pointer_size()),
     })
   }`);
+  // cx.as(value) supplies the RustcInternal method table for the
+  // concrete input. The Stable and RustcInternal impls belong to
+  // the external bridge. The query bodies below still do each lookup.
+  const lookup=methods.get("global_alloc"),vtable=methods.get("vtable_allocation");
+  need(lookup&&vtable,"allocation query methods");
+  read(lookup,`pub(crate) fn global_alloc(&self,id:AllocId)->GlobalAlloc{
+    self.with_cx(|tables,cx|{
+      let alloc_id=id.internal(tables,cx.tcx);
+      cx.global_alloc(alloc_id).stable(tables,cx)
+    })
+  }`);
+  read(vtable,`pub(crate) fn vtable_allocation(&self,global_alloc:&GlobalAlloc)->Option<AllocId>{
+    self.with_cx(|tables,cx|{
+      let GlobalAlloc::VTable(ty,trait_ref)=global_alloc else{return None;};
+      let ty=ty.internal(tables,cx.tcx);
+      let trait_ref=trait_ref.internal(tables,cx.tcx);
+      let alloc_id=cx.vtable_allocation(ty,trait_ref);
+      Some(alloc_id.stable(tables,cx))
+    })
+  }`);
   const local="scoped_tls::scoped_thread_local!(static TLV:Cell<*const ()>);";
   signature(s,local);
   const args=read(access,`pub(crate) fn with<R>(f:impl for<'tcx> FnOnce(&CompilerInterface<'tcx>)->R)->R{
@@ -79,11 +109,12 @@ function projection(s:RecordScope,target:string,api:string){
   const imports=`use std::cell::{Cell,RefCell};
 use rustc_public_bridge::context::CompilerCtxt;
 use rustc_public_bridge::Tables;
+use crate::mir::alloc::{AllocId,GlobalAlloc};
 use crate::target::{MachineInfo,MachineSize};
-use crate::unstable::Stable;`;
+use crate::unstable::{RustcInternal,Stable};`;
   const source=[imports,bridge.join(" "),decl.join(" "),"impl<'tcx> CompilerInterface<'tcx>{",
-    borrow.join(" "),query.join(" "),"}",local,access.join(" ")].join("\n");
-  const ts=print(args,`import {Cell,RefCell,CompilerCtxt,Tables,scoped_tls,assert} from "${api}";
+    borrow.join(" "),lookup.join(" "),vtable.join(" "),query.join(" "),"}",local,access.join(" ")].join("\n");
+  const ts=print(args,`import {Cell,RefCell,CompilerCtxt,Tables,AllocId,GlobalAlloc,scoped_tls,assert,Option,FnOnce,call} from "${api}";
 import {MachineInfo,MachineSize} from "${target}";
 export class BridgeTys{}
 export interface CompilerInterface<tcx>{
@@ -91,19 +122,35 @@ export interface CompilerInterface<tcx>{
     cx:RefCell<CompilerCtxt<tcx,BridgeTys>>,
 }
 export class CompilerInterface<tcx>{
-    private with_cx<R>(
-        f:(tables:Tables<tcx,BridgeTys>,cx:CompilerCtxt<tcx,BridgeTys>)=>R,
-    ):R{
+    #with_cx<R>(
+        f:FnOnce<(tables:Tables<tcx,BridgeTys>,cx:CompilerCtxt<tcx,BridgeTys>)=>R>,
+    ){
         let self=this;
         using @tables=self.tables.borrow_mut();
         using @cx=self.cx.borrow();
-        return f(@tables.value,@cx.value)
+        return call(f,@tables.value,@cx.value)
     }
-    target_info():MachineInfo{
-        return this.with_cx((tables,cx)=>({
+    public global_alloc(id:AllocId):GlobalAlloc{
+        return this.#with_cx({f:(tables,cx)=>{
+            let alloc_id=cx.as(id).internal(tables,cx.tcx);
+            return cx.global_alloc(alloc_id).stable(tables,cx)
+        }}).f!
+    }
+    public vtable_allocation(global_alloc:GlobalAlloc):Option<AllocId>{
+        return this.#with_cx({v:(tables,cx)=>{
+            if(!global_alloc.is("VTable"))return null;
+            let [$ty,$trait_ref]=global_alloc.value;
+            let ty=cx.as($ty).internal(tables,cx.tcx);
+            let trait_ref=cx.as($trait_ref).internal(tables,cx.tcx);
+            let alloc_id=cx.vtable_allocation(ty,trait_ref);
+            return alloc_id.stable(tables,cx)
+        }}).v!
+    }
+    public target_info():MachineInfo{
+        return this.#with_cx({m:(tables,cx)=>({
             endian:cx.target_endian().stable(tables,cx),
             pointer_width:MachineSize.from_bits(cx.target_pointer_size()),
-        }))
+        })}).m!
     }
 }
 export const TLV=scoped_tls.scoped_thread_local<Cell<CompilerInterface<unknown>>>();
@@ -130,15 +177,27 @@ export function machineInputs(ctx:RecordIndex,d:Directives){
   need(["MachineSize","MachineInfo"].every(id=>c.find([id])?.owner.id===s.id&&c.find([id])?.name===id),"query result type");
   bridge(c);
   const ts=projection(c,target,ctx.relative(c,"api"));
+  const alloc=c.find(["AllocId"])?.owner,ty=c.find(["crate","ty"])?.owner.child("ty");
+  need(alloc?.local&&ty?.local&&c.find(["GlobalAlloc"])?.owner===alloc,"allocation types");
   ctx.provide(c,"api",`import type {Endian} from "${target}";
+import type {AllocId,GlobalAlloc} from "${ctx.relative(alloc)}";
+import type {Ty,Binder,ExistentialTraitRef} from "${ctx.relative(ty,"inputs")}";
+export type {AllocId,GlobalAlloc};
+export type Option<T>=T|null;
 export {assert} from "@rc2ts/compat";
 export {PtrCell as Cell,RefCell,scoped_tls} from "@rc2ts/sync";
 declare const tables:unique symbol;
-export type Tables<T,B>={readonly [tables]?:[T,B];readonly def_ids:object};
+export type Tables<T,B>={readonly [tables]?:[T,B];readonly def_ids:object;readonly alloc_ids:object};
 export interface CompilerCtxt<T,B>{
     target_endian():{stable(tables:Tables<T,B>,cx:CompilerCtxt<T,B>):Endian};
     target_pointer_size():bigint;
+    readonly tcx:object;
+    as(x:AllocId|Ty|Option<Binder<ExistentialTraitRef>>):{internal(tables:Tables<T,B>,tcx:object):Handle};
+    global_alloc(x:Handle):{stable(tables:Tables<T,B>,cx:CompilerCtxt<T,B>):GlobalAlloc};
+    vtable_allocation(ty:Handle,principal:Handle):{stable(tables:Tables<T,B>,cx:CompilerCtxt<T,B>):AllocId};
 }
+export type Handle={readonly data:unknown};
+export {type FnOnce,call} from "@rc2ts/sync";
 `);
   ctx.provide(c,"TLV",ts);
   ctx.provide(c,"fn",`import {with_ as invoke,type CompilerInterface} from "${ctx.relative(c,"TLV")}";

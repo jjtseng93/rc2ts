@@ -91,3 +91,5 @@ export function panicDebug(message:string,node:{debug():string},text?:string):ne
 export {Tuple,type FnMut,OnceCell,type Deref,ptr,CountMutex,thread_local,type OwnedBox,Values,range,type Default,drop} from "./shared-slots";
 export {LocalCell as Cell} from "./shared-slots";
 export {scopedFn,Size,Cell as PtrCell,RefCell,scoped_tls} from "./scoped-pointer";
+export {type FnOnce,call,Read,Enum,size_of,u128 as ReadU128,i128 as ReadI128,Ok as ReadOk,
+    type Option as ReadOption,type Result as ReadResult} from "./public-read";

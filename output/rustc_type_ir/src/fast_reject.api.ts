@@ -44,10 +44,10 @@ export interface Type<I extends Interner<I>> extends TypeSuperVisitable<I>,TypeV
 }
 type BoundArgs<I extends Interner<I>>={no_bound_vars():{unwrap():I["GenericArgs"]}};
 type Identifier<I extends Interner<I>>={into():I["DefId"]};
-type AdtDef<I extends Interner<I>>={def_id():Identifier<I>};
+type AdtDef<I extends Interner<I>>={def_id():Identifier<I>}&(I extends {readonly AdtDef:infer D}?D:unknown);
 type Tys<I extends Interner<I>>={len():number;iter():readonly I["Ty"][]};
 type Signature<I extends Interner<I>>={skip_binder():{inputs():Tys<I>;inputs_and_output:Tys<I>}};
-type AliasTy<I extends Interner<I>>={kind:Interned;args:I["GenericArgs"]};
+type AliasTy<I extends Interner<I>>={kind:I extends {readonly AliasKind:infer K}?K:Interned;args:I["GenericArgs"]};
 export interface Args<I extends Interner<I>>{
     iter():readonly I["GenericArg"][];
     as_slice():readonly I["GenericArg"][];

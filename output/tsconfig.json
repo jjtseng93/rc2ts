@@ -2141,23 +2141,29 @@
       "rustc_errors/formatting": [
         "./rustc_errors/src/formatting.ts"
       ],
+      "rustc_feature": [
+        "./rustc_feature/src/lib.ts"
+      ],
       "rustc_feature::AttributeStability": [
         "./rustc_feature/src/builtin_attrs.ts"
       ],
-      "rustc_feature::find_gated_cfg": [
-        "./rustc_feature/src/builtin_attrs.ts"
+      "rustc_feature::Feature": [
+        "./rustc_feature/src/lib.ts"
       ],
-      "rustc_feature::GatedCfg": [
-        "./rustc_feature/src/builtin_attrs.ts"
+      "rustc_feature::find_feature_issue": [
+        "./rustc_feature/src/lib.ts"
       ],
-      "rustc_feature::is_builtin_attr_name": [
-        "./rustc_feature/src/builtin_attrs.ts"
+      "rustc_feature::GateIssue": [
+        "./rustc_feature/src/lib.ts"
+      ],
+      "rustc_feature::UnstableFeatures": [
+        "./rustc_feature/src/lib.ts"
+      ],
+      "rustc_feature/@api": [
+        "./rustc_feature/src/lib.api.ts"
       ],
       "rustc_feature/@Feature.to_nonzero": [
         "./rustc_feature/src/lib.Feature.to_nonzero.ts"
-      ],
-      "rustc_feature/@issues": [
-        "./rustc_feature/src/lib.issues.ts"
       ],
       "rustc_feature/@values-UnstableFeatures": [
         "./rustc_feature/src/lib.values-UnstableFeatures.ts"
@@ -2171,8 +2177,8 @@
       "rustc_feature/removed": [
         "./rustc_feature/src/removed.ts"
       ],
-      "rustc_feature/unstable/@features": [
-        "./rustc_feature/src/unstable.features.ts"
+      "rustc_feature/unstable": [
+        "./rustc_feature/src/unstable.ts"
       ],
       "rustc_feature/unstable/@Features.methods": [
         "./rustc_feature/src/unstable.Features.methods.ts"
@@ -2269,6 +2275,9 @@
       ],
       "rustc_hir_analysis/check_unused/@imports": [
         "./rustc_hir_analysis/src/check_unused.imports.ts"
+      ],
+      "rustc_hir_analysis/coherence/inherent_impls/@api": [
+        "./rustc_hir_analysis/src/coherence/inherent_impls.api.ts"
       ],
       "rustc_hir_analysis/outlives/explicit/@types": [
         "./rustc_hir_analysis/src/outlives/explicit.types.ts"
@@ -3818,8 +3827,14 @@
       "rustc_middle/traits/specialization_graph/@api": [
         "./rustc_middle/src/traits/specialization_graph.api.ts"
       ],
+      "rustc_middle/ty/@entries": [
+        "./rustc_middle/src/ty/mod.entries.ts"
+      ],
       "rustc_middle/ty/@flags": [
         "./rustc_middle/src/ty/mod.flags.ts"
+      ],
+      "rustc_middle/ty/@inherent": [
+        "./rustc_middle/src/ty/mod.inherent.ts"
       ],
       "rustc_middle/ty/@placeholders": [
         "./rustc_middle/src/ty/mod.placeholders.ts"
@@ -3868,6 +3883,9 @@
       ],
       "rustc_middle/ty/erase_regions/@inputs": [
         "./rustc_middle/src/ty/erase_regions.inputs.ts"
+      ],
+      "rustc_middle/ty/fast_reject": [
+        "./rustc_middle/src/ty/fast_reject.ts"
       ],
       "rustc_middle/ty/fast_reject/@api": [
         "./rustc_middle/src/ty/fast_reject.api.ts"
@@ -4271,6 +4289,15 @@
       "rustc_public_bridge/@IndexedVal": [
         "./rustc_public_bridge/src/lib.IndexedVal.ts"
       ],
+      "rustc_public::mir::alloc": [
+        "./rustc_public/src/mir/alloc.ts"
+      ],
+      "rustc_public::mir::alloc::AllocId": [
+        "./rustc_public/src/mir/alloc.ts"
+      ],
+      "rustc_public::mir::alloc::GlobalAlloc": [
+        "./rustc_public/src/mir/alloc.ts"
+      ],
       "rustc_public::target": [
         "./rustc_public/src/target.ts"
       ],
@@ -4285,6 +4312,9 @@
       ],
       "rustc_public/@indices": [
         "./rustc_public/src/lib.indices.ts"
+      ],
+      "rustc_public/@inputs": [
+        "./rustc_public/src/lib.inputs.ts"
       ],
       "rustc_public/abi/@indices": [
         "./rustc_public/src/abi.indices.ts"
@@ -4301,17 +4331,26 @@
       "rustc_public/crate_def/@indices": [
         "./rustc_public/src/crate_def.indices.ts"
       ],
+      "rustc_public/mir/alloc/@api": [
+        "./rustc_public/src/mir/alloc.api.ts"
+      ],
       "rustc_public/mir/alloc/@indices": [
         "./rustc_public/src/mir/alloc.indices.ts"
       ],
       "rustc_public/mir/mono/@indices": [
         "./rustc_public/src/mir/mono.indices.ts"
       ],
+      "rustc_public/mir/mono/@inputs": [
+        "./rustc_public/src/mir/mono.inputs.ts"
+      ],
       "rustc_public/target/@api": [
         "./rustc_public/src/target.api.ts"
       ],
       "rustc_public/ty/@indices": [
         "./rustc_public/src/ty.indices.ts"
+      ],
+      "rustc_public/ty/@inputs": [
+        "./rustc_public/src/ty.inputs.ts"
       ],
       "rustc_public/ty/tys/@index_impl": [
         "./rustc_public/src/ty/tys.index_impl.ts"
@@ -6647,10 +6686,6 @@
       "rustc_data_structures::sync::Registry": "./rustc_data_structures/src/sync.ts",
       "rustc_error_messages::DiagArgFromDisplay": "./rustc_error_messages/src/lib.ts",
       "rustc_errors::format_diag_message": "./rustc_errors/src/lib.ts",
-      "rustc_feature::AttributeStability": "./rustc_feature/src/lib.ts",
-      "rustc_feature::find_gated_cfg": "./rustc_feature/src/lib.ts",
-      "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
-      "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_index::IntoSliceIdx": "./rustc_index/src/lib.ts",
       "rustc_infer::infer::canonical::instantiate_value": "./rustc_infer/src/infer/canonical/mod.ts",
       "rustc_infer::traits::EngineError": "./rustc_infer/src/traits/mod.ts",
@@ -8138,6 +8173,9 @@
         "type:rustc_span::symbol::MacroRulesNormalizedIdent",
         "type:rustc_span::symbol::Symbol",
         "type:sysroot-alloc::borrow::Cow"
+      ],
+      "./rustc_feature/src/unstable.ts": [
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_hir_analysis/src/check_unused.ts": [
         "type:rustc_errors::DiagCtxtHandle",
@@ -17793,6 +17831,15 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_feature/src/unstable.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
         }
       ],
       "./rustc_hir_analysis/src/check_unused.ts": [
@@ -30725,8 +30772,6 @@
         "rustc_error_messages/@labels",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api",
-        "rustc_feature/@issues",
-        "rustc_feature/unstable/@features",
         "rustc_session/diagnostics/@features",
         "rustc_session/diagnostics/@gate"
       ],
@@ -31254,8 +31299,6 @@
         "rustc_error_messages/@labels",
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api",
-        "rustc_feature/@issues",
-        "rustc_feature/unstable/@features",
         "rustc_session/diagnostics/@features",
         "rustc_session/diagnostics/@gate"
       ],
@@ -31595,11 +31638,18 @@
       "./rustc_feature/src/builtin_attrs.ts": [
         "rustc_feature/unstable/@Features.methods"
       ],
+      "./rustc_feature/src/lib.ts": [
+        "rustc_feature/@api",
+        "rustc_feature/@values-UnstableFeatures"
+      ],
       "./rustc_feature/src/removed.ts": [
         "rustc_feature/@Feature.to_nonzero"
       ],
       "./rustc_feature/src/tests.ts": [
         "rustc_feature/@values-UnstableFeatures"
+      ],
+      "./rustc_feature/src/unstable.ts": [
+        "rustc_feature/unstable/@Features.methods"
       ],
       "./rustc_graphviz/src/lib.ts": [
         "rustc_graphviz/@api"
@@ -31615,6 +31665,11 @@
         "rustc_errors/diagnostic/@state",
         "rustc_errors/diagnostic/@state_api",
         "rustc_hir_analysis/check_unused/@imports"
+      ],
+      "./rustc_hir_analysis/src/coherence/inherent_impls.ts": [
+        "rustc_hir_analysis/coherence/inherent_impls/@api",
+        "rustc_middle/ty/@entries",
+        "rustc_middle/ty/@inherent"
       ],
       "./rustc_hir_analysis/src/coherence/unsafety.ts": [
         "rustc_attr_ir/lang_items/@LangItem"
@@ -32564,6 +32619,13 @@
       ],
       "./rustc_pattern_analysis/src/pat_column.ts": [
         "rustc_pattern_analysis/pat/@wild"
+      ],
+      "./rustc_public/src/mir/alloc.ts": [
+        "rustc_public/@inputs",
+        "rustc_public/mir/alloc/@api",
+        "rustc_public/mir/mono/@inputs",
+        "rustc_public/ty/@inputs",
+        "rustc_public/ty/tys/@index_impl"
       ],
       "./rustc_public/src/target.ts": [
         "rustc_public/compiler_interface/@TLV",
@@ -35245,7 +35307,9 @@
       "./rustc_expand/src/diagnostics.ts",
       "./rustc_feature/src/accepted.ts",
       "./rustc_feature/src/builtin_attrs.ts",
+      "./rustc_feature/src/lib.ts",
       "./rustc_feature/src/removed.ts",
+      "./rustc_feature/src/unstable.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir/src/target_impls.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
@@ -36091,6 +36155,7 @@
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_errors/src/formatting.ts",
       "./rustc_errors/src/timings.ts",
+      "./rustc_feature/src/lib.ts",
       "./rustc_feature/src/tests.ts",
       "./rustc_hashes/src/lib.ts",
       "./rustc_hir/src/lints.ts",
@@ -36183,6 +36248,7 @@
       "./rustc_middle/src/mir/tests.ts"
     ],
     "fsUsers": [
+      "./rustc_feature/src/unstable.ts",
       "./rustc_fs_util/src/lib.ts",
       "./rustc_incremental/src/persist/fs/tests.ts"
     ],
@@ -36192,6 +36258,7 @@
       "./rustc_middle/src/query/job.ts",
       "./rustc_middle/src/traits/cache.ts",
       "./rustc_middle/src/verify_ich.ts",
+      "./rustc_public/src/mir/alloc.ts",
       "./rustc_public/src/target.ts",
       "./rustc_session/src/utils.ts"
     ],
@@ -36406,6 +36473,7 @@
       "./rustc_passes/src/eii.ts",
       "./rustc_passes/src/entry.ts",
       "./rustc_passes/src/fake_doc_items.ts",
+      "./rustc_public/src/mir/alloc.ts",
       "./rustc_public/src/tests.ts",
       "./rustc_public_bridge/src/bridge.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/util.ts",

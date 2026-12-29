@@ -24,7 +24,9 @@ export namespace serde {
   export type Serialize=Self;
 }
 export class Self {
-  constructor(readonly _0:usize,readonly marker:Marker,readonly type:struct){}
+  #type:struct;
+  constructor(readonly _0:usize,readonly marker:Marker,type:struct){this.#type=type;}
+  get type(){return this.#type;}
 }
 export class Pair {
   constructor(size:typeof indexSize,private readonly local:Marker,readonly plain:boolean){if(size!==indexSize)throw TypeError("index size");}

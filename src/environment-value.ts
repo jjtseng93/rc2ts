@@ -174,5 +174,5 @@ export function environmentValue(ctx:RecordIndex,b:RecordBinding,method:string){
     "export namespace "+id+" {",indent(values.join("\n")),"",indent(body),"}","",
   ].join("\n");
   checkSimilarity(scope.id+"::"+method,[...d.row,"impl",id,"{",...fn,"}"].join(" "),ts);
-  return {choice,spec:ctx.provide(scope,"values-"+id,ts),ts};
+  return {choice,fn,declaration:"export type "+id+" = "+types.join(" | ")+";",values:indent(values.join("\n")),body:indent(body),spec:ctx.provide(scope,"values-"+id,ts),ts};
 }

@@ -2,10 +2,10 @@ import {enabled_names,gate_unstable_abi} from "../output/rustc_ast_lowering/src/
 import {type Span,ExternAbi} from "../output/rustc_ast_lowering/src/stability.api";
 import {type FeatureGateError,add_feature_diagnostics_for_issue} from "../output/rustc_session/src/diagnostics.features";
 import {type DiagCtxtHandle,type Level,type Loc,type Note,type Span as Label} from "../output/rustc_session/src/diagnostics.gate";
-import {find_feature_issue} from "../output/rustc_feature/src/lib.issues";
+import {find_feature_issue} from "../output/rustc_feature/src/lib";
 import {ACCEPTED_LANG_FEATURES} from "../output/rustc_feature/src/accepted";
 import {REMOVED_LANG_FEATURES} from "../output/rustc_feature/src/removed";
-import {UNSTABLE_LANG_FEATURES} from "../output/rustc_feature/src/unstable.features";
+import {UNSTABLE_LANG_FEATURES} from "../output/rustc_feature/src/unstable";
 const dcx={name:"test"} as DiagCtxtHandle<unknown>&{name:string};
 const level="Error" as Level & string;
 const span={allows_unstable(feature:string):boolean{return feature==="abi_swift"}} as Span;

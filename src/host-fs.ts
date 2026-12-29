@@ -255,3 +255,4 @@ export const str={
       Uint8Array.prototype.subarray.call(bytes,start,end));
   },
 };
+export {AtomicRef,ClonedIter,JsonWriter,MetricsFile,WallTime} from "./host-usage";

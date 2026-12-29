@@ -21,23 +21,23 @@ function serialize_index_impl(name: struct) {
     });
 }
 
+export const AllocId = struct(usize, ThreadLocalIndex);
+index_impl(AllocId);
 export const CrateNum = struct(usize, ThreadLocalIndex, true);
 serialize_index_impl(CrateNum);
 export const DefId = struct(usize, ThreadLocalIndex);
 index_impl(DefId);
+export const InstanceDef = struct(usize, ThreadLocalIndex);
+index_impl(InstanceDef);
 export const Layout = struct(usize, ThreadLocalIndex);
 index_impl(Layout);
-export const AllocId = struct(usize, ThreadLocalIndex);
-index_impl(AllocId);
-export const Ty = struct(usize, ThreadLocalIndex);
-index_impl(Ty);
-export const TyConstId = struct(usize, ThreadLocalIndex);
-index_impl(TyConstId);
 export const MirConstId = struct(usize, ThreadLocalIndex);
 index_impl(MirConstId);
 export const Span = struct(usize, ThreadLocalIndex);
 index_impl(Span);
+export const Ty = struct(usize, ThreadLocalIndex);
+index_impl(Ty);
+export const TyConstId = struct(usize, ThreadLocalIndex);
+index_impl(TyConstId);
 export const VariantIdx = struct(usize, ThreadLocalIndex);
 index_impl(VariantIdx);
-export const InstanceDef = struct(usize, ThreadLocalIndex);
-index_impl(InstanceDef);

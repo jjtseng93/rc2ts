@@ -1,7 +1,6 @@
 // Resolve a group of feature declarations without turning method-only
 // projections into complete modules. Constructor order, symbols and issues
 // all come from the invocation linked to the local macro definition.
-import {posix} from "node:path";
 import {bind,inside,read,print} from "./choice-head";
 import {binding} from "./flow-bindings";
 import {parts} from "./fragment";
@@ -12,7 +11,6 @@ import {stringToken} from "./record-code";
 import type {RecordIndex,RecordScope} from "./record-index";
 import {typeName} from "./record-fields";
 import {groupEnd} from "./rust";
-import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 import {readDirective,type Directives} from "./use";
 
@@ -59,21 +57,7 @@ export function languageTable(s:RecordScope){
   need(target&&target.id==="rustc_feature","feature owner");
   same(s,"Feature",binding(target,"Feature","struct"));
   same(s,"to_nonzero",binding(target,"to_nonzero","fn"));
-  const imports=["use rustc_span::{Span,Symbol,sym};","use super::{Feature,to_nonzero};"];
-  for(const imp of imports)signature(s,imp);
-  const source=[...imports,...body,...input].join(" ");
-  const code=[
-    'import { type Symbol, type str, type Option, type u32, None, Some } from "@rc2ts/compat";',
-    'import { type Feature, to_nonzero } from "rustc_feature/@Feature.to_nonzero";',
-    "function "+name+"(rows: ["+[...statuses].map(v=>JSON.stringify(v)).join("|")+", Symbol, str<\"static\">, Option<u32>][]): readonly Feature[] {",
-    "    return rows.map(([, $feature, $ver, $issue]) => ({",
-    "        name: $feature, since: $ver, issue: to_nonzero($issue),",
-    "    }));",
-    "}",
-    "export const UNSTABLE_LANG_FEATURES = "+name+"([",...entries,"]);",""
-  ].join("\n");
-  checkSimilarity(s.id+"::UNSTABLE_LANG_FEATURES",source,code);
-  return {names,source,code};
+  return {names,statuses,entries,methods,name,body,input};
 }
 
 function table(s:RecordScope,id:string,field:string){
@@ -96,6 +80,12 @@ export function featureIssues(ctx:RecordIndex,s:RecordScope){
   same(lib,"GateIssue",gate);
   same(lib,"find_feature_issue",binding(s,"find_feature_issue","fn"));
   need(lib.id==="rustc_feature","feature lookup source");
+  const {data}=issueBody(ctx,lib);
+  need(ctx.load(lib)?.includes("export function find_feature_issue("),"missing feature lookup");
+  return {data,path:ctx.link(lib)};
+}
+
+export function issueBody(ctx:RecordIndex,lib:RecordScope){
   const accepted=table(lib,"accepted","ACCEPTED_LANG_FEATURES"),removed=table(lib,"removed","REMOVED_LANG_FEATURES");
   const unstable=table(lib,"unstable","UNSTABLE_LANG_FEATURES");
   for(const [module,name] of [[accepted,"ACCEPTED_LANG_FEATURES"],[removed,"REMOVED_LANG_FEATURES"]] as const){
@@ -104,11 +94,9 @@ export function featureIssues(ctx:RecordIndex,s:RecordScope){
     ctx.link(module);
   }
   const data=languageTable(unstable);
-  ctx.provide(unstable,"features",data.code);
-  const local=(owner:RecordScope)=>{
-    const file=posix.relative(posix.dirname(lib.file),owner.file.replace(/\.rs$/,""));
-    return file.startsWith(".")?file:"./"+file;
-  };
+  const module=ctx.load(unstable);
+  need(module?.includes("export const UNSTABLE_LANG_FEATURES="+data.name+"(["),"missing language declaration table");
+  ctx.link(unstable);
   const imports=["use std::num::NonZero;","use rustc_span::Symbol;"];
   for(const x of imports)signature(lib,x);
   const rows=["find_lang_feature_issue","GateIssue","find_feature_issue"].map(k=>lib.source().items.get(k)!.row);
@@ -120,15 +108,12 @@ export function featureIssues(ctx:RecordIndex,s:RecordScope){
   }`);
   const text=stringToken(first.message[0]),label="{"+first.name[0]+"}";
   need(text!==undefined&&text.split(label).length===2&&!/[{}]/.test(text.replace(label,"")),"feature panic message");
-  const [before,after]=text.split(label).map(k=>JSON.stringify(k));
+  const [before,after]=text.split(label).map(k=>JSON.stringify(k).slice(1,-1).replaceAll("`","\\`"));
   read(rows[1],"pub enum GateIssue{Language,Library(Option<NonZero<u32>>),}");
   const second=read(rows[2],`pub fn find_feature_issue(@name:Symbol,@issue:GateIssue)->Option<NonZero<u32>>{
     match @issue{GateIssue::Language=>find_lang_feature_issue(@name),GateIssue::Library(@lib)=>@lib,}
   }`);
-  const source=[...imports,...rows.flat(),"pub use accepted::ACCEPTED_LANG_FEATURES;","pub use removed::REMOVED_LANG_FEATURES;",
-    "pub use unstable::UNSTABLE_LANG_FEATURES;"].join(" ");
-  const ts=[
-    'import {NonZero,u32,Symbol,Option,panic} from "@rc2ts/compat";',
+  return {data,rows,code:[
     print(first,`function find_lang_feature_issue(@name:Symbol):Option<NonZero<u32>>{
     for(const @f of UNSTABLE_LANG_FEATURES)if(@f.name===@name){
         return @f.issue;
@@ -139,16 +124,14 @@ export function featureIssues(ctx:RecordIndex,s:RecordScope){
     for(const @f of REMOVED_LANG_FEATURES)if(@f.feature.name===@name){
         return @f.feature.issue;
     }
-    return panic(${before}+@name+${after});
+    return panic(\`${before}\${@name}${after}\`);
 }`),
     'export type GateIssue="Language"|{Library:Option<NonZero<u32>>}',
     print(second,`export function find_feature_issue(@name:Symbol,@issue:GateIssue):Option<NonZero<u32>>{
-    return typeof @issue==="string" ? find_lang_feature_issue(@name):@issue.Library;
+    switch(typeof @issue){
+        case "string":return find_lang_feature_issue(@name)
+        case "object":return @issue.Library
+    }
 }`),
-    'import {ACCEPTED_LANG_FEATURES} from "'+local(accepted)+'";',
-    'import {REMOVED_LANG_FEATURES} from "'+local(removed)+'";',
-    'import {UNSTABLE_LANG_FEATURES} from "'+local(unstable)+'.features";',""
-  ].join("\n");
-  checkSimilarity(lib.id+"::find_feature_issue",source,ts);
-  return {data,source,ts,path:ctx.provide(lib,"issues",ts)};
+  ].join("\n")};
 }

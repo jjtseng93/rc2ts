@@ -11,9 +11,9 @@ export type {Level,DiagCtxtHandle} from "types/rustc_errors";
 export const E0658=658 as import("types/rustc_errors").ErrCode;
 export const StashKey={EarlySyntaxWarning:1} as const;
 export const sym={rustc_attrs:"rustc_attrs"} as const;
-export type GateIssue=import("rustc_feature/@issues").GateIssue;
+export type GateIssue=import("rustc_feature").GateIssue;
 export const GateIssue={Language:"Language"} as const;
-export {find_feature_issue} from "rustc_feature/@issues";
+export {find_feature_issue} from "rustc_feature";
 export function option_env(_name:"CFG_VER_DATE"):Option<string>{return null;}
 export type Note={kind:"note"|"help";message:string}|
     {kind:"suggestion";message:string;span:Span;code:string;applicability:"maybe-incorrect"};

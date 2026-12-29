@@ -22,15 +22,15 @@ function packagePart(s:RecordScope|undefined,...items:string[]){
     need(row?.some((t,i)=>v[0]===t&&v.every((x,j)=>x===row[i+j])),"serde integer operation "+text);
   }
 }
-function packages(s:RecordScope){
+function packages(s:RecordScope,jsonRequired=true){
   const ser=s.find(["serde","Serialize"]),serializer=s.find(["serde","Serializer"]),json=s.find(["serde_json","to_string"]);
   need(ser?.kind==="trait"&&ser.owner.registry?.startsWith("serde_core-")&&ser.owner.id==="serde_core::ser"&&
-    serializer?.owner===ser.owner&&serializer.kind==="trait"&&json?.kind==="fn"&&
-    json.owner.id==="serde_json::ser"&&json.owner.registry?.startsWith("serde_json-"),"locked serde and serde_json");
+    serializer?.owner===ser.owner&&serializer.kind==="trait"&&(!jsonRequired||json?.kind==="fn"&&
+    json.owner.id==="serde_json::ser"&&json.owner.registry?.startsWith("serde_json-")),"locked serde and serde_json");
   packagePart(ser.owner.child("impls"),
     "primitive_impl!(usize, serialize_u64 as u64);",
     "macro_rules! primitive_impl {($ty:ident,$method:ident $($cast:tt)*)=>{impl Serialize for $ty {#[inline] fn serialize<S>(&self,serializer:S)->Result<S::Ok,S::Error> where S:Serializer,{serializer.$method(*self $($cast)*)}}}}");
-  packagePart(json.owner,
+  if(jsonRequired)packagePart(json?.owner,
     "pub fn to_string<T>(value:&T)->Result<String> where T:?Sized+Serialize,{let vec=tri!(to_vec(value));let string=unsafe{String::from_utf8_unchecked(vec)};Ok(string)}",
     "pub fn to_vec<T>(value:&T)->Result<Vec<u8>> where T:?Sized+Serialize,{let mut writer=Vec::with_capacity(128);tri!(to_writer(&mut writer,value));Ok(writer)}",
     "pub fn to_writer<W,T>(writer:W,value:&T)->Result<()> where W:io::Write,T:?Sized+Serialize,{let mut ser=Serializer::new(writer);value.serialize(&mut ser)}",
@@ -46,8 +46,8 @@ function definition(site:RecordScope,name:string){
   read(item,"macro_rules! "+name+" { ($name:ident)=>@@body; }");
   return item;
 }
-function project(ctx:RecordIndex,names:Map<string,boolean>,marker:string,trait:string,roots:Map<string,RecordScope>){
-  const s=ctx.scope,api=s.find([trait]),tag=s.find([marker]),{ser,serializer}=packages(s);
+function project(ctx:RecordIndex,names:Map<string,boolean>,marker:string,trait:string,roots:Map<string,RecordScope>,family?:RecordScope){
+  const s=ctx.scope,api=(family??s).find([trait]),tag=s.find([marker]),{ser,serializer}=packages(s,!family);
   need(api?.kind==="trait"&&api.name===trait&&tag?.kind==="const"&&tag.name===marker,"marker and index trait");
   signature(api.owner,"pub trait "+trait+"{fn to_val(index:usize)->Self;fn to_index(&self)->usize;}");
   signature(tag.owner,"pub(crate) struct "+marker+"{_phantom:PhantomData<*const ()>,}");
@@ -56,7 +56,7 @@ function project(ctx:RecordIndex,names:Map<string,boolean>,marker:string,trait:s
   let site:RecordScope|undefined,index="",serialize="";
   const entries:Decl[]=[];
   for(const [name,plain] of names){
-    const b=s.find([name]);
+    const b=(family?roots.get(name):s)?.find([name]);
     need(b?.kind==="struct"&&b.name===name&&b.owner.local&&b.owner.primitive("usize"),"index type "+name);
     const owner=b.owner,d=owner.source().items.get(name);
     need(d?.vis==="pub"&&sameBinding(owner.find([marker]),tag),"marker field "+name);
@@ -88,6 +88,8 @@ function project(ctx:RecordIndex,names:Map<string,boolean>,marker:string,trait:s
   need(site&&index&&serialize&&index!==serialize,"index and serializer macros");
   const from=' from "@rc2ts/collections";';
   const local=marker==="ThreadLocalIndex"?marker:"ThreadLocalIndex as "+marker;
+  // One canonical constructor per declaration regardless of the consumer.
+  entries.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
   const source=[...definition(site,index),...definition(site,serialize),...entries.flatMap(e=>[...e.head,e.call,"!","(",e.name,")",";"])].join(" ");
   const code=[
     "import { struct, impl, Self, indexSize as usize, "+local+", serde, IndexResult as Result }"+from,"",
@@ -115,6 +117,7 @@ function project(ctx:RecordIndex,names:Map<string,boolean>,marker:string,trait:s
   checkSimilarity(site.id+"::"+index,source,code);
   ctx.provide(site,index,code);
   const spec=ctx.relative(site,index);
+  if(family)return {paths:new Map([[site,spec]]),dep:spec};
   const views=new Map<RecordScope,Map<string,string[]>>();
   function forward(owner:RecordScope,name:string){
     if(owner===site)return;
@@ -137,6 +140,30 @@ function project(ctx:RecordIndex,names:Map<string,boolean>,marker:string,trait:s
   need(paths.has(tag.owner),"marker source");
   const dep=ctx.provide(api.owner,trait,'export interface '+trait+'<T> { to_val(index: number | bigint): T; to_index(self: T): number | bigint }\n');
   return {paths,dep};
+}
+// Discover siblings by macro resolution, not by assuming which index
+// names a test suite imports. Both producers validate the same expansions.
+export function indexFamily(ctx:RecordIndex,marker:string,index:string){
+  const s=ctx.scope,root=s.find([marker])?.owner,site=s.macro([index])?.owner;
+  need(root?.local&&site?.local,"local tuple index definitions");
+  const names=new Map<string,boolean>(),roots=new Map<string,RecordScope>();
+  const seen=new Set<RecordScope>();
+  function visit(owner:RecordScope){
+    if(seen.has(owner)||!owner.local)return;
+    seen.add(owner);
+    const t=owner.source().tokens;
+    for(let i=0;i<t.length-5;i++){
+      if(t[i+1]!=="!"||t[i+2]!=="("||t[i+4]!==")"||t[i+5]!==";")continue;
+      const name=t[i+3],m=owner.macro([t[i]]);
+      if(!m||m.owner!==site||owner.find([name])?.owner!==owner)continue;
+      need(!names.has(name),"unique index constructors");
+      names.set(name,m.name!==index);roots.set(name,owner);
+    }
+    for(const child of owner.children())visit(child);
+  }
+  visit(root);
+  const projected=project(ctx,names,marker,"IndexedVal",roots,root);
+  return projected.dep;
 }
 export function indexSerializationTests(tokens:Row,resolver:ResolveUse){
   if(!resolver.recordIndex||!["serde","serde_json","to_string","to_val","track_caller","assert_eq"].every(t=>tokens.includes(t)))return;

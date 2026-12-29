@@ -8,7 +8,7 @@ import {hostCfg} from "../src/rust";
 import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
 import {buildProbe} from "./native-audit";
-import {find_feature_issue} from "../output/rustc_feature/src/lib.issues";
+import {find_feature_issue} from "../output/rustc_feature/src/lib";
 import {add_feature_diagnostics_for_issue} from "../output/rustc_session/src/diagnostics.features";
 import {type Note,type Session,type Span} from "../output/rustc_session/src/diagnostics.gate";
 
