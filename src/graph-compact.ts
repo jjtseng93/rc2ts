@@ -158,7 +158,7 @@ export type { @bodyType, @entry } from "${types}";
 export function @compact(@arg: @bodyType<unknown>) {
     @helper(@arg, @traversal.@reachable(@arg));
 }
-function @helper(@body: @bodyType<unknown>, @mask: DenseBitSet<@index>) {
+export function @helper(@body: @bodyType<unknown>, @mask: DenseBitSet<@index>) {
     debug_assert_eq(@mask, @traversal.@reachable(@body));
     let @predicate = (@data: @entry<unknown>) => {
         return @data.@items.is_empty() && @data.@header.@kind.tag === @choices.@stop && !@data.@cleanup;

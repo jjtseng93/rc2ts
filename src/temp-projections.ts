@@ -9,7 +9,7 @@ import {shape} from "./record-repetitions";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
-function project(ctx:RecordIndex,s:RecordScope,key:string,items:(string|[string,...string[]])[],ts:string){
+export function project(ctx:RecordIndex,s:RecordScope,key:string,items:(string|[string,...string[]])[],ts:string){
   const rs=items.map(item=>{
     if(typeof item==="string"){signature(s,item);return item;}
     const [head,...methods]=item;
@@ -42,11 +42,6 @@ export function temporaryTypes(ctx:RecordIndex,mir:RecordScope){
   signature(scalar,"Int(ScalarInt),");
   signature(co,"Scalar(Scalar),");
   signature(co,"Val(ConstValue,Ty<'tcx>),");
-  const mut=definition(mir,"Mutability","enum","rustc_ast_ir");
-  signature(mut,"pub enum Mutability{Not,Mut,}");
-  signature(mir,"pub enum ClearCrossCrate<T>{Clear,Set(T),}");
-  signature(mir,"FakeBorrow,Boring,}");
-  signature(mir,"pub fn outermost(span:Span)->Self{SourceInfo{span,scope:OUTERMOST_SOURCE_SCOPE}}");
   const intPath=project(ctx,int,"unsigned",[
     `pub struct ScalarInt { data: u128, size: NonZero<u8>, }`,
     ["impl ScalarInt",
@@ -150,36 +145,7 @@ export class Const<tcx>{
     }
 }
 `);
-  const mirPath=project(ctx,mir,"temporary",[
-    `pub struct LocalDecl<'tcx> { pub mutability: Mutability, pub local_info: ClearCrossCrate<Box<LocalInfo<'tcx>>>, pub ty: Ty<'tcx>, pub user_ty: Option<Box<UserTypeProjections>>, pub source_info: SourceInfo, }`,
-    ["impl<'tcx> LocalDecl<'tcx>",
-      `pub fn new(ty: Ty<'tcx>, span: Span) -> Self { Self::with_source_info(ty, SourceInfo::outermost(span)) }`,
-      `pub fn with_source_info(ty: Ty<'tcx>, source_info: SourceInfo) -> Self { LocalDecl { mutability: Mutability::Mut, local_info: ClearCrossCrate::Set(Box::new(LocalInfo::Boring)), ty, user_ty: None, source_info, } }`,
-    ],
-  ],`import {Mutability,ClearCrossCrate,Box,LocalInfo,Ty,Option,Span,UserTypeProjections,None} from "./mod.temp";
-import {SourceInfo} from "@rc2ts/mir";
-export interface LocalDecl<tcx> {
-  mutability: Mutability,
-  local_info: ClearCrossCrate<Box<LocalInfo<tcx>>>,
-  ty: Ty<tcx>,
-  user_ty: Option<Box<UserTypeProjections>>,
-  source_info: SourceInfo,
-}
-export class LocalDecl<tcx> {
-    static new<tcx>(ty:Ty<tcx>,span:Span) {
-        return LocalDecl.with_source_info<tcx>(ty,SourceInfo.outermost(span))
-    }
-    static with_source_info<tcx>(ty:Ty<tcx>,source_info:SourceInfo):LocalDecl<tcx> {
-        return {
-            mutability:Mutability.Mut,
-            local_info:ClearCrossCrate.Set(Box.new(LocalInfo.Boring)),
-            ty,
-            user_ty:None,
-            source_info,
-        }
-    }
-}
-`);
+  const {mirPath}=temporaryDeclaration(ctx,mir);
   // JS interop. Keep the nonzero byte width, and retain the original
   // scalar alongside the existing MIR backend's text representation.
   const size=ctx.provide(int,"u",`import {NonZero as Raw} from "@rc2ts/compat";
@@ -242,7 +208,46 @@ export function Val(cv:ReturnType<typeof ConstValue.Scalar>,ty:string){
   return {ty,value:ty==="bool"?String(bits!==0n):String(bits),cv};
 }
 `);
-  ctx.provide(mir,"temp",`export {Box,None,type Option} from "@rc2ts/compat";
+  return {mirPath,coPath,tyPath,cfg};
+}
+
+export function temporaryDeclaration(ctx:RecordIndex,mir:RecordScope){
+  const mut=definition(mir,"Mutability","enum","rustc_ast_ir");
+  signature(mut,"pub enum Mutability{Not,Mut,}");
+  signature(mir,"pub enum ClearCrossCrate<T>{Clear,Set(T),}");
+  signature(mir,"FakeBorrow,Boring,}");
+  signature(mir,"pub fn outermost(span:Span)->Self{SourceInfo{span,scope:OUTERMOST_SOURCE_SCOPE}}");
+  const mirPath=project(ctx,mir,"temporary",[
+    `pub struct LocalDecl<'tcx> { pub mutability: Mutability, pub local_info: ClearCrossCrate<Box<LocalInfo<'tcx>>>, pub ty: Ty<'tcx>, pub user_ty: Option<Box<UserTypeProjections>>, pub source_info: SourceInfo, }`,
+    ["impl<'tcx> LocalDecl<'tcx>",
+      `pub fn new(ty: Ty<'tcx>, span: Span) -> Self { Self::with_source_info(ty, SourceInfo::outermost(span)) }`,
+      `pub fn with_source_info(ty: Ty<'tcx>, source_info: SourceInfo) -> Self { LocalDecl { mutability: Mutability::Mut, local_info: ClearCrossCrate::Set(Box::new(LocalInfo::Boring)), ty, user_ty: None, source_info, } }`,
+    ],
+  ],`import {Mutability,ClearCrossCrate,Box,LocalInfo,Ty,Option,Span,UserTypeProjections,None} from "./mod.temp";
+import {SourceInfo} from "@rc2ts/mir";
+export interface LocalDecl<tcx> {
+  mutability: Mutability,
+  local_info: ClearCrossCrate<Box<LocalInfo<tcx>>>,
+  ty: Ty<tcx>,
+  user_ty: Option<Box<UserTypeProjections>>,
+  source_info: SourceInfo,
+}
+export class LocalDecl<tcx> {
+    static new<tcx>(ty:Ty<tcx>,span:Span) {
+        return LocalDecl.with_source_info<tcx>(ty,SourceInfo.outermost(span))
+    }
+    static with_source_info<tcx>(ty:Ty<tcx>,source_info:SourceInfo):LocalDecl<tcx> {
+        return {
+            mutability:Mutability.Mut,
+            local_info:ClearCrossCrate.Set(Box.new(LocalInfo.Boring)),
+            ty,
+            user_ty:None,
+            source_info,
+        }
+    }
+}
+`);
+  const temp=ctx.provide(mir,"temp",`export {Box,None,type Option} from "@rc2ts/compat";
 import type {SourceInfo} from "@rc2ts/mir";
 export type Span=SourceInfo["span"];
 export type Ty<T>=string;
@@ -251,10 +256,10 @@ export const Mutability={Mut:"Mut" as const};
 export type ClearCrossCrate<T>={tag:"Clear"}|{tag:"Set",data:T};
 class SetValue<T>{readonly tag="Set";constructor(readonly data:T){}}
 export const ClearCrossCrate={Set<T>(data:T){return new SetValue(data);}};
-export type LocalInfo<T>={tag:"Boring"};
-export const LocalInfo={Boring:{tag:"Boring" as const}};
+export type LocalInfo<T>={tag:"Boring"|"FakeBorrow"};
+export const LocalInfo={Boring:{tag:"Boring" as const},FakeBorrow:{tag:"FakeBorrow" as const}};
 declare const opaque:unique symbol;
 export type UserTypeProjections={readonly [opaque]:"UserTypeProjections"};
 `);
-  return {mirPath,coPath,tyPath,cfg};
+  return {mirPath,temp};
 }

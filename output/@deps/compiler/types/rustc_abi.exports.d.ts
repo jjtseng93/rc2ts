@@ -2,7 +2,7 @@
 export type { AddressSpace } from "type:rustc_abi::AddressSpace";
 export type { Align } from "type:rustc_abi::Align";
 export type { BackendLaneCount } from "type:rustc_abi::BackendLaneCount";
-export type { ExternAbi } from "type:rustc_abi::extern_abi::ExternAbi";
+export type { ExternAbi } from "rustc_abi::extern_abi::ExternAbi";
 export type { FieldIdx } from "type:rustc_abi::layout::FieldIdx";
 export type { Heterogeneous } from "type:rustc_abi::callconv::Heterogeneous";
 export type { HomogeneousAggregate } from "type:rustc_abi::callconv::HomogeneousAggregate";

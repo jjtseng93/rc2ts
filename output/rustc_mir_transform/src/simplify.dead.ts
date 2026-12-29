@@ -4,7 +4,7 @@ import { Body, BasicBlock, BasicBlockData, DenseBitSet, TerminatorKind, retain, 
 export function remove_dead_blocks(body: Body<unknown>) {
     remove_dead_blocks_with_reachable(body, traversal.reachable_as_bitset(body));
 }
-function remove_dead_blocks_with_reachable(body: Body<unknown>, reachable: DenseBitSet<BasicBlock>) {
+export function remove_dead_blocks_with_reachable(body: Body<unknown>, reachable: DenseBitSet<BasicBlock>) {
     debug_assert_eq(reachable, traversal.reachable_as_bitset(body));
     let should_deduplicate_unreachable = (bbdata: BasicBlockData<unknown>) => {
         return bbdata.statements.is_empty() && bbdata.terminator.kind.tag === TerminatorKind.Unreachable && !bbdata.is_cleanup;

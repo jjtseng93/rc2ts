@@ -44,6 +44,7 @@ export function controlInputs(ctx:RecordIndex,d:Directives,assertions:boolean,ev
   const attr=find(s,"UnrollAttr"),syntax=find(s,"TerminatorKind").owner,stmt=find(s,"Statement").owner;
   same(syntax,"UnrollAttr",attr);
   signature(attr.owner,"pub enum UnrollAttr{Hint,Full,Never,Count(u32),}");
+  signature(syntax,"FalseEdge{real_target:BasicBlock,imaginary_target:BasicBlock,},");
   signature(syntax,"TailCall{func:Operand<'tcx>,args:Box<[Spanned<Operand<'tcx>>]>,fn_span:Span,},");
   signature(syntax,"Goto{target:BasicBlock,loop_hint_attrs:ThinVec<UnrollAttr>},");
   signature(syntax,"Constant(Box<ConstOperand<'tcx>>),");
@@ -75,8 +76,12 @@ export const StatementKind={
     PlaceMention<T>(data:Place<T>){return {tag:"PlaceMention",PlaceMention:data} as const;}
 };
 type Jump={target:BasicBlock,loop_hint_attrs:ThinVec<UnrollAttr>};
-export type TerminatorKind<T, Tail=never>=Tail|Exclude<Kind<T>,{tag:"Goto"}>|({tag:"Goto"}&Jump);
-export const TerminatorKind={Goto({target,loop_hint_attrs}:Jump){return {tag:"Goto",target,loop_hint_attrs} as const;}};
+type FalseEdge={real_target:BasicBlock,imaginary_target:BasicBlock};
+export type TerminatorKind<T, Tail=never>=Tail|({tag:"FalseEdge"}&FalseEdge)|Exclude<Kind<T>,{tag:"Goto"}>|({tag:"Goto"}&Jump);
+export const TerminatorKind={
+    Goto({target,loop_hint_attrs}:Jump){return {tag:"Goto",target,loop_hint_attrs,real_target:undefined,imaginary_target:undefined} as const;},
+    FalseEdge({real_target,imaginary_target}:FalseEdge){return {tag:"FalseEdge",target:undefined,loop_hint_attrs:undefined,real_target,imaginary_target} as const;}
+};
 export interface Terminator<T, Tail>{source_info:SourceInfo,kind:TerminatorKind<T, Tail>}
 export interface UnterminatedBlockData<T>{statements:ThinVec<Statement<T>>,is_cleanup:boolean}
 export const UnterminatedBlockData={

@@ -8,7 +8,7 @@ export const Mutability={Mut:"Mut" as const};
 export type ClearCrossCrate<T>={tag:"Clear"}|{tag:"Set",data:T};
 class SetValue<T>{readonly tag="Set";constructor(readonly data:T){}}
 export const ClearCrossCrate={Set<T>(data:T){return new SetValue(data);}};
-export type LocalInfo<T>={tag:"Boring"};
-export const LocalInfo={Boring:{tag:"Boring" as const}};
+export type LocalInfo<T>={tag:"Boring"|"FakeBorrow"};
+export const LocalInfo={Boring:{tag:"Boring" as const},FakeBorrow:{tag:"FakeBorrow" as const}};
 declare const opaque:unique symbol;
 export type UserTypeProjections={readonly [opaque]:"UserTypeProjections"};

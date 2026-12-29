@@ -4,7 +4,7 @@ import {BasicBlock,type Body} from "../output/rustc_mir_transform/src/simplify.i
 import {PassCtx,specialize} from "../output/rustc_mir_transform/src";
 import {Statement} from "../output/rustc_middle/src/mir/statement.api";
 import {BasicBlockData,type SourceInfo} from "../output/rustc_middle/src/mir";
-import {Exit,indexed,session} from "./unwind-aot";
+import {Exit,indexed,session,Block,model} from "./unwind-aot";
 import {Arc} from "../src/collections";
 const tcx={sess:session()} as unknown as TyCtxt<unknown>;
 const pass=new MultipleReturnTerminators();
@@ -20,11 +20,11 @@ function go(target:number){return exit("Goto",BasicBlock.new(target));}
 function fork(a:number,b:number){return exit("FalseEdge",BasicBlock.new(a),BasicBlock.new(b));}
 function run(exits:Exit[],cleanup=false,nonempty=false){
  const table:BasicBlockData<unknown>[]=[];
- for(let i=0;i<exits.length;i++)table.push(BasicBlockData.new(exits[i] as unknown as BasicBlockData<unknown>["terminator"],cleanup&&i===exits.length-1));
+ for(let i=0;i<exits.length;i++)table.push(Block.fromExit(exits[i],cleanup&&i===exits.length-1));
  if(nonempty)table[1].statements.push(Statement.new({} as SourceInfo,{tag:"Nop"}));
  const {cache,blocks}=indexed(table);
  const before=cache.cfg_cache();
- pass.run_pass(tcx,{basic_blocks:blocks} as unknown as Body<unknown>);
+ pass.run_pass(tcx,model(blocks) as unknown as Body<unknown>);
  const after=cache.cfg_cache();
  if(Arc.ptr_eq(before,after))throw Error("stale cache");
  before.release();after.release();

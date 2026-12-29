@@ -67,7 +67,8 @@ export class DenseBitSet<T extends number>{
   }
   contains(value:T){
     this.check(value);
-    return (this.words[Math.floor(value/32)]&(1<<(value%32)))!==0;
+    const index=Number(value);
+    return (this.words[Math.floor(index/32)]&(1<<(index%32)))!==0;
   }
   insert(value:T){
     this.check(value);

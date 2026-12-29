@@ -1,3 +1,4 @@
+import {StmtDebugInfos} from "../output/rustc_middle/src/mir/statement.api";
 import {Vec} from "../src/flow";
 import {MultipleReturnTerminators} from "../output/rustc_mir_transform/src/multiple_return_terminators";
 import {AbortUnwindingCalls} from "../output/rustc_mir_transform/src/abort_unwinding_calls";
@@ -35,10 +36,10 @@ export class Procedure{
   ty(){return this;}
   debug(){return "fn("+this.tag+")";}
 }
-export function session(panic=PanicStrategy.Unwind,drop=PanicStrategy.Unwind,wasm=false){
+export function session(panic=PanicStrategy.Unwind,drop=PanicStrategy.Unwind,wasm=false,preserve=false){
     return {
       target:{is_like_wasm:wasm},
-      opts:{unstable_opts:{panic_in_drop:new Strategy(drop),mir_enable_passes:new Vec<[string,boolean]>([])}},
+      opts:{unstable_opts:{mir_preserve_ub:preserve,panic_in_drop:new Strategy(drop),mir_enable_passes:new Vec<[string,boolean]>([])}},
       panic_strategy(){return new Strategy(panic);}
     };
   }
@@ -59,18 +60,38 @@ export class Context{
   asm_target_features(){return this;}
   contains(name:string){return this.exceptions&&name==="exception-handling";}
 }
+class Place{
+  constructor(readonly drop:boolean){}
+  ty(){return {ty:this};}
+  needs_drop(){return this.drop;}
+}
 export class Exit{
   source_info={span:31n,scope:4};
   // Keep a single typed slot per terminator. Both passes mutate the
   // discriminant through the same accessor and share the actual CFG.
   current;
   get kind(){return this.current;}
-  set kind(k:{tag:string;data?:number}){
+  set kind(k:{tag:string;data?:number}|{tag:"Goto";target:BasicBlock;loop_hint_attrs:ThinVec<unknown>}){
+    if("target" in k){
+      this.current.tag=k.tag;
+      this.current.target=k.target;
+      this.current.loop_hint_attrs=k.loop_hint_attrs;
+      return;
+    }
     if(k.tag!=="Return"&&k.tag!=="Unreachable"&&k.tag!=="UnwindTerminate")throw Error("invalid rewrite");
     this.current.tag=k.tag;this.current.data=k.data;
   }
-  constructor(tag:string,action:UnwindAction={tag:"Continue"},func=new Procedure(abi("Rust")),bits=0,target=BasicBlock.new(1),imaginary_target=BasicBlock.ZERO){
-    this.current={data:undefined as number|undefined,tag,unwind:action,func,options:new Flags(bits),target,imaginary_target,real_target:target,loop_hint_attrs:ThinVec.new()};
+  constructor(tag:string,action:UnwindAction={tag:"Continue"},func=new Procedure(abi("Rust")),bits=0,target=BasicBlock.new(1),imaginary_target=BasicBlock.ZERO,drop=false,readonly cases=new Uint32Array(),readonly size=cases.length){
+    this.current={data:undefined as number|undefined,tag,place:new Place(drop),unwind:action,func,options:new Flags(bits),target,imaginary_target,real_target:target,loop_hint_attrs:ThinVec.new()};
+  }
+  clone(){
+    const k=this.current;
+    const e=new Exit(k.tag,k.unwind,k.func,k.options.bits,k.target,k.imaginary_target,k.place.drop,this.cases.slice());
+    e.source_info=this.source_info;
+    e.current.real_target=k.real_target;
+    e.current.data=k.data;
+    e.current.loop_hint_attrs=ThinVec.collect(k.loop_hint_attrs.iter());
+    return e;
   }
   debug(){return this.current.tag;}
   unwind(){
@@ -84,6 +105,7 @@ export class Exit{
   successors(){
     const edges:BasicBlock[]=[];
     if(this.current.tag==="FalseEdge")edges.push(this.current.real_target,this.current.imaginary_target);
+    if(this.current.tag==="SwitchInt")for(let i=0;i<this.size;i++)edges.push(BasicBlock.new(this.cases[i]));
     if(this.current.tag==="Goto")edges.push(this.current.target);
     const action=this.unwind().value;
     if(action!==null){
@@ -93,33 +115,64 @@ export class Exit{
     return new Iterator(edges);
   }
   successors_mut(f:(b:BasicBlock)=>BasicBlock){
-    if(this.current.tag==="FalseEdge"){
-      this.current.real_target=f(this.current.real_target);
-      this.current.imaginary_target=f(this.current.imaginary_target);
-    }
-    if(this.current.tag==="Goto")this.current.target=f(this.current.target);
-    const action=this.unwind().value;
-    if(action!==null){
-      this.current.target=f(this.current.target);
-      if(action.tag==="Cleanup")action.data=f(action.data);
+    const k=this.current,action=this.unwind().value;
+    const fork=k.tag==="FalseEdge",sw=k.tag==="SwitchInt";
+    const cleanup=action?.tag==="Cleanup";
+    const n=sw?this.size:fork||cleanup?2:k.tag==="Goto"||action!==null?1:0;
+    for(let i=0;i<n;i++){
+      const edge=sw?BasicBlock.new(this.cases[i]):fork?(i?k.imaginary_target:k.real_target):
+        i&&action?.tag==="Cleanup"?action.data:k.target;
+      const target=f(edge);
+      if(sw)this.cases[i]=target;
+      else if(fork){
+        if(i)k.imaginary_target=target;
+        else k.real_target=target;
+      }else if(i&&action?.tag==="Cleanup")action.data=target;
+      else k.target=target;
     }
   }
 }
 
+export class Block extends BasicBlockData<unknown>{
+  strip_nops(){this.retain_statements(s=>s.kind.tag!=="Nop");}
+  static fromExit(exit:Exit,cleanup:boolean){
+    return new Block(ThinVec.new(),StmtDebugInfos.default(),exit as unknown as Block["terminator"],cleanup);
+  }
+}
 export function indexed(table:BasicBlockData<unknown>[]){
   const cache=BasicBlocks.new(table),rows=new IndexedRows(table,BasicBlock);
-  const blocks={as_mut(){return cache.as_mut();},at(b:BasicBlock){return rows.at(b);},len(){return rows.len();},iter_enumerated(){return rows.iter_enumerated();}};
-  return {cache,blocks};
+  let shrinks=0;
+  const blocks={
+    len(){return rows.len();},
+    at(i:BasicBlock){return rows.at(i);},
+    iter_enumerated(){return rows.iter_enumerated();},
+    as_mut(){return cache.as_mut();},
+    as_mut_preserves_cfg(){return this;},
+    invalidate_cfg_cache(){cache.invalidate_cfg_cache();},
+    indices(){return table.map((_,i)=>BasicBlock.new(i));},
+    iter_mut(){return table;},
+    shrink_to_fit(){
+      const values=table.slice();
+      table.length=0;
+      for(const item of values)table.push(item);
+      shrinks++;
+    }
+  };
+  return {cache,blocks,shrinks(){return shrinks;}};
+}
+
+export function model(blocks:ReturnType<typeof indexed>["blocks"],phase="Runtime"){
+  return {source:{def_id(){return owner;}},local_decls:[],span:27n,basic_blocks:blocks,phase:{tag:phase},typing_env(){return {};}};
 }
 
 export function run(ctx:Context,term:Exit,fold=false){
   const exits=[term,new Exit("Return"),new Exit("UnwindResume")];
-  const table=exits.map((exit,i)=>BasicBlockData.new<unknown>(exit as unknown as BasicBlockData<unknown>["terminator"],i===2));
+  const table=exits.map((exit,i)=>Block.fromExit(exit,i===2));
   const {cache,blocks}=indexed(table);
   const before=cache.cfg_cache();
   const pass=new AbortUnwindingCalls();
   try{
-    const data={source:{def_id(){return owner;}},local_decls:[],span:27n,basic_blocks:blocks};
+    const data=model(blocks);
     const tcx=ctx as unknown as TyCtxt<unknown>,body=data as unknown as Body<unknown>;
     pass.run_pass(tcx,body);
     if(fold)new MultipleReturnTerminators().run_pass(tcx,body);

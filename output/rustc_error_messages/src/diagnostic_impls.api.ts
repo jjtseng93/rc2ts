@@ -55,12 +55,16 @@ class Methods {
 }
 export const impl=new Methods();
 export function full_string(s:string){return impl.IntoDiagArg_for_String(s);}
+class EditionWriter {
+    result="";
+    write_str(s:string){this.result+=s;return Ok(undefined);}
+}
 export function to_string(value:fmt.Display|Edition){
     if(typeof value!=="number")return value.to_string();
-    let result="";
-    const status=Display.fmt(value,{write_str(s){result+=s;return Ok(undefined);}});
+    const writer=new EditionWriter();
+    const status=Display.fmt(value,writer);
     if(!status.ok)throw status.error;
-    return result;
+    return writer.result;
 }
 export const TryInto={i32:{try_into(value:bigint){
     const n=i32.try_from(value);

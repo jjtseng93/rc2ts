@@ -85,6 +85,15 @@ export class ThinVec<T>{
   push(value:T){this.items.push(value);}
   pop(){return this.items.pop();}
   drain(){return this.items.splice(0);}
+  len(){return this.items.length;}
+  first_mut(){return this.items[0]??null;}
+  // JS arrays manage their own capacity. Check the maximum representable
+  // length before the caller starts moving statements into this buffer.
+  reserve(additional:number){
+    const size=this.items.length+additional;
+    if(!Number.isSafeInteger(additional)||additional<0||size>0xffffffff)throw RangeError("capacity overflow");
+  }
+  append(other:ThinVec<T>){this.extend(other);other.clear();}
   clear(){this.items.length=0;}
   iter():readonly T[]{return this.items;}
   as_slice():readonly T[]{return this.items;}
@@ -277,3 +286,4 @@ export class ThinSequence<T>{
   any(f:(item:T)=>boolean){for(const value of this.items)if(f(value))return true;return false;}
 }
 export {IndexVec as MirRows,type IndexSlice as MirSlice,SmallVec as InlineRows,Vec as CollectVec} from "./mir-edges";
+export * as point_slice from "./point-slice";

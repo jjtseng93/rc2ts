@@ -9,6 +9,8 @@ import {foreignBuilder} from "./foreign-builder";
 import {deriveBuilders} from "./derive-builders";
 import {predicateEvaluation} from "./predicate-evaluation";
 import {tempBuilder} from "./temp-builder";
+import {parentTrees} from "./parent-trees";
+import {guardBorrows} from "./guard-borrows";
 import {canonicalProviders} from "./canonical-providers";
 import {boundQueries} from "./bound-queries";
 import {patternColumns} from "./pattern-columns";
@@ -26,6 +28,7 @@ import {tailCopies} from "./tail-copies";
 import {machineQuery} from "./machine-query";
 import {unwindPass} from "./unwind-pass";
 import {ffiQueries} from "./ffi-queries";
+import {dropRewrite} from "./cfg-rewrite";
 import {fieldRestriction} from "./field-restriction";
 import {pruneReturnEdges} from "./return-edges";
 import {dropMoves} from "./drop-moves";
@@ -122,6 +125,7 @@ import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
 import {templateModule} from "./template-module";
 import {levelRecords} from "./level-records";
+import {enumFamilies} from "./abi-family";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
@@ -485,6 +489,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     return byteWrapper(tokens,resolveUse.recordIndex().scope,resolveUse.cRuntimePath).ts;
   if(!inactive){
     if(resolveUse.recordIndex){
+      const family=enumFamilies(tokens,resolveUse.recordIndex);if(family)return family;
       const level=levelRecords(tokens,resolveUse);if(level)return level;
       const templates=templateModule(tokens,resolveUse.recordIndex,!!resolveUse.cfg?.has("debug_assertions"));
       if(templates)return templates;
@@ -753,6 +758,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(ffiOwner)return ffiOwner;
     const derives=deriveBuilders(tokens,resolveUse.recordIndex);
     if(derives)return derives;
+    const parentGroup=parentTrees(tokens,resolveUse);
+    if(parentGroup)return parentGroup;
+    const guardGroup=guardBorrows(tokens,resolveUse.recordIndex);
+    if(guardGroup)return guardGroup;
     const tempGroup=tempBuilder(tokens,resolveUse.recordIndex);
     if(tempGroup)return tempGroup;
     const predicates=predicateEvaluation(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
@@ -783,6 +792,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(unwindOutput)return unwindOutput;
     const ffi=ffiQueries(tokens,resolveUse.recordIndex);
     if(ffi)return ffi;
+    const rewriteDrop=dropRewrite(tokens,resolveUse.recordIndex);
+    if(rewriteDrop)return rewriteDrop;
     const restriction=fieldRestriction(tokens,resolveUse.recordIndex);
     if(restriction)return restriction;
     const pruned=pruneReturnEdges(tokens,resolveUse.recordIndex);

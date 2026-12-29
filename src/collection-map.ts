@@ -32,6 +32,15 @@ export class Iterator<T extends number>{
   *[Symbol.iterator](){for(let v=this.next();v!==null;v=this.next())yield v;}
   cloned(){return this;}
   copied(){return this;}
+  count(){const n=this.#end-this.offset;this.offset=this.#end;return n;}
+  // Result::Ok projected to Some, for let Ok(value) ... else branches
+  // that discard the itertools error and its two mismatching values.
+  all_equal_value():T|null{
+    const first=this.next();
+    if(first===null)return null;
+    for(let v=this.next();v!==null;v=this.next())if(v!==first)return null;
+    return first;
+  }
   next_back():T|null{
     if(this.offset===this.#end)return null;
     return this.values[--this.#end];

@@ -26,9 +26,10 @@ function methods(binding:RecordBinding,n:Capture){
   return sources;
 }
 
-export function parseTable(ctx:RecordIndex,b:RecordBinding){
+export function tableSource(b:RecordBinding){
   const {owner,name}=b,n:Capture={name},order=methods(b,n);
-  const {rules,arms,field,row}=enumStringRows(b,n.text);
+  const table=enumStringRows(b,n.text);
+  const {rules,arms,field,row}=table;
   ensure(rules.length===1,"expected a single table rule");
   const [{expansion:t}]=rules;
   n.field=field;
@@ -66,6 +67,13 @@ export function parseTable(ctx:RecordIndex,b:RecordBinding){
   const reserved=["str","Result","Ordering","Optional","Some","bool","rows","all","Self","cmp","eq","partial_cmp","Object"];
   ensure(!["name","length","prototype","from_str"].includes(all)&&new Set([...reserved,error,name]).size===reserved.length+2&&![s,rhs,arg,other].some(k=>
     reserved.includes(k)||[error,name,"self","v"].includes(k))&&text!=="constructor","table name collision");
+  return {n,err,arms,table,order,entries,extra:t.slice(stop,end-1),
+    source:[ordering,errors,view,parser,row,...order].flat().join(" ")};
+}
+
+export function parseTable(ctx:RecordIndex,b:RecordBinding){
+  const plan=tableSource(b),{owner,name}=b,{n,entries,source}=plan;
+  const {text,all,s,rhs,arg,other,error}=n;
   const spec=ctx.typeImport(owner,[error]);
   const ts=`import { Ordering, Result, Some, Optional, bool, str } from "@rc2ts/collections";
 import { ${error} } from "${spec}";
@@ -98,7 +106,6 @@ export function eq(self: Self, ${other}: Self): bool {
     return cmp(self, ${other}) === Ordering.Equal;
 }
 `;
-  const source=[ordering,errors,view,parser,row,...order].flat().join(" ");
   checkSimilarity(owner.id+"::"+name+".lookup",source,ts);
-  return {n,err,spec,ts,arms};
+  return {...plan,spec,ts};
 }
