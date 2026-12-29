@@ -7672,3 +7672,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 含陣列等結構的檔案原先由 `SourceProgram` 直接輸出 JS 除法。同一個 `half(-7)` 在普通純量程式得到 `-3`，加入陣列後卻得到 `-3.5`。已讓兩條路徑共用[整數除法](src/scalar-block.ts)，在每一次除法後向零截斷，保持乘除順序、括號及左右運算元的單次求值。已知非零的常數除數用 `Math.trunc`，動態整數除數用 `BigInt` 做除法並拒絕零。既有浮點和 C 入口各自保留原有表示。此處未擴充整數溢位檢查。
 
 [回歸測試](tests/integer-division.test.ts) 的兩份完整輸入原始相似度為 61.99% 與 67.76%，Native AOT 都是 0 causes。原版 rustc、TS JIT、TS Native AOT 和 LLVM IR 經 Clang 執行的輸出一致。
+
+## 2026-12-30 · Rust Book 的 minigrep 與文字檔
+
+- 來源為 [Rust Book 第 12 章 Listing 12-24](tests/fixtures/minigrep/)。保留上游兩份 `.rs`、詩文和 `Cargo.toml`，來源及授權見 [NOTICE](NOTICE.md)。測試不需要外部 Rust 原始碼、套件登錄或 Cargo。
+- 原先入口停在 `unsupported import`，函式庫停在 `無法解析型別 Vec`。現在用 [Rust 詞法分組](src/source-groups.ts)、[use 解析](src/use.ts) 和 [SourceItems](src/source-items.ts) 解析文字工具的宣告。只讓已驗證的標準庫路徑和同一套件的公開函式參與解析。目錄模式按來源樹輸出具名匯入。單檔模式將同套件函式庫保留在獨立的命名空間，可移動 TS 後直接執行。
+- `--emit=ts` 的讀檔與 TS rustc 自己的 `File.open` 共用 [Bun 檔案讀取和嚴格解碼](src/std-file-bytes.ts)。資料保留 BOM 和合法的 U+FFFD，遇到無效 UTF-8 回報錯誤。既有同步主機呼叫仍使用 `Bun.mmap`，共用解碼器及 [lines 分行器](src/std-lines.ts)。一行沒有固定長度上限，只有 CRLF 的 CR 會被移除。
+- [文字運算式](src/text-expressions.ts) 保留迴圈、向量、條件、閉包、同名遮蔽和靜態方法。[呼叫圖](src/text-program.ts) 只對能到達檔案操作的函式傳遞 `await`。`?` 和 `if let Err` 先求值一次，再決定是否走原本的錯誤分支。標準庫檔案結果和使用者記錄共用一種結果 API，分別建立儲存類別，避免 AOT 將字串與記錄的欄位合併。
+- [測試](tests/minigrep.test.ts) 的目錄輸出 `main.rs` 為 62.88%，`lib.rs` 為 63.47%，兩份原始檔依嵌入順序與單一 TS 比較為 64.05%。三份產物均為 Native AOT 0 causes。直接執行函式庫 TS 會驗證原有兩個測試函式。匯入函式庫或執行主程式不啟動測試。相似度包含具名匯入和完整函式，只扣除既有正規化項目和精確辨認的原生標準庫實作。

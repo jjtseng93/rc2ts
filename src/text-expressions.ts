@@ -1,0 +1,245 @@
+import {ref,type Ref,typeText} from "./record-schema";
+import {stringToken} from "./record-code";
+import {recordInitializer} from "./record-syntax";
+import {ident,parts,close,type Row} from "./source-items";
+import {identifierName,identifierToken} from "./rust";
+import {integerDivision} from "./scalar-block";
+import {numeric,requireType,stringType,TextItems,type FunctionInfo} from "./text-items";
+
+export type TextValue={code:string;type:Ref;mutable?:boolean};
+export type Locals=Map<string,TextValue>;
+export function value(type:string|Ref,code:string,mutable=false):TextValue{
+  return {type:typeof type==="string"?ref(type):type,code,mutable};
+}
+const str=ref("str"),unit=ref("void");
+const result=(ok:Ref,error:Ref=str)=>ref("Result",[ok,error]);
+const precedence=["||","&&","== != < > <= >=","+ -","* / %"];
+function binary(row:Row){
+  let at=0,rank=precedence.length;
+  for(let i=1;i<row.length;i++){
+    if(row[i]==="<"&&row[i-1]==="::"){i=close(row,i);continue;}
+    const r=precedence.findIndex(ops=>ops.split(" ").includes(row[i]));
+    if(r>=0&&r<=rank){at=i;rank=r;}
+  }
+  return {at,rank};
+}
+function arity(name:string,args:unknown[],count:number){
+  if(args.length!==count)throw SyntaxError("E0061 "+name+" expects "+count+" arguments");
+}
+function checkArgs(name:string,args:TextValue[],expected:Ref[]){
+  arity(name,args,expected.length);
+  args.forEach((v,i)=>requireType(v.type,expected[i]));
+}
+export function pathAt(row:Row,at=0){
+  const path:Row=[];
+  if(row[at]==="::"){path.push("");at++;}
+  path.push(ident(row[at++]));
+  while(row[at]==="::"&&identifierToken(row[at+1])){path.push(identifierName(row[at+1]));at+=2;}
+  return {path,at};
+}
+
+export abstract class TextExpressions {
+  constructor(readonly items:TextItems,readonly fn:FunctionInfo){}
+  abstract closure(locals:Locals,row:Row,input:Ref,result:Ref):string;
+
+  private print(locals:Locals,name:string,group:string){
+    const [format,...params]=parts(this.items.g.body(group),true);
+    const pattern=format?.length===1?stringToken(format[0]):undefined;
+    if(pattern===undefined&&format)throw SyntaxError("expected literal format string");
+    const args:Row=[];
+    let index=0;
+    const fmt=(pattern??"").replace(/\{\{|\}\}|\{([^{}]*)\}|[{}]/g,(token,key)=>{
+      if(token==="{{"||token==="}}")return token;
+      if(key===undefined||key&&!identifierToken(key))throw SyntaxError("unsupported format slot "+token);
+      const p=key?[key]:params[index++];
+      if(!p)throw SyntaxError("missing argument to "+name);
+      const arg=this.expr(locals,p);
+      const display=arg.type.name==="Box"?arg.type.args[0]:arg.type;
+      if(!numeric(display)&&!stringType(display)&&display.name!=="bool"&&!this.items.importedTypes.has(display.name))throw SyntaxError("unsupported Display type "+typeText(arg.type));
+      args.push(arg.code);
+      return "{}";
+    });
+    if(index!==params.length)throw SyntaxError("unused format argument");
+    this.items.native.add("print");
+    return value(unit,name+"("+[JSON.stringify(fmt),...args].join(", ")+")");
+  }
+  private call(locals:Locals,path:Row,group:string):TextValue{
+    const module=this.items, name=module.path(path),code=path.filter(Boolean).join(".");
+    const args=parts(module.g.body(group),true).map(p=>this.expr(locals,p));
+    const call=code+"("+args.map(p=>p.code).join(", ")+")";
+    const fn=module.signatures.get(name);
+    if(fn){
+      checkArgs(name,args,fn.params.map(p=>p.type));
+      return value(fn.result,fn.async?"(await "+call+")":call);
+    }
+    if(name==="Vec::new"){
+      arity(name,args,0);
+      return value(ref("Vec",[str]),call);
+    }
+    if(name==="Ok"||name==="Err"){
+      module.native.add("result");
+      const ok=name==="Ok";
+      arity(name,args,1);
+      return value(ok?result(args[0].type,ref("never")):result(ref("never"),args[0].type),
+        ok&&args[0].type.name==="void"&&args[0].code==="undefined"?"Ok()":call);
+    }
+    module.native.add("file");
+    if(name==="std::env::args"){arity(name,args,0);return value("Args",call);}
+    if(name==="std::process::exit"){checkArgs(name,args,[ref("i32")]);return value("never",call);}
+    if(name==="std::env::var"){checkArgs(name,args,[str]);return value(result(ref("string")),call);}
+    if(name==="std::fs::read_to_string"){
+      checkArgs(name,args,[str]);
+      return value(result(ref("string")),"$io(await "+call+")");
+    }
+    throw SyntaxError("unresolved call "+name);
+  }
+  private method(locals:Locals,owner:TextValue,name:string,group:string,annotation?:Ref):TextValue{
+    const {type,code}=owner,raw=parts(this.items.g.body(group),true);
+    const own=type.name,key=own+"."+name;
+    if(name==="unwrap_or_else"&&own==="Result"){
+      arity(key,raw,1);
+      const fn=this.closure(locals,raw[0],type.args[1],type.args[0]);
+      return value(type.args[0],code+".unwrap_or_else("+fn+")");
+    }
+    const args=raw.map(arg=>this.expr(locals,arg));
+    const call=(ret:string|Ref,types:Ref[]=[],method=name)=>{
+      checkArgs(key,args,types);
+      return value(ret,code+"."+method+"("+args.map(a=>a.code).join(", ")+")");
+    };
+    if(name==="collect"){
+      const collected=own==="Args"?ref("string"):own==="Lines"?str:undefined;
+      if(collected){
+        const vector=ref("Vec",[collected]);
+        if(annotation)requireType(vector,annotation);
+        return call(vector);
+      }
+    }
+    if(annotation)throw SyntaxError("unexpected method type arguments");
+    if(own==="Result"){
+      if(name==="unwrap")return call(type.args[0]);
+      if(name==="expect")return call(type.args[0],[str]);
+      if(name==="is_ok"||name==="is_err")return call("bool");
+    }
+    if(own==="Lines"&&name==="enumerate")return call("Enumerated");
+    if((own==="Lines"||own==="Words")&&name==="count")return call("usize");
+    if(own==="Vec"&&name==="push"){
+      if(!owner.mutable)throw SyntaxError("E0596 push through immutable binding");
+      return call(unit,[type.args[0]]);
+    }
+    if((stringType(type)||own==="Vec"||own==="[]")&&(name==="is_empty"||name==="len")){
+      arity(key,args,0);
+      if(name==="is_empty")return value("bool","("+code+".length === 0)");
+      return value("usize",stringType(type)?"Buffer.byteLength("+code+")":code+".length");
+    }
+    if(stringType(type)){
+      if(name==="contains"||name==="starts_with"||name==="ends_with")
+        return call("bool",[str],name==="contains"?"includes":name==="starts_with"?"startsWith":"endsWith");
+      if(name==="to_lowercase"||name==="to_uppercase")return call("string",[],name==="to_lowercase"?"toLowerCase":"toUpperCase");
+      arity(key,args,0);
+      if(name==="clone"||name==="as_str"||name==="to_string"||name==="to_owned")return value(name==="as_str"?str:type,code);
+      if(name==="lines")return value("Lines","$lines("+code+")");
+      if(name==="trim"||name==="trim_start"||name==="split_whitespace"){
+        this.items.native.add("whitespace");
+        return value(name==="split_whitespace"?"Words":str,"$"+name+"("+code+")");
+      }
+    }
+    throw SyntaxError("unsupported text method "+key);
+  }
+  private primary(locals:Locals,row:Row):{input:TextValue;at:number}{
+    const first=row[0],g=this.items.g,token=stringToken(first);
+    if(token!==undefined)return {input:value(str,JSON.stringify(token)),at:1};
+    if(first==="true"||first==="false")return {input:value("bool",first),at:1};
+    const integer=/^(\d[\d_]*)(i32|u32|usize)?$/.exec(first);
+    if(integer)return {input:value(integer[2]??"number",integer[1].replaceAll("_","")),at:1};
+    if(first.startsWith("(")){
+      const body=g.body(first);
+      if(!body.length)return {input:value(unit,"undefined"),at:1};
+      const inner=this.expr(locals,body);
+      return {input:value(inner.type,"("+inner.code+")"),at:1};
+    }
+    if(first==="vec"&&row[1]==="!"&&row[2]?.startsWith("[")){
+      const args=parts(g.body(row[2]),true).map(arg=>this.expr(locals,arg));
+      for(const arg of args)requireType(arg.type,str);
+      return {input:value(ref("Vec",[str]),"["+args.map(a=>a.code).join(", ")+"]"),at:3};
+    }
+    const {path,at}=pathAt(row),name=path[0];
+    if(row[at]?.startsWith("(")){
+      if(path.length===1&&locals.has(name))throw SyntaxError("E0618 not callable "+name);
+      return {input:this.call(locals,path,row[at]),at:at+1};
+    }
+    const ty=name==="Self"?this.fn.owner:name,fields=this.items.fields.get(ty);
+    if(fields&&path.length===1&&row[at]?.startsWith("{")){
+      const data=recordInitializer(g.body(row[at]),fields.keys());
+      if(data.base)throw SyntaxError("unsupported record update");
+      const entries=data.fields.map(({key,value:p})=>{
+        const field=this.expr(locals,p);
+        requireType(field.type,fields.get(key)!);
+        return key===field.code?key:key+": "+field.code;
+      });
+      return {input:value(ty,"Object.assign(new "+ty+"(), { "+entries.join(", ")+" })"),at:at+1};
+    }
+    const local=locals.get(name);
+    if(path.length!==1||!local)throw SyntaxError("unresolved name "+path.join("::"));
+    return {input:local,at};
+  }
+  expr(locals:Locals,row:Row):TextValue{
+    if(!row.length)throw SyntaxError("expected an expression");
+    const head=row[0],g=this.items.g;
+    if(row[1]==="!"&&row.length===3&&(head==="println"||head==="eprintln"))return this.print(locals,head,row[2]);
+    if(head==="if"){
+      const at=row.findIndex(t=>t.startsWith("{"));
+      if(at<2||row[at+1]!=="else"||at+3!==row.length)throw SyntaxError("expected if expression with else");
+      const test=this.expr(locals,row.slice(1,at));
+      requireType(test.type,ref("bool"));
+      const yes=this.expr(locals,g.body(row[at])),no=this.expr(locals,g.body(row[at+2]));
+      requireType(no.type,yes.type);
+      return value(yes.type,test.code+" ? "+yes.code+" : "+no.code);
+    }
+    const {at:op,rank}=binary(row);
+    if(op){
+      const left=this.expr(locals,row.slice(0,op)),right=this.expr(locals,row.slice(op+1));
+      requireType(right.type,left.type);
+      if(rank<2)requireType(left.type,ref("bool"));
+      if(rank>2&&!numeric(left.type))throw SyntaxError("expected numeric operands");
+      const sign=row[op];
+      if(sign==="/"){
+        if(right.code==="0")throw SyntaxError("整數除數不可為零");
+        return value(left.type,integerDivision(left.code,right.code,/^[1-9]\d*$/.test(right.code)));
+      }
+      const token=sign==="=="?"===":sign==="!="?"!==":sign;
+      return value(rank<3?"bool":left.type,left.code+" "+token+" "+right.code);
+    }
+    if(head==="&")return this.expr(locals,row.slice(1));
+    if(head==="!"){
+      const rhs=this.expr(locals,row.slice(1));
+      requireType(rhs.type,ref("bool"));
+      return value("bool","!"+rhs.code);
+    }
+    let {input,at}=this.primary(locals,row);
+    while(at<row.length){
+      if(row[at].startsWith("[")){
+        if(!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");
+        const index=this.expr(locals,g.body(row[at++]));
+        requireType(index.type,ref("usize"));
+        this.items.native.add("file");
+        input=value(input.type.args[0],"$at("+input.code+", "+index.code+")");
+        continue;
+      }
+      if(row[at++]!==".")throw SyntaxError("unexpected token "+row[at-1]);
+      const key=ident(row[at++]);
+      let annotation:Ref|undefined;
+      if(row[at]==="::"&&row[at+1]==="<"){
+        const end=close(row,at+1);
+        annotation=this.items.readType(row.slice(at+2,end));
+        at=end+1;
+      }
+      if(row[at]?.startsWith("("))input=this.method(locals,input,key,row[at++],annotation);
+      else{
+        const field=this.items.fields.get(input.type.name)?.get(key);
+        if(!field||annotation)throw SyntaxError("unknown field "+key);
+        input=value(field,input.code+"."+key);
+      }
+    }
+    return input;
+  }
+}

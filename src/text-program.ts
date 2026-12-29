@@ -1,0 +1,225 @@
+import {ref,type Ref} from "./record-schema";
+import {indent} from "./record-code";
+import {identifierToken} from "./rust";
+import {parts,ident,type Row,type Item} from "./source-items";
+import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
+import {numeric,requireType,textItems,tsType,type TextItems,type Peer,type FunctionInfo} from "./text-items";
+import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude} from "./argument-prelude";
+
+const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
+const unit=ref("void");
+
+// A source-level call still finishes before the next statement. Propagate
+// Bun's asynchronous file reads only along edges that can reach them.
+function effects(items:TextItems){
+  const fns:FunctionInfo[]=[];
+  for(const [name,fn] of items.signatures){
+    if(name!==(fn.owner?fn.owner+"::":"")+fn.item.name)continue;
+    fns.push(fn);
+    const scan=(row:Row)=>{
+      for(let i=0;i<row.length;i++){
+        if(items.g.nodes.has(row[i])){scan(items.g.body(row[i]));continue;}
+        if(!identifierToken(row[i])||row[i-1]===".")continue;
+        const {path,at}=pathAt(row,i);
+        i=at-1;
+        if(!row[at]?.startsWith("("))continue;
+        const key=items.path(path),callee=items.signatures.get(key);
+        if(callee)fn.calls.add(callee);
+        if(key==="std::fs::read_to_string")fn.async=true;
+      }
+    };
+    scan(fn.item.body);
+  }
+  let changed=true;
+  while(changed){
+    changed=false;
+    for(const fn of fns)if(!fn.async&&[...fn.calls].some(other=>other.async))fn.async=changed=true;
+  }
+}
+
+class TextFunction extends TextExpressions {
+  private counter=0;
+  private bind(locals:Locals,name:string,type:Ref,mutable=false){
+    name=ident(name);
+    let out=name;
+    // A Rust let may shadow its initializer's input, including a parameter.
+    if(locals.has(name))out=locals.get(name)!.code+"$";
+    else if(this.items.aliases.has(name)||this.items.functions.has(name))out+="$";
+    locals.set(name,value(type,out,mutable));
+    return out;
+  }
+  closure(locals:Locals,row:Row,input:Ref,output:Ref){
+    if(row[0]!=="|"||row[2]!=="|"||row.length<4)throw SyntaxError("expected a single closure argument");
+    const child=new Map(locals),arg=this.bind(child,row[1],input);
+    if(row[3].startsWith("{")&&row.length===4)return arg+" => "+this.block(child,this.items.g.body(row[3]),output);
+    const result=this.expr(child,row.slice(3));
+    requireType(result.type,output);
+    return arg+" => "+result.code;
+  }
+  private letStatement(locals:Locals,row:Row,out:Row){
+    if(!row.includes("=")&&row.includes(">="))row.splice(row.indexOf(">="),1,">","=");
+    const eq=row.indexOf("="),mut=row[1]==="mut",at=mut?2:1;
+    if(eq<=at||eq!==at+1&&row[at+1]!==":")throw SyntaxError("expected let binding");
+    const declared=eq===at+1?undefined:this.items.readType(row.slice(at+2,eq),this.fn.owner);
+    const propagate=row.at(-1)==="?";
+    let init=this.expr(locals,row.slice(eq+1,propagate?-1:undefined));
+    if(propagate){
+      if(this.fn.result.name!=="Result"||init.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
+      requireType(init.type.args[1],this.fn.result.args[1]);
+      const key="$"+this.counter++;
+      out.push("let "+key+" = "+init.code+";","if ("+key+".error !== null) return Err("+key+".error);");
+      init=value(init.type.args[0],key+".unwrap()");
+    }
+    if(declared)requireType(init.type,declared);
+    const name=this.bind(locals,row[at],declared??init.type,mut);
+    out.push("let "+name+(declared?": "+tsType(declared):"")+" = "+init.code+";");
+  }
+  private branch(locals:Locals,row:Row,i:number):{code:string;end:number}{
+    const g=this.items.g;
+    const at=row.findIndex((t,k)=>k>i&&t.startsWith("{"));
+    if(at<0)throw SyntaxError("expected block");
+    const inner=new Map(locals),arg=row.slice(i+1,at),body=g.body(row[at]);
+    if(row[i]==="for"){
+      if(arg[1]!=="in")throw SyntaxError("expected for pattern in iterator");
+      const iter=this.expr(locals,arg.slice(2));
+      let variable:string;
+      if(iter.type.name==="Enumerated"&&arg[0].startsWith("(")){
+        const tuple=g.body(arg[0]);
+        if(tuple.length!==3||tuple[1]!==",")throw SyntaxError("expected index and value");
+        variable="["+this.bind(inner,tuple[0],ref("usize"))+", "+this.bind(inner,tuple[2],ref("str"))+"]";
+      }else{
+        const element=iter.type.name==="Lines"?ref("str"):iter.type.name==="Vec"?iter.type.args[0]:undefined;
+        if(!element)throw SyntaxError("unsupported for iterator");
+        variable=this.bind(inner,arg[0],element);
+      }
+      return {code:"for (const "+variable+" of "+iter.code+") "+this.block(inner,body,unit),end:at+1};
+    }
+    let condition:string,prefix="";
+    if(arg[0]==="let"){
+      if(row[i]!=="if"||arg[1]!=="Err"||!arg[2]?.startsWith("(")||g.body(arg[2]).length!==1||arg[3]!=="=")
+        throw SyntaxError("expected if let Err");
+      const input=this.expr(locals,arg.slice(4));
+      if(input.type.name!=="Result")throw SyntaxError("expected Result");
+      const id=this.bind(inner,g.body(arg[2])[0],input.type.args[1]);
+      this.items.native.add("result");
+      prefix="let "+id+" = $err("+input.code+");\n";
+      condition=id+" !== null";
+    }else{
+      const test=this.expr(locals,arg);
+      requireType(test.type,ref("bool"));
+      condition=test.code;
+    }
+    let code=row[i]+" ("+condition+") "+this.block(inner,body,unit),end=at+1;
+    if(row[i]==="if"&&row[end]==="else"){
+      if(row[end+1]==="if"){
+        const branch=this.branch(locals,row,end+1);
+        code+=" else "+branch.code;
+        end=branch.end;
+      }else{
+        code+=" else "+this.block(new Map(locals),g.body(row[end+1]),unit);
+        end+=2;
+      }
+    }
+    return {code:prefix?braces([prefix+code]):code,end};
+  }
+  block(locals:Locals,row:Row,result:Ref):string{
+    const out:Row=[];
+    let returns=false;
+    for(let i=0;i<row.length;){
+      const head=row[i];
+      if(head===";"){i++;continue;}
+      if(head==="for"||head==="while"||head==="if"){
+        const branch=this.branch(locals,row,i);
+        i=branch.end;out.push(branch.code);continue;
+      }
+      const end=row.indexOf(";",i),stmt=row.slice(i,end<0?undefined:end);
+      if(head==="let")this.letStatement(locals,stmt,out);
+      else if(["+=","-=","="].includes(stmt[1])){
+        const local=locals.get(head);
+        if(!local?.mutable||!numeric(local.type))throw SyntaxError("E0384 expected mutable counter");
+        const rhs=this.expr(locals,stmt.slice(2));
+        requireType(rhs.type,local.type);
+        out.push(local.code+" "+stmt[1]+" "+rhs.code+";");
+      }else if(head==="assert_eq"&&stmt[1]==="!"&&stmt.length===3){
+        const args=parts(this.items.g.body(stmt[2]),true).map(p=>this.expr(locals,p));
+        if(args.length!==2)throw SyntaxError("expected two assertion operands");
+        requireType(args[0].type,args[1].type);
+        out.push("if (!Bun.deepEquals("+args[0].code+", "+args[1].code+")) throw Error(\"assert_eq!\");");
+      }else if((head==="break"||head==="continue")&&stmt.length===1)out.push(head+";");
+      else if(head==="return"&&stmt.length===1){
+        requireType(unit,this.fn.result);
+        returns=true;out.push("return;");
+      }else{
+        const expr=this.expr(locals,head==="return"?stmt.slice(1):stmt);
+        const returning=head==="return"||result.name!=="void"&&(end<0||expr.type.name==="never");
+        if(returning){
+          requireType(expr.type,head==="return"?this.fn.result:result);
+          returns=true;
+        }
+        out.push((returning?"return ":"")+expr.code+";");
+      }
+      i=end<0?row.length:end+1;
+    }
+    if(!returns&&result.name!=="void")throw SyntaxError("missing return value");
+    return braces(out);
+  }
+  render(){
+    const {item,params,owner,async,result}=this.fn,locals:Locals=new Map();
+    const args=params.map(p=>this.bind(locals,p.name,p.type,p.mutable)+": "+tsType(p.type));
+    const type=tsType(result);
+    const signature=(owner?"static ":item.vis==="pub"?"export ":"")+(async?"async ":"")+
+      (owner?"":"function ")+item.name+"("+args.join(", ")+")"+
+      (result.name==="void"?"":": "+(async?"Promise<"+type+">":type));
+    return signature+" "+this.block(locals,item.body,result);
+  }
+}
+function render(items:TextItems,embedded=false){
+  effects(items);
+  const output=[...items.imports];
+  for(const item of items.items){
+    if(item.kind==="fn")output.push(new TextFunction(items,items.signatures.get(item.name)!).render());
+    else if(item.kind==="struct"){
+      const fields=[...items.fields.get(item.name)!].map(([k,t])=>k+"!: "+tsType(t)+";");
+      const methods=item.methods.map(m=>new TextFunction(items,items.signatures.get(item.name+"::"+m.name)!).render());
+      output.push((item.vis==="pub"?"export ":"")+"class "+item.name+" "+braces([...fields,...methods]));
+    }
+  }
+  for(const group of items.tests){
+    const fns=group.items.map(item=>new TextFunction(items,{item,params:[],owner:"",result:unit,async:false,calls:new Set()}).render());
+    output.push("function "+group.name+"() "+braces([...fns,...group.items.map(t=>t.name+"();")]));
+    if(!embedded)output.push("if (import.meta.main) "+group.name+"();");
+  }
+  const entry=items.signatures.get("main");
+  if(entry){
+    if(entry.params.length||entry.result.name!=="void")throw SyntaxError("unsupported main signature");
+    output.push((entry.async?"await ":"")+"main();");
+  }
+  return output.join("\n\n")+"\n";
+}
+function prelude(native:Set<string>){
+  return [native.has("file")||native.has("result")?filePrelude:"",linesPrelude,
+    native.has("result")?resultPrelude:"",native.has("print")?printPrelude:"",
+    native.has("whitespace")?whitespacePrelude:""].filter(Boolean).join("\n\n")+"\n\n";
+}
+
+export type LibrarySource={name:string;source:string;spec?:string};
+export function textProgram(source:string,cfg:ReadonlySet<string>,library?:(name:string)=>LibrarySource|undefined){
+  const items=textItems(source,cfg);
+  let peer:Peer|undefined;
+  const foreign=items.uses.find(u=>u.path[0]!=="std"&&u.path[0]!=="");
+  if(foreign&&library){
+    const sibling=library(foreign.path[0]);
+    if(sibling){
+      const lib=textItems(sibling.source,cfg);
+      lib.link();
+      if(lib.functions.has("main"))throw SyntaxError("unexpected library main");
+      if(sibling.spec)effects(lib);
+      peer={items:lib,name:sibling.name,spec:sibling.spec};
+    }
+  }
+  items.link(peer);
+  const prefix=peer&&!peer.spec?"namespace "+peer.name+" {\n"+indent(render(peer.items,true).trimEnd())+"\n}\n\n":"";
+  const code=render(items);
+  if(prefix)for(const part of peer!.items.native)items.native.add(part);
+  return prelude(items.native)+prefix+code;
+}

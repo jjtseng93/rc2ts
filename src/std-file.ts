@@ -1,0 +1,65 @@
+import {$fileBytes, $decodeUTF8} from "./std-file-bytes";
+// Native file results keep a separate storage shape from user-defined
+// results. AOT can then distinguish a decoded string from a user record.
+export function $resultType() {
+    return class Result<T, E> {
+        constructor(readonly value: T | undefined, readonly error: E | null) {}
+        is_ok() { return this.error === null; }
+        is_err() { return this.error !== null; }
+        err() { return this.error; }
+        unwrap(): T { return this.expect("called Result::unwrap() on an Err value"); }
+        expect(message: string): T {
+            if (this.error !== null) return $panic(message + ": " + String(this.error));
+            return this.value!;
+        }
+        unwrap_or_else(f: (e: E) => T): T {
+            return this.error === null ? this.value! : f(this.error);
+        }
+    };
+}
+function $panic(message: string): never {
+    console.error("thread 'main' panicked: " + message);
+    return globalThis.process.exit(101);
+}
+export function $at<T>(items: readonly T[], i: number): T {
+    if (!(i >= 0 && i < items.length)) return $panic("index out of bounds: the len is " + items.length + " but the index is " + i);
+    return items[i];
+}
+const $FileResult = $resultType();
+type $File<T> = InstanceType<typeof $FileResult<T, string>>;
+export function $io<T>(result: $File<T>): $File<T> {
+    if (!(result instanceof $FileResult)) throw TypeError("expected a file result");
+    return result;
+}
+function $message(error: unknown) {
+    if (typeof error !== "object" || !error) return String(error);
+    const code = Reflect.get(error, "code");
+    // Bun reports errno 0 for a directory read. Normalize common system
+    // errors before Display, without including a second copy of the path.
+    if (code === "EISDIR") return "Is a directory (os error 21)";
+    if (code === "ENOENT") return "No such file or directory (os error 2)";
+    if (code === "ENOTDIR") return "Not a directory (os error 20)";
+    if (code === "EACCES") return "Permission denied (os error 13)";
+    return String(error);
+}
+const $argv = Array.from(Bun.argv, String);
+export const std = {
+    env: {
+        args() { return {collect() { return $argv.slice(1); }}; },
+        var(name: string): $File<string> {
+            const value = Reflect.get(Bun.env, name);
+            return typeof value === "string" ? new $FileResult<string, string>(value, null) : new $FileResult<string, string>(undefined, "environment variable not found");
+        },
+    },
+    process: {exit(code: number): never { return globalThis.process.exit(code); }},
+    fs: {
+        async read_to_string(path: string): Promise<$File<string>> {
+            if (path.includes("\0")) return new $FileResult<string, string>(undefined, "file name contained an unexpected NUL byte");
+            let bytes: Uint8Array;
+            try { bytes = await $fileBytes(path); }
+            catch (error) { return new $FileResult<string, string>(undefined, $message(error)); }
+            try { return new $FileResult<string, string>($decodeUTF8(bytes), null); }
+            catch { return new $FileResult<string, string>(undefined, "stream did not contain valid UTF-8"); }
+        },
+    },
+};

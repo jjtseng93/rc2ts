@@ -27,6 +27,7 @@ import {lexerTables} from "./lexer-tables";
 import {scriptProgram} from "./script-program";
 import {wordProgram} from "./host-word-program";
 import {ProgramRuntime} from "./program-args";
+import {textProgram} from "./text-program";
 import {Groups} from "./source-groups";
 import {structuredProgram} from "./source-items";
 import {recordProgram} from "./record-program";
@@ -245,6 +246,12 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     if(!configured.inactive){
       const words=wordProgram(configured.tokens,resolveUse.recordIndex,cfg);
       if(words)return words;
+    }
+  }
+  if(tokens.includes("fn")&&(tokens.includes("read_to_string")||tokens.includes("lines")&&tokens.includes("Vec"))){
+    try{return textProgram(source,resolveUse?.cfg??hostCfg(),resolveUse?.siblingLibrary);}
+    catch(error){
+      if(!(error instanceof SyntaxError)||!resolveUse?.recordIndex)throw error;
     }
   }
   if(resolveUse?.binaryRoot!==false&&tokens.includes("main")&&tokens.some((t,i)=>

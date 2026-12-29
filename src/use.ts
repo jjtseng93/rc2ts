@@ -69,6 +69,7 @@ export type ResolveUse = {
   cRuntimePath?:string;
   // Undefined for a standalone input without an indexed crate.
   binaryRoot?:boolean;
+  siblingLibrary?:(name:string)=>import("./text-program").LibrarySource|undefined;
   // Explicit --fragments share a Rust scope but retain independent outputs.
   joinedParts?:()=>{spec:string;current:boolean;load:()=>string|undefined}[];
   // An indexed module can validate restricted items even without imports.

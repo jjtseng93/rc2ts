@@ -1,3 +1,4 @@
+import {$decodeUTF8} from "./std-file-bytes";
 import type {Result} from "./compat";
 
 // Leave the BOM in the text. Valid input, including astral code points,
@@ -26,9 +27,8 @@ function malformed(bytes:Uint8Array):Utf8Error{
   }
   throw TypeError("decoder rejected valid UTF-8");
 }
-const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 export function from_utf8(input:Uint8Array):Result<string,Utf8Error>{
-  try{return {ok:true,value:TextDecoder.prototype.decode.call(decoder,input)};}
+  try{return {ok:true,value:$decodeUTF8(input)};}
   catch(error){
     if(!(error instanceof TypeError))throw error;
     return {ok:false,error:malformed(input)};

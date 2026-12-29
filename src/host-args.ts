@@ -1,4 +1,6 @@
 import {quoted} from "./host-numbers";
+import {$lines} from "./std-lines";
+import {$decodeUTF8} from "./std-file-bytes";
 import {readFileSync} from "node:fs";
 const read:(path:string)=>Buffer=readFileSync;
 import type {ErrorGuaranteed} from "./host-diagnostics";
@@ -17,13 +19,8 @@ class Word {
   }
   is_empty(){return !this.value;}
   lines(){
-    const out:Word[]=[];
-    for(let i=0;i<this.value.length;){
-      const end=this.value.indexOf("\n",i);
-      if(end<0){out.push(new Word(this.value.slice(i)));break;}
-      out.push(new Word(this.value.slice(i,end-(end>i&&this.value[end-1]==="\r"?1:0))));
-      i=end+1;
-    }
+    const out:Word[]=[],lines=$lines(String(this.value));
+    for(let s=lines.next();s!==null;s=lines.next())out.push(new Word(s));
     return {for_each(f:(s:Word)=>void){for(const text of out)f(text);}};
   }
 }
@@ -72,10 +69,6 @@ class ReadResult {
     return Ok(str(this.data));
   }
 }
-const decoder=new TextDecoder("utf-8",{ignoreBOM:true,fatal:true});
-function decode(bytes:Uint8Array):string{
-  return TextDecoder.prototype.decode.call(decoder,bytes);
-}
 export const fs={
   read_to_string(path:str){
     let bytes:Uint8Array;
@@ -88,7 +81,7 @@ export const fs={
       if(/^Error: EINVAL: [^,]+, mmap$/.test(String(e)))return new ReadResult("",null);
       return new ReadResult("",new io.Error(io.ErrorKind.Other,String(e)));
     }
-    try{return new ReadResult(decode(bytes),null);}
+    try{return new ReadResult($decodeUTF8(bytes),null);}
     catch{return new ReadResult("",new io.Error(io.ErrorKind.InvalidData,"invalid utf8"));}
   }
 };
@@ -147,7 +140,7 @@ function debugBytes(raw:Uint8Array){
     const b=raw[i];
     const n=b<128?1:b<224?2:b<240?3:4;
     try{
-      const text=decode(Uint8Array.prototype.subarray.call(raw,i,i+n));
+      const text=$decodeUTF8(Uint8Array.prototype.subarray.call(raw,i,i+n));
       result+=quoted(text).slice(1,-1);i+=n;
     }catch{
       result+="\\x"+b.toString(16).toUpperCase().padStart(2,"0");i++;
@@ -203,7 +196,7 @@ export const env={
       else if(bytes&&arg.includes("\uFFFD")){
         const original=bytes[bytes.length-args.length+i];
         if(original&&rendered(original)===arg){
-          try{decode(original);}catch{invalid=debugBytes(original);}
+          try{$decodeUTF8(original);}catch{invalid=debugBytes(original);}
         }
       }
       out.push(new Argument(arg,invalid));

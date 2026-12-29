@@ -1,8 +1,9 @@
 import {canonicalize} from "./host-paths";
+import {$lines} from "./std-lines";
+import {$decodeUTF8} from "./std-file-bytes";
 // File adapters are admitted only for a finite input and pure closures.
 // Array.from runs a projection left to right. Only any short-circuits.
 import {text as str} from "./host-text";
-const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
 export function eprintln(pattern:string,arg:string){
   console.error(pattern.replace("{}",()=>arg));
 }
@@ -40,11 +41,9 @@ class Line{
 class Text{
   constructor(private readonly data:string){}
   lines(){
-    const rows=this.data.split("\n");
-    const end=rows.length-1;
-    // A lone CR, in particular at the end of the file, remains data.
-    if(!this.data||this.data.endsWith("\n"))rows.pop();
-    return new Rows(Array.from(rows,(s,i)=>new Line(i!==end&&s.endsWith("\r")?s.slice(0,-1):s)));
+    const out:Line[]=[],lines=$lines(String(this.data));
+    for(let s=lines.next();s!==null;s=lines.next())out.push(new Line(s));
+    return new Rows(out);
   }
 }
 class Read{
@@ -65,7 +64,7 @@ export const fs={
       if(!/^Error: EINVAL: [^,]+, mmap$/.test(String(e)))return new Read(null,e);
       bytes=new Uint8Array();
     }
-    try{return new Read(new Text(TextDecoder.prototype.decode.call(decoder,bytes)));}
+    try{return new Read(new Text($decodeUTF8(bytes)));}
     catch(e){return new Read(null,e);}
   },
 };

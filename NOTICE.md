@@ -8,6 +8,7 @@ Copyright (c) The Rust Project Contributors. The Rust Project Developers (see ht
 
 - `compiler/` 收錄 [Rust 編譯器原始碼](https://github.com/rust-lang/rust/tree/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler)。`output/` 的整檔或片段翻譯與 `output/@deps/compiler/` 的宣告由 rc2ts 轉成 TypeScript。
 - `output/rustc_error_codes/src/error_codes/` 原樣收錄 Rust 錯誤碼說明。
+- [minigrep 測試專案](tests/fixtures/minigrep/) 的兩份 Rust 原始碼、套件描述與詩文範例取自 [The Rust Programming Language 第 12 章範例 12-24](https://github.com/rust-lang/book/tree/c976903459e37407cfa6964530ea3469957b3549/listings/ch12-an-io-project/listing-12-24)。Copyright (c) 2010 The Rust Project Developers，依該專案的 [MIT 授權](tests/fixtures/minigrep/LICENSE-MIT) 散布。
 - `output/@deps/sysroot-*/` 含來自 Rust 標準函式庫的型別、匯出資訊和 Rust 巨集原文。
 - 除個別標示外，以上上游內容可選 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE) 或 [MIT](LICENSE-RUST/LICENSE-MIT)。詳見 [COPYRIGHT](LICENSE-RUST/COPYRIGHT) 及上游 [REUSE.toml](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/REUSE.toml)。
 

@@ -3,14 +3,25 @@ import strSource from "./std-str" with {type:"text"};
 import memSource from "./std-mem" with {type:"text"};
 import printSource from "./std-print" with {type:"text"};
 import argsSource from "./std-args" with {type:"text"};
+import fileSource from "./std-file" with {type:"text"};
+import utf8Source from "./std-file-bytes" with {type:"text"};
+import linesSource from "./std-lines" with {type:"text"};
+import resultSource from "./std-result" with {type:"text"};
+import whitespaceSource from "./std-whitespace" with {type:"text"};
 
 // Only the native library body is exempt from the caller similarity gate.
 export const checkedPrelude=String(checkedSource).replace(/^export /gm,"").trim();
 export const argumentPrelude=String(argsSource).replace("export default $std;","").trim();
 
 export const strPrelude=String(strSource).replace("export default $str;","").trim();
+const embedded=(text:string)=>String(text).replace(/^export /gm,"").trim();
+export const filePrelude=embedded(utf8Source)+"\n"+embedded(fileSource).replace(/^import .*\n/,"");
+export const linesPrelude=embedded(linesSource);
+export const resultPrelude=embedded(resultSource).replace(/^import .*\n/,"");
+export const whitespacePrelude=embedded(whitespaceSource);
 export function withoutNativeLibrary(ts:string){
-  for(const body of [argumentPrelude,strPrelude,memPrelude,printPrelude,checkedPrelude])ts=ts.replace(body,"");
+  for(const body of [argumentPrelude,strPrelude,memPrelude,printPrelude,checkedPrelude,
+    filePrelude,linesPrelude,resultPrelude,whitespacePrelude])ts=ts.replace(body,"");
   return ts;
 }
 

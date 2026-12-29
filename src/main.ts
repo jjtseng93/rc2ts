@@ -1,9 +1,10 @@
 import {fileSimilarity,reviewReport,type FileScore} from "./similarity-review";
 import { isSourceOption, lockedDependencies, sourceOptions, type SourceOptions } from "./source-options";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { hostCfg } from "./rust";
-import { bootstrapUse, moduleIndex } from "./modules";
+import { bootstrapUse, moduleIndex, modulePath } from "./modules";
+import type {ResolveUse} from "./use";
 import { translate } from "./translate";
 import { checkScore, SimilarityError } from "./similarity";
 
@@ -27,6 +28,26 @@ function inside(root: string, path: string) {
   return resolve(path).startsWith(resolve(root) + sep);
 }
 
+// A binary can name the library of its own package. Consult only that
+// manifest, never guess a crate from a nearby file or run a build script.
+function siblingLibrary(input:string,name:string,dependency?:(file:string)=>string|undefined){
+  const file=resolve(input),root=dirname(dirname(file)),manifest=join(root,"Cargo.toml");
+  if(!existsSync(manifest)||!inside(realpathSync(root),realpathSync(manifest)))return;
+  const spec=Bun.TOML.parse(readFileSync(manifest,"utf8")) as {
+    package?:{name?:string;autobins?:boolean;autolib?:boolean};
+    lib?:{name?:string;path?:string};bin?:{path?:string}[];
+  };
+  if(!spec.package||name!==(spec.lib?.name??spec.package.name?.replaceAll("-","_")))return;
+  if(!spec.lib&&spec.package.autolib===false)return;
+  if(!(spec.package.autobins!==false&&file===join(root,"src/main.rs"))&&
+     !spec.bin?.some(bin=>bin.path&&resolve(root,bin.path)===file))return;
+  const lib=resolve(root,spec.lib?.path??"src/lib.rs");
+  if(!lib.endsWith(".rs")||file===lib||!inside(root,lib)||!existsSync(lib)||!inside(realpathSync(root),realpathSync(lib)))return;
+  const path=dependency?.(lib);
+  if(dependency&&!path)throw SyntaxError("untranslated library "+name);
+  return {name,source:decodeSource(readFileSync(lib)),spec:path};
+}
+
 export function translationIndex(source:string,dest:string,cfg:Set<string>,sources?:SourceOptions) {
   return moduleIndex(source,dest,cfg,sources?.macroFiles,sources?.library,sources?.crateSources,lockedDependencies(sources?.locks ?? []),sources?.outDirs,sources?.macroEnv,sources?.targets);
 }
@@ -42,10 +63,11 @@ export async function translateFile(input: string, target?: string, roots = {sou
   }
   const source = decodeSource(await Bun.file(input).bytes());
   const mirrored = modules !== undefined && resolve(dest) === modules.target(resolve(input));
-  const resolveUse = modules?.resolver(input, dest, file => {
+  const resolveUse:ResolveUse = modules?.resolver(input, dest, file => {
     const path = modules.target(file);
     return existsSync(path) ? readFileSync(path, "utf8") : undefined;
   }, mirrored) ?? Object.assign(bootstrapUse.bind(null),{cfg});
+  if(!inTree)resolveUse.siblingLibrary=name=>siblingLibrary(input,name);
   const result = translate(source, dest, resolveUse);
   if (inTree) {
     const grade=fileSimilarity(relative(roots.source,input),source,result);
@@ -93,7 +115,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
     try {
       const rs = decodeSource(input??readFileSync(file));
       const target = modules.target(file);
-      const result = translate(rs, target, modules.resolver(file, target, (dep,probe) => {
+      const resolver=modules.resolver(file, target, (dep,probe) => {
         // A projected type can use the Rust declaration while its parent
         // is still compiling. Do not add a runtime edge for this probe.
         if (probe && active.has(dep)) return undefined;
@@ -106,7 +128,15 @@ export async function translateTree(source: string, dest: string, arch?:string,s
           if (!rejected(error)) throw error;
           return undefined;
         }
-      }, true));
+      }, true);
+      resolver.siblingLibrary=name=>siblingLibrary(file,name,dep=>{
+        if(!inside(source,dep)||active.has(dep))return;
+        compile(dep);
+        if(!dependencies.has(file))dependencies.set(file,new Set());
+        dependencies.get(file)!.add(dep);
+        return modulePath(target,modules.target(dep));
+      });
+      const result = translate(rs,target,resolver);
       const unit=relative(source,file),grade=fileSimilarity(unit,rs,result);
       checkScore(unit,grade.score,grade);
       cache.set(file,{code:result,grade});

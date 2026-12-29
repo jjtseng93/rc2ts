@@ -1,5 +1,6 @@
 // Local source files share one crate. Remapping and cross-crate identities
 // require the upstream session configuration and are not enabled yet.
+import {$fileBytes,$decodeUTF8} from "./std-file-bytes";
 export {checked_partition_point as partition_point} from "./collection-pairs";
 export type FileName=string;
 export type StableSourceFileId=string;
@@ -135,24 +136,13 @@ export function checked_add(a:number,b:number){return new CheckedSum(a+b);}
 export class File {
   constructor(private bytes:Uint8Array<ArrayBuffer>) {}
   static async open(path:string) {
-    return new File(new Uint8Array(await new Response(Bun.file(path)).arrayBuffer()));
+    return new File(await $fileBytes(path));
   }
   metadata() {return this;}
   len() {return this.bytes.length;}
   async read_to_string() {
-    const b=this.bytes;
-    let text=String(await new Response(b).text());
-    // Response consumes a UTF-8 BOM and replaces malformed sequences.
-    // Restore the BOM and confirm every replacement character was literal.
-    if(b[0]===239 && b[1]===187 && b[2]===191)text="\uFEFF"+text;
-    let offset=0,start=0;
-    for(let i=text.indexOf("\uFFFD");i>=0;i=text.indexOf("\uFFFD",start)) {
-      offset+=Buffer.byteLength(text.slice(start,i));
-      if(b[offset]!==239 || b[offset+1]!==191 || b[offset+2]!==189)throw Error("invalid UTF-8");
-      offset+=3;
-      start=i+1;
-    }
-    return text;
+    try{return $decodeUTF8(this.bytes);}
+    catch{throw Error("invalid UTF-8");}
   }
 }
 export type RealFileName=string;
