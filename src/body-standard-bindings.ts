@@ -135,6 +135,9 @@ export class StandardBindings extends BodyBindings{
       return false;
     })});
   }
+  override collect(target:Term,item:Term,ts:string){
+    return this.hashes.collect(target,item,ts);
+  }
   override named(path:Row,args:Term[],vars:Variables,scope=this.ctx.scope):Term{
     if(this.wide&&path.join("::")==="usize"&&!args.length&&!vars.has("usize")&&scope.primitive("usize"))return word;
     const id=path.join("::");

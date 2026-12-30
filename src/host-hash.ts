@@ -3,6 +3,7 @@
 // Construction does not inspect any key. The explicit hasher remains available
 // for callers that need the hash itself, independently of native map storage.
 // See LICENSE-RUST/rustc-hash-2.1.4 for the upstream license.
+import {Cursor,Iter,type Iterator} from "./std-iter";
 export type {ident} from "./host-fragments";
 
 type Bytes=readonly number[]|Uint8Array;
@@ -76,10 +77,51 @@ export type FxBuildHasher=Builder;
 export const FxBuildHasher=new Builder();
 
 class Stored<V>{constructor(readonly value:V){}}
-class NativeMap<K,V,S>{
+// Keep callback dispatch specific to hash entries. The mapped values
+// remain lazy, including when a caller only consumes the first entry.
+class HashEntries<K,V> extends Cursor<[K,V]>{
+  private at=0;
+  constructor(private pairs:[K,V][]){super();}
+  len(){return this.pairs.length-this.at;}
+  next(){return this.at<this.pairs.length?this.pairs[this.at++]:null;}
+  override collect(){
+    const remaining=this.at===0?this.pairs:this.pairs.slice(this.at);
+    this.pairs=[];
+    this.at=0;
+    return remaining;
+  }
+  override map<U extends {}>(fn:(item:[K,V])=>U){return new MappedEntries(this,fn);}
+}
+class MappedEntries<K,V,U extends {}> extends Cursor<U>{
+  constructor(private readonly input:HashEntries<K,V>,private readonly apply:(item:[K,V])=>U){super();}
+  override next(){
+    const v=this.input.next();
+    return v===null?null:this.apply(v);
+  }
+  override collect(){
+    const out:U[]=[];
+    for(let v=this.input.next();v!==null;v=this.input.next())out.push(this.apply(v));
+    return out;
+  }
+}
+class MapStorage<K,V>{
   private readonly data=new Map<K,Stored<V>>();
-  constructor(private readonly builder:S){}
-  hasher(){return this.builder;}
+  iter(){
+    const pairs:[K,V][]=[];
+    for(const [key,slot] of this.data)pairs.push([key,slot.value]);
+    return new HashEntries(pairs);
+  }
+  into_iter(){return this.iter();}
+  keys<U extends {}>(this:MapStorage<U,V>){
+    const result:U[]=[];
+    for(const key of this.data.keys())result.push(key);
+    return new Iter(result);
+  }
+  values<U extends {}>(this:MapStorage<K,U>){
+    const result:U[]=[];
+    for(const slot of this.data.values())result.push(slot.value);
+    return new Iter(result);
+  }
   len(){return this.data.size;}
   is_empty(){return this.data.size===0;}
   clear(){this.data.clear();}
@@ -95,6 +137,12 @@ class NativeMap<K,V,S>{
     if(old!==null)this.data.delete(key);
     return old;
   }
+  extend_iter(entries:Iterator<[K,V]>){
+    for(let item=entries.next();item!==null;item=entries.next())this.insert(item[0],item[1]);
+  }
+  extend(entries:readonly (readonly [K,V])[]){
+    for(const [key,item] of entries)this.insert(key,item);
+  }
   insert(key:K,value:V){
     const old=this.get(key);
     this.data.set(key,new Stored(value));
@@ -106,15 +154,25 @@ class NativeMap<K,V,S>{
     return null;
   }
 }
-class NativeSet<T,S>{
+class SetStorage<T>{
   private readonly data=new Set<T>();
-  constructor(private readonly builder:S){}
-  hasher(){return this.builder;}
+  iter<U extends {}>(this:SetStorage<U>){
+    const result:U[]=[];
+    for(const key of this.data)result.push(key);
+    return new Iter(result);
+  }
+  into_iter<U extends {}>(this:SetStorage<U>){return this.iter();}
   len(){return this.data.size;}
   is_empty(){return this.data.size===0;}
   clear(){this.data.clear();}
   contains(value:T){return this.data.has(value);}
   remove(value:T){return this.data.delete(value);}
+  extend_iter(items:Iterator<NonNullable<T>>){
+    for(let item=items.next();item!==null;item=items.next())this.insert(item);
+  }
+  extend(items:readonly T[]){
+    for(const item of items)this.insert(item);
+  }
   insert(value:T){
     const size=this.data.size;
     this.data.add(value);
@@ -132,14 +190,56 @@ class NativeSet<T,S>{
   }
   retain2(keep:(item:T)=>boolean){for(const item of this.data)if(!keep(item))this.data.delete(item);}
 }
+// Standard maps use host storage directly. The translator rejects methods
+// that would observe the standard library's RandomState or hash output.
+export type HashMap<K,V>=MapStorage<K,V>;
+export const HashMap=class {
+  static new<K,V>(){return new MapStorage<K,V>();}
+  static default<K,V>(){return new MapStorage<K,V>();}
+  static from<K,V>(entries:readonly (readonly [K,V])[]){return HashMap.from_iter(entries);}
+  static from_iter<K,V>(entries:readonly (readonly [K,V])[]){
+    const result=HashMap.new<K,V>();
+    result.extend(entries);
+    return result;
+  }
+};
+export type HashSet<T>=SetStorage<T>;
+export const HashSet=class {
+  static new<T>(){return new SetStorage<T>();}
+  static default<T>(){return new SetStorage<T>();}
+  static from<T>(values:readonly T[]){return HashSet.from_iter(values);}
+  static from_iter<T>(items:readonly T[]){
+    const result=HashSet.new<T>();
+    result.extend(items);
+    return result;
+  }
+};
+class NativeMap<K,V,S> extends MapStorage<K,V>{
+  constructor(private readonly builder:S){super();}
+  hasher(){return this.builder;}
+}
+class NativeSet<T,S> extends SetStorage<T>{
+  constructor(private readonly builder:S){super();}
+  hasher(){return this.builder;}
+}
 export type FxHashMap<K,V>=NativeMap<K,V,FxBuildHasher>;
 export const FxHashMap=class {
   static default<K,V>(){return new NativeMap<K,V,FxBuildHasher>(FxBuildHasher.default());}
+  static from_iter<K,V>(entries:readonly (readonly [K,V])[]){
+    const result=FxHashMap.default<K,V>();
+    result.extend(entries);
+    return result;
+  }
   static with_hasher<K,V>(builder:FxBuildHasher){return new NativeMap<K,V,FxBuildHasher>(builder);}
 };
 export type FxHashSet<T>=NativeSet<T,FxBuildHasher>;
 export const FxHashSet=class {
   static default<T>(){return new NativeSet<T,FxBuildHasher>(FxBuildHasher.default());}
+  static from_iter<T>(items:readonly T[]){
+    const result=FxHashSet.default<T>();
+    result.extend(items);
+    return result;
+  }
   static with_hasher<T>(builder:FxBuildHasher){return new NativeSet<T,FxBuildHasher>(builder);}
 };
 

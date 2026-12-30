@@ -125,6 +125,7 @@ export abstract class BodyValues{
       if(d.kind==="use")for(const u of d.uses)if(u.local&&u.local!=="_")this.used.add(ident(u.local));
     }
   }
+  collect?(target:Term,item:Term,ts:string):Value|undefined;
   // A Copy type whose TS representation can be assigned directly.
   // Copy records still need field-by-field construction.
   scalarCopy(t:Term){

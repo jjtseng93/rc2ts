@@ -8105,3 +8105,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * `&dyn AsRef<OsStr>`、`&dyn AsRef<Path>`、函式輸入位置的 `impl AsRef` 以及明確 cast，均先核對標準庫宣告和目標型別。沿用 Bun 路徑與命令列參數表示，支援混合字串、Path、OsStr 的陣列，避免逐項配置包裝物件。命令列參數與檔案 API 的 trait 要求分開檢查，不將任意同名自訂 trait 當作標準庫。
 * `tests/body-path.test.ts` 含跨模組的函式及呼叫端，arm64 和 x64 設定下的 JIT、AOT、錯誤輸入與編譯核心均通過。相關 6 份測試共 28 項通過，同一批探測在 11 份來源新增 99 個可翻譯項目，未減少既有項目。
+
+### 標準 HashMap、HashSet 和集合的迭代
+
+* 透過實際定義辨識 `std::collections` 與原有 Fx 別名。標準集合使用 Bun 的 Map、Set，不提供未實作的 RandomState 或雜湊輸出。支援 `iter`、`keys`、`values`、`into_iter`、`from`、`from_iter`、`collect`、`extend`，保留 tuple 中各自的借用型別。建立迭代器時會取得條目快照，後續回呼按需執行，順序採 Rust 雜湊集合允許的任意順序。
+* `tests/body-std-hash.test.ts` 與相鄰 6 份測試檔共 30 項通過，兩種 cfg 的主檔及混合呼叫端均為 0 causes。

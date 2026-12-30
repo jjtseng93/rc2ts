@@ -1,6 +1,7 @@
 // Constructors must belong to the standard prelude or to a binding whose
 // identity is known to the module index. Never claim a local Vec or Box.
 import {ensure} from "./body-inputs";
+import {hashCollection} from "./body-hash-type";
 import {parts,type Row} from "./item-syntax";
 import {groupEnd} from "./rust-tokens";
 import {container,containerTerm,sameContainer} from "./body-containers";
@@ -90,7 +91,7 @@ export function inferEmpty(a:Term,b:Term){
   else if(open(b))fill(b,a);
   else if(a.name==="Vec"&&b.name==="Vec"&&native(a)&&native(b))inferEmpty(a.args[0],b.args[0]);
   else if(a.container?.kind==="ThinVec"&&sameContainer(a,b))inferEmpty(a.args[0],b.args[0]);
-  else if((a.binding?.hashMap||a.binding?.hashSet)&&a.binding.owner===b.binding?.owner&&
+  else if(a.binding&&hashCollection(a.binding)&&a.binding.owner===b.binding?.owner&&
           a.binding.name===b.binding.name&&a.args.length===b.args.length)
     a.args.forEach((slot,i)=>inferEmpty(slot,b.args[i]));
 }

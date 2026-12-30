@@ -106,8 +106,9 @@ function alternatives<T>(arms:Branch<T>[],ops:MatchOps<T>){
 // destructuring is reserved for ordinary TS tuples, never a tagged object.
 type Part=Access&{name:string;mutable:boolean};
 function compact(lines:string[],parts:Part[]){
-  if(parts.length<2||parts.length!==lines.length)return;
+  if(!parts.length||parts.length!==lines.length)return;
   const {base,tuple,mutable}=parts[0];
+  if(parts.length===1&&!tuple)return;
   if(!parts.every(p=>p.base===base&&p.tuple===tuple&&p.mutable===mutable))return;
   const size=lines.join("").length,fields:string[]=[];
   for(const {name,key} of parts){

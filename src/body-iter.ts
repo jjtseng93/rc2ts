@@ -466,7 +466,7 @@ function result(c:Call){
 export function rangeCursor(space:BodyValues,first:Value,last:Value){
   return cursor(first.type,space.helper("Iter")+".range("+first.ts+", "+last.ts+")");
 }
-function cursor(item:Term,ts:string,doubleEnded=false,exactSize=doubleEnded){
+export function cursor(item:Term,ts:string,doubleEnded=false,exactSize=doubleEnded){
   const type:Term={...term("Iterator",payload(item)),doubleEnded,exactSize};
   return value(type,ts,true);
 }
@@ -515,7 +515,10 @@ function collected(c:Call,item:Term){
   c.arity(0,1);
   const row=c.typeArgs[0],{space,vars,input:{ts}}=c;
   const target=row&&row.join("")!=="_"?collectionHint(space,row,vars):c.want;
-  ensure(target&&builtIn(target)&&!target.borrow,"unknown collect target");
+  ensure(target&&!target.borrow,"unknown collect target");
+  const specialized=space.collect?.(target,item,ts);
+  if(specialized)return specialized;
+  ensure(builtIn(target),"unknown collect target");
   if(target.name==="Vec")return value(inferred(target,term("Vec",item)),ts+".collect()");
   if(target.name==="Result"){
     ensure(builtIn(item)&&item.name==="Result"&&!item.borrow,"expected a Result iterator");
@@ -566,7 +569,11 @@ function iterator(c:Call){
       c.arity(1);
       if(name==="find_map")ts=c.mut();
       const f=c.callback(0,[item],name==="find_map"?want:undefined);
-      if(name==="map")return cursor(f.output,call(f.ts));
+      if(name==="map"){
+        // TS otherwise widens an inferred tuple from a callback to T[].
+        const tuple=f.output.name==="tuple"&&builtIn(f.output);
+        return cursor(f.output,tuple?ts+".map<"+space.spelling(f.output)+">("+f.ts+")":call(f.ts));
+      }
       ensure(builtIn(f.output)&&f.output.name==="Option","expected optional callback in "+name);
       const t=payload(f.output.args[0]);
       return name==="find_map"?value(option(t),call(f.ts)):cursor(t,call(f.ts));

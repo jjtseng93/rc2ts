@@ -2,9 +2,10 @@
 // empty constructors do not compare keys. Verify the actual key type at
 // every operation that does, including the borrowed argument to a lookup.
 import {verifyHashBuilder} from "./collection-aliases";
-import {emptySlot,open} from "./body-construct";
-import {exact} from "./body-iter";
-import {iteratorPayload} from "./body-iterator-bounds";
+import {emptySlot,inferEmpty,open} from "./body-construct";
+import {cursor,exact,inferred} from "./body-iter";
+import {hashMap as map,hashCollection as collection,standardHash} from "./body-hash-type";
+import {iteration,iteratorPayload,sourceItem} from "./body-iterator-bounds";
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {bool,borrowed,ident,integer,plain,same,term,unit,value,
@@ -16,8 +17,6 @@ import type {Use} from "./use";
 import type {Row} from "./item-syntax";
 
 type Evaluate=(x:Expr,out:Row,want?:Term)=>Value;
-const map=(b?:RecordBinding)=>!!b?.hashMap;
-const collection=(b?:RecordBinding)=>map(b)||!!b?.hashSet;
 const builder=(b?:RecordBinding)=>b?.kind==="struct"&&b.name==="FxBuildHasher"&&b.owner.id==="rustc_hash"&&
   b.owner.registry==="rustc-hash-2.1.4";
 const known=(b?:RecordBinding)=>collection(b)||builder(b);
@@ -52,7 +51,7 @@ export class HashValues{
   constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
   private verify(b:RecordBinding){
     const owner=b.owner;
-    if(this.checked.has(owner))return;
+    if(standardHash(b)||this.checked.has(owner))return;
     verifyHashBuilder(owner,this.cfg);
     ensure(owner.find(["HashMap"])?.external==="std::collections::hash::map::HashMap"&&
       owner.find(["HashSet"])?.external==="std::collections::hash::set::HashSet"&&
@@ -82,7 +81,7 @@ export class HashValues{
   external(b:RecordBinding,args:Term[]):Term|undefined{
     if(!known(b))return;
     this.verify(b);
-    ensure(args.length===(map(b)?2:b.hashSet?1:0)&&!args.some(a=>a.region),"invalid hash arity "+b.name);
+    ensure(args.length===(map(b)?2:collection(b)?1:0)&&!args.some(a=>a.region),"invalid hash arity "+b.name);
     return {...term(b.name,...args),binding:b};
   }
   spelling(t:Term){
@@ -106,14 +105,14 @@ export class HashValues{
   private owner(p:Path,vars:Variables,want?:Term){
     const ns=p.segments.slice(0,-1),name=ns.join("::"),op=p.segments.at(-1)!;
     if(!ns.length||p.qualifier||p.args.at(-1)!.length||p.args.slice(0,-2).some(r=>r.length)||
-       vars.has(name)||this.space.local.has(name)||!["with_hasher","default"].includes(op))return;
+       vars.has(name)||this.space.local.has(name)||!["new","with_hasher","default","from","from_iter"].includes(op))return;
     const s=this.space.ctx.scope;
     if(name==="Default"&&op==="default"&&s.prelude("Default")&&!s.find(ns)&&known(want?.binding))return want?.binding;
     const b=s.find(ns);
-    if(b&&known(b))return b;
+    if(b&&known(b)&&(!["new","from"].includes(op)||standardHash(b)))return b;
   }
   private target(b:RecordBinding,p:Path,vars:Variables,want?:Term,allowOpen=false){
-    const n=map(b)?2:b.hashSet?1:0;
+    const n=map(b)?2:collection(b)?1:0;
     const params=p.args.at(-2)!;
     ensure(!params.length||params.length===n,"wrong hash type argument count");
     if(want)ensure(!want.borrow&&sameBinding(want.binding,b),"unexpected hash constructor result");
@@ -130,14 +129,50 @@ export class HashValues{
   empty(x:Expr,vars:Variables,context?:Term,hint?:Term){
     if(x.kind!=="call"||x.callee.kind!=="path")return;
     const p=x.callee.path,b=this.owner(p,vars,hint??context);
-    if(!b||!collection(b))return;
+    if(!b||!collection(b)||["from","from_iter"].includes(p.segments.at(-1)!))return;
     const want=hint??(sameBinding(context?.binding,b)?context:undefined);
     return this.target(b,p,vars,want,true);
+  }
+  private receive(target:Term,item:Term){
+    const b=target.binding;
+    ensure(b&&collection(b),"expected hash collection");
+    const pair=map(b);
+    if(pair)ensure(!item.borrow&&!item.def&&!item.binding&&!item.parameter&&item.name==="tuple"&&item.args.length===2,
+      "expected key-value pair");
+    const args=pair?item.args:[item];
+    args.forEach((t,i)=>inferEmpty(target.args[i],t));
+    const t=inferred(target,this.external(b,args)!);
+    keyType(t.args[0]);
+    return t;
+  }
+  collect(target:Term,item:Term,ts:string){
+    if(!target.binding||!collection(target.binding))return;
+    const result=this.receive(target,item);
+    return value(result,this.use(target.binding,true)+".from_iter("+ts+".collect())");
+  }
+  private source(target:Term,op:string,x:Expr,emit:Evaluate){
+    const wanted=map(target.binding)?term("tuple",...target.args):target.args[0];
+    const hint=x.kind==="array"&&!target.args.some(a=>a.name==="_")
+      ?{...term("array",wanted),length:x.items.length}:undefined;
+    const v=argument(x,emit,hint),source=iteration(v.type);
+    ensure(!source.def&&!source.binding&&!source.parameter&&!source.container,"unsupported hash collection source");
+    const cursor=source.name==="Iterator"||source.name==="IntoIterator";
+    ensure(cursor?source.borrow!=="shared":["Vec","array","slice"].includes(source.name),"expected IntoIterator");
+    if(op==="from")ensure(!source.borrow&&source.name==="array","expected array for From");
+    const result=this.receive(target,cursor?source.args[0]:sourceItem(source,"into_iter"));
+    return {type:result,ts:v.ts,cursor};
   }
   call(p:Path,vars:Variables,args:Expr[],want:Term|undefined,emit:Evaluate){
     const b=this.owner(p,vars,want);
     if(!b)return;
-    const t=this.target(b,p,vars,want),op=p.segments.at(-1)!;
+    const op=p.segments.at(-1)!;
+    if(op==="from"||op==="from_iter"){
+      const trait=op==="from"?"From":"FromIterator",scope=this.space.ctx.scope;
+      ensure(collection(b)&&args.length===1&&scope.prelude(trait)&&!scope.find([trait]),"unresolved "+trait);
+      const v=this.source(this.target(b,p,vars,want,true),op,args[0],emit);
+      return value(v.type,this.use(b,true)+"."+op+"("+v.ts+(v.cursor?".collect()":"")+")");
+    }
+    const t=this.target(b,p,vars,want);
     const typeArgs=p.args.at(-2)!.length&&!t.args.some(open)?types(t.args.map(a=>this.space.spelling(a))):"";
     const name=this.use(b,true)+"."+op+typeArgs;
     if(op==="default"){
@@ -145,7 +180,11 @@ export class HashValues{
       ensure(!args.length&&scope.prelude("Default")&&!scope.find(["Default"]),"unverified hash Default");
       return value(t,name+"()");
     }
-    ensure(collection(b)&&args.length===1,"invalid hash constructor");
+    if(op==="new"){
+      ensure(!args.length&&standardHash(b),"invalid std hash constructor");
+      return value(t,name+"()");
+    }
+    ensure(collection(b)&&!standardHash(b)&&args.length===1,"invalid hash constructor");
     const build=b.owner.find(["FxBuildHasher"])!;
     const v=argument(args[0],emit,this.external(build,[])!);
     return value(t,name+"("+v.ts+")");
@@ -163,19 +202,37 @@ export class HashValues{
     if(!b||!collection(b))return;
     ensure(!fish.length,"unsupported hash method type arguments");
     const [key,item]=t.args,isMap=map(b);
+    const write=()=>{
+      ensure(input.mutable&&t.borrow!=="shared","cannot mutate shared hash storage");
+      return input.write?.()??ts;
+    };
     const invoke=(result:Term,mut:boolean,...params:string[])=>{
       ensure(params.length===args.length,"invalid hash method arity "+name);
-      if(mut)ensure(input.mutable&&t.borrow!=="shared","cannot mutate shared hash storage");
-      const operand=mut&&input.write?input.write():ts;
+      const operand=mut?write():ts;
       const call=operand+"."+name+"("+params.join(", ")+")";
       return value(result,isMap&&result.name==="Option"?"("+call+"?.value ?? null)":call);
     };
     if(name==="len")return invoke(term("usize"),false);
     if(name==="is_empty")return invoke(bool,false);
     if(name==="clear")return invoke(unit,true);
+    if(name==="iter"||name==="into_iter"||isMap&&(name==="keys"||name==="values")){
+      ensure(!args.length&&(t.borrow!=="mut"||name!=="into_iter"),"invalid or mutable hash iteration");
+      const ref=(element:Term)=>name==="into_iter"&&!t.borrow?element:borrowed(element,"shared");
+      const pair=isMap?term("tuple",ref(key),ref(item)):ref(key);
+      const result=name==="keys"?ref(key):name==="values"?ref(item):pair;
+      return cursor(result,ts+"."+name+"()",false,true);
+    }
     if(name==="hasher"){
+      ensure(!standardHash(b),"std RandomState is not an explicit FxBuildHasher");
       const build=b.owner.find(["FxBuildHasher"])!;
       return invoke(borrowed(this.external(build,[])!,"shared"),false);
+    }
+    if(name==="extend"){
+      ensure(args.length===1&&this.space.ctx.scope.prelude("Extend"),"invalid Extend");
+      // Extend commits each item before asking for the next, even if
+      // producing a later element panics.
+      const v=this.source(plain(t),name,args[0],emit);
+      return value(unit,write()+(v.cursor?".extend_iter(":".extend(")+v.ts+")");
     }
     if(name==="insert"){
       ensure(args.length===(isMap?2:1),"invalid hash insertion arity");

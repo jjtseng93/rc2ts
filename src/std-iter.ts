@@ -23,7 +23,7 @@ export type IterView<T extends {},D extends boolean,E extends boolean,P extends 
 export type Iterator<T extends {}>=Cursor<T>;
 export type DoubleEndedIterator<T extends {},Exact extends boolean=false>=IterView<T,true,Exact,false>;
 export type ExactSizeIterator<T extends {}>=IterView<T,false,true,false>;
-abstract class Cursor<T extends {}> implements Iterable<T>{
+export abstract class Cursor<T extends {}> implements Iterable<T>{
   abstract next():T|null;
   *[Symbol.iterator](){
     for(let v=this.next();v!==null;v=this.next())yield v;
