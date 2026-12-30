@@ -116,7 +116,7 @@ export class StandardExpressions extends BodyExpressions{
       const emit=(x:Expr,o:Row,t?:Term)=>this.expr(x,o,t);
       const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit)??
         this.space.cow.call(p,this.vars,args,out,want,emit)??this.space.utf8.call(p,this.vars,args,out,emit)??this.space.indices.call(p,this.vars,args,out,want,emit)??
-        this.space.hashes.call(p,this.vars,args,want,emit);
+        this.space.hashes.call(p,this.vars,args,want,emit)??this.space.nonzero.call(p,this.vars,args,out,want,emit);
       if(native)return native;
     }
     return super.call(p,args,out,want);
@@ -204,7 +204,8 @@ export class StandardExpressions extends BodyExpressions{
     }
     const special=this.space.cow.method(input,name,args,typeArgs,want)??
       this.space.utf8.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??
-      this.space.hashes.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t));
+      this.space.hashes.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??
+      this.space.nonzero.method(input,name,args,typeArgs);
     if(special)return special;
     const view=cowView(input);
     if(view)return this.method(view,name,args,typeArgs,out,want);

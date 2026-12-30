@@ -77,7 +77,8 @@ class Builder {
 export type FxBuildHasher=Builder;
 export const FxBuildHasher=new Builder();
 
-class Stored<V>{constructor(readonly value:V){}}
+type Identity=number|string|boolean|bigint;
+class Stored<K,V>{constructor(readonly key:K,readonly value:V){}}
 // Keep callback dispatch specific to hash entries. The mapped values
 // remain lazy, including when a caller only consumes the first entry.
 class HashEntries<K,V> extends Cursor<[K,V]>{
@@ -106,16 +107,23 @@ class MappedEntries<K,V,U extends {}> extends Cursor<U>{
   }
 }
 class MapStorage<K,V>{
-  private readonly data=new Map<K,Stored<V>>();
+  private readonly data=new Map<K|Identity,Stored<K,V>>();
+  private projected=false;
+  private token(key:K,id?:Identity,insert=false){
+    if(!this.data.size){
+      if(insert)this.projected=id!==undefined;
+    }else if(this.projected!==(id!==undefined))throw TypeError("inconsistent hash key representation");
+    return id??key;
+  }
   iter(){
     const pairs:[K,V][]=[];
-    for(const [key,slot] of this.data)pairs.push([key,slot.value]);
+    for(const slot of this.data.values())pairs.push([slot.key,slot.value]);
     return new HashEntries(pairs);
   }
   into_iter(){return this.iter();}
   keys<U extends {}>(this:MapStorage<U,V>){
     const result:U[]=[];
-    for(const key of this.data.keys())result.push(key);
+    for(const slot of this.data.values())result.push(slot.key);
     return new Iter(result);
   }
   values<U extends {}>(this:MapStorage<K,U>){
@@ -126,70 +134,92 @@ class MapStorage<K,V>{
   len(){return this.data.size;}
   is_empty(){return this.data.size===0;}
   clear(){this.data.clear();}
-  get(key:K){return this.data.get(key)??null;}
-  contains_key(key:K){return this.data.has(key);}
-  index(key:K):V{
-    const slot=this.get(key);
+  get(key:K,id?:Identity){return this.data.get(this.token(key,id))??null;}
+  contains_key(key:K,id?:Identity){return this.data.has(this.token(key,id));}
+  index(key:K,id?:Identity):V{
+    const slot=this.get(key,id);
     if(slot===null)throw RangeError("no entry found for key");
     return slot.value;
   }
-  remove(key:K){
-    const old=this.get(key);
-    if(old!==null)this.data.delete(key);
+  remove(key:K,id?:Identity){
+    const token=this.token(key,id),old=this.data.get(token)??null;
+    if(old!==null)this.data.delete(token);
     return old;
   }
   extend_iter(entries:Iterator<[K,V]>){
-    for(let item=entries.next();item!==null;item=entries.next())this.insert(item[0],item[1]);
+    for(let item=entries.next();item!==null;item=entries.next()){const [key,v]=item;this.insert(key,v);}
   }
   extend(entries:readonly (readonly [K,V])[]){
     for(const [key,item] of entries)this.insert(key,item);
   }
-  insert(key:K,value:V){
-    const old=this.get(key);
-    this.data.set(key,new Stored(value));
+  insert(key:K,value:V){return this.put(key,this.token(key,undefined,true),value);}
+  insert_key(key:K,id:Identity,value:V){return this.put(key,this.token(key,id,true),value);}
+  private put(key:K,token:K|Identity,value:V){
+    const old=this.data.get(token)??null;
+    this.data.set(token,new Stored(old===null?key:old.key,value));
     return old;
   }
   get_index(index:number):[K,V]|null{
     let i=0;
-    for(const [key,value] of this.data)if(i++===index)return [key,value.value];
+    for(const slot of this.data.values())if(i++===index)return [slot.key,slot.value];
     return null;
   }
 }
 class SetStorage<T>{
   private readonly data=new Set<T>();
+  private projected?:Map<Identity,T>;
+  private verify(id?:Identity){
+    if(id===undefined?this.projected?.size:this.data.size)throw TypeError("inconsistent set key representation");
+  }
   iter<U extends {}>(this:SetStorage<U>){
     const result:U[]=[];
+    if(this.projected)for(const key of this.projected.values())result.push(key);
     for(const key of this.data)result.push(key);
     return new Iter(result);
   }
   into_iter<U extends {}>(this:SetStorage<U>){return this.iter();}
-  len(){return this.data.size;}
-  is_empty(){return this.data.size===0;}
-  clear(){this.data.clear();}
-  contains(value:T){return this.data.has(value);}
-  remove(value:T){return this.data.delete(value);}
+  len(){return this.data.size+(this.projected?.size??0);}
+  is_empty(){return this.len()===0;}
+  clear(){this.data.clear();this.projected?.clear();}
+  contains(value:T,id?:Identity){
+    this.verify(id);
+    return id===undefined?this.data.has(value):this.projected?.has(id)??false;
+  }
+  remove(value:T,id?:Identity){
+    this.verify(id);
+    return id===undefined?this.data.delete(value):this.projected?.delete(id)??false;
+  }
   extend_iter(items:Iterator<NonNullable<T>>){
     for(let item=items.next();item!==null;item=items.next())this.insert(item);
   }
   extend(items:readonly T[]){
     for(const item of items)this.insert(item);
   }
-  insert(value:T){
+  insert(value:T,id?:Identity){
+    this.verify(id);
+    if(id!==undefined){
+      const rows=this.projected??=new Map<Identity,T>();
+      if(rows.has(id))return false;
+      rows.set(id,value);
+      return true;
+    }
     const size=this.data.size;
     this.data.add(value);
     return size!==this.data.size;
   }
   get_full_mut2(value:T):[number,T]|null{
+    this.verify();
     let i=0;
     for(const item of this.data){if(item===value)return [i,item];i++;}
     return null;
   }
   get_index_mut2(index:number){
+    this.verify();
     let i=0;
     for(const item of this.data)if(i++===index)return item;
     return null;
   }
-  retain2(keep:(item:T)=>boolean){for(const item of this.data)if(!keep(item))this.data.delete(item);}
+  retain2(keep:(item:T)=>boolean){this.verify();for(const item of this.data)if(!keep(item))this.data.delete(item);}
 }
 // Standard maps use host storage directly. The translator rejects methods
 // that would observe the standard library's RandomState or hash output.

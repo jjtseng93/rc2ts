@@ -8136,3 +8136,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * `for` 和回呼的簡單 tuple 可在參數位置解構。複合模式保留原本的暫存與檢查。`sort_by`、`sort_unstable_by` 及 `min/max` 系列保留 Rust 的同值選擇和空集合行為，字串沿用 UTF-8 比較。
 * `tests/body-sort.test.ts` 實際從 GCC 建置工具的 `utils.rs` 取得 `show_help_with_indent`，具名匯入一併計算為 60.33%。原檔未改動，獨立依賴不計入整檔成功。相關 8 份測試共 34 項通過，混合入口和編譯核心 AOT 均為 0 causes。另以 `.unwrap().1` 直接索引極值 tuple 的探測仍有 checked-element，未列為通過。
+
+### Hash 的純量身分
+
+* 標準和 Fx 雜湊集合可使用已確認來源的 NonZero、索引新型別以及單欄衍生鍵。先查 Eq、Hash、Copy 等實作及欄位權限，才能取出底層純量。表內保存原始物件，兩個不同物件若在 Rust 中相等，更新值時保留第一次插入的鍵。計算鍵的運算式只求值一次。
+* `tests/body-hash-key.test.ts` 包含 u64、重複鍵、空值及自訂相等語意等正反例。兩種 cfg、混合 JIT、Native AOT、相鄰 7 份測試檔共 10 項、型別檢查及編譯核心均通過。未把這個推論延伸到要求 Ord 的有序集合。

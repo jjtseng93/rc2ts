@@ -28,6 +28,17 @@ export class NonZero<T extends number|bigint=bigint> {
     return value===0n?null:new NonZero(value);
   }
   get():T { return this.#raw; }
+  // Retain a definite scalar kind when a native entry uses both widths.
+  get_u32(this:NonZero<number>){
+    const raw=this.#raw;
+    if(typeof raw!=="number")throw TypeError("expected NonZero<u32>");
+    return raw;
+  }
+  get_u64(this:NonZero<bigint>){
+    const raw=this.#raw;
+    if(typeof raw!=="bigint")throw TypeError("expected NonZero<u64>");
+    return raw;
+  }
   div_ceil(rhs:NonZero<T>):NonZero<T>{
     const x:number|bigint=this.#raw,y:number|bigint=rhs.#raw;
     // Never add the divisor to the dividend at the source width.

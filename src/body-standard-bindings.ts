@@ -7,6 +7,7 @@ import {bindCallables,callType} from "./body-callables";
 import {iterationType,iteratorObject} from "./body-iterator-bounds";
 import {PathValues} from "./body-path";
 import {HashValues} from "./body-hash";
+import {NonZeroValues} from "./body-nonzero";
 import {IndexValues} from "./body-indexed";
 import {Utf8Values} from "./body-utf8";
 import {CowValues} from "./body-cow";
@@ -33,6 +34,7 @@ export class StandardBindings extends BodyBindings{
   readonly utf8=new Utf8Values(this);
   readonly indices=new IndexValues(this);
   readonly hashes:HashValues;
+  readonly nonzero=new NonZeroValues(this);
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
   readonly debugging=new Set<string>();
@@ -46,8 +48,8 @@ export class StandardBindings extends BodyBindings{
     this.io=new IoValues(this,cfg);
     this.hashes=new HashValues(this,cfg);
     this.infer.runtime={
-      external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args),
-      projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args),
+      external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args)??this.nonzero.external(b,args),
+      projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args)??this.nonzero.projection(t,args),
       syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from)??this.cow.syntax(t,from)??this.utf8.syntax(t,from),
       bound:(t,vars,scope,resolve)=>this.paths.bound(t,vars,scope,resolve),
     };
@@ -111,7 +113,7 @@ export class StandardBindings extends BodyBindings{
     const scope=this.ctx.scope;
     super.register({...d,uses:d.uses.filter(u=>{
       if(u.vis||u.glob||u.extern)return true;
-      if(this.indices.register(u)||this.hashes.register(u))return false;
+      if(this.indices.register(u)||this.hashes.register(u)||this.nonzero.register(u))return false;
       if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
       if(this.paths.register(u)||this.io.register(u)||this.cow.register(u)||this.utf8.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
@@ -202,11 +204,13 @@ export class StandardBindings extends BodyBindings{
       if(natives.has(t.name))return this.useNative(t.name);
       if(t.name.startsWith("std.fmt."))return this.useNative("std")+t.name.slice(3);
     }
-    return this.paths.spelling(t)??this.io.spelling(t)??this.cow.spelling(t)??this.utf8.spelling(t)??this.indices.spelling(t)??this.hashes.spelling(t)??super.spelling(this.indices.nominal(t));
+    return this.paths.spelling(t)??this.io.spelling(t)??this.cow.spelling(t)??this.utf8.spelling(t)??this.indices.spelling(t)??this.hashes.spelling(t)??this.nonzero.spelling(t)??super.spelling(this.indices.nominal(t));
   }
   override publish(){
     const lines=[...this.tracing.publish(),...super.publish()];
     lines.unshift(...this.indices.publish());
+    const nz=this.nonzero.publish();
+    if(nz)lines.unshift(nz);
     const hash=this.hashes.publish();
     if(hash)lines.unshift(hash);
     const paths=this.paths.publish();

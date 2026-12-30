@@ -1,6 +1,7 @@
 // The storage in host-hash uses JS Map/Set equality. Type-only uses and
 // empty constructors do not compare keys. Verify the actual key type at
 // every operation that does, including the borrowed argument to a lookup.
+import {directHashKey,hashCall} from "./body-hash-key";
 import {verifyHashBuilder} from "./collection-aliases";
 import {emptySlot,inferEmpty,open} from "./body-construct";
 import {cursor,exact,inferred} from "./body-iter";
@@ -8,7 +9,7 @@ import {hashMap as map,hashCollection as collection,orderedMap,standardCollectio
 import {iteration,iteratorPayload,sourceItem} from "./body-iterator-bounds";
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
-import {bool,borrowed,ident,integer,plain,same,term,unit,value,
+import {bool,borrowed,ident,plain,same,term,unit,value,
   type BodyValues,type Term,type Value,type Variables} from "./body-values";
 import {types} from "./receiver-types";
 import type {Expr,Path} from "./body-syntax";
@@ -22,11 +23,6 @@ const builder=(b?:RecordBinding)=>b?.kind==="struct"&&b.name==="FxBuildHasher"&&
 const known=(b?:RecordBinding)=>collection(b)||builder(b);
 const option=(item:Term)=>term("Option",iteratorPayload(item));
 const text=(t:Term)=>!t.binding&&!t.def&&!t.parameter&&(t.name==="String"||t.name==="str");
-function keyType(k:Term){
-  ensure(k.borrow!=="mut"&&!k.pointee&&(k.indexed==="Idx"||
-    !k.binding&&!k.parameter&&!k.def&&(integer(k.name)||k.name==="bool"||k.name==="char"||
-      k.name==="String"||k.name==="str"&&k.borrow==="shared")),"unsupported hash key "+k.name);
-}
 function argument(x:Expr,emit:Evaluate,want?:Term){
   const pre:Row=[],v=emit(x,pre,want&&open(want)?undefined:want);
   ensure(!pre.length,"non-local hash argument");
@@ -34,7 +30,6 @@ function argument(x:Expr,emit:Evaluate,want?:Term){
   return v;
 }
 function lookup(k:Term,x:Expr,emit:Evaluate){
-  keyType(k);
   if(x.kind==="unary"&&x.op==="&"&&x.value.kind==="literal"&&!text(k))
     return argument(x.value,emit,plain(k)).ts;
   const v=argument(x,emit);
@@ -85,7 +80,7 @@ export class HashValues{
     if(orderedMap(b)&&!open(args[0])&&args[0].name!=="_"){
       // Idx, Eq and Hash alone do not imply the Ord required by BTreeMap.
       ensure(!args[0].indexed,"missing ordered key");
-      keyType(args[0]);
+      directHashKey(args[0],b);
     }
     return {...term(b.name,...args),binding:b};
   }
@@ -147,7 +142,7 @@ export class HashValues{
     const args=pair?item.args:[item];
     args.forEach((t,i)=>inferEmpty(target.args[i],t));
     const t=inferred(target,this.external(b,args)!);
-    keyType(t.args[0]);
+    directHashKey(t.args[0],b);
     return t;
   }
   collect(target:Term,item:Term,input:Value){
@@ -178,7 +173,8 @@ export class HashValues{
       const trait=op==="from"?"From":"FromIterator",scope=this.space.ctx.scope;
       ensure(collection(b)&&args.length===1&&scope.prelude(trait)&&!scope.find([trait]),"unresolved "+trait);
       const v=this.source(this.target(b,p,vars,want,true),op,args[0],emit);
-      return value(v.type,this.use(b,true)+"."+op+"("+v.ts+(v.cursor?".collect()":"")+")");
+      const params=args[0].kind==="array"&&!args[0].items.length?types(v.type.args.map(a=>this.space.spelling(a))):"";
+      return value(v.type,this.use(b,true)+"."+op+params+"("+v.ts+(v.cursor?".collect()":"")+")");
     }
     const t=this.target(b,p,vars,want);
     const typeArgs=p.args.at(-2)!.length&&!t.args.some(open)?types(t.args.map(a=>this.space.spelling(a))):"";
@@ -201,7 +197,7 @@ export class HashValues{
     const {type:t,ts}=input;
     if(!map(t.binding))return;
     const k=lookup(t.args[0],key,emit);
-    const v=value(t.args[1],ts+".index("+k+")");
+    const v=value(t.args[1],hashCall(this.space,t,ts,"index",[k]));
     v.write=()=>{throw SyntaxError("HashMap has no IndexMut");};
     return v;
   }
@@ -227,7 +223,7 @@ export class HashValues{
     const invoke=(result:Term,mut:boolean,...params:string[])=>{
       ensure(params.length===args.length,"invalid hash method arity "+name);
       const operand=mut?write():ts;
-      const call=operand+"."+name+"("+params.join(", ")+")";
+      const call=hashCall(this.space,t,operand,name,params);
       return value(result,isMap&&result.name==="Option"?"("+call+(orderedMap(b)?"":"?.value")+" ?? null)":call);
     };
     if(name==="len")return invoke(term("usize"),false);
@@ -261,7 +257,6 @@ export class HashValues{
     if(name==="insert"){
       ensure(args.length===(isMap?2:1),"invalid hash insertion arity");
       const k=argument(args[0],emit,key);
-      keyType(key);
       if(!isMap)return invoke(bool,true,k.ts);
       const v=argument(args[1],emit,item);
       return invoke(option(item),true,k.ts,v.ts);
