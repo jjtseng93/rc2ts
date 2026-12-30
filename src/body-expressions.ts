@@ -2,6 +2,7 @@
 // receiver and argument expressions in source order, including arguments
 // which are borrowed, shadowed, or discarded.
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
+import type {BlockItems} from "./body-block-items";
 import {matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
 import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
@@ -78,6 +79,7 @@ function conditions(test:Expr){
 }
 type Destination={name?:string;type?:Term};
 export class BodyExpressions{
+  items?:BlockItems;
   readonly locals=new Map<string,Value>();
   readonly names=new Set<string>();
   private counter={next:0};
@@ -89,6 +91,7 @@ export class BodyExpressions{
   protected create(result:Term){return new BodyExpressions(this.space,this.vars,result);}
   protected fork(result=this.result){
     const branch=this.create(result);
+    branch.items=this.items;
     // A branch may emit its first input in the enclosing statement list.
     // Sibling conditions must not redeclare that temporary.
     branch.counter=this.counter;
@@ -150,6 +153,12 @@ export class BodyExpressions{
         ensure(this.space.ctx.scope.prelude(name),"shadowed constructor "+name);
         ensure((name==="None"||name==="Some"?t.name==="Option":t.name==="Result"),"pattern type "+name);
         return {kind:name==="None"?"none":name==="Some"?"some":name==="Ok"?"ok":"err"};
+      }
+      const item=this.items?.constants.get(name);
+      if(item){
+        ensure(item.ready,"forward reference to a block constant "+name);
+        compatible(item.type,t);
+        return {kind:"constant",ts:item.local};
       }
       if(this.space.constants.has(name)){
         compatible(this.space.constants.get(name)!,t);
@@ -232,6 +241,16 @@ export class BodyExpressions{
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
     const local=this.locals.get(identifierName(key));
     if(local)return local;
+    const item=this.items?.constants.get(key);
+    if(item){
+      ensure(item.ready,"forward reference to a block constant "+key);
+      return value(item.type,item.local);
+    }
+    const block=this.items?.functions.get(key);
+    if(block){
+      ensure(!block.sig.fn.params.length,"generic local function value "+key);
+      return value(term("fn",...block.sig.args,block.sig.result),block.local);
+    }
     const constant=this.space.constants.get(key);
     if(constant)return value(constant,ident(key));
     const fn=this.space.functions.get(key);
@@ -319,7 +338,9 @@ export class BodyExpressions{
       }
       return value(type.args.at(-1)!,local.ts+"("+args.map((v,i)=>this.expr(v,out,type.args[i]).ts).join(", ")+")");
     }
-    const target=this.space.functions.get(key);
+    const block=this.items?.functions.get(key);
+    const target=block?.sig??this.space.functions.get(key);
+    ensure(!this.items?.constants.has(key),"block constant is not callable "+key);
     const service=target||names[0]==="Self"||this.space.local.has(names[0])?undefined:this.space.inputFunction(names);
     const fn=target??service?.signature;
     if(fn){
@@ -329,7 +350,7 @@ export class BodyExpressions{
         fn.fn.params.forEach((p,i)=>typed.set(parameterId(p),fish[i]));
       }
       const a=this.arguments(fn,args,out,want,typed);
-      return value(a.result,(service?.local??ident(key))+types(fish.map(t=>this.space.spelling(t)))+a.args);
+      return value(a.result,(block?.local??service?.local??ident(key))+types(fish.map(t=>this.space.spelling(t)))+a.args);
     }
     if(!fish.length&&["Ok","Err","Some"].includes(key)&&this.space.ctx.scope.prelude(key)){
       const opt=key==="Some",err=key==="Err";
@@ -973,6 +994,7 @@ export class BodyExpressions{
     return [...out,...plan.setup,"if ("+(arm.failure??"!("+arm.condition+")")+") "+brace(failure),...this.install(arm)];
   }
   statements(list:Statement[],terminal:boolean){
+    this.items=this.items?.child(this,list);
     const lines:(string|(()=>Row))[]=[];
     const last=list.at(-1);
     const returned=terminal&&last?.kind==="expr"&&!last.semi&&last.value.kind==="path"&&last.value.path.segments.length===1?
@@ -985,6 +1007,10 @@ export class BodyExpressions{
       else ensure(tail?.kind==="expr"&&(!tail.semi||diverges(tail.value)),"missing function return");
     }
     for(const [i,s] of list.entries()){
+      if(s.kind==="item"&&this.items){
+        lines.push(...this.items.emit(s));
+        continue;
+      }
       ensure(!s.attrs.length,"attributed statement");
       if(s.kind==="let"){
         const declaration=this.let(s,i===finalBinding?returned:undefined);

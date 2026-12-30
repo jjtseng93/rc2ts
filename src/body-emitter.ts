@@ -3,6 +3,7 @@
 import {bodyDeclarations,type Item,type FnItem,type Generics,type StructItem,type EnumItem,type ImplItem} from "./body-declarations";
 import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
+import {BlockItems} from "./body-block-items";
 import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
 import {callableParameter} from "./body-callables";
@@ -114,11 +115,29 @@ export class BodyEmitter {
     }
   }
   protected expressions(vars:Variables,result:Term){return new BodyExpressions(this.space,vars,result);}
-  protected callable(sig:Signature,on?:Term,outer?:Row){
+  protected callable(sig:Signature,on?:Term,outer?:Row,items?:BlockItems,local?:string):string{
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
     const generic=constraints(fn,sig);
     const expr=this.expressions(vars,result);
+    expr.items=items??new BlockItems(d=>{
+      this.validate(d);
+      return this.space.signature(d);
+    },({sig,local},scope)=>[...this.docs.get(sig.fn)!,this.callable(sig,undefined,undefined,scope,local)],
+    ({declaration:d,local,type},scope)=>{
+      this.validate(d);
+      ensure(!d.mutable&&d.init&&this.initializer(d.init,scope)&&primitive(type.name)&&!type.def&&!type.binding&&
+        (!type.borrow||type.borrow==="shared"&&type.name==="str"),"unsupported local constant "+d.name);
+      const init=this.expressions(new Map(),type),setup:Row=[];
+      init.items=scope;
+      const result=init.expr(d.init,setup,type);
+      ensure(!setup.length,"local constant setup "+d.name);
+      return [...this.docs.get(d)!,"const "+local+": "+this.space.spelling(type)+" = "+result.ts+";"];
+    });
+    if(items){
+      for(const fn of items.functions.values())expr.names.add(fn.local);
+      for(const entry of items.constants.values())expr.names.add(entry.local);
+    }
     const named:Row=[],prologue:Row=[];
     let prefix="";
     if(on){
@@ -161,7 +180,7 @@ export class BodyEmitter {
     const ret=fn.result?": "+this.space.spelling(result):"";
     const span=this.space instanceof StandardBindings?this.space.tracing.open(sig,expr):undefined;
     const lines=expr.statements(fn.body,true);
-    const name=on?fn.name:ident(fn.name);
+    const name=on?fn.name:local??ident(fn.name);
     return prefix+name+types(generic)+"("+named.join(", ")+")"+ret+" "+brace([...prologue,...span?span(lines):lines]);
   }
   private data(d:EnumItem|StructItem){
@@ -183,14 +202,17 @@ export class BodyEmitter {
   }
   // Module initializers run in source order in JS. Avoid both a read
   // through a temporal dead zone and calls requiring Rust const evaluation.
-  private initializer(x:Expr):boolean{
+  private initializer(x:Expr,scope?:BlockItems):boolean{
     switch(x.kind){
       case "literal":return true;
-      case "path":return this.constants.has(x.path.segments.join("::"));
-      case "unary":case "cast":return this.initializer(x.value);
-      case "group":return this.initializer(x.inner);
-      case "binary":return this.initializer(x.lhs)&&this.initializer(x.rhs);
-      case "tuple":case "array":return x.items.every(e=>this.initializer(e));
+      case "path":{
+        const key=x.path.segments.join("::");
+        return this.constants.has(key)||!!scope?.constants.get(key)?.ready;
+      }
+      case "unary":case "cast":return this.initializer(x.value,scope);
+      case "group":return this.initializer(x.inner,scope);
+      case "binary":return this.initializer(x.lhs,scope)&&this.initializer(x.rhs,scope);
+      case "tuple":case "array":return x.items.every(e=>this.initializer(e,scope));
       default:return false;
     }
   }
