@@ -20,8 +20,7 @@ import {blockLint} from "./lint-block";
 // family. Expand both exported rules in the caller's scope; the third
 // rule is reached through the hygienic definition-site path.
 import {groupEnd,rustTokens} from "./rust";
-import {StaticProvider} from "./host-static-provider";
-import {Initializer} from "./host-statics";
+import {LintMacros} from "./lint-macros";
 import {MethodSyntax} from "./method-syntax";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
@@ -87,77 +86,33 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     locals.add(u.local);
   }
   const c=new MethodSyntax(tokens.slice(i));
+  const macros=new LintMacros(index,compat);
   function invoke(open:string){
-    const id=c.take(),macro=scope.macro([id]);
-    requireMatch(locals.has(id)&&macro?.owner.local&&macro.owner!==scope,id);
+    const name=c.take();
+    requireMatch(locals.has(name),name);
     c.need("!");
     const args=c.group(open).filter(t=>{if(!t.startsWith("//"))return true;notes.push(t);return false;});
-    const row=scope.expand([id],args);
-    requireMatch(row,id);
-    return {owner:macro.owner,row};
+    const row=[name,"!",open,...args,open==="{"?"}":")"];
+    if(open==="("){c.need(";");row.push(";");}
+    return macros.add({kind:"macro",name,row,start:0,vis:"",attrs:[],notes:notes.splice(0)});
   }
-  function lintDeclaration(){
-    const {owner,row:declaration}=invoke("{");
-    const pub=declaration[0]==="pub",row=declaration.slice(pub?1:0),origin=row[4];
-    // A direct borrowed literal requires no local import block.
-    if(row[8]==="&"&&row[9]===origin&&row[10]==="::"&&row[11]===row[6]&&row[12]==="{"&&groupEnd(row,12)===row.length-1){
-      row.splice(8,0,"{");row.splice(row.length-1,0,"}");
-    }
-    requireMatch(origin?.startsWith("$crate:")&&row[0]==="static"&&row[2]===":"&&
-      row[3]==="&"&&row[5]==="::"&&row[7]==="="&&row[8]==="{"&&
-      groupEnd(row,8)===row.length-1&&row.at(-1)===";","static");
-    const key=typeName(row[1]),record=typeName(row[6]),b=scope.find([origin,record]);
-    requireMatch(record==="Lint"&&b?.kind==="struct"&&b.name===record&&b.owner===owner,"provider");
-    return {owner,record,key,row,origin,pub,docs:notes.splice(0)};
-  }
-  const first=lintDeclaration(),{owner,record,origin}=first;
-  const table=new StaticProvider(index,owner,record,compat,new Map()),native=new Set<string>();
-  function initialize(item:ReturnType<typeof lintDeclaration>){
-    requireMatch(item.owner===owner&&item.origin===origin,"shared lint provider");
-    const def=new Initializer(table,item.key,native).render(item.row.slice(9,-2),origin,item.pub);
-    return {key:item.key,def,docs:item.docs};
-  }
-  const statics=[initialize(first)];
-  while(c.rest()[2]==="{")statics.push(initialize(lintDeclaration()));
-  const [{key,def,docs}]=statics,declared=new Set(statics.map(s=>s.key));
-  requireMatch(declared.size===statics.length&&table.used.has("Level")&&[...native].every(id=>id==="Some"),"simple static");
-  // Either declare_lint_pass! expands to a unit struct and a nested
-  // impl_lint_pass!, or the caller supplies that unit struct directly.
+  do{requireMatch("key" in invoke("{"),"lint declaration");}while(c.rest()[2]==="{");
+  const {statics,native,table}=macros,{owner}=table,[{key,def,docs}]=statics;
+  requireMatch(table.used.has("Level")&&[...native].every(id=>id==="Some"),"simple static");
   const direct=c.peek()==="#";
-  const pass=direct?undefined:invoke("(");
-  const p=pass?new MethodSyntax(pass.row):c;
-  p.need("#","[","derive","(","Copy",",","Clone",")","]","pub");
-  if(direct)p.need("(","crate",")");
-  p.need("struct");
-  const name=typeName(p.take());
-  p.need(";");
-  if(pass)p.need(origin,"::");
-  const inner=p.take();
+  let supplied:string|undefined;
   if(direct){
-    const b=scope.macro([inner]);
-    requireMatch(locals.has(inner)&&b?.owner===owner&&b.name===inner,"direct pass binding");
+    c.need("#","[","derive","(","Copy",",","Clone",")","]","pub","(","crate",")","struct");
+    supplied=typeName(c.take());c.need(";");
+    requireMatch(["Clone","Copy"].every(id=>scope.prelude(id)&&!scope.macro([id])),"direct pass derives");
   }
-  p.need("!");
-  const args=p.group("(");
-  c.need(";");
-  // The vector is ordered by the pass invocation, independently of the
-  // declaration order. Reject unknown globals and compound expressions.
-  const keys=parts(args.slice(3,-1)).map(r=>{
-    requireMatch(r.length===1&&declared.delete(r[0]),"static reference");
-    return r[0];
-  });
-  requireMatch(!declared.size,"unused lint declaration");
-  if(pass){p.need(";");p.done();}
-  requireMatch((direct||pass?.owner===owner&&scope.macro([origin,inner])?.owner===owner)&&
-    ["Clone","Copy","stringify"].every(id=>scope.prelude(id)&&!scope.macro([id]))&&
-    shape(args,"@name => ["+keys.join(",")+"]",{name})&&scope.prelude("vec")&&!scope.macro(["vec"]),"nested rule");
-  const impl=owner.expand([inner],args);
-  requireMatch(impl&&shape(impl,`impl crate::LintPass for @name {
-    fn name(&self) -> &'static str { stringify!(@name) }
-    fn get_lints(&self) -> crate::LintVec { vec![${keys.join(",")}] }
-  } impl @name { #[allow(unused)] pub fn lint_vec() -> crate::LintVec { vec![${keys.join(",")}] } }`,{name,key})&&
-    has(owner.source().tokens,"pub type LintVec = Vec<&'static Lint>;")&&
-    has(owner.source().tokens,"pub trait LintPass { fn name(&self)-> &'static str; fn get_lints(&self)->LintVec; }"),inner);
+  const pass=invoke("(");
+  requireMatch("keys" in pass&&(direct?!pass.decl&&pass.name===supplied:!!pass.decl),"lint pass");
+  const {name,keys}=pass;
+  notes.push(...pass.docs);
+  const declared=new Set(statics.map(s=>s.key));
+  requireMatch(keys.every(k=>declared.delete(k))&&!declared.size,"lint vector");
+  macros.verify();
   if(direct){
     const late=scope.find(["LateLintPass"]);
     requireMatch(late?.kind==="trait"&&late.owner.local&&table.used.size===4&&table.freezes&&native.has("Some")&&
@@ -318,6 +273,7 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   }
   const local=!early&&params.expr==="LetStmt";
   requireMatch(!local||!qualified,"local trait import");
+  requireMatch(keys.length===1,"single callback declaration");
   const handler=statement?new StatementBody(index,key,params,input.owner,ctx.owner,after):
     functions.length?new FunctionBody(scope,key,params,input.owner,ctx.owner,functions):
     local?new LocalBody(scope,key,params,input.owner,ctx.owner,rooted):
@@ -401,8 +357,8 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   return [
     ...imported,bindings,
     "",...(handler instanceof ItemHandler?handler.constants:[]),...docs,def,"",...notes,...(handler instanceof FunctionBody?handler.functions:[]),
-    "export class "+name+" extends declare_lint_pass<Lint> implements "+ns+trait+" {",
-    "    constructor() { super("+JSON.stringify(name)+", ["+key+"]); }",
+    pass.header+" implements "+ns+trait+" {",
+    "    "+pass.members[0],
     "    "+fn+"("+params.cx+": "+(local&&rooted?"crate.":ns)+params.context+", "+params.arg+": "+(early||statement?"":module+".")+params.expr+") {",
     indent(indent(body)),"    }","}","",...(handler instanceof StatementBody?handler.functions:[])
   ].join("\n");
