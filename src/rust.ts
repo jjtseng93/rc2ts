@@ -361,6 +361,18 @@ function onlyDisabledBodies(tokens:string[],removed:ReadonlySet<number>){
   return true;
 }
 
+// rustc's full statement parser consumes one optional semicolon after
+// expression and macro statements. Leaving it behind after cfg removal
+// can silently discard the preceding block's tail value. Do not consume
+// the terminator of a surrounding expression or any separate empty stmt.
+function disabledExpressionEnd(tokens:string[],start:number,end:number){
+  let before=start-1,after=end;
+  while(tokens[before]?.startsWith("//"))before--;
+  if(!["{","}",";"].includes(tokens[before]))return end;
+  while(tokens[after]?.startsWith("//"))after++;
+  return tokens[after]===";"?after+1:end;
+}
+
 // cfg_select! splices the selected tokens into the surrounding context.
 // The braces delimiting an arm do not introduce a new scope.
 function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean,braces:number,blockMacros:boolean,
@@ -469,6 +481,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
       if (!enabled) {
         removed?.add(out.length);
         i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
+        if(tokens[j]!=="let")i=disabledExpressionEnd(tokens,start,i);
       }
       else if (!discovery) out.push(...attrs);
     } else if (!invocation && !["mod","use","fn","struct","union","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
@@ -476,6 +489,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     } else if (!enabled) {
       removed?.add(out.length);
       i = invocation ? groupEnd(tokens,last+2) : itemEnd(tokens,j);
+      if(braces&&invocation)i=disabledExpressionEnd(tokens,start,i);
     }
     else if (discovery || tokens[j] === "mod" || tokens[j] === "use" || tokens[j] === "include" || (tokens[j] === "extern" && tokens[j+1] === "crate")) {
       // A declarative derive matches the configured item including its
