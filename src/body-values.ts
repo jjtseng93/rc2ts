@@ -18,7 +18,7 @@ export type Term={
   doubleEnded?:boolean;exactSize?:boolean;peek?:boolean;
   qualifiedName?:string;
 };
-export type Value={type:Term;ts:string;mutable?:boolean;write?:()=>string};
+export type Value={type:Term;ts:string;mutable?:boolean;write?:()=>string;stringPlace?:string};
 export type FieldAccess={type:Term;name?:string;path?:string;write?:()=>string};
 export type Variables=Map<string,Term>;
 export const term=(name:string,...args:Term[]):Term=>({name,args});
@@ -210,7 +210,7 @@ export abstract class BodyValues{
     if(n==="tuple")return "["+args.join(", ")+"]";
     if(n==="fn")return "("+args.slice(0,-1).map((x,i)=>"a"+i+": "+x).join(", ")+") => "+args.at(-1);
     if(n==="slice"||n==="array")return (t.borrow==="shared"?"ReadonlyArray":"Array")+types(args);
-    if(n==="String")return "string";
+    if(n==="String")return t.borrow==="mut"?this.helper("$String",false):"string";
     if(n==="Iterator")return this.helper("IterView",false)+types([...args,String(!!t.doubleEnded),String(!!t.exactSize),String(!!t.peek)]);
     if(n==="Box")return args[0];
     if(/^\d+$/.test(n))return n;

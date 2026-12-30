@@ -1,6 +1,7 @@
 // Lower methods only for resolved standard types. Receiver expressions and
 // closure bodies stay at their source evaluation sites, including on None.
 import {ensure} from "./body-inputs";
+import {inferEmpty,open} from "./body-construct";
 import {parseBodyType,type BodyType} from "./body-type";
 import type {Expr} from "./body-syntax";
 import {big,bool,borrowed,compatible,integer,plain,primitive,str,term,unit,value,
@@ -26,6 +27,7 @@ function sameRefs(a:Term,b:Term):boolean{
     &&a.args.length===b.args.length&&a.args.every((v,i)=>sameRefs(v,b.args[i]));
 }
 function exact(a:Term,b:Term){
+  inferEmpty(a,b);
   compatible(a,b);
   ensure(sameRefs(a,b),"incompatible argument references");
 }
@@ -54,7 +56,7 @@ class Call{
     // A statement hoisted out of a later argument would run before the
     // receiver and might even run on a short-circuited branch.
     const pre:Row=[];
-    const v=this.expr(this.args[i],pre,t);
+    const v=this.expr(this.args[i],pre,t&&open(t)?undefined:t);
     ensure(!pre.length,"argument setup in "+this.name);
     if(t)exact(v.type,t);
     return v;
@@ -88,6 +90,10 @@ class Call{
 function vector(c:Call){
   const {name,input:{type:t},space,want}=c,item=t.args[0];
   let {ts}=c.input;
+  const mutate=(result:Term,...params:string[])=>{
+    const receiver=c.mut();
+    return value(result,space.helper("vecOps")+"."+name+"("+[receiver,...params].join(", ")+")");
+  };
   switch(name){
     case "iter":case "iter_mut":case "into_iter":
       c.arity(0);
@@ -139,9 +145,40 @@ function vector(c:Call){
       return value(string,ts+".join("+c.arg(0,refStr).ts+")");
     }
     case "reverse":c.arity(0);ts=c.mut();return value(unit,"void "+ts+".reverse()");
+    case "swap":
+      c.arity(2);return mutate(unit,c.arg(0,usize).ts,c.arg(1,usize).ts);
+    case "sort":case "sort_unstable":{
+      c.arity(0);
+      ensure(builtIn(item)&&(integer(item.name)||["bool","char","String","str"].includes(item.name)),"unresolved Ord");
+      const cmp=text(item)||item.name==="char"?
+        "(a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))":
+        item.name==="bool"?"(a, b) => Number(a) - Number(b)":"(a, b) => a < b ? -1 : a > b ? 1 : 0";
+      ensure(!space.used.has("Number")&&!space.used.has("Buffer"),"shadowed sort helper");
+      return value(unit,"void "+c.mut()+".sort("+cmp+")");
+    }
   }
   if(t.name!=="Vec")return;
   switch(name){
+    case "insert":case "resize":{
+      c.arity(2);
+      const index=c.arg(0,usize),v=c.arg(1,item);
+      if(name==="resize")ensure(clone(item),"unsupported vector Clone");
+      return mutate(unit,index.ts,v.ts);
+    }
+    case "remove":case "swap_remove":
+      c.arity(1);return mutate(item,c.arg(0,usize).ts);
+    case "truncate":case "split_off":
+      c.arity(1);return mutate(name==="truncate"?unit:term("Vec",item),c.arg(0,usize).ts);
+    case "dedup":
+      c.arity(0);ensure(scalar(item),"unresolved PartialEq");return mutate(unit);
+    case "retain":
+      c.arity(1);return mutate(unit,c.callback(0,[borrowed(item,"shared")],bool).ts);
+    case "append":{
+      c.arity(1);
+      const v=c.arg(0,borrowed(term("Vec",item),"mut"));
+      ensure(v.ts!==ts,"cannot append a vector to itself");
+      return mutate(unit,v.ts);
+    }
     case "push":c.arity(1);ts=c.mut();return value(unit,"void "+ts+".push("+c.arg(0,item).ts+")");
     case "pop":c.arity(0);ts=c.mut();return value(option(item),"("+ts+".pop() ?? null)");
     case "clear":c.arity(0);ts=c.mut();return value(unit,"void ("+ts+".length = 0)");
@@ -161,9 +198,37 @@ function vector(c:Call){
   }
 }
 function strings(c:Call){
-  const {input:{type:t,ts},name,space}=c;
+  const {input:{type:t},name,space}=c;
+  const ts=c.input.ts+(t.name==="String"&&t.borrow==="mut"?".text":"");
   const utf8=()=>space.helper("utf8")+"("+ts+")."+name;
   switch(name){
+    case "truncate":case "insert":case "insert_str":case "remove":case "split_off":case "extend":{
+      ensure(t.name==="String","expected owned String");
+      const place=c.mut(),storage=t.borrow==="mut"?place:c.input.stringPlace;
+      ensure(storage,"String method requires mutable storage");
+      const insert=name==="insert"||name==="insert_str";
+      c.arity(insert?2:1);
+      const first=c.arg(0,name==="extend"?undefined:usize);
+      if(name==="extend"){
+        const input=first.type;
+        const item=sequence(input)?sourceItem(input,"into_iter"):
+          builtIn(input)&&input.name==="Iterator"?input.args[0]:undefined;
+        ensure(item&&builtIn(item)&&(item.name==="char"||text(item))&&item.borrow!=="mut","expected text iterator");
+      }
+      const extra=insert?", "+c.arg(1,name==="insert"?term("char"):refStr).ts:"";
+      const result=name==="remove"?term("char"):name==="split_off"?string:unit;
+      return value(result,storage+"."+name+"("+first.ts+extra+")");
+    }
+    case "push":case "push_str":case "clear":case "pop":{
+      ensure(t.name==="String","expected owned String");
+      const place=c.mut(),storage=t.borrow==="mut"?place:c.input.stringPlace;
+      const push=name==="push"||name==="push_str";
+      c.arity(push?1:0);
+      const arg=push?c.arg(0,name==="push"?term("char"):refStr).ts:"";
+      if(storage)return value(name==="pop"?option(term("char")):unit,storage+"."+name+"("+arg+")");
+      ensure(name!=="pop"&&/^[\w$]+(?:\.[\w$]+)*$/.test(place),"String method requires a place");
+      return value(unit,"void ("+place+(push?" += "+arg:' = ""')+")");
+    }
     case "chars":case "bytes":{
       c.arity(0);
       const input=space.helper("str")+"("+ts+")",it=space.helper("Iter");
@@ -173,7 +238,22 @@ function strings(c:Call){
     case "as_str":
       if(t.name!=="String")return;
       c.arity(0);return value(refStr,ts);
+    case "clone":c.arity(0);return value(t.name==="String"?string:refStr,ts);
     case "to_owned":case "to_string":c.arity(0);return value(string,ts);
+    case "into":
+      if(!c.want||!builtIn(c.want)||c.want.name!=="String"||c.want.borrow)return;
+      c.arity(0);return value(string,ts);
+    case "to_lowercase":case "to_uppercase":
+      c.arity(0);return value(string,ts+(name==="to_lowercase"?".toLowerCase()":".toUpperCase()"));
+    case "to_ascii_lowercase":case "to_ascii_uppercase":
+      c.arity(0);return value(string,ts+(name==="to_ascii_lowercase"?
+        ".replace(/[A-Z]/g, c => c.toLowerCase())":".replace(/[a-z]/g, c => c.toUpperCase())"));
+    case "replace":{
+      c.arity(2);
+      const pattern=c.arg(0),v=pattern.type;
+      ensure(builtIn(v)&&(v.name==="char"&&!v.borrow||text(v)&&v.borrow==="shared"),"unsupported string pattern");
+      return value(string,space.helper("replaceStr")+"("+ts+", "+pattern.ts+", "+c.arg(1,refStr).ts+")");
+    }
     case "len":case "is_empty":
       c.arity(0);
       return name==="len"?value(usize,space.helper("str")+"("+ts+").len()"):value(bool,"("+ts+".length === 0)");

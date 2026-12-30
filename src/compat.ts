@@ -1,5 +1,6 @@
 import {$fixed} from "./std-fixed";
 export {Iter,utf8,ok_or,ok_or_else,type IterView} from "./std-iter";
+export {$String,repeatVec,repeatRows,vecOps,replaceStr} from "./std-construct";
 export {span} from "./host-spans";
 import {split_once} from "./host-numbers";
 export {is_ascii_alphabetic} from "./host-numbers";

@@ -8,6 +8,7 @@ import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
 import {collectionHint,inferred,iteratorMethod} from "./body-iter";
+import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,vectorDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
   term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
@@ -24,7 +25,17 @@ function nested(base:Value,next:Value,render:(s:string)=>string):Value{
 }
 const scalar=(s:string)=>["char","bool","str","String"].includes(s)||numeric(s);
 function checked(v:Value,t?:Term){
-  if(t)compatible(v.type,t);
+  if(t){
+    if(t.borrow&&v.type.borrow&&boxed(v.type)&&!boxed(t))v={...v,type:unboxed(v.type)};
+    if(t.borrow&&t.name==="slice"&&v.type.borrow&&["array","Vec"].includes(v.type.name)&&
+      !v.type.def&&!v.type.parameter&&!v.type.binding)
+      v={...v,type:borrowed(term("slice",v.type.args[0]),v.type.borrow)};
+    if(t.borrow==="shared"&&ownedString(v.type)&&v.type.borrow&&
+       (ownedString(t)||t.name==="str"&&!t.def&&!t.binding&&!t.parameter))
+      return value(t,v.ts+(v.type.borrow==="mut"?".text":""));
+    inferEmpty(v.type,t);
+    compatible(v.type,t);
+  }
   return v;
 }
 function spelled(shape:Shape){
@@ -183,6 +194,13 @@ export class BodyExpressions{
   pattern(p:Pattern,init:Value,annotation?:Term){
     if(p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned){
       const id=this.local(p.name);
+      if(p.mutable&&ownedString(init.type)&&!init.type.borrow){
+        const cls=this.space.helper("$String");
+        this.names.add(id);
+        this.bind(p.name,{...value(init.type,id+".text",true),stringPlace:id});
+        const storage=init.stringPlace??cls+(init.ts==='""'?".new()":".from("+init.ts+")");
+        return ["let "+id+" = "+storage+";"];
+      }
       this.bind(p.name,value(init.type,id,p.mutable||init.type.borrow==="mut"));
       return ["let "+id+(annotation?": "+this.space.spelling(annotation):"")+" = "+init.ts+";"];
     }
@@ -194,6 +212,8 @@ export class BodyExpressions{
   protected path(p:Path,want?:Term):Value{
     const key=p.segments.join("::");
     ensure(p.segments.length===1||!this.locals.has(p.segments[0]),"shadowed namespace "+p.segments[0]);
+    const none=noneValue(this.space,this.vars,p,want);
+    if(none)return none;
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
     const local=this.locals.get(identifierName(key));
     if(local)return local;
@@ -243,6 +263,8 @@ export class BodyExpressions{
   protected call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const names=p.segments,key=names.join("::"),n=names.at(-1)!;
     ensure(names.length===1||!this.locals.has(names[0]),"shadowed callable namespace "+names[0]);
+    const standard=construct(this.space,this.vars,p,args,out,want,(x,o,t)=>this.expr(x,o,t));
+    if(standard)return standard;
     const fish=p.args.at(-1)!.map(a=>this.space.annotation(a,this.vars));
     ensure(!p.qualifier,"qualified call "+key);
     const local=this.locals.get(key);
@@ -298,6 +320,16 @@ export class BodyExpressions{
   }
   protected method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {type,ts}=input;
+    if(boxed(type)){
+      if(!args.length&&!typeArgs.length&&(name==="as_ref"||name==="as_mut")){
+        const mut=name==="as_mut",item=type.args[0];
+        ensure(!mut||input.mutable&&type.borrow!=="shared"&&!scalar(item.name)&&!item.borrow,
+          "mutable Box reference requires a shared place");
+        return value(borrowed(item,mut?"mut":"shared"),mut?write(input):ts,mut);
+      }
+      ensure(name!=="clone","Box clone requires Clone");
+      return this.method({...input,type:unboxed(type)},name,args,typeArgs,out,want);
+    }
     const sig=type.binding?this.space.inputMethod(type,name,!!input.mutable):this.space.methods.get(type.name)?.items.get(name);
     if(sig){
       const receiver=sig.fn.receiver;
@@ -353,6 +385,8 @@ export class BodyExpressions{
   protected macro(e:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
     const {path:{segments},input}=e;
     const name=segments.join("::"),scope=this.space.ctx.scope;
+    const vec=vectorMacro(this.space,e,out,want,(x,o,t)=>this.expr(x,o,t),parseArg);
+    if(vec)return vec;
     ensure(scope.prelude(name)&&!scope.macro(segments),"unsupported macro "+name);
     if(name==="matches"){
       const [x,p,...extra]=parts(input,true);
@@ -363,13 +397,6 @@ export class BodyExpressions{
       return value(bool,a.setup.length?"(() => "+brace([...a.setup,"return "+test+";"]) +")()":"("+test+")");
     }
     const args=parts(input,true).map(parseArg);
-    if(name==="vec"){
-      const a=args.map(x=>this.expr(x,out,want?.args[0]));
-      const t=want?.args[0]??a[0]?.type;
-      ensure(t,"ambiguous vec! element");
-      a.forEach(v=>compatible(v.type,t));
-      return value(term("Vec",t),"["+a.map(v=>v.ts).join(", ")+"]");
-    }
     if(name==="assert"||name==="assert_eq"){
       ensure(args.length===(name==="assert"?1:2),"assertion with additional fields");
       const v=this.expr(args[0],out,name==="assert"?bool:undefined);
@@ -464,7 +491,7 @@ export class BodyExpressions{
       case "field":{
         const input=this.expr(x.base,out,undefined,true),key=x.key;
         ensure(!x.types.length,"field arguments");
-        const field=this.space.field(input.type,key);
+        const field=this.space.field(unboxed(input.type),key);
         const name=field.name??key;
         const suffix=/^\d+$/.test(name)?"["+name+"]":"."+name;
         const result=value(field.type,group(x.base,input.ts)+(field.path??"")+suffix,
@@ -485,12 +512,21 @@ export class BodyExpressions{
       }
       case "unary":{
         if(x.op==="-"&&x.value.kind==="literal")return rustLiteral(x.value.token,want,true);
-        const v=this.expr(x.value,out,undefined,["&","& mut","*"].includes(x.op)),type=v.type;
+        const address=x.op==="&"||x.op==="& mut";
+        const temporary=address&&(x.value.kind==="call"||x.value.kind==="macro");
+        const context=temporary&&want?.borrow&&want.name==="Vec"?plain(want):undefined;
+        const v=this.expr(x.value,out,context,address||x.op==="*"),type=v.type;
         if(x.op==="&"||x.op==="& mut"){
           const mut=x.op==="& mut";
+          if(temporary&&type.name==="Vec"&&!type.borrow&&!type.def&&!type.binding&&!type.parameter)
+            return value(borrowed(type,mut?"mut":"shared"),v.ts,mut);
+          if(mut&&v.stringPlace&&v.mutable&&ownedString(type))
+            return value(borrowed(type,"mut"),v.stringPlace,true);
           ensure(!mut||v.mutable&&!scalar(type.name),"mutable reference requires a shared place");
           return value(borrowed(type,mut?"mut":"shared"),mut?write(v):v.ts,mut);
         }
+        if(x.op==="*"&&ownedString(type)&&type.borrow==="mut")
+          return {...value(plain(type),v.ts+".text",true),stringPlace:v.ts};
         if(x.op==="*"&&type.borrow)return nested(v,value(plain(type),v.ts,false),s=>s);
         if(x.op==="*"&&type.name==="Box")return nested(v,value(type.args[0],v.ts,v.mutable),s=>s);
         if(x.op==="-"&&numeric(type.name)&&!type.name.startsWith("u"))return value(type,"-"+(v.ts.startsWith("-")?"("+v.ts+")":group(x.value,v.ts)));
@@ -508,6 +544,11 @@ export class BodyExpressions{
         const assign=!compare&&x.op.endsWith("=");
         let left=this.expr(x.lhs,out,target,assign);
         if(assign&&left.write)left={...left,ts:write(left)};
+        if((x.op==="+"||x.op==="+=")&&ownedString(left.type)&&!left.type.borrow){
+          ensure(!assign||left.mutable,"cannot append to immutable String");
+          const rhs=this.expr(x.rhs,out,borrowed(term("str"),"shared"));
+          return value(assign?unit:left.type,group(x.lhs,left.ts)+" "+x.op+" "+group(x.rhs,rhs.ts));
+        }
         const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"?undefined:left.type);
         const operand=(e:Expr,v:Value)=>({...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts});
         if(unitEnum(left.type)&&(x.op==="=="||x.op==="!=")){
@@ -724,11 +765,22 @@ export class BodyExpressions{
     lines.push(prefix+(!prefix&&result.ts.startsWith("{")?"("+result.ts+")":result.ts)+";");
     return lines;
   }
-  private let(s:Extract<Statement,{kind:"let"}>){
+  private let(s:Extract<Statement,{kind:"let"}>,returned?:string):Row|(()=>Row){
     const out:Row=[],p=readPattern(s.pattern);
     const hint=s.annotation?.includes("_")?collectionHint(this.space,s.annotation,this.vars):undefined;
     let want=s.annotation&&!hint?this.space.annotation(s.annotation,this.vars):undefined;
     ensure(s.value,"uninitialized local");
+    if(!want&&!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned){
+      const context=emptyVector(this.space,this.vars,s.value,p.name===returned?this.expected():undefined);
+      if(context){
+        const init=this.expr(s.value,out,context),id=this.local(p.name);
+        this.bind(p.name,value(context,id,p.mutable));
+        return ()=>{
+          if(hint)inferred(hint,context);
+          return [...out,vectorDeclaration(this.space,context,id,init.ts)];
+        };
+      }
+    }
     if(!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned&&
         (s.value.kind==="if"||s.value.kind==="match"||s.value.kind==="block")){
       const branch=this.fork(),name=this.local(p.name);
@@ -781,7 +833,11 @@ export class BodyExpressions{
     return [...out,...plan.setup,"if ("+(arm.failure??"!("+arm.condition+")")+") "+brace(failure),...this.install(arm)];
   }
   statements(list:Statement[],terminal:boolean){
-    const lines:Row=[];
+    const lines:(string|(()=>Row))[]=[];
+    const last=list.at(-1);
+    const returned=terminal&&last?.kind==="expr"&&!last.semi&&last.value.kind==="path"&&last.value.path.segments.length===1?
+      last.value.path.segments[0]:undefined;
+    const finalBinding=returned?list.findLastIndex(s=>s.kind==="let"&&s.pattern.includes(returned)):-1;
     if(terminal&&this.expected()?.name!=="()"){
       const tail=list.at(-1);
       if(!this.expected()&&this.tail&&!this.tail.name&&(!tail||tail.kind!=="expr"||tail.semi&&!diverges(tail.value)))
@@ -790,7 +846,11 @@ export class BodyExpressions{
     }
     for(const [i,s] of list.entries()){
       ensure(!s.attrs.length,"attributed statement");
-      if(s.kind==="let")lines.push(...this.let(s));
+      if(s.kind==="let"){
+        const declaration=this.let(s,i===finalBinding?returned:undefined);
+        if(typeof declaration==="function")lines.push(declaration);
+        else lines.push(...declaration);
+      }
       else if(s.kind==="expr"){
         const tail=terminal&&i===list.length-1&&!s.semi;
         const stmt=this.control(s.value,tail);
@@ -798,7 +858,7 @@ export class BodyExpressions{
         else lines.push(...stmt);
       }else throw SyntaxError("nested item "+s.row[0]);
     }
-    return lines;
+    return lines.flatMap(line=>typeof line==="function"?line():[line]);
   }
 }
 function diverges(x:Expr):boolean{
