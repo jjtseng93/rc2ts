@@ -161,7 +161,7 @@ export class BodyBindings extends BodyValues{
     if(t.name==="tuple")return "["+args.join(", ")+"]";
     if(t.name==="Iterator")return 'import("@rc2ts/std-iter").IterView'+types([...args,String(!!t.doubleEnded),String(!!t.exactSize),String(!!t.peek)]);
     if(t.name==="IntoIterator")return 'import("@rc2ts/std-iter").IntoIterator'+types(args);
-    if(t.name==="fn")return "("+args.slice(0,-1).map((a,i)=>"x"+i+": "+a).join(", ")+") => "+args.at(-1);
+    if(t.name==="fn")return types(t.callbackRegions??[])+"("+args.slice(0,-1).map((a,i)=>"x"+i+": "+a).join(", ")+") => "+args.at(-1);
     if(t.name==="slice"||t.name==="array")return (t.borrow==="shared"?"ReadonlyArray":"Array")+types(args);
     if(t.name==="String")return "string";
     if(t.name==="Box")return args[0];

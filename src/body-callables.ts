@@ -3,12 +3,13 @@
 import type {BodyBound,BodyType} from "./body-type";
 import type {RecordScope} from "./record-index";
 import {ensure} from "./body-inputs";
+import {regionInputs,usedRegions} from "./body-elision";
 import {checkIteration,iterationType} from "./body-iterator-bounds";
-import {argumentsOf,compatible,parameterId,substitute,term,type BodyValues,type Signature,type Term,type Variables} from "./body-values";
+import {argumentsOf,compatible,parameterId,substitute,term,variables,type BodyValues,type Signature,type Term,type Variables} from "./body-values";
 
 type FnKind="Fn"|"FnMut"|"FnOnce";
 const strength={Fn:3,FnMut:2,FnOnce:1};
-export function callType(bounds:BodyBound[],vars:Variables,scope:RecordScope,resolve:(t?:BodyType)=>Term){
+export function callType(bounds:BodyBound[],vars:Variables,scope:RecordScope,resolve:(t:BodyType|undefined,vars:Variables)=>Term){
   const traits=bounds.filter(b=>b.kind==="trait");
   if(traits.length!==1||!traits[0].path.call)return;
   const b=traits[0],p=b.path,call=p.call!;
@@ -25,7 +26,12 @@ export function callType(bounds:BodyBound[],vars:Variables,scope:RecordScope,res
     ensure(item.kind==="lifetime"&&(item.name==="_"||item.name==="static"||vars.get("$"+item.name)?.region),
       "unsupported callback lifetime");
   }
-  const result:Term=term("fn",...call.params.map(t=>resolve(t)),resolve(call.result));
+  const bound=call.result?.row.includes("_")||!b.row.includes("_")?undefined:
+    regionInputs(call.params,b.row,vars,"arg");
+  const env=bound?variables({params:bound.params,predicates:[]},vars):vars;
+  const args=(bound?.args??call.params).map(t=>resolve(t,env));
+  const result:Term=term("fn",...args,resolve(call.result,vars));
+  if(bound)result.callbackRegions=usedRegions(bound.params,args);
   result.callKind=kind;
   return result;
 }
@@ -79,7 +85,7 @@ export function bindCallables(sig:Signature,space:BodyValues){
   }
   const handled=new Map<string,Term>();
   for(const [name,bounds] of clauses){
-    const t=callType(bounds,vars,scope,t=>space.resolve(t,vars,scope))??
+    const t=callType(bounds,vars,scope,(t,env)=>space.resolve(t,env,scope))??
       iterationType(bounds,vars,scope,t=>space.resolve(t,vars,scope));
     if(!t)continue;
     const key=parameterId(generic.get(name)!);

@@ -23,7 +23,7 @@ export type Term={
   opaqueIterator?:true;iteration?:Term;
   defaultBound?:true;staticBound?:true;
   qualifiedName?:string;
-  callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;
+  callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;callbackRegions?:string[];
 };
 export type Value={type:Term;ts:string;assign?:(rhs:string)=>string;mutable?:boolean;write?:()=>string;stringPlace?:string;handle?:"fresh"|"scoped"|"loan";
   // A fresh, owned sequence. Any bound cursor or applied adapter loses
@@ -43,6 +43,7 @@ export const plain=(t:Term):Term=>t.pointee??(t.borrow?{...t,borrow:undefined}:t
 export const borrowed=(t:Term,borrow:"mut"|"shared"):Term=>t.borrow?{...t,borrow,pointee:t}:{...t,borrow};
 export function same(a:Term,b:Term):boolean{
   if(a===b)return true;
+  if((a.callbackRegions?.length??0)!==(b.callbackRegions?.length??0))return false;
   if(a.word!==b.word||a.indexed!==b.indexed||!sameContainer(a,b))return false;
   if(!!a.doubleEnded!==!!b.doubleEnded||!!a.exactSize!==!!b.exactSize||!!a.peek!==!!b.peek)return false;
   if(a.binding||b.binding){
@@ -235,7 +236,7 @@ export abstract class BodyValues{
     if(n==="()")return "void";
     if(n==="!")return "never";
     if(n==="tuple")return "["+args.join(", ")+"]";
-    if(n==="fn")return "("+args.slice(0,-1).map((x,i)=>"a"+i+": "+x).join(", ")+") => "+args.at(-1);
+    if(n==="fn")return types(t.callbackRegions??[])+"("+args.slice(0,-1).map((x,i)=>"a"+i+": "+x).join(", ")+") => "+args.at(-1);
     if(n==="slice"||n==="array")return (t.borrow==="shared"?"ReadonlyArray":"Array")+types(args);
     if(n==="String")return t.borrow==="mut"?this.helper("$String",false):"string";
     if(n==="Iterator"&&t.opaqueIterator){

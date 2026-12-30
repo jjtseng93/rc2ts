@@ -185,7 +185,7 @@ export class StandardBindings extends BodyBindings{
         const path=this.paths.bound(t,vars,scope,ty=>this.resolve(ty,vars,scope));
         if(path)return path;
       }
-      const callback=callType(t.bounds,vars,scope,ty=>this.resolve(ty,vars,scope));
+      const callback=callType(t.bounds,vars,scope,(ty,env)=>this.resolve(ty,env,scope));
       if(callback)return callback;
       if(t.kind==="impl"){
         const iter=iterationType(t.bounds,vars,scope,ty=>this.resolve(ty,vars,scope));

@@ -332,7 +332,7 @@ export class BodyInference{
           const target=this.runtime?.bound?.(type,vars,scope,t=>this.resolve(t,vars,scope));
           if(target)return target;
         }
-        const callback=callType(type.bounds,vars,scope,t=>this.resolve(t,vars,scope));
+        const callback=callType(type.bounds,vars,scope,(t,env)=>this.resolve(t,env,scope));
         if(callback)return callback;
         if(type.kind==="impl"){
           const iter=iterationType(type.bounds,vars,scope,t=>this.resolve(t,vars,scope));

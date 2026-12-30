@@ -375,8 +375,13 @@ export class BodyExpressions{
       ensure(local&&!callback.type.borrow&&!this.consumed.has(callback)&&!this.inside.loop,"reused consuming callback "+name);
       this.consumed.add(callback);
     }
+    const regions=new Set(type.callbackRegions);
+    const bound=(t:Term):boolean=>!!t.parameter&&regions.has(t.name)||t.args.some(bound);
+    const inferred:Variables=new Map();
     const inputs=args.map((v,i)=>{
-      const param=type.args[i],arg=this.expr(v,out,param);
+      const param=type.args[i],late=regions.size>0&&bound(param);
+      const arg=late?coerceSlice(this.expr(v,out),param):this.expr(v,out,param);
+      if(late)unify(inferred,param,arg.type,regions);
       ensure(param.borrow!=="mut"||arg.type.borrow==="mut","expected mutable callback argument "+i);
       return arg.ts;
     });
@@ -617,7 +622,7 @@ export class BodyExpressions{
         n=sub.parameter(binding,value(ty,sub.fresh(),ty.borrow==="mut"),prologue);
       }
       types.push(ty);
-      return n+(p.annotation?": "+this.space.spelling(ty):"");
+      return n+(p.annotation||fn?.callbackRegions?.length?": "+this.space.spelling(ty):"");
     });
     const out=prologue;
     let ty:Term,code:string;
@@ -632,8 +637,10 @@ export class BodyExpressions{
       code=out.length?brace([...out,"return "+v.ts+";"]):v.ts.startsWith("{")?"("+v.ts+")":v.ts;
     }
     const params=args.length===1&&!args[0].includes(":")&&!args[0].startsWith("[")&&!x.result?args[0]:"("+args.join(", ")+")";
-    const arrow=params+(x.result?": "+this.space.spelling(ty):"")+" => "+code;
+    const binder=fn?.callbackRegions?.length?"<"+fn.callbackRegions.join(", ")+">":"";
+    const arrow=binder+params+(x.result?": "+this.space.spelling(ty):"")+" => "+code;
     const output=term("fn",...types,ty);
+    if(binder)output.callbackRegions=fn!.callbackRegions;
     if(!snapshots.size)return value(output,arrow);
     const saved=Array.from(snapshots,([name,source])=>"let "+name+" = "+source+";");
     return value(output,"((): "+this.space.spelling(output)+" => "+brace([...saved,"return "+arrow+";"])+")()");

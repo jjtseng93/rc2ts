@@ -10,6 +10,8 @@ const model=`
 pub struct Item<'a> {pub n:i32, pub title:&'a str}
 pub struct Pair<'a,'b> {pub x:Item<'a>, pub y:Item<'b>}
 impl<'a> Item<'a>{
+    pub fn keep<T>(&self, pair:&Pair<'_, 'a>, value:T)->T {value}
+    pub fn dispatch(&self,item:&Item<'_>, f:impl FnOnce(&Item<'_>)->i32)->i32 {f(item)}
     pub fn mixed(&self, first:&Item<'_>, second:&Item<'_>)->i32 {self.n+first.n+second.n}
     pub fn coupled(&self,other:&Pair<'_,'a>)->i32 {other.x.n+other.y.n}
     pub fn tied(&self,other:&Item<'a>)->i32 {other.n}
@@ -26,6 +28,9 @@ pub fn run<'a,'b>(left:&Item<'a>, right:&Item<'b>, pair:&Pair<'b,'a>)->i32 {
 }
 pub fn title<'a>(item:&Item<'a>)->&'a str {item.title}
 pub fn apply(item:&Item<'_>, mut f:impl FnMut(&Item<'_>)->i32)->i32 {f(item)}
+pub fn call<'a,'b>(left:&Item<'a>,right:&Item<'b>,pair:&Pair<'b,'a>)->i32 {
+    left.keep(pair, left.dispatch(right, |x| x.n)) + apply(left, |x| x.n)
+}
 pub fn relay(left:&Item<'_>,right:&Item<'_>)->i32 { left.mixed(left,right) }
 `;
 
@@ -44,6 +49,8 @@ test("each path placeholder binds independently without capturing the receiver's
         return bodyModule(rustTokens(source,true),r.recordIndex!(),r);
       };
       const code=emit(provider,model),ts=emit(file,body,code);
+      expect(code).toContain("keep<T, $in0>(pair: Pair<$in0, $a>, value: T)");
+      expect(ts).toContain("f: <$arg0>(a0: Item<$arg0>) => i32");
       expect(code).toContain("mixed<$in0, $in1>(first: Item<$in0>, second: Item<$in1>)");
       expect(code).toContain("explicit<$in0, $in1>(first: Item<$in0>, pair: Pair<$in1, $in0>)");
       expect(code).toContain("coupled<$in0>(other: Pair<$in0, $a>)");
@@ -56,10 +63,10 @@ test("each path placeholder binds independently without capturing the receiver's
       expect(inputs).toContain("mixed<$in0, $in1>(x0: Item<$in0>, x1: Item<$in1>)");
       expect(inputs).toContain("tied(x0: Item<$a>)");
       await Bun.write(main,`import {Item} from "./model";
-import {run,relay,title,apply} from "./run";
+import {run,relay,title,apply,call} from "./run";
 const left=new Item<"left">({n:5,title:"left"});
 const right=new Item<"right">({n:3,title:"right"});
-if(apply(left,x=>x.n)!==5)throw Error("callback");
+if(call(left,right,{x:right,y:left})!==8||apply(left,x=>x.n)!==5)throw Error("callback");
 if(run(left,right,{x:right,y:left})!==49||relay(left,right)!==13||title(left)!=="left")throw Error("call");
 `);
       for(const f of files.keys())expect(auditProbe(dir,idx.target(f),config).causes).toBe(0);
@@ -70,6 +77,7 @@ if(run(left,right,{x:right,y:left})!==49||relay(left,right)!==13||title(left)!==
         expect(run.exitCode,run.stderr.toString()).toBe(0);
       }
       for(const bad of [
+        body.replace("left.keep(pair","right.keep(pair"),
         body.replace("nested(left,pair)","nested(right,pair)"),
         body.replace("left.tied(left)","left.tied(right)"),
         body.replace("left.coupled(pair)","right.coupled(pair)"),
