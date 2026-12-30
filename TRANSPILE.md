@@ -7791,3 +7791,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - **已解決**　[共用路徑](src/macro-functions.ts) 在同一作用域內核對整段 `macro_rules!` 與後續獨立函式，保留具名轉錄器。已宣告的本地巨集若在後續函式內被使用，仍需先展開才可採用。格式化輸出沿用[同步寫入](src/std-write.ts)，[標準串流](src/host-stdio.ts) 按需取得格式化片段，寫入失敗時關閉產生器。格式化函式本身拋出的例外原樣傳出。
 - [print.rs](compiler/rustc_driver_impl/src/print.rs) [完整產物](output/rustc_driver_impl/src/print.ts) 60.72%。透過重新匯出找到既有 `FatalError.raise`。兩種目標設定均為 1,141／2,277（50.11%），新增一份，前 1,140 份均保留原始分數。另有一份互斥 `cfg` 的巨集試作若保留停用的分支才會達標，未採用。
 - [測試](tests/macro-functions.test.ts) 在暫存目錄自建最小的標準庫名稱索引，使用實際編譯器來源及錯誤處理。驗證 UTF-8、emoji、NUL、嵌套巨集、寫入唯讀描述符及格式化例外。ARM64 和 x64 設定的產物和混合入口皆為 AOT 0 causes。整合時另修復無效 `#[test]` 診斷，七個測試檔共 37 項、1,050 次斷言通過，編譯器入口 0 causes。
+
+## 2026-12-31 · 模式比對的求值順序
+
+- [模式轉換器](src/body-match.ts) 接收由作用域解析的變體、型別、欄位與常數，將每個分支的檢查和綁定交給呼叫端。只對有需要的運算式建立暫存，避免重複求值。`|` 各支的綁定必須相容。若有 guard，不可合併不同來源或省略下一次 guard 判斷。
+- 在混合呼叫環境把 tuple 變體表示成帶數字鍵的物件，使用 `v[0]` 會出現 3 個 AOT causes，改成 `v._0` 後歸零。一般 tuple 仍保留 `v[0]`。安全時將欄位和固定 tuple 合併成解構宣告，`let Some(x) = ... else` 可共用同一個變數做空值判斷。
+- [模式測試](tests/body-match.test.ts)與[解析測試](tests/body-pattern.test.ts)共 15 項、208 次斷言通過。涵蓋跨 BMP 的字元區間、巢狀變體、綁定重名、一次求值及守衛副作用。所生成的測試入口在 JIT 和 Native AOT 一致且 0 causes。尚未單獨增加整檔數。
