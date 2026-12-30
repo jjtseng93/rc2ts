@@ -217,3 +217,99 @@ console.log(compute(-1,[2,3],null), compute(3,[11,0,4],null), compute(10,[-9],7)
     ])expect(()=>fixture(dir,bad)).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },30000);
+
+test("let chains and match guards bind left to right and do not repeat the fallback",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-conditions-"));
+  try{
+    const source=`pub fn next_value(items:&mut Vec<i32>) -> Option<i32> { items.pop() }
+pub fn paired(items: &mut Vec<i32>, allow: bool) -> i32 {
+    let result = if allow && let Some(left) = next_value(items)
+        && left > 0 && let Some(right) = next_value(items) && right > 0 {
+        left + right
+    } else {
+        -1
+    };
+    result
+}
+pub fn while_positive(items: &mut Vec<i32>) -> i32 {
+    let mut total = 0;
+    while let Some(x) = next_value(items) && x > 0 {
+        if x == 2 { continue; }
+        total += x;
+    }
+    total
+}
+pub fn guarded(original:Option<i32>, items:&mut Vec<i32>) -> i32 {
+    let selected = match original {
+        Some(x) if let Some(y) = next_value(items) && y > x => y,
+        Some(x) => x,
+        None => -1,
+    };
+    selected
+}
+pub fn statement(items: &mut Vec<i32>, arg: Option<i32>, acc:&mut Vec<i32>) {
+    if let Some(a) = arg && let Some(b) = next_value(items) && a > b {
+        acc.push(a);
+    } else {
+        acc.push(0);
+    }
+    match arg {
+        Some(a) if a > 0 => acc.push(a),
+        _ => acc.push(-1),
+    }
+}
+pub fn shadow(x: i32, item: Option<i32>) -> i32 {
+    if let Some(x) = item && x > 0 { x } else { x }
+}
+pub fn sequential(items:&mut Vec<i32>) -> i32 {
+    let mut result = 0;
+    if let Some(i) = next_value(items) && i > 0 { result += i; }
+    if let Some(i) = next_value(items) && i < 0 { result -= i; }
+    while let Some(i) = next_value(items) && i > 0 {
+        match i {
+            j if j == 1 => continue,
+            j if j > 5 => break,
+            j => result += j,
+        }
+    }
+    result
+}`;
+    for(const arch of ["arm64","x64"]){
+      const {idx,ts,out,file,target}=fixture(dir,source,arch);
+      expect(ts).toContain("next_value(items)");
+      expect(ts).not.toContain("(() =>");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const entry=join(out,"src/caller.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(entry,`import {paired,while_positive,guarded,statement,shadow,sequential} from "./lib";
+const values=[1,0,4,2,3,-2,6,2];
+console.log(paired(values,false),values.length,paired(values,true),values.length,paired(values,true),values.length);
+console.log(while_positive(values),values.length);
+const extra=[2,5],record:number[]=[];
+console.log(guarded(null,extra),extra.length,guarded(3,extra),guarded(3,extra),extra.length);
+statement([1],3,record);
+statement([7],3,record);
+statement([],null,record);
+console.log(record.join(","),shadow(7,0),shadow(7,2),shadow(7,null));
+const sequence=[99,6,3,1,-2,4];
+console.log(sequential(sequence),sequence.length);
+`);
+      const audit=auditProbe(dir,target,config);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const args of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(args,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("-1 8 8 6 -1 5\n7 1\n-1 2 5 3 0\n3,3,0,3,0,-1 7 2 7\n9 1\n");
+      }
+    }
+    for(const bad of [
+      source.replace("left + right","left + false"),
+      source.replace("result\n}","right\n}"),
+      source.replace("&& x > 0","&& x"),
+      source.replace("Some(x) => x","Some(x) => y"),
+      source.replace("allow && let","allow || let"),
+    ])expect(()=>fixture(dir,bad)).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);

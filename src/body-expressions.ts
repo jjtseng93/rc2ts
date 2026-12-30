@@ -41,11 +41,22 @@ function unitEnum(t:Term){
 function variant(t:Term,name:string):Case|undefined{
   return t.def?.kind==="enum"?t.def.cases.find(c=>c.name===name):undefined;
 }
+// Only a top-level conjunction introduces bindings visible to its right.
+// Keep ordinary boolean expressions intact, including any nested disjunction.
+function conditions(test:Expr){
+  const items:Expr[]=[];
+  function collect(x:Expr){
+    if(x.kind==="binary"&&x.op==="&&"){collect(x.lhs);collect(x.rhs);}
+    else items.push(x);
+  }
+  collect(test);
+  return items.some(x=>x.kind==="bind")?items:[test];
+}
 type Destination={name?:string;type?:Term};
 export class BodyExpressions{
   readonly locals=new Map<string,Value>();
   readonly names=new Set<string>();
-  readonly counter={next:0};
+  private counter={next:0};
   readonly inside={loop:0,expression:false};
   private tail?:Destination;
   private returning?:Destination;
@@ -53,6 +64,9 @@ export class BodyExpressions{
   protected create(result:Term){return new BodyExpressions(this.space,this.vars,result);}
   protected fork(result=this.result){
     const branch=this.create(result);
+    // A branch may emit its first input in the enclosing statement list.
+    // Sibling conditions must not redeclare that temporary.
+    branch.counter=this.counter;
     for(const [name,v] of this.locals)branch.locals.set(name,v);
     for(const name of this.names)branch.names.add(name);
     branch.inside.loop=this.inside.loop;
@@ -504,10 +518,28 @@ export class BodyExpressions{
     const arm=result.arms[0];
     return {condition:arm.condition,decls:inner.install(arm)};
   }
+  // Enter the next scope only after a successful test. Temporary values and
+  // the let-bound names stay inside that path. Keep jumps in the caller.
+  private guarded(parts:Expr[],body:Expr,tail:boolean,end?:string){
+    const branch=this.fork();
+    const steps=parts.map(part=>{
+      const setup:Row=[];
+      return {setup,...branch.condition(part,branch,setup)};
+    });
+    let lines=branch.control(body,tail);
+    if(end)lines.push("break "+end+";");
+    for(const {condition,decls,setup} of steps.reverse())
+      lines=[...setup,"if ("+condition+") "+brace([...decls,...lines])];
+    return lines;
+  }
+  private needsExit(tail:boolean){
+    return !tail||this.tail?.name||!this.expected()||this.expected()?.name==="()";
+  }
   private select(x:Extract<Expr,{kind:"match"}>,tail:boolean){
     const out:Row=[],source=matchInput(this.expr(x.value,out),this.ops());
     out.push(...source.setup);
-    const groups:{arm:MatchArm<Term>;lines:Row;guard?:string}[]=[];
+    const groups:{arm:MatchArm<Term>;lines:Row;guard?:Expr}[]=[];
+    const end=x.arms.some(a=>a.guard)&&this.needsExit(tail)?this.fresh():undefined;
     const required=new Set<string>();
     const t=source.value.type;
     if(t.def?.kind==="enum")for(const v of t.def.cases)
@@ -521,13 +553,13 @@ export class BodyExpressions{
       ensure(!plan.setup.length,"nested match input");
       for(const arm of plan.arms){
         const child=this.fork(),lines=child.install(arm).slice();
-        const guard=a.guard?child.expr(a.guard,lines,bool).ts:undefined;
-        const body=child.control(a.body,tail);
-        if(guard)lines.push("if ("+guard+") "+brace(body));
+        const guard=a.guard;
+        if(guard)lines.push(...child.guarded(conditions(guard),a.body,tail,end));
         else{
           if(arm.condition==="true")complete=true;
           for(const key of arm.cases?.values??[])required.delete(key);
-          lines.push(...body);
+          lines.push(...child.control(a.body,tail));
+          if(end)lines.push("break "+end+";");
         }
         groups.push({arm,lines,guard});
       }
@@ -544,19 +576,24 @@ export class BodyExpressions{
       out.push("switch ("+key+") "+brace(lines));
       return out;
     }
-    if(!complete&&groups.length===2&&!groups.some(g=>g.guard)){
-      const [first,last]=groups.map(g=>g.arm.condition);
+    const plainArms=groups.filter(g=>!g.guard);
+    if(!complete&&plainArms.length>=2&&!groups.at(-1)?.guard){
+      const [first,last]=plainArms.slice(-2).map(g=>g.arm.condition);
       const test=source.value.ts;
-      if(t.name==="Option"&&new Set([first,last]).size===2&&
-         [first,last].every(s=>s===test+" !== null"||s===test+" === null")){
+      const complementary=t.name==="Option"&&first!==last&&
+         [first,last].every(s=>s===test+" !== null"||s===test+" === null");
+      const covered=key&&!required.size&&(t.def?.kind==="enum"||t.name==="bool"||t.name==="Result")&&
+        plainArms.every(g=>g.arm.cases?.key===key);
+      if(complementary||covered){
         complete=true;
-        groups[1].arm.condition="true";
+        groups.at(-1)!.arm.condition="true";
       }
     }
     ensure(complete,"match needs exhaustive alternatives");
     if(groups.some(g=>g.guard)){
-      ensure(tail&&this.expected()?.name!=="()"&&!this.tail?.name,"guarded nonterminal match");
-      for(const g of groups)out.push(g.arm.condition==="true"?brace(g.lines):"if ("+g.arm.condition+") "+brace(g.lines));
+      const cases=groups.map(g=>g.arm.condition==="true"?brace(g.lines):"if ("+g.arm.condition+") "+brace(g.lines));
+      if(end)out.push(end+": "+brace(cases));
+      else out.push(...cases);
     }else{
       out.push(groups.map(g=>(g.arm.condition==="true"?"":"if ("+g.arm.condition+") ")+brace(g.lines)).join(" else "));
     }
@@ -569,12 +606,14 @@ export class BodyExpressions{
     let header:string;
     if(x.op==="loop")header="while (true)";
     else if(x.op==="while"&&x.input){
-      const each:Row=[],c=this.condition(x.input,child,each);
-      if(each.length){
-        header="while (true)";
-        prologue.push(...each,"if (!("+c.condition+")) break;");
-      }else header="while ("+c.condition+")";
-      prologue.push(...c.decls);
+      const tests=conditions(x.input);
+      header="while (true)";
+      for(const test of tests){
+        const each:Row=[],c=child.condition(test,child,each);
+        if(each.length||tests.length>1)prologue.push(...each,"if (!("+c.condition+")) break;");
+        else header="while ("+c.condition+")";
+        prologue.push(...c.decls);
+      }
     }else{
       ensure(x.input&&x.pattern,"missing for loop input");
       const p=readPattern(x.pattern),range=x.input;
@@ -610,15 +649,16 @@ export class BodyExpressions{
       return this.fork().statements(x.statements,tail);
     }
     if(x.kind==="if"){
-      const sub=this.fork(),c=this.condition(x.test,sub,lines);
       ensure(!tail||this.expected()?.name==="()"||x.no,"expected an else expression");
-      let code="if ("+c.condition+") "+brace([...c.decls,...sub.control(x.yes,tail)]);
+      const tests=conditions(x.test),chain=tests.length>1;
+      const end=chain&&x.no&&this.needsExit(tail)?this.fresh():undefined;
+      lines.push(...this.guarded(tests,x.yes,tail,end));
       if(x.no){
         const alt=this.fork().control(x.no,tail);
-        code+=" else "+(x.no.kind==="if"&&alt.length===1?alt[0]:brace(alt));
+        if(chain)lines.push(brace(alt));
+        else lines[lines.length-1]+=" else "+(x.no.kind==="if"&&alt.length===1&&alt[0].startsWith("if (")?alt[0]:brace(alt));
       }
-      lines.push(code);
-      return lines;
+      return end?[end+": "+brace(lines)]:lines;
     }
     if(x.kind==="match")return this.select(x,tail);
     if(x.kind==="loop"){
