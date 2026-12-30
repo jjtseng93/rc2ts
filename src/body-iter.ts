@@ -558,7 +558,8 @@ function fromArray(space:BodyValues,v:Value,name:string){
   // the caller subsequently mutates its own copy.
   const snapshot=name==="into_iter"&&v.type.name==="array"&&!v.type.borrow&&copy(item);
   const cls=space.helper("Iter");
-  const ctor=builtIn(item)&&item.name==="Result"?cls+".results":"new "+cls;
+  const rows=sequence(item)||item.container?.kind==="SmallVec";
+  const ctor=builtIn(item)&&item.name==="Result"?cls+".results":rows?cls+".rows":"new "+cls;
   const result:SliceValue=cursor(item,ctor+"("+v.ts+(snapshot?".slice()":"")+")",true);
   if(name==="iter"&&item.name!=="Result")result[sliceView]={receiver:result.ts,source:cls+".slice("+v.ts+")"};
   if(name==="into_iter"&&v.type.name==="Vec"&&!v.type.borrow)result.intoItems=v.ts;
@@ -673,9 +674,12 @@ function iterator(c:Call){
     }
     case "flat_map":{
       c.arity(1);
-      const f=c.callback(0,[item]);
-      ensure(sequence(f.output),"flat_map needs an array, vector or slice");
-      return cursor(sourceItem(f.output,"into_iter"),call(f.ts));
+      const f=c.callback(0,[item]),output=iteration(f.output);
+      if(builtIn(output)&&(output.name==="Iterator"&&output.borrow!=="shared"||
+        output.name==="IntoIterator"&&!output.borrow))
+        return cursor(output.args[0],space.helper("Iter")+".cursors("+ts+").flat_map("+f.ts+")");
+      ensure(sequence(output),"flat_map needs an array, vector, slice or cursor");
+      return cursor(sourceItem(output,"into_iter"),call(f.ts));
     }
     case "filter":case "take_while":case "find":{
       c.arity(1);
@@ -698,8 +702,8 @@ function iterator(c:Call){
     }
     case "chain":case "zip":{
       c.arity(1);
-      const v=c.arg(0);
-      const other=sequence(v.type)?fromArray(space,v,"into_iter"):v;
+      const v=c.arg(0),type=iteration(v.type);
+      const other=sequence(type)?fromArray(space,{...v,type},"into_iter"):v;
       ensure(builtIn(other.type)&&other.type.name==="Iterator","expected iterator in "+name);
       const right=other.type.args[0];
       if(name==="chain")exact(item,right);

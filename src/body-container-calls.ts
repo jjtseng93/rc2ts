@@ -1,5 +1,5 @@
 import {ensure} from "./body-inputs";
-import {container,containerTerm,requireOperation,sameContainer,type Container} from "./body-containers";
+import {container,containerIteration,containerTerm,requireOperation,sameContainer,type Container} from "./body-containers";
 import {bool,borrowed,numeric,plain,term,unit,value,type BodyValues,type Term,type Value,type Variables} from "./body-values";
 import {sameProjectedType} from "./body-obligations";
 import {inferEmpty,open} from "./body-construct";
@@ -106,7 +106,9 @@ export function pointerTarget(input:Value):Value|undefined{
 // Do not offer unrelated Vec methods such as capacity or split_off.
 export function containerVector(input:Value,name:string):Value|undefined{
   const t=input.type,c=t.container;
-  if(c?.kind!=="SmallVec"||!["push","pop","len","is_empty","clear","insert","truncate","remove",
+  if(c?.kind!=="SmallVec")return;
+  if(name==="into_iter")return {...input,type:containerIteration(t)};
+  if(!["push","pop","len","is_empty","clear","insert","truncate","remove",
     "swap_remove","as_slice","as_mut_slice"].includes(name))return;
   requireOperation(c,name);
   ensure(!t.pointee,"nested SmallVec receiver");

@@ -188,7 +188,19 @@ class MappedSlice<T extends {},U extends {}>{
   constructor(private readonly items:readonly T[],private readonly fn:(item:T)=>U){}
   collect(){return this.items.map(this.fn);}
 }
+// Keep an iterator of rows distinct from its element cursors. The outer
+// storage carries arrays, while each inner iterator reads individual values.
+class Rows<T extends readonly unknown[]> extends ArrayCursor<T>{
+  private at=0;
+  private end:number;
+  constructor(private readonly rows:readonly T[]){super();this.end=rows.length;}
+  len(){return this.end-this.at;}
+  next():T|null{return this.at<this.end?this.rows[this.at++]:null;}
+  next_back():T|null{return this.at<this.end?this.rows[--this.end]:null;}
+}
 export class Iter<T extends {}> extends ArrayCursor<T>{
+  static rows<T extends readonly unknown[]>(items:readonly T[]){return new Rows(items);}
+  static cursors<T extends {}>(source:Cursor<T>){return new CursorSource(source);}
   static slice<T extends {}>(items:readonly T[]){return new SliceSource(items);}
   // Slice collection only copies the unread range. Calling each concrete
   // collector directly keeps native Bun from merging unrelated next() calls.
@@ -336,6 +348,26 @@ class FlatMap<T extends {},U extends {}> extends Cursor<U>{
       this.at=0;
     }
     return this.current[this.at++];
+  }
+}
+class CursorSource<T extends {}>{
+  constructor(private readonly source:Cursor<T>){}
+  flat_map<U extends {}>(fn:(v:T)=>Cursor<U>){return new FlatCursors(this.source,fn);}
+}
+class FlatCursors<T extends {},U extends {}> extends Cursor<U>{
+  private inner:Cursor<U>|null=null;
+  constructor(private readonly source:Cursor<T>,private readonly fn:(v:T)=>Cursor<U>){super();}
+  next():U|null{
+    while(true){
+      if(this.inner){
+        const item=this.inner.next();
+        if(item!==null)return item;
+        this.inner=null;
+      }
+      const v=this.source.next();
+      if(v===null)return null;
+      this.inner=this.fn(v);
+    }
   }
 }
 class Enumerate<T extends {}> extends Cursor<[number,T]>{

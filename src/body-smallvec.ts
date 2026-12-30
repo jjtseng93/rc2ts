@@ -1,7 +1,8 @@
 // SmallVec's argument is the *array*, not its element. Only select the
 // array-backed host sequence if this package enables its blanket Array impl.
 import {groupEnd,identifierToken} from "./rust-tokens";
-import type {RecordScope} from "./record-index";
+import {bodyDeclaration,type ImplItem} from "./body-declarations";
+import type {RecordScope,Declaration} from "./record-index";
 import type {Term} from "./body-values";
 import type {Row} from "./item-syntax";
 
@@ -32,4 +33,64 @@ export function arrayBacking(owner:RecordScope,t:Row){
 
 export function storageType(t:Term,spelling:(t:Term)=>string){
   return "["+spelling(t.args[0])+", "+t.length+"]";
+}
+
+function iteratorImpl(rows:readonly Declaration[],trait:string,receiver:string,borrow?:Term["borrow"]){
+  let match:ImplItem|undefined;
+  for(const d of rows){
+    const head=d.row.slice(d.start,d.row.indexOf("{",d.start));
+    if(!head.includes(trait)||!head.includes(receiver))continue;
+    const item=bodyDeclaration(d,{signaturesOnly:true});
+    if(item.kind!=="impl"||item.trait?.row.join("")!==trait||item.negative||item.modifiers.length||
+      item.predicates.length||item.params.length!==(borrow?2:1))continue;
+    const type=item.params.at(-1)!,life=item.params[0];
+    if(type.kind!=="type"||type.row.join("")!==type.name+":Array"||
+      borrow&&(life.kind!=="lifetime"||life.row.join("")!=="'"+life.name))continue;
+    const ref=borrow?"&'"+life.name+(borrow==="mut"?"mut":""):"";
+    if(item.self.row.join("")!==ref+receiver+"<"+type.name+">")continue;
+    if(match)return;
+    match=item;
+  }
+  return match;
+}
+function associated(impl:ImplItem,name:string,expected:string){
+  const rows=impl.items.filter(i=>i.kind==="type"&&i.name===name);
+  const a=rows[0];
+  return rows.length===1&&a.kind==="type"&&!a.bounds.length&&!a.params.length&&!a.predicates.length&&
+    a.target?.row.join("")===expected;
+}
+function iteratorFn(impl:ImplItem,name:string,receiver:"owned"|"mut",out:string){
+  const methods=impl.items.filter(i=>i.kind==="fn"&&i.name===name),fn=methods[0];
+  return methods.length===1&&fn.kind==="fn"&&!fn.vis&&!fn.modifiers.length&&!fn.params.length&&
+    !fn.args.length&&!fn.variadic&&!fn.predicates.length&&fn.receiver?.kind===receiver&&
+    !fn.receiver.type&&!fn.receiver.lifetime&&fn.result?.row.join("")===out&&fn.row.at(-1)==="}";
+}
+// IntoIterator for each receiver is a distinct contract. A borrowed vector
+// selects a standard slice cursor. An owned cursor must prove the capabilities
+// that the generated Iter exposes, including double-ended and exact size.
+export function arrayIteration(owner:RecordScope,rows:readonly Declaration[],borrow?:Term["borrow"]){
+  if(owner.libraryItem?.("IntoIterator")!=="core::iter::traits::collect::IntoIterator")return false;
+  const hit=iteratorImpl(rows,"IntoIterator","SmallVec",borrow);
+  if(!hit||!iteratorFn(hit,"into_iter","owned","Self::IntoIter"))return false;
+  const item=hit.params.at(-1)!.name,element=item+"::Item";
+  if(borrow){
+    const lifetime="'"+hit.params[0].name,mut=borrow==="mut";
+    const id=mut?"IterMut":"Iter",iter=owner.find(["slice",id]);
+    return iter?.name===id&&iter.kind==="struct"&&iter.external==="core::slice::iter::"+id&&
+      associated(hit,"Item","&"+lifetime+(mut?"mut":"")+element)&&
+      associated(hit,"IntoIter","slice::"+id+"<"+lifetime+","+element+">");
+  }
+  const local=owner.find(["IntoIter"]);
+  if(local?.kind!=="struct"||local.owner!==owner||local.name!=="IntoIter"||
+    !associated(hit,"Item",element)||!associated(hit,"IntoIter","IntoIter<"+item+">"))return false;
+  for(const [trait,module,method] of [["Iterator","iterator","next"],["DoubleEndedIterator","double_ended","next_back"],
+      ["ExactSizeIterator","exact_size",""]]){
+    if(owner.libraryItem?.(trait)!=="core::iter::traits::"+module+"::"+trait)return false;
+    const cursor=iteratorImpl(rows,trait,"IntoIter");
+    if(!cursor)return false;
+    const ty=cursor.params[0].name+"::Item";
+    if(trait==="Iterator"&&!associated(cursor,"Item",ty)||
+       method&&!iteratorFn(cursor,method,"mut","Option<"+ty+">"))return false;
+  }
+  return true;
 }

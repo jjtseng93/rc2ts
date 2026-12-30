@@ -3,6 +3,7 @@ import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
 import {dirname,join} from "node:path";
 import {tmpdir} from "node:os";
 import {bodyModule} from "../src/body-emitter";
+import {Iter} from "../src/std-iter";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {auditProbe,buildProbe} from "./native-audit";
@@ -10,6 +11,8 @@ import {auditProbe,buildProbe} from "./native-audit";
 const library=`
 extern crate alloc;
 use core::ops;
+use core::slice;
+use core::iter::traits::{collect::IntoIterator,iterator::Iterator,double_ended::DoubleEndedIterator,exact_size::ExactSizeIterator};
 use alloc::vec::Vec;
 pub unsafe trait Array {type Item;fn size()->usize;}
 unsafe impl<E,const M:usize> Array for [E;M] {
@@ -31,6 +34,25 @@ impl<B:Array> SmallVec<B> {
     pub fn as_slice(&self)->&[B::Item]{self.data.as_slice()}
     pub fn as_mut_slice(&mut self)->&mut [B::Item]{self.data.as_mut_slice()}
     pub fn clear(&mut self){self.data.clear()}
+}
+pub struct IntoIter<B:Array>{items:Vec<B::Item>}
+impl<B:Array> Iterator for IntoIter<B>{
+    type Item=B::Item;
+    fn next(&mut self)->Option<B::Item>{if self.items.is_empty(){None}else{Some(self.items.remove(0))}}
+}
+impl<B:Array> DoubleEndedIterator for IntoIter<B>{
+    fn next_back(&mut self)->Option<B::Item>{self.items.pop()}
+}
+impl<B:Array> ExactSizeIterator for IntoIter<B>{}
+impl<B:Array> IntoIterator for SmallVec<B>{
+    type IntoIter=IntoIter<B>;
+    type Item=B::Item;
+    fn into_iter(self)->Self::IntoIter{IntoIter{items:self.data}}
+}
+impl<'r,B:Array> IntoIterator for &'r SmallVec<B>{
+    type IntoIter=slice::Iter<'r,B::Item>;
+    type Item=&'r B::Item;
+    fn into_iter(self)->Self::IntoIter{self.iter()}
 }
 impl<B:Array> ops::Deref for SmallVec<B>{
     type Target=[B::Item];
@@ -74,6 +96,13 @@ function setup(dir:string,input=source,arch="arm64",model=library,name="smallvec
     write(join(path,"src/lib.rs"),code);
   }
   crate(join(system,"core"),"core",`
+pub mod iter { pub mod traits {
+    pub mod collect {pub trait IntoIterator {type Item;type IntoIter;fn into_iter(self)->Self::IntoIter;}}
+    pub mod iterator {pub trait Iterator {type Item;fn next(&mut self)->Option<Self::Item>;}}
+    pub mod double_ended {pub trait DoubleEndedIterator:super::iterator::Iterator {fn next_back(&mut self)->Option<Self::Item>;}}
+    pub mod exact_size {pub trait ExactSizeIterator:super::iterator::Iterator {}}
+} }
+pub mod slice {pub mod iter {pub struct Iter<'a,T>(&'a [T]);} pub use self::iter::Iter;}
 pub mod ops {
     pub trait Deref {type Target;fn deref(&self)->&Self::Target;}
     pub trait DerefMut:Deref {fn deref_mut(&mut self)->&mut Self::Target;}
@@ -170,4 +199,73 @@ test("projected fields retain the concrete inline array length",async()=>{
     expect(contract).toContain('rows: import("@rc2ts/collections").SmallVec<[u32, 4]>');
     expect(auditProbe(dir,target,join(out,"tsconfig.json")).causes).toBe(0);
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+const loops=`
+use smallvec::SmallVec;
+pub fn total(v:&SmallVec<[i32;2]>)->i32{
+    let mut sum=0;
+    for x in v {sum+=*x;}
+    sum
+}
+pub fn first(v:&SmallVec<[i32;2]>)->Option<&i32>{v.into_iter().next()}
+pub fn last(v:SmallVec<[i32;2]>)->Option<i32>{v.into_iter().next_back()}
+pub fn chain(a:SmallVec<[i32;2]>,b:SmallVec<[i32;2]>)->Vec<i32>{
+    a.into_iter().chain(b).collect()
+}
+pub fn flat(rows:Vec<SmallVec<[i32;2]>>)->Vec<i32>{
+    rows.into_iter().flat_map(|r|r.into_iter()).take(3).collect()
+}
+pub fn product(v:SmallVec<[i32;2]>)->i32{
+    let mut product=1;
+    for x in v {product*=x;}
+    product
+}
+`;
+test("the configured IntoIterator implementation selects owned and borrowed items independently",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-smallvec-iter-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,target,emit}=setup(dir,loops,arch);
+      const code=emit();
+      expect(code).toContain("for (let x of v)");
+      expect(code).toContain("return new Iter(v).next_back()");
+      await Bun.write(target,code);
+      await index.writePaths(new Map([[file,code]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {first,last,total,product,chain,flat} from "./src/caller";
+const v=[3,4,7];
+console.log(first(v),total(v),last(v),product([2,3,4]));
+console.log(first([]),last([]),total([]));
+console.log(chain([1,2],[3]).join(','),flat([[],[4],[5,6,7]]).join(','));
+`);
+      expect(auditProbe(dir,target,cfg).causes).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const command of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(command,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("3 14 7 24\nnull null 0\n1,2,3 4,5,6\n");
+      }
+    }
+    for(const model of [
+      library.replace("type Item=&'r B::Item","type Item=B::Item"),
+      library.replace("fn into_iter(self)","fn into_iter(&self)"),
+      library.replace("fn next_back(&mut self)","fn next_back(&self)"),
+      library.replace("impl<B:Array> ExactSizeIterator for IntoIter<B>{}",""),
+    ])expect(setup(dir,loops,"arm64",model).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},45000);
+test("flat_map advances the inner cursor lazily and skips empty rows",()=>{
+  const created:number[]=[],visited:number[]=[];
+  const it=Iter.cursors(new Iter([0,2,5])).flat_map(n=>{
+    created.push(n);
+    return new Iter(n===0?[]:[n,n+1,n+2]).map(x=>{visited.push(x);return x;});
+  });
+  expect(created).toEqual([]);
+  expect(it.take(2).collect()).toEqual([2,3]);
+  expect(created).toEqual([0,2]);
+  expect(visited).toEqual([2,3]);
+  expect(it.next()).toBe(4);
+  expect(it.collect()).toEqual([5,6,7]);
 });

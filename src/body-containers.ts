@@ -3,7 +3,7 @@
 // select the matching host implementation.
 import {bodyDeclaration,type FnItem,type ImplItem} from "./body-declarations";
 import type {Term} from "./body-values";
-import {arrayBacking,storageType} from "./body-smallvec";
+import {arrayBacking,arrayIteration,storageType} from "./body-smallvec";
 import {sameBinding} from "./input-shapes";
 import {recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
 import {identifierName,tsName} from "./rust-tokens";
@@ -159,6 +159,18 @@ function checkTrait(owner:RecordScope,name:string){
   if(name==="Clone")return id==="core::clone::Clone";
   if(name==="Copy")return id==="core::marker::Copy";
   return id==="core::ops::deref::"+name||id==="core::ops::"+name;
+}
+export function containerIteration(t:Term):Term{
+  const c=t.container;
+  check(c?.kind==="SmallVec"&&!t.pointee,"unverified container IntoIterator receiver");
+  const owner=c.source.owner,keys=verified.get(owner)?.get(c.kind);
+  check(keys&&sameBinding(owner.find([c.source.name]),c.source),"unverified SmallVec");
+  const key="into_iter:"+(t.borrow??"owned");
+  if(!keys.has(key)){
+    check(arrayIteration(owner,declarations(owner).implementations,t.borrow),"unverified SmallVec "+key);
+    keys.add(key);
+  }
+  return {...t,name:"Vec",args:[t.args[0].args[0]],container:undefined};
 }
 export function requireOperation(c:Container,name:string){
   const {kind,source:b}=c,owner=b.owner;
