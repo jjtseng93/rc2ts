@@ -45,6 +45,7 @@ test("CLI tools keep UTF-8 argv, range bounds, byte-exact output and exit status
     const implicit="use std::process; fn main(){process::exit(1);}";
     expect(translate(implicit)).toContain("void std.process;");
     expect(translate(implicit)).not.toContain("const { process }");
+    expect(translate("use std::process as process; fn main(){process::exit(1);}")).toContain("const { process } = std;");
     await checkTool(dir,native,"implicit",implicit,[{args:[],status:1,out:""}]);
     const alias='use std::process as system; fn main(){println!("finishing");system::exit(7);}';
     expect(translate(alias)).toContain("const { process: system } = std;");

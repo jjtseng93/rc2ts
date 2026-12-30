@@ -7712,3 +7712,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [Bun 讀取器](src/std-reader.ts) 以內建檔案 API 讀取分段資料，重用緩衝區，遇到跨段的行才擴充。換行和未完成的 UTF-8 字元可落在不同讀取區塊。[LLVM 讀取器](src/file-reader-llvm.ts) 使用 libc 的 `fgetc` 與 `getline`，在結束或提前退出時回收資源。`bytes()` 不做 UTF-8 解碼，`lines()` 逐行嚴格驗證。
 - 未修改的 [Voctl/rat](https://github.com/Voctl/rat/tree/7bf6d79d05efca6ba3bb242080462389312b076a) 用 `byte as char` 將每個位元組分別視為 Unicode 碼位。TS 與 LLVM 輸出已和原版 rustc 比對。TS 原始相似度 60.51%，Native AOT 0 causes。建置時將非同步開檔方法放在 File 命名空間，結果進入呼叫端前檢查具體儲存類別，避免未知的物件形狀。
 - [獨立回歸測試](tests/stream-tools.test.ts) 包含全部 256 種位元組、NUL、長行、UTF-8、BOM、無尾換行、無效資料、缺檔及空檔。兩份輸入原始分數為 64.78%、61.89%。其餘 `Result` 型別、錯誤轉換及任意位置的 `?` 尚非完整 Rust 實作。
+
+## 2026-12-31 · 逐行保留尾端資料
+
+- [VecDeque 相容層](src/std-deque.ts) 用兩個堆疊做攤銷 O(1) 的 `push_back` 和 `pop_front`，避開陣列逐項搬移和 AOT 回報的 6 個索引問題。[目標端佇列](src/file-queue-llvm.ts) 以環狀緩衝區重用每格的位元組，保留的文字不會被下一次 `getline` 蓋掉。取出後仍使用的值會另外複製。
+- 兩路支援文字佇列、簡單 tuple 回傳和解構、`usize` 解析，以及字串和參數切片的 `{:?}`。為了讓數值一致，目前解析上限採 JS 的安全整數範圍。Debug 跳脫使用 Bun 提供的 Unicode 屬性，Unicode 版本仍可能與不同版本 rustc 有差異。
+- 未修改的 [Luquor/pintail](https://github.com/Luquor/pintail/tree/abd22db68becba533f4d51c2505d00ba403076b6) 原始相似度 72.82%，Native AOT 0 causes。用長行、CRLF、NUL、特殊檔名和 8 萬行輸入與官方 rustc 逐位元組核對，TS、TS AOT 及兩種 LLVM 最佳化共 96 次通過。原作的限制值 0 會保留所有行，譯後也維持此行為。
+- [回歸測試](tests/stream-tools.test.ts) 額外驗證佇列成長、取出後再放入、空佇列與 emoji 連接符。`std::process` 以 use 解析器提供的 `as` 位置區分顯式別名，包含重新指定相同名稱。

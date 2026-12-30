@@ -79,3 +79,13 @@ export const std = {
         },
     },
 };
+
+const $ParsedSize=$resultType();
+export function $parseSize(text:string){
+    if(/^\+?[0-9]+$/.test(text)){
+        const n=Number(text);
+        if(Number.isSafeInteger(n))return new $ParsedSize<number,string>(n,null);
+        return new $ParsedSize<number,string>(undefined,"number too large to fit in target type");
+    }
+    return new $ParsedSize<number,string>(undefined,text.length?"invalid digit found in string":"cannot parse integer from empty string");
+}

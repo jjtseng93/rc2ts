@@ -5,7 +5,7 @@ import { groupEnd, identifierName, identifierToken } from "./rust-tokens";
 // Keep the Rust path until name resolution. A glob imports names into scope,
 // whereas a grouped self imports the module under its own name.
 export type Visibility = "" | "pub" | "crate" | "super" | "self" | `in ${string}`;
-export type Use = { path: string[]; local: string; vis: Visibility; glob: boolean; extern?: boolean; group?:number; selfImport?:boolean; enumNamespace?:boolean };
+export type Use = { path: string[]; local: string; vis: Visibility; glob: boolean; extern?: boolean; group?:number; selfImport?:boolean; enumNamespace?:boolean; renamed?:boolean };
 export type ModuleDecl = { name: string; vis: Visibility; path?: string; body?: string[]; includeDir?:string; comments?:string[] };
 export type EnumLayout = "mixed" | "payload" | "tuple" | "methods";
 export type Directives = {

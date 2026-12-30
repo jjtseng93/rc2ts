@@ -9,6 +9,8 @@ import utf8Source from "./std-file-bytes" with {type:"text"};
 import linesSource from "./std-lines" with {type:"text"};
 import resultSource from "./std-result" with {type:"text"};
 import readerSource from "./std-reader" with {type:"text"};
+import dequeSource from "./std-deque" with {type:"text"};
+import debugSource from "./std-debug" with {type:"text"};
 import whitespaceSource from "./std-whitespace" with {type:"text"};
 
 // Only the native library body is exempt from the caller similarity gate.
@@ -21,10 +23,12 @@ export const filePrelude=embedded(utf8Source)+"\n"+embedded(fileSource).replace(
 export const linesPrelude=embedded(linesSource);
 export const resultPrelude=embedded(resultSource).replace(/^import .*\n/,"");
 export const readerPrelude=embedded(readerSource).replace(/^import .* from "\.\/std-[^"]+";\n/gm,"");
+export const dequePrelude=embedded(dequeSource);
+export const debugPrelude=embedded(debugSource);
 export const whitespacePrelude=embedded(whitespaceSource);
 export function withoutNativeLibrary(ts:string){
   for(const body of [argumentPrelude,strPrelude,memPrelude,printPrelude,checkedPrelude,
-    writePrelude,filePrelude,linesPrelude,resultPrelude,readerPrelude,whitespacePrelude])ts=ts.replace(body,"");
+    writePrelude,filePrelude,linesPrelude,resultPrelude,readerPrelude,whitespacePrelude,dequePrelude,debugPrelude])ts=ts.replace(body,"");
   return ts;
 }
 

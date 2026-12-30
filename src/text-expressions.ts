@@ -51,11 +51,18 @@ export abstract class TextExpressions {
     let index=0;
     const fmt=(pattern??"").replace(/\{\{|\}\}|\{([^{}]*)\}|[{}]/g,(token,key)=>{
       if(token==="{{"||token==="}}")return token;
+      const debug=key?.endsWith(":?");
+      if(debug)key=key.slice(0,-2);
       if(key===undefined||key&&!identifierToken(key))throw SyntaxError("unsupported format slot "+token);
       const p=key?[key]:params[index++];
       if(!p)throw SyntaxError("missing argument to "+name);
       const arg=this.expr(locals,p);
       const display=arg.type.name==="Box"?arg.type.args[0]:arg.type;
+      if(debug&&(stringType(display)||display.name==="Vec"||display.name==="[]")){
+        this.items.native.add("debug");
+        args.push((stringType(display)?"$quoted":"$debug")+"("+arg.code+")");
+        return "{}";
+      }
       if(!numeric(display)&&!stringType(display)&&display.name!=="bool"&&!this.items.importedTypes.has(display.name))throw SyntaxError("unsupported Display type "+typeText(arg.type));
       args.push(arg.code);
       return "{}";
@@ -77,6 +84,11 @@ export abstract class TextExpressions {
     if(name==="Vec::new"){
       arity(name,args,0);
       return value(ref("Vec",[str]),call);
+    }
+    if(name==="std::collections::VecDeque::new"||name==="std::collections::VecDeque::with_capacity"){
+      checkArgs(name,args,name.endsWith("::new")?[]:[ref("usize")]);
+      module.native.add("deque");
+      return value(ref("VecDeque",[ref("string")]),call);
     }
     if(name==="Ok"||name==="Err"){
       module.native.add("result");
@@ -124,7 +136,22 @@ export abstract class TextExpressions {
         return call(vector);
       }
     }
+    if(name==="parse"&&stringType(type)&&(!annotation||annotation.name==="usize")){
+      arity(name,args,0);
+      this.items.native.add("file");
+      return value(result(ref("usize")),"$parseSize("+code+")");
+    }
     if(annotation)throw SyntaxError("unexpected method type arguments");
+    if(own==="VecDeque"){
+      if(name==="len"||name==="is_empty")return call(name==="len"?"usize":"bool");
+      if(!owner.mutable)throw SyntaxError("E0596 mutation through immutable binding");
+      if(name==="push_back")return call(unit,[type.args[0]]);
+      if(name==="pop_front")return call(ref("Option",type.args));
+    }
+    if(own==="Option"){
+      if(name==="unwrap")return call(type.args[0]);
+      if(name==="is_some"||name==="is_none")return call("bool");
+    }
     if(own==="$Buffered"&&(name==="lines"||name==="bytes"))
       return call(ref("Iter",[result(ref(name==="bytes"?"u8":"string"))]));
     if(own==="Result"){
@@ -180,6 +207,10 @@ export abstract class TextExpressions {
     if(first.startsWith("(")){
       const body=g.body(first);
       if(!body.length)return {input:value(unit,"undefined"),at:1};
+      if(body.includes(",")){
+        const values=parts(body,true).map(p=>this.expr(locals,p));
+        return {input:value(ref("()",values.map(v=>v.type)),"["+values.map(v=>v.code).join(", ")+"]"),at:1};
+      }
       const inner=this.expr(locals,body);
       return {input:value(inner.type,"("+inner.code+")"),at:1};
     }

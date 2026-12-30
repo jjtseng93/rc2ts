@@ -5,6 +5,7 @@ import {parts,ident,type Row,type Item} from "./source-items";
 import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
 import {numeric,requireType,textItems,tsType,type TextItems,type Peer,type FunctionInfo} from "./text-items";
 import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude,readerPrelude} from "./argument-prelude";
+import {dequePrelude,debugPrelude} from "./argument-prelude";
 
 const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
 const unit=ref("void");
@@ -75,6 +76,16 @@ class TextFunction extends TextExpressions {
       }
     }
     if(declared)requireType(init.type,declared);
+    if(row[at].startsWith("(")){
+      const names=parts(this.items.g.body(row[at]));
+      if(init.type.name!=="()"||names.length!==init.type.args.length)throw SyntaxError("E0308 tuple pattern");
+      const ids=names.map((p,i)=>{
+        if(p.length!==1)throw SyntaxError("expected tuple binding");
+        return this.bind(locals,p[0],init.type.args[i],mut);
+      });
+      out.push("let ["+ids.join(", ")+"] = "+init.code+";");
+      return;
+    }
     const name=this.bind(locals,row[at],declared??init.type,mut);
     out.push("let "+name+(declared?": "+tsType(declared):"")+" = "+init.code+";");
   }
@@ -101,7 +112,7 @@ class TextFunction extends TextExpressions {
         variable="["+this.bind(inner,tuple[0],ref("usize"))+", "+this.bind(inner,tuple[2],iter.type.args[0]??ref("str"))+"]";
       }else{
         const element=iter.type.name==="Lines"?ref("str"):iter.type.name==="Args"?ref("string"):
-          iter.type.name==="Vec"||iter.type.name==="[]"||iter.type.name==="Iter"?iter.type.args[0]:undefined;
+          ["Vec","[]","Iter","VecDeque"].includes(iter.type.name)?iter.type.args[0]:undefined;
         if(!element)throw SyntaxError("unsupported for iterator");
         variable=this.bind(inner,arg[0],element);
       }
@@ -214,6 +225,7 @@ function render(items:TextItems,embedded=false){
 function prelude(native:Set<string>){
   return [native.has("file")||native.has("result")||native.has("reader")?filePrelude:"",linesPrelude,
     native.has("reader")?readerPrelude:"",
+    native.has("deque")?dequePrelude:"",native.has("debug")?debugPrelude:"",
     native.has("result")?resultPrelude:"",native.has("print")?printPrelude:"",
     native.has("write")?writePrelude:"",
     native.has("whitespace")?whitespacePrelude:""].filter(Boolean).join("\n\n")+"\n\n";

@@ -80,6 +80,20 @@ define internal i64 @io.copy(ptr %dest, i64 %at, %slice %s) {
   ret i64 %next
 }
 
+define internal %slice @io.owned(%slice %s) {
+  %n = extractvalue %slice %s, 1
+  %buf = call ptr @io.alloc(i64 %n)
+  call i64 @io.copy(ptr %buf, i64 0, %slice %s)
+  %text = call %slice @io.slice(ptr %buf, i64 0, i64 %n)
+  ret %slice %text
+}
+
+define internal void ${fn}push_text"(i64 %v, %slice %s) {
+  %text = call %slice @io.owned(%slice %s)
+  call void ${fn}vec_push"(i64 %v, %slice %text)
+  ret void
+}
+
 define internal %slice ${fn}vec_join"(i64 %v, %slice %separator) {
 entry:
   %len = call i64 ${fn}vec_len"(i64 %v)

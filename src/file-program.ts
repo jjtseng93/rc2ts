@@ -3,7 +3,7 @@
 // and line iterators to the current %slice ABI.
 import {Groups,split} from "./source-groups";
 import {textOperations} from "./file-imports";
-import {FileItems,FileFunction,need,abi,str,size,vector} from "./file-items";
+import {FileItems,FileFunction,need,abi,str,size,vector,deque} from "./file-items";
 import {identifierToken} from "./rust-tokens";
 import {ProgramRuntime,FileCall} from "./program-args";
 
@@ -13,7 +13,8 @@ class Operand{
   constructor(readonly ty:string,readonly code:string){}
 }
 function compatible(actual:string,expected:string){
-  return actual===expected||actual==="integer"&&(expected===size||expected==="i32"||expected==="u32");
+  return actual===expected||actual==="integer"&&(expected===size||expected==="i32"||expected==="u32")||
+    actual==="argv"&&expected===vector||actual===vector&&expected==="argv";
 }
 function expectType(expr:Operand,ty:string){
   need(compatible(expr.ty,ty),"E0308 expected "+ty+", got "+expr.ty);
@@ -51,7 +52,15 @@ class FileProgram {
     this.native("close_reader",[size],"()");
     this.native("byte_char",[size],str);
     this.native("vec_new",[],size);
-    this.native("vec_push",[size,str],"()");
+    this.native("push_text",[size,str],"()");
+    this.native("queue_new",[size],size);
+    this.native("queue_push",[size,str],"()");
+    this.native("queue_get",[size,size],str);
+    this.native("queue_pop",[size,"bool"],size);
+    this.native("option_text",[size],str);
+    this.native("vec_debug",[size],str);
+    this.native("quoted",[str],str);
+    this.native("parse_size",[str],size);
     this.native("vec_len",[size],size);
     this.native("vec_get",[size,size],str);
     this.native("env_is_ok",[str],"bool");
@@ -79,7 +88,7 @@ class FileProgram {
     this.runtime.fileFeatures.add(name);
     return new Operand(signature.output,symbol+"("+args.join(", ")+")");
   }
-  private method(base:Operand,name:string,args:Operand[]){
+  private method(base:Operand,name:string,args:Operand[],discard:boolean){
     const text=base.code,type=base.ty;
     if(type==="BufReader"&&!args.length&&(name==="bytes"||name==="lines"))
       return new Operand(name==="lines"?"ReaderLines":"ReaderBytes",text);
@@ -91,7 +100,17 @@ class FileProgram {
       if(name==="join"&&args.length===1)return this.call("vec_join",[text,expectType(args[0],str)]);
       if(name==="is_empty"&&!args.length)return new Operand("bool","("+this.call("vec_len",[text]).code+" == 0usize)");
     }
-    if(type===vector&&name==="push"&&args.length===1)return this.call("vec_push",[text,expectType(args[0],str)]);
+    if(type===vector&&name==="push"&&args.length===1)return this.call("push_text",[text,expectType(args[0],str)]);
+    if(type===deque){
+      if(name==="len"&&!args.length)return this.call("vec_len",[text]);
+      if(name==="is_empty"&&!args.length)return new Operand("bool","("+this.call("vec_len",[text]).code+" == 0usize)");
+      if(name==="push_back"&&args.length===1)return this.call("queue_push",[text,expectType(args[0],str)]);
+      if(name==="pop_front"&&!args.length)return new Operand("Option:"+str,this.call("queue_pop",[text,discard?"false":"true"]).code);
+    }
+    if(type==="Option:"+str&&!args.length){
+      if(name==="unwrap")return this.call("option_text",[text]);
+      if(name==="is_none"||name==="is_some")return new Operand("bool","("+text+(name==="is_none"?" == ":" != ")+"0usize)");
+    }
     if(type.startsWith("Result:")&&(name==="unwrap"||name==="expect")){
       need(args.length===(name==="unwrap"?0:1),"bad file result arguments");
       const message=name==="unwrap"?'"called Result::unwrap() on an Err value"':expectType(args[0],str);
@@ -111,6 +130,7 @@ class FileProgram {
     if(type==="Lines"&&name==="enumerate")return new Operand("Enumerated",text);
     if(type==="Words"&&name==="count")return this.call("words",[text]);
     if(type===str){
+      if(name==="parse")return new Operand("Result:"+size,this.call("parse_size",[text]).code);
       if(name==="as_str"||name==="clone"||name==="to_string"||name==="to_owned")return base;
       if(name==="to_lowercase"){
         this.runtime.fileLowercase=true;
@@ -140,6 +160,10 @@ class FileProgram {
     if(path==="std::io::BufReader::new"&&args.length===1)
       return new Operand("BufReader",expectType(args[0],"File"));
     if(path==="Vec::new"&&!args.length)return new Operand(vector,this.call("vec_new",[]).code);
+    if(path==="std::collections::VecDeque::new"&&!args.length)
+      return new Operand(deque,this.call("queue_new",["0usize"]).code);
+    if(path==="std::collections::VecDeque::with_capacity"&&args.length===1)
+      return new Operand(deque,this.call("queue_new",[expectType(args[0],size)]).code);
     if((path==="Ok"||path==="Err")&&args.length===1){
       const result=this.fn.result;
       need(result.startsWith("Result:"),"expected function returning a Result");
@@ -179,7 +203,20 @@ class FileProgram {
     const yes=this.expr(this.g.body(row[end]),locals),no=this.expr(this.g.body(row[end+2]),locals);
     return new Operand(yes.ty,"if "+expectType(condition,"bool")+" { "+yes.code+" } else { "+expectType(no,yes.ty)+" }");
   }
-  private expr(row:Row,locals:Locals):Operand{
+  private tuple(body:Row,locals:Locals,hint:string){
+    const fields=split(body),expected=this.items.tuples.get(hint);
+    const values:Row=[],types:Row=[];
+    for(const field of fields){
+      const slot=expected?.at(types.length);
+      const value=this.expr(field,locals,slot);
+      const ty=slot??(value.ty==="integer"?"i32":value.ty);
+      types.push(ty);
+      values.push(expectType(value,ty));
+    }
+    const name=this.items.tuple(types);
+    return new Operand(name,this.call(this.items.constructors.get(name)!,values).code);
+  }
+  private expr(row:Row,locals:Locals,hint="",discard=false):Operand{
     need(row.length,"empty file expression");
     const first=row[0];
     let i=1,base:Operand;
@@ -195,8 +232,12 @@ class FileProgram {
     else if(first==="true"||first==="false")base=new Operand("bool",first);
     else if(first.startsWith("(")){
       if(!this.g.body(first).length&&row.length===1)return new Operand("()","()");
-      const inner=this.expr(this.g.body(first),locals);
-      base=new Operand(inner.ty,"("+inner.code+")");
+      const body=this.g.body(first);
+      if(body.includes(","))base=this.tuple(body,locals,hint);
+      else{
+        const inner=this.expr(body,locals,hint);
+        base=new Operand(inner.ty,"("+inner.code+")");
+      }
     }else{
       let path=this.items.imports.get(first)??first;
       while(row[i]==="::"&&row[i+1]!=="<"){path+="::"+row[i+1];i+=2;}
@@ -225,8 +266,12 @@ class FileProgram {
           need(row.slice(i,i+7).join("")==="::<Vec<String>>","expected argument Vec");
           i+=7;
         }
-        if(row[i]?.startsWith("("))base=this.method(base,name,this.args(row[i++],locals));
-        else base=this.call(this.items.fieldName(base.ty,name),[base.code]);
+        if(name==="parse"&&row[i]==="::"){
+          need(row.slice(i,i+4).join("")==="::<usize>","expected parse::<usize>");
+          i+=4;
+        }
+        if(row[i]?.startsWith("("))base=this.method(base,name,this.args(row[i++],locals),discard&&i===row.length);
+        else base=new Operand(this.items.fieldType(base.ty,name),this.call(this.items.fieldName(base.ty,name),[base.code]).code);
       }else{
         need(["+","-","*","/","%","==","!=","<",">","<=",">=","&&","||"].includes(token),"unexpected file token "+token);
         const right=this.expr(row.slice(i),locals);
@@ -260,7 +305,7 @@ class FileProgram {
         "if "+slot+" == 0usize { break; } "+(name==="_"?"":"let "+name+" = "+slot+"; ")+
         this.block(body,nested)+" } "+this.call("close_reader",[source]).code+"; ";
     }
-    const list=iter.ty===vector||iter.ty==="argv"||iter.ty==="Args"||iter.ty==="EnumeratedVector";
+    const list=iter.ty===deque||iter.ty===vector||iter.ty==="argv"||iter.ty==="Args"||iter.ty==="EnumeratedVector";
     need(enumerate||iter.ty==="Lines"||list,"expected a line or vector iterator");
     const names=enumerate?this.g.body(row[0]):row;
     need(!enumerate||names.length===3&&names[1]===",","expected (index, line)");
@@ -274,7 +319,7 @@ class FileProgram {
     if(list){
       code+="while "+pos+" < "+this.call("vec_len",[source]).code+" { ";
       if(enumerate&&names[0]!=="_")code+="let "+names[0]+" = "+pos+"; ";
-      if(name!=="_")code+="let "+name+" = "+this.call("vec_get",[source,pos]).code+"; ";
+      if(name!=="_")code+="let "+name+" = "+this.call(iter.ty===deque?"queue_get":"vec_get",[source,pos]).code+"; ";
       return code+pos+" += 1usize; "+this.block(body,nested)+" } ";
     }
     if(enumerate)code+="let mut "+index+" = 0usize; ";
@@ -291,10 +336,10 @@ class FileProgram {
   }
   // Evaluate the result once. A failing '?' returns the same error to
   // the caller. An unwrap_or_else handler must diverge or yield a value.
-  private initializer(row:Row,locals:Locals,out:Row){
+  private initializer(row:Row,locals:Locals,out:Row,hint:string){
     const propagate=row.at(-1)==="?";
     const fallback=row.at(-3)==="."&&row.at(-2)==="unwrap_or_else"&&row.at(-1)?.startsWith("(");
-    if(!propagate&&!fallback)return this.expr(row,locals);
+    if(!propagate&&!fallback)return this.expr(row,locals,hint);
     const result=this.expr(row.slice(0,propagate?-1:-3),locals);
     need(result.ty.startsWith("Result:"),"E0277 expected Result");
     const tmp=this.fresh(),payload=result.ty.slice(7);
@@ -331,36 +376,77 @@ class FileProgram {
     return "let "+tmp+" = "+result.code+"; if !"+this.call("is_ok",[tmp]).code+" { "+
       binding+this.block(body,nested)+" } ";
   }
-  private statement(stmt:Row,locals:Locals){
+  private unpack(name:string,rhs:Operand,locals:Locals){
+    const bindings=split(this.g.body(name)),fields=this.items.tuples.get(rhs.ty);
+    need(fields&&fields.length===bindings.length,"E0308 tuple pattern mismatch");
+    const tmp=this.fresh(),code=["let "+tmp+" = "+rhs.code];
+    for(let i=0;i<fields.length;i++){
+      const pattern=bindings[i],mutable=pattern[0]==="mut",binding=pattern[mutable?1:0];
+      need(pattern.length===(mutable?2:1)&&identifierToken(binding),"invalid tuple binding");
+      if(binding==="_")continue;
+      locals.set(binding,fields[i]);
+      const getter=this.items.fieldName(rhs.ty,String(i));
+      code.push("let "+(mutable?"mut ":"")+binding+" = "+this.call(getter,[tmp]).code);
+    }
+    return code.join("; ");
+  }
+  private print(head:string,group:string,locals:Locals){
+    const args=split(this.g.body(group)),text:Row=[];
+    if(!args.length)return head+"!()";
+    const literal=args[0][0];
+    if(!literal.includes(":?")){
+      for(const arg of args)text.push(this.expr(arg,locals).code);
+    }else{
+      let fmt="",index=1;
+      for(let i=0;i<literal.length;){
+        const c=literal[i++];
+        if(c!=="{"){fmt+=c;continue;}
+        if(literal[i]==="{"){fmt+="{{";i++;continue;}
+        const end=literal.indexOf("}",i);
+        need(end>=0,"missing format delimiter");
+        const key=literal.slice(i,end),debug=key.endsWith(":?"),name=debug?key.slice(0,-2):key;
+        const raw=name?[name]:args[index++];
+        need(raw&&(!name||identifierToken(name)),"invalid format placeholder "+key);
+        let value=this.expr(raw,locals);
+        if(debug){
+          if(value.ty===str)value=this.call("quoted",[value.code]);
+          else if(value.ty==="argv"||value.ty===vector)value=this.call("vec_debug",[value.code]);
+          else need([size,"integer","i32","u32","bool"].includes(value.ty),"unsupported Debug type "+value.ty);
+        }
+        text.push(value.code);
+        fmt+="{}";
+        i=end+1;
+      }
+      need(index===args.length,"unused format argument");
+      text.unshift(fmt);
+    }
+    return head+"!("+text.join(", ")+")";
+  }
+  private statement(stmt:Row,locals:Locals,discard:boolean){
     const head=stmt[0];
     if(head==="let"){
       if(!stmt.includes("=")&&stmt.includes(">="))stmt.splice(stmt.indexOf(">="),1,">","=");
       const eq=stmt.indexOf("="),at=stmt[1]==="mut"?2:1,name=stmt[at];
-      need(eq>at&&identifierToken(name),"expected let binding");
+      need(eq>at&&(identifierToken(name)||name.startsWith("(")),"expected let binding");
       const before:Row=[];
-      const rhs=this.initializer(stmt.slice(eq+1),locals,before);
-      let type=rhs.ty,ann="";
-      if(at+1!==eq){
-        const hint=stmt.slice(at+2,eq).join("");
-        need(stmt[at+1]===":","expected type");
-        if(type==="argv")need(hint==="Vec<String>","expected Vec<String>");
-        else if(type===str)need(hint==="String"||hint===str||hint==="&String","expected text type");
-        else {need(compatible(type,hint),"invalid type "+hint);type=hint;ann=": "+hint;}
-      }
-      need(this.items.defs.has(type)||type===vector||type.startsWith("Result:")||type==="argv"||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32"||type==="File"||type==="BufReader"||type==="u8","unsupported binding "+type);
+      need(at+1===eq||stmt[at+1]===":","expected type");
+      const hint=at+1===eq?"":this.items.type(stmt.slice(at+2,eq),this.fn.owner);
+      const rhs=this.initializer(stmt.slice(eq+1),locals,before,hint);
+      if(hint)expectType(rhs,hint);
+      if(name.startsWith("("))return before.join("")+this.unpack(name,rhs,locals);
+      const type=hint||rhs.ty,ann=hint&&(hint===size||hint==="u32"||hint==="i32")?": "+hint:"";
+      need(this.items.defs.has(type)||this.items.tuples.has(type)||type===vector||type===deque||type.startsWith("Option:")||type.startsWith("Result:")||type==="argv"||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32"||type==="File"||type==="BufReader"||type==="u8","unsupported binding "+type);
       locals.set(name,type);
       return before.join("")+"let "+(at===2?"mut ":"")+name+ann+" = "+rhs.code;
     }
     if(stmt[1]==="!"&&stmt.length===3&&["println","print","eprintln","eprint"].includes(head)){
-      const args=split(this.g.body(stmt[2])),text:Row=[];
-      for(const arg of args)text.push(this.expr(arg,locals).code);
-      return head+"!("+text.join(", ")+")";
+      return this.print(head,stmt[2],locals);
     }
     if(head==="continue"||head==="break"||head==="return"&&stmt.length===1)return head;
     if(head==="return")return "return "+expectType(this.expr(stmt.slice(1),locals),this.fn.result);
     if(["+=","-=","="].includes(stmt[1])&&locals.has(head))
       return head+" "+stmt[1]+" "+this.expr(stmt.slice(2),locals).code;
-    return this.expr(stmt,locals).code;
+    return this.expr(stmt,locals,discard?"":this.fn.result,discard).code;
   }
   private block(row:Row,locals:Locals):string{
     let out="";
@@ -383,7 +469,7 @@ class FileProgram {
         continue;
       }
       const end=row.indexOf(";",i-1),stmt=row.slice(i-1,end<0?undefined:end);
-      out+=this.statement(stmt,locals)+(end<0?" ":"; ");
+      out+=this.statement(stmt,locals,end>=0)+(end<0?" ":"; ");
       i=end<0?row.length:end+1;
     }
     return out;

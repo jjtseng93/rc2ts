@@ -31,6 +31,8 @@ export function requireType(actual:Ref,expected:Ref){
   if(!compatible(expected,actual))throw SyntaxError("E0308 expected "+typeText(expected)+", got "+typeText(actual));
 }
 export function tsType(t:Ref):string {
+  if(t.name==="()")return "["+t.args.map(tsType).join(", ")+"]";
+  if(t.name==="VecDeque")return "$Deque<"+tsType(t.args[0])+">";
   if(t.name==="bool")return "boolean";
   if(numeric(t))return "number";
   if(t.name==="[]")return tsType(t.args[0])+"[]";
@@ -110,7 +112,7 @@ export class TextItems extends SourceItems {
       if(use.glob||use.vis||use.extern||local.has(name)||this.aliases.has(name)||primitives.has(name))
         throw SyntaxError("unsupported or conflicting import "+name);
       this.aliases.set(name,path);
-      if(path==="std::process"&&name==="process"){
+      if(path==="std::process"&&!use.renamed){
         // Bun supplies the same global process.exit. Preserve the use site
         // without shadowing it. Renamed imports still need a local binding.
         flush();
@@ -125,6 +127,12 @@ export class TextItems extends SourceItems {
         continue;
       }
       const key=path.split("::").at(-1)!,parent=path.slice(0,-key.length-2);
+      if(path==="std::collections::VecDeque"){
+        this.native.add("deque");
+        flush();
+        this.imports.push("const { VecDeque"+(name===key?"":": "+name)+" } = $collections;");
+        continue;
+      }
       if(readerPath(path)){
         this.native.add("reader");
         const file=key==="File";
@@ -174,6 +182,7 @@ export class TextItems extends SourceItems {
     if(row.length===1){
       const name=row[0];
       if(name.startsWith("(")&&!this.g.body(name).length)return ref("void");
+      if(name.startsWith("("))return ref("()",parts(this.g.body(name)).map(p=>this.readType(p,owner)));
       if(name.startsWith("["))return ref("[]",[this.readType(this.g.body(name))]);
       if(name==="Self"&&owner)return ref(owner);
       if(name==="String")return ref("string");
@@ -184,6 +193,7 @@ export class TextItems extends SourceItems {
     if(row[1]==="<"&&close(row,1)===row.length-1){
       const args=parts(row.slice(2,-1)).map(p=>this.readType(p,owner));
       if(row[0]==="Vec"&&args.length===1)return ref("Vec",args);
+      if(this.aliases.get(row[0])==="std::collections::VecDeque"&&args.length===1)return ref("VecDeque",args);
       if(row[0]==="Result"&&args.length===2||row[0]==="Box"&&args.length===1){
         this.native.add("result");
         return ref(row[0],args);

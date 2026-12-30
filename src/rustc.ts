@@ -1,5 +1,7 @@
 import {fileValuesLLVM,fileRecordsLLVM} from "./file-values-llvm";
 import {fileSlicesLLVM} from "./file-slices-llvm";
+import {fileQueueLLVM} from "./file-queue-llvm";
+import {parseSizeLLVM,debugLLVM} from "./file-debug-llvm";
 import {fileReaderLLVM,fileTerminationLLVM,byteCharLLVM} from "./file-reader-llvm";
 import {fileUnicodeLLVM} from "./file-unicode-llvm";
 import type {LibraryLoader} from "./package-library";
@@ -136,6 +138,9 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
       fileValuesLLVM(files)+fileSlicesLLVM(files)+fileRecordsLLVM(files,dispatch.fileRecords);
     if(dispatch.fileLowercase)support+=fileUnicodeLLVM(files);
     const features=dispatch.fileFeatures;
+    if(features.has("queue_new"))support+=fileQueueLLVM(files);
+    if(features.has("parse_size"))support+=parseSizeLLVM(files);
+    if(features.has("vec_debug")||features.has("quoted"))support+=debugLLVM(files);
     support+=features.has("file_open")?fileReaderLLVM(files,dispatch.targetOS):
       "define internal void @io.close_readers() { ret void }\n";
     if(features.has("report"))support+=fileTerminationLLVM(files);

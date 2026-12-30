@@ -6,7 +6,7 @@ import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {standardFilePath,fileImports} from "./file-imports";
 import {FileCall,ProgramRuntime} from "./program-args";
 
-export const str="&str",size="usize",vector="Vec<&str>";
+export const str="&str",size="usize",vector="Vec<&str>",deque="VecDeque<&str>";
 export function need(ok:unknown,message:string):asserts ok{
   if(!ok)throw SyntaxError(message);
 }
@@ -26,6 +26,7 @@ export class FileItems {
   readonly functions=new Map<string,FileFunction>();
   readonly local:FileFunction[]=[];
   readonly constructors=new Map<string,string>();
+  readonly tuples=new Map<string,Row>();
   constructor(readonly g:Groups,readonly runtime:ProgramRuntime,readonly tag:string){
     if(!(g instanceof Groups)||!(runtime instanceof ProgramRuntime))throw TypeError("expected program input");
   }
@@ -75,12 +76,20 @@ export class FileItems {
       if(head==="u8")return "u8";
       if(head==="String"||head==="str")return str;
       if(head==="usize"||head==="i32"||head==="u32"||head==="bool"||this.defs.has(head))return head;
-      if(head.startsWith("(")&&!this.g.body(head).length)return "()";
+      if(head.startsWith("(")){
+        const inner=this.g.body(head);
+        if(!inner.length)return "()";
+        if(!inner.includes(","))return this.type(inner,owner);
+        const types:Row=[];
+        for(const field of parts(inner))types.push(this.type(field,owner));
+        return this.tuple(types);
+      }
       if(head.startsWith("[")&&this.g.body(head).join("")==="String")return "argv";
     }
     if(row[1]==="<"&&row.at(-1)===">"){
       const params=parts(row.slice(2,-1));
       if(head==="Vec"&&params.length===1&&this.type(params[0])===str)return vector;
+      if(this.imports.get(head)==="std::collections::VecDeque"&&params.length===1&&this.type(params[0])===str)return deque;
       if(head==="Result"&&params.length===2){
         const error=params[1],trait=this.imports.get(error[3]);
         const qualified=error.length===9&&error[3]==="std"&&error[4]==="::"&&error[5]==="error"&&
@@ -93,7 +102,43 @@ export class FileItems {
     }
     throw SyntaxError("unknown file program type "+row.join(" "));
   }
+  tuple(types:Row){
+    const name="("+types.join(",")+")";
+    if(!this.tuples.has(name)){
+      const key=this.tag+"tuple"+this.tuples.size;
+      this.tuples.set(name,types);
+      this.constructors.set(name,key);
+      this.layout(key,types);
+    }
+    return name;
+  }
+  private layout(key:string,types:Row){
+    const slots:Row=[];
+    const prefix=this.runtime.filePrefix+key;
+    for(const type of types){
+      need(type!=="()","unsupported unit field");
+      const ty=abi(type),field=prefix+"_"+slots.length;
+      this.runtime.fileCalls.set(field,new FileCall([size],ty));
+      slots.push(ty);
+    }
+    this.runtime.fileRecords.set(key,slots);
+    this.runtime.fileCalls.set(prefix,new FileCall(slots,size));
+  }
+  fieldType(record:string,name:string){
+    const tuple=this.tuples.get(record);
+    if(tuple){
+      need(/^(0|[1-9][0-9]*)$/.test(name)&&Number(name)<tuple.length,"E0609 invalid tuple index "+name);
+      return tuple.at(Number(name))!;
+    }
+    const row=this.defs.get(record)?.fields.get(name);
+    need(row,"E0609 unknown field "+record+"."+name);
+    return this.type(row);
+  }
   fieldName(record:string,name:string){
+    if(this.tuples.has(record)){
+      this.fieldType(record,name);
+      return this.constructors.get(record)+"_"+name;
+    }
     const def=this.defs.get(record);
     need(def&&def.fields.has(name),"E0609 unknown field "+record+"."+name);
     return this.constructors.get(record)+"_"+fieldIndex(def,name);
@@ -102,14 +147,8 @@ export class FileItems {
     for(const [name,def] of this.defs){
       const key=this.constructors.get(name)!;
       const types:Row=[];
-      for(const [field,row] of def.fields){
-        const ty=this.type(row);
-        need(ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty===size,"unsupported record field "+field);
-        types.push(ty);
-        this.runtime.fileCalls.set(this.runtime.filePrefix+this.fieldName(name,field),new FileCall([size],ty));
-      }
-      this.runtime.fileRecords.set(key,types);
-      this.runtime.fileCalls.set(this.runtime.filePrefix+key,new FileCall(types,size));
+      for(const row of def.fields.values())types.push(this.type(row));
+      this.layout(key,types);
     }
     for(const fn of this.local){
       need(!fn.owner||this.defs.has(fn.owner),"unknown impl target "+fn.owner);
