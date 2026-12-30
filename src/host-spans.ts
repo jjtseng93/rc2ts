@@ -60,11 +60,14 @@ export function span(name:string,fields:Record<string,unknown>,meta?:SpanMetadat
 export function instrument_ret<T>(name:string,fields:Record<string,unknown>,run:()=>T):T{
   if(!spans?.size&&!transitions?.size)return run();
   const exit=span(name,fields);
-  let ret:{value:T}|undefined;
+  // Keep the generic result out of the span closure. Its return record is
+  // needed by instrumented blocks with early returns, but here the result
+  // has a single observation point before the finally clause.
   try{
-    ret={value:run()};
-    return ret.value;
-  }finally{exit(ret);}
+    const value=run();
+    if(spans)for(const sink of spans)sink({name,field:"return",value});
+    return value;
+  }finally{exit();}
 }
 
 export function trace2(name:string,a:string,first:unknown,b?:string,second?:unknown){
