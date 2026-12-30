@@ -102,6 +102,8 @@ function needsSelf(c:Contract){
   return [...c.methods.values()].some(fn=>uses(fn.result)||fn.args.some(a=>uses(a.type)));
 }
 
+export {contract as traitContract,member as traitMember,match as matchTraitMethod,needsSelf as traitNeedsSelf};
+
 export class BodyTraits{
   private readonly reader:BodyInference;
   private readonly applied=new Map<Definition,string[]>();
@@ -123,7 +125,7 @@ export class BodyTraits{
     ensure(selected.visible,"trait not in scope "+selected.binding.name);
     ensure(method.receiver?.kind!=="owned"||!receiver.borrow,"E0507 borrowed trait receiver "+name);
   }
-  private render(c:Contract,name:string,print:Print){
+  render(c:Contract,name:string,print:Print){
     const {trait,owner}=c,params=parameters(trait),vars=variables(trait);
     const inner=new Set(Array.from(c.methods.values()).flatMap(parameters));
     if(needsSelf(c)){

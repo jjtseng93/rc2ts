@@ -2,6 +2,7 @@
 // proof of the selected place, never a property of the published input.
 import {bodyDeclaration,type Field,type ImplItem} from "./body-declarations";
 import {BodyInference,type InferredTerm} from "./body-inference";
+import {visibleTraitMethod} from "./body-trait-input";
 import {BodyObligations,sameProjectedType,sameRow} from "./body-obligations";
 import {argumentsOf,plain,type Term,type Variables} from "./body-values";
 import {sameBinding} from "./input-shapes";
@@ -182,6 +183,7 @@ export class BodyDeref{
     return this.lookup(t,true,r=>this.infer.field(r,key,fields,this.infer.scope,true));
   }
   method(t:Term,key:string,mutable:boolean){
-    return this.lookup(t,mutable,r=>this.infer.method(r,key,{mutable,static:false,strict:true}));
+    return this.lookup(t,mutable,r=>this.infer.method(r,key,{mutable,static:false,strict:true})??
+      visibleTraitMethod(this.infer,r,key,mutable));
   }
 }

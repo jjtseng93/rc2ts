@@ -103,6 +103,7 @@ export function argumentsOf(t:Term){
 export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:string;constraints?:Map<string,string>;
   defaults?:ReadonlySet<string>;
   inputRegions?:string[];
+  traitGuard?:string;
   verifiedWhere?:boolean;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};

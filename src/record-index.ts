@@ -30,6 +30,7 @@ export type RecordScope={
   implScopes?:(receiver:RecordBinding)=>Iterable<RecordScope>;
   expansion?:(name:string)=>Row|undefined;
   expandedImpls:()=>readonly Declaration[];
+  methodTraits?:(method:string)=>readonly RecordBinding[];
   derivedBounds:(name:string)=>Row[];
   generatedMethod:(receiver:string,name:string)=>{scope:RecordScope;signature:Row;implementation?:()=>Declaration}|undefined;
   prelude:(id:string)=>boolean;

@@ -2,7 +2,7 @@
 // for an imported function or constructor. Resolve executable imports only
 // after every local body has succeeded, to keep failed probes independent.
 import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition,type Signature} from "./body-values";
-import {BodyInference} from "./body-inference";
+import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
@@ -43,6 +43,7 @@ export class BodyBindings extends BodyValues{
   projectFunction?:(binding:RecordBinding,fn:FnItem)=>string;
   readonly sources=new Map<string,Use>();
   private globs:Use[]=[];
+  private anonymousTraits=new Set<string>();
   private variants=new Set<Use>();
   private views=new Map<string,Surface>();
   private symbols=new Set<string>();
@@ -62,6 +63,13 @@ export class BodyBindings extends BodyValues{
   register(d:Import){
     for(const u of d.uses){
       this.modules.forward(u);
+      if(u.local==="_"&&!u.glob&&!u.vis&&!u.extern){
+        const b=this.ctx.scope.find(u.path);
+        ensure(b?.kind==="trait"&&b.owner.local&&!this.anonymousTraits.has(id(b)),
+          "unresolved anonymous trait "+u.path.join("::"));
+        this.anonymousTraits.add(id(b));
+        continue;
+      }
       if(u.glob&&!u.extern){
         const key=u.path.join("::"),scope=this.ctx.scope,b=scope.find(u.path);
         ensure(b?.kind==="mod"||b?.kind==="enum"||key==="super"&&scope.parent?.()||key==="crate",
@@ -230,16 +238,19 @@ export class BodyBindings extends BodyValues{
     v.used=true;
     return entry;
   }
+  protected traitInput?(receiver:Term,method:InferredMethod):string;
   override inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined{
     if(!t.binding)return;
     const found=this.deref.method(t,key,mutable);
     if(!found)return;
     const {receiver,value:result,steps}=found;
     const v=this.surface(receiver),generic=this.infer.generic(receiver);
-    const method=this.infer.method(generic,key,{mutable,static:false,strict:true});
+    const method=this.infer.method(generic,key,{mutable,static:false,strict:true,trait:result.trait});
     ensure(method&&method.owner===result.owner&&method.fn.receiver,"specialized method "+key);
     const path=this.project(steps,method.fn.receiver.kind==="mut");
-    return {...result,path,verify:(concrete,provided)=>{
+    const traitGuard=result.trait&&this.traitInput?.(receiver,result);
+    ensure(!result.trait||traitGuard,"unverified trait call "+key);
+    return {...result,path,traitGuard,verify:(concrete,provided)=>{
       const signature=this.obligations.project(receiver,result,method,concrete,provided);
       const args=signature.args.map((a,i)=>"x"+i+": "+this.internal(a));
       const text=key+types(signature.params)+"("+args.join(", ")+"): "+this.internal(signature.result)+";";
@@ -353,6 +364,10 @@ export class BodyBindings extends BodyValues{
       const original=new Set(active.map(p=>p.join("::")));
       ensure(paths.size===original.size&&[...original].every(p=>paths.has(p)),
         "glob imports do not match the indexed Rust scope");
+    }
+    for(const key of this.anonymousTraits){
+      const view=this.views.get(key);
+      ensure(view?.used&&view.trait,"unconsumed anonymous trait "+key);
     }
     const numeric=new Set<string>();
     for(const v of this.views.values())if(v.used&&v.def.params.length)

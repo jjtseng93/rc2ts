@@ -17,7 +17,7 @@ import {factoryModule,renderFactories} from "./record-impl";
 import {enumImplStart} from "./enum-methods";
 import {aggregateBrand} from "./aggregate-inputs";
 import {aliasBrand,aliasHeader} from "./const-alias-arms";
-import {declaration,recordDeclarations,testProviderTokens,type Declaration,type RecordScope} from "./record-index";
+import {declaration,recordDeclarations,testProviderTokens,type Declaration,type RecordScope,type RecordBinding} from "./record-index";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
@@ -3361,6 +3361,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return macroPath(scope,path,new Set())?.def;
     }
+    const methodTraits=new Map<string,RecordBinding[]>();
     const view:RecordScope={
       id:rustPath(scope),file:scope.file,registry:packageRoots.get(scope.crate.sourceRoot),
       // Build dependencies have their own extern prelude, independent of
@@ -3435,6 +3436,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       implScopes(receiver){
         const owner=originals.get(receiver.owner);
         return owner&&view.local?recordImplScopes(owner,receiver.name,scope):[];
+      },
+      methodTraits(name){
+        const prior=methodTraits.get(name);
+        if(prior)return prior;
+        const bindings:RecordBinding[]=[];
+        for(const def of valueTraits(scope,name,[]).traits){
+          if(def.kind!=="trait"||def.traitValues?.get(name)!=="fn")continue;
+          const owner=recordScope(def.owner);
+          bindings.push({kind:def.kind,name:def.name,owner,via:owner});
+        }
+        methodTraits.set(name,bindings);
+        return bindings;
       },
       generatedMethod:(receiver,name)=>generatedMethod(scope,receiver,name),
       derivedBounds(name){
@@ -7444,7 +7457,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const head=name+"<"+parameters.join(", ")+"> ";
         if(!recordHeader(provider,"export interface "+head+"{")&&
           !recordHeader(provider,"export type "+head+"=")&&
-          !recordHeader(provider,"export class "+head+"{"))
+          !recordHeader(provider,"export class "+head+"{")&&
+          !(recordHeader(provider,"export class "+head+"implements ")&&hasRuntimeExport(provider,name)))
           throw SyntaxError("無法確認泛型提供端 "+name);
       },
       get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},

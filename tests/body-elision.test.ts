@@ -27,6 +27,12 @@ pub fn run<'a,'b>(left:&Item<'a>, right:&Item<'b>, pair:&Pair<'b,'a>)->i32 {
   nested(left,pair)+local(left,pair)+pick(left,right)+left.mixed(right,left)+left.coupled(pair)+left.tied(left)
 }
 pub fn title<'a>(item:&Item<'a>)->&'a str {item.title}
+pub struct Tag<'a>(pub &'a str);
+fn fresh<'a>()->Tag<'a>{Tag("新")}
+fn through<'a>(t:Tag<'a>)->Tag<'a>{t}
+pub fn contexts<'a>(text:&'a str,t:Tag<'a>,f:impl Fn(Tag<'_>)->bool)->bool{
+    f(Tag(text)) && f(fresh()) && f(through(t))
+}
 pub fn apply(item:&Item<'_>, mut f:impl FnMut(&Item<'_>)->i32)->i32 {f(item)}
 pub fn call<'a,'b>(left:&Item<'a>,right:&Item<'b>,pair:&Pair<'b,'a>)->i32 {
     left.keep(pair, left.dispatch(right, |x| x.n)) + apply(left, |x| x.n)
@@ -63,9 +69,11 @@ test("each path placeholder binds independently without capturing the receiver's
       expect(inputs).toContain("mixed<$in0, $in1>(x0: Item<$in0>, x1: Item<$in1>)");
       expect(inputs).toContain("tied(x0: Item<$a>)");
       await Bun.write(main,`import {Item} from "./model";
-import {run,relay,title,apply,call} from "./run";
+import {run,relay,title,apply,call,contexts,Tag} from "./run";
 const left=new Item<"left">({n:5,title:"left"});
 const right=new Item<"right">({n:3,title:"right"});
+const observed:string[]=[];
+if(!contexts("先",new Tag("末"),t=>observed.push(t._0)>0)||observed.join("")!=="先新末")throw Error("context");
 if(call(left,right,{x:right,y:left})!==8||apply(left,x=>x.n)!==5)throw Error("callback");
 if(run(left,right,{x:right,y:left})!==49||relay(left,right)!==13||title(left)!=="left")throw Error("call");
 `);

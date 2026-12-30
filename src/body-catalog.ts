@@ -467,7 +467,9 @@ export class BodyCatalog{
       const source=owner===b.owner&&b.kind!=="enum"?expanded(b):undefined;
       const entries=source?[...ds,...source.implementations]:
         b.kind==="enum"||b.kind==="struct"?[...ds,...owner.expandedImpls()]:ds;
-      for(const d of entries){
+      const extension=trait&&typeof trait!=="function"&&owner===trait.owner?expanded(trait):undefined;
+      const candidates=extension&&extension!==source?[...entries,...extension.implementations]:entries;
+      for(const d of candidates){
         if(!trait&&!d.row.includes(key)&&!d.row.includes("r#"+key))continue;
         const at=d.row.indexOf("impl",d.start),open=d.row.indexOf("{",at);
         if(at<0||open<0)continue;

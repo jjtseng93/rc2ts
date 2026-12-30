@@ -5,6 +5,8 @@ import {BodyBindings} from "./body-bindings";
 import {bindDefaults,standardBounds} from "./body-bound-default";
 import {BodyTracing} from "./body-tracing";
 import {BodyTraits} from "./body-traits";
+import {traitGuard} from "./body-trait-input";
+import type {InferredMethod} from "./body-inference";
 import {bindCallables,callType} from "./body-callables";
 import {iterationType,iteratorObject} from "./body-iterator-bounds";
 import {PathValues,pathBound} from "./body-path";
@@ -29,6 +31,7 @@ export const word:Term={...term("u64"),word:true};
 export class StandardBindings extends BodyBindings{
   readonly tracing=new BodyTracing(this);
   readonly traits=new BodyTraits(this);
+  protected override traitInput(receiver:Term,method:InferredMethod){return traitGuard(this,receiver,method);}
   readonly native=new Map<string,string>();
   readonly paths:PathValues;
   readonly io:IoValues;

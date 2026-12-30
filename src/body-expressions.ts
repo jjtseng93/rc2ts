@@ -367,6 +367,28 @@ export class BodyExpressions{
     values.push(...this.witnesses(fn,concrete));
     return {args:"("+values.join(", ")+")",result:substitute(fn.result,concrete)};
   }
+  // A tuple constructor and a function whose lifetime appears only in
+  // its result need a destination type. Instantiate the callback's local
+  // binders at this call. An input-derived lifetime must instead travel
+  // through the callee's own argument inference.
+  private callbackContext(x:Expr,param:Term,regions:ReadonlySet<string>):Term|undefined{
+    if(x.kind==="group")return this.callbackContext(x.inner,param,regions);
+    const path=x.kind==="call"&&x.callee.kind==="path"?x.callee.path:x.kind==="struct"?x.path:undefined;
+    if(!path||path.qualifier||path.args.some(g=>g.length))return;
+    const key=path.segments.join("::");
+    if(this.locals.has(key))return;
+    const fn=this.items?.functions.get(key)?.sig??this.space.functions.get(key);
+    if(fn){
+      const free=new Set(fn.fn.params.filter(p=>p.kind==="lifetime").map(parameterId));
+      const mark=(t:Term)=>{if(t.parameter)free.delete(t.name);t.args.forEach(mark);};
+      fn.args.forEach(mark);
+      const accepts=(t:Term,result:Term):boolean=>t.parameter&&regions.has(t.name)?
+        !!result.parameter&&free.has(result.name):
+        t.args.length===result.args.length&&t.args.every((a,i)=>accepts(a,result.args[i]));
+      if(!accepts(param,fn.result))return;
+    }else if(param.def?.kind!=="struct"||param.name!==key&&param.qualifiedName!==path.segments.map(ident).join("."))return;
+    return substitute(param,new Map(Array.from(regions,k=>[k,{...term("$_"),region:true}])));
+  }
   private invoke(callback:Value,args:Expr[],out:Row,name:string,local:boolean){
     const type=callSignature(callback.type,this.vars)??boxedSignature(this.space,callback.type);
     ensure(type&&type.args.length===args.length+1,"non-callable "+name);
@@ -380,7 +402,7 @@ export class BodyExpressions{
     const inferred:Variables=new Map();
     const inputs=args.map((v,i)=>{
       const param=type.args[i],late=regions.size>0&&bound(param);
-      const arg=late?coerceSlice(this.expr(v,out),param):this.expr(v,out,param);
+      const arg=late?coerceSlice(this.expr(v,out,this.callbackContext(v,param,regions)),param):this.expr(v,out,param);
       if(late)unify(inferred,param,arg.type,regions);
       ensure(param.borrow!=="mut"||arg.type.borrow==="mut","expected mutable callback argument "+i);
       return arg.ts;
@@ -484,7 +506,12 @@ export class BodyExpressions{
       if(receiver.kind==="owned"&&(input.write||input.lease))ensure(copy(type),"E0507 cannot move out of Deref");
       const a=this.arguments(sig,args,out,want,type.binding?new Map():argumentsOf(type));
       const base=receiver.kind==="mut"?write(input):ts;
-      return value(a.result,base+(sig.path??"")+"."+name+a.args,a.result.borrow==="mut");
+      const target=base+(sig.path??"");
+      const call=sig.traitGuard?"("+target+" satisfies "+sig.traitGuard+")":target;
+      // An owned result is a fresh temporary at the next method call.
+      // A following let binding independently applies its own mutability.
+      const mutable=a.result.borrow==="mut"||!a.result.borrow&&!!a.result.binding;
+      return value(a.result,call+"."+name+a.args,mutable);
     }
     const iter=iteratorMethod(this.space,input,name,args,typeArgs,out,want,(x,o,t)=>this.expr(x,o,t),this.vars);
     if(iter)return iter;
