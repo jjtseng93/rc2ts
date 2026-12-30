@@ -120,7 +120,7 @@ export function fileImports(g:Groups,tests?:string[][]){
       if(row[at]==="pub")at++;
       const fn=functionHeader(row,at,g);
       if(!fn||fn.name==="main"||fn.params.length||fn.generics.length||!row.at(fn.body)?.startsWith("{"))
-        throw SyntaxError("expected #[test] on a separate parameterless function");
+        throw SyntaxError("#[test] 屬性需要獨立、無參數的測試函式");
       if(!fn.result.length)tests?.push(row.slice(at,fn.body+1));
       cursor=fn.body+1;
       continue;
