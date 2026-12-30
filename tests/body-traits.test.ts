@@ -250,3 +250,39 @@ console.log(x.get(),x.put(19),x.get(),x.echo("蟹🦀"));`);
     expect((await setup(dir,source)).emit.bind(null,source.replace("self.n=next","self.n=2"))).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("marker supertraits are checked against the nominal receiver before projection",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-sized-"));
+  const model=`pub trait Read: Sized + 'static {fn read(&self)->u32;}`;
+  const source=`use crate::model::Read;
+pub struct Entry { pub n:u32 }
+impl Read for Entry { fn read(&self)->u32 {self.n} }
+pub fn value(e:&Entry)->u32 {e.read()}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,emit}=await setup(dir,source,model,arch);
+      const code=emit();
+      expect(code).toContain("class Entry implements Read");
+      await Bun.write(index.target(file),code);
+      await index.writePaths(new Map([[file,code]]));
+      const config=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {Entry,value} from "./src/consumer";
+if(value(new Entry({n:11}))!==11)throw Error("read");`);
+      const {probe,causes,log}=buildProbe(dir,main,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+      }
+    }
+    for(const bad of ["pub trait Sized{} "+model,model.replace("Sized","?Sized"),
+      model.replace("Sized","Sized<u32>"),model.replace("Sized","Other")])
+      expect((await setup(dir,source,bad)).emit).toThrow(SyntaxError);
+    const tail=source.replace("pub n:u32","pub n:u32,pub tail:[u8]");
+    expect((await setup(dir,tail,model)).emit).toThrow("unsized receiver");
+    const region=tail.replace("tail:[u8]","tail:&'a [u8]").replace("Entry { pub","Entry<'a> { pub")
+      .replace("impl Read for Entry","impl<'a> Read for Entry<'a>").replace("e:&Entry","e:&Entry<'_>");
+    expect((await setup(dir,region,model)).emit).toThrow("non-static receiver");
+    expect((await setup(dir,region,model.replace(" + 'static",""))).emit()).toContain("read()");
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},90000);

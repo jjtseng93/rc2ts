@@ -31,7 +31,7 @@ export function standardBounds(g:Generics,vars:Variables,scope:RecordScope){
   return vars;
 }
 
-function isStatic(t:Term):boolean{
+export function isStatic(t:Term):boolean{
   if(t.borrow)return false;
   if(t.region)return t.name==="$static";
   if(t.parameter)return !!t.staticBound;

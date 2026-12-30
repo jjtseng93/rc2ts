@@ -13,8 +13,10 @@ import {types} from "./receiver-types";
 import {indent} from "./record-code";
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
+import {markerBounds,verifyMarkers} from "./body-marker-bounds";
 
-type Contract={trait:TraitItem;owner:RecordScope;associated:Map<string,TypeItem>;methods:Map<string,FnItem>};
+type Contract={trait:TraitItem;owner:RecordScope;associated:Map<string,TypeItem>;methods:Map<string,FnItem>;
+  markers:ReturnType<typeof markerBounds>};
 type Print=(t:Term)=>string;
 function parameters(d:Generics){
   ensure(!d.predicates.length&&d.params.every(p=>p.kind!=="const"&&!p.attrs.length&&!p.bounds.length&&
@@ -32,8 +34,9 @@ function member(item:TypeItem|FnItem,body:boolean){
   parameters(item);
 }
 function contract(trait:TraitItem,owner:RecordScope){
-  ensure(!trait.alias&&!trait.modifiers.length&&!trait.bounds.length&&trait.attrs.every(a=>metadataAttribute(a)),
+  ensure(!trait.alias&&!trait.modifiers.length&&trait.attrs.every(a=>metadataAttribute(a)),
     "unsupported supertrait or alias "+trait.name);
+  const markers=markerBounds(trait.bounds,owner,trait.name);
   parameters(trait);
   const associated=new Map<string,TypeItem>(),methods=new Map<string,FnItem>();
   for(const item of trait.items){
@@ -48,7 +51,7 @@ function contract(trait:TraitItem,owner:RecordScope){
     }
   }
   ensure(methods.size,"trait has no executable methods");
-  return {trait,owner,associated,methods};
+  return {trait,owner,associated,methods,markers};
 }
 function lifetime(name:string|undefined,vars:Variables){
   if(!name||name==="_")return;
@@ -180,7 +183,9 @@ export class BodyTraits{
     env.set("Self",receiver);
     const params:Variables=new Map([["Self",receiver]]);
     item.params.forEach((p,i)=>params.set(parameterId(p),args[i]));
-    return {api:contract(item,binding.owner),env,params};
+    const api=contract(item,binding.owner);
+    verifyMarkers(api.markers,receiver,this.reader);
+    return {api,env,params};
   }
   members(d:ImplItem,on:Term,vars:Variables){
     return this.verified(d,on,vars)?.members;

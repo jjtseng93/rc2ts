@@ -10,6 +10,7 @@ import {requiredMembers,sameRow} from "./body-obligations";
 import {traitContract,traitMember,matchTraitMethod,traitNeedsSelf} from "./body-traits";
 import {ident,parameterId,plain,variables,type Term,type Variables} from "./body-values";
 import {ensure} from "./body-inputs";
+import {verifyMarkers} from "./body-marker-bounds";
 import {types} from "./receiver-types";
 
 export function visibleTraitMethod(reader:BodyInference,receiver:Term,key:string,mutable:boolean){
@@ -53,6 +54,7 @@ export function traitGuard(space:StandardBindings,receiver:Term,method:InferredM
     "incorrect generic arguments to "+trait.name);
   const reader=new BodyInference(owner),env=variables(impl);
   const on=reader.resolve(impl.self,env);
+  verifyMarkers(api.markers,on,reader);
   env.set("Self",on);
   const params:Variables=new Map([["Self",on]]);
   const args=provided.map((a,i)=>{

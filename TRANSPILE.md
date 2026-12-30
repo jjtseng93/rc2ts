@@ -8222,3 +8222,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 * 固有方法優先，然後在原始作用域找有對應實作的 trait。驗證所有必要簽章及 receiver，保留別名與 `as _`，歧義或不完整實作均拒絕。`#[extension]` 產生的 trait 和 impl 使用同一份展開證據，方法呼叫仍放在原處。
 * 回呼的輸入若為 tuple 建構器或生命週期只出現在回傳型別的函式，由回呼提供預期型別。需要由實參推斷的生命週期保持獨立。兩種 Remapper 和 `with_positive` 重新通過個別探測。
 * `tests/body-trait-input.test.ts` 包含實際 `TyCtxtInferExt` 查找。相關 10 份測試共 39 項、嚴格型別檢查及核心 AOT 通過。
+
+### Sized、PointeeSized 與生命週期超 trait
+
+* 用原始作用域確認標記的身分，`Sized` 沿結構尾欄位檢查動態長度，`'static` 核對參數是否含非靜態借用。`PointeeSized` 只接受已確認的資料宣告。定義端和呼叫端使用同一份檢查，陰影、可選邊界及未知的其他超 trait 均不通過。
+* `tests/body-traits.test.ts` 加入一般接收器、未定長尾欄位、具名生命週期及假冒標記等情況，共 15 個斷言，以及生成碼嚴格型別、JIT 和 Native AOT 通過。
