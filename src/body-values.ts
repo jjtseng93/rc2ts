@@ -104,6 +104,7 @@ export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:st
   defaults?:ReadonlySet<string>;
   inputRegions?:string[];
   traitGuard?:string;
+  conversions?:ReadonlyMap<number,RecordBinding>;
   verifiedWhere?:boolean;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
@@ -178,6 +179,7 @@ export abstract class BodyValues{
   abstract external(binding:RecordBinding,path:Row,args:Term[],scope:RecordScope):Term;
   indexOrdinal(key:Value){return key.ts;}
   comparison(item:Value){return item;}
+  convertArgument?(v:Value,target:Term,trait:RecordBinding):Value;
   abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
   abstract inputVariant(t:Term,path:Row):Case|undefined;

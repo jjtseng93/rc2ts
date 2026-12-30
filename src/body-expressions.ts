@@ -5,6 +5,7 @@ import {cowTarget,cowView} from "./body-cow";
 import {ioResult} from "./body-io";
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
+import type {RecordBinding} from "./record-index";
 import {EvaluationOrder} from "./body-evaluation";
 import {splitBindings} from "./body-slice";
 import {exhaustiveSlice,matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
@@ -355,7 +356,8 @@ export class BodyExpressions{
         if(fn.verify)provided.push(arg.type);
         return arg.ts;
       }
-      const arg=infer(expected)?coerceSlice(this.expr(v,out),expected):this.expr(v,out,expected);
+      const arg=infer(expected)?coerceSlice(this.expr(v,out),expected):
+        this.expr(v,out,expected,false,undefined,fn.conversions?.get(i));
       // Only a method receiver gets an implicit mutable borrow. A normal
       // function argument must already be &mut, even for a writable place.
       ensure(expected.borrow!=="mut"||arg.type.borrow==="mut","E0308 expected mutable reference for "+fn.fn.name);
@@ -673,7 +675,7 @@ export class BodyExpressions{
     const saved=Array.from(snapshots,([name,source])=>"let "+name+" = "+source+";");
     return value(output,"((): "+this.space.spelling(output)+" => "+brace([...saved,"return "+arrow+";"])+")()");
   }
-  expr(x:Expr,out:Row,want?:Term,place=false,context?:ContainerContext):Value{
+  expr(x:Expr,out:Row,want?:Term,place=false,context?:ContainerContext,conversion?:RecordBinding):Value{
     const before=out.length;
     this.order.exits(x);
     let v=coerceContainer(this.evaluate(x,out,want),want);
@@ -682,6 +684,8 @@ export class BodyExpressions{
     if(!place)v=leaseResult(v,context,before===out.length);
     v=handleResult(this.space,v,place,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
+    if(conversion&&want&&(v.type.borrow||!same(v.type,want))&&v.type.name!=="!"&&this.space.convertArgument)
+      v=this.space.convertArgument({...v,ts:group(x,v.ts)},want,conversion);
     if(want?.opaqueIterator)v=coerceIterator(this.space,v,want);
     else if(!(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_"))v=checked(v,want);
     if(!this.order.beforeExit(x)||x.kind==="try")return v;

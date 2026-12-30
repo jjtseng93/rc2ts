@@ -1,7 +1,8 @@
 // A projection describes values the caller receives, never a substitute
 // for an imported function or constructor. Resolve executable imports only
 // after every local body has succeeded, to keep failed probes independent.
-import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition,type Signature} from "./body-values";
+import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition,type Signature,type Value} from "./body-values";
+import {convertArgument} from "./body-conversion";
 import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
@@ -239,6 +240,7 @@ export class BodyBindings extends BodyValues{
     return entry;
   }
   protected traitInput?(receiver:Term,method:InferredMethod):string;
+  override convertArgument(v:Value,target:Term,trait:RecordBinding){return convertArgument(this,v,target,trait);}
   override inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined{
     if(!t.binding)return;
     const found=this.deref.method(t,key,mutable);

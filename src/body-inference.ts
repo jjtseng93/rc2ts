@@ -369,7 +369,7 @@ export class BodyInference{
     check(f.definition.kind!=="union","unsafe union field access "+key);
     return {name,owner:f.owner,field:f.field,type:this.resolve(f.type,vars,f.owner)};
   }
-  private input(t:BodyType,vars:Variables,owner:RecordScope){
+  private input(t:BodyType,vars:Variables,owner:RecordScope,conversion:(trait:RecordBinding)=>void){
     if(t.kind==="impl"){
       const target=this.runtime?.bound?.(t,vars,owner,ty=>this.resolve(ty,vars,owner));
       if(target)return target;
@@ -392,6 +392,7 @@ export class BodyInference{
       "unproven identity conversion "+path.segments.join("::"));
     const input=this.resolve(args[0].type,vars,scope);
     check(concrete(input),"non-concrete conversion target "+input.name);
+    conversion(trait);
     return input;
   }
   private signature(fn:FnItem,owner:RecordScope,env:BodySubstitutions,inputs:Term[],self?:Term):Signature{
@@ -411,7 +412,8 @@ export class BodyInference{
       own.add(name);
       vars.set(name,param(p));
     }
-    const args=fn.args.map(a=>this.input(a.type,vars,owner));
+    const conversions=new Map<number,RecordBinding>();
+    const args=fn.args.map((a,i)=>this.input(a.type,vars,owner,b=>conversions.set(i,b)));
     const result=this.resolve(fn.result,vars,owner);
     if(fn.receiver?.type){
       const explicit=this.resolve(fn.receiver.type,vars,owner);
@@ -419,7 +421,7 @@ export class BodyInference{
       if(explicit.borrow)fn={...fn,receiver:{...fn.receiver,kind:explicit.borrow,
         mutable:explicit.borrow==="mut",lifetime:explicit.lifetime?.name.slice(1)}};
     }
-    return {fn,vars,args,result};
+    return conversions.size?{fn,vars,args,result,conversions}:{fn,vars,args,result};
   }
   method(t:Term,key:string,options:InferenceOptions={}):InferredMethod|undefined{
     if(!t.binding)return;
