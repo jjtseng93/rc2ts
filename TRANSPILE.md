@@ -8051,3 +8051,7 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [回呼接合](src/deferred-diagnostics.ts) 先核對 Rust 的 `Diagnostic`、`DynSend`、`Any` 及緩衝區所使用的 `FnOnce` 宣告，再由真正的 `DecorateDiagCompat` 取出型別。傳遞同一份 session、診斷上下文與層級，呼叫成功或拋錯後皆不得再用。
 - [測試](tests/diagnostic-session.test.ts) 包含直接執行、trait 方法、提升後的回呼與錯誤輸入。3 個檔案共 5 項、134 次斷言，嚴格型別 5,283 檔及核心通過。模組和混合入口 AOT 0，JIT 與 Native 輸出一致。
 - 兩套設定重掃各 2,277 檔，原先 1,145 份完整輸出沒有變動，新增 `rustc_lint/src/early/diagnostics.rs` 60.7296%，0 causes。各 1,146 份，兩樹嚴格型別通過。已重建 ARM64 產物。
+
+## 2026-12-31 · 已載入的列舉類別
+
+- [列舉匯入測試](tests/records-enum.test.ts) 發現既有的列舉方法提供者若遺失實例類別匯出，另一條型別投影仍可能接受。現在只要已載入的提供者與該列舉的標籤、類別匯出不符，會保留解析錯誤。4 項、81 次斷言及嚴格型別通過。

@@ -5123,6 +5123,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // A private type-only use can keep the original local spelling.
         // The discriminant object remains available to value imports.
         if(directives.receiverTypes?.has(rustName)){
+          if(ts&&item.def.enumMethods&&item.via===item.def.owner&&!hasExport(ts,item.def))
+            throw new BindingConflict("無法確認列舉接收者型別 "+rustName);
           if(!enumAlias||!item.def.enumMethods||vis||payload||!directives.typeUses?.has(rustName)||
              directives.valueUses?.has(rustName)||!ts||item.via!==item.def.owner||!hasExport(ts,item.def))
             throw SyntaxError("無法確認列舉接收者型別 "+rustName);
