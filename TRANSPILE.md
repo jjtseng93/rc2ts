@@ -8023,3 +8023,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [區塊匯入](src/body-block-imports.ts) 解析 `use Enum::*`、`self::Enum::{Variant as Alias, ...}` 和跨模組具名成員。逐一查核宣告來源。明確名稱優先，同層衝突的 glob 在實際使用時報錯。值和建構式以具名解構保留別名，借用的承載資料列舉在 match 直接核對真實標籤與欄位。使用區域不能越過區塊，整體仍要求完整 match。
 - [區塊](tests/body-block-items.test.ts)與[外部列舉](tests/body-bindings.test.ts)包含前向引用、別名、巢狀函式、tuple／record 變體、錯誤來源與未覆蓋分支。雙目標的 JIT／Native 輸出相同且 0 causes。5 個測試檔共 27 項、490 次斷言，嚴格型別與核心通過。短列舉樣本含所有建構式的原始相似度只有 38.98%，僅作語意測試。
+
+## 2026-12-31 · MirLint 委派與執行端核實
+
+- [委派](src/delegate-lint.ts) 核對原 MirLint 名稱、生命週期、兩個實參和可執行的跨模組實作，再由共用抽象類別和實際的參數型別接合。型別宣告、空函式、錯誤順序或缺少本體的輸入均拒絕。`sanity_check.rs` 尚缺被呼叫端，繼續列為未通過。
+- [測試](tests/delegate-lint.test.ts) 在兩個 cfg 實作直接呼叫和經過 lint 入口的比較。停用得到 0 診斷、0 次分析，啟用得到 3 診斷、1 次分析，JIT 與 Native 相同。兩個相關檔案共 5 項、165 次斷言。單檔和混合入口 0 causes。
+- 前一批兩個設定全樹各 1,144 檔 AOT 通過。重新掃描各 2,277 檔，既有產物無變化，新增 `rustc_mir_transform/src/post_drop_elaboration.rs` 60.4046%，0 causes。兩邊均為 1,145 檔，含一份先前人工核准的對照。兩個輸出各 2,531 個 TS 型別檢查通過，ARM64 由 `--keep-going` 重建。

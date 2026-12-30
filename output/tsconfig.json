@@ -1973,6 +1973,9 @@
       "rustc_const_eval/check_consts/check/@drop": [
         "./rustc_const_eval/src/check_consts/check.drop.ts"
       ],
+      "rustc_const_eval/check_consts/post_drop_elaboration": [
+        "./rustc_const_eval/src/check_consts/post_drop_elaboration.ts"
+      ],
       "rustc_const_eval/check_consts/post_drop_elaboration/@api": [
         "./rustc_const_eval/src/check_consts/post_drop_elaboration.api.ts"
       ],
@@ -5098,6 +5101,9 @@
       ],
       "rustc_mir_transform/patch/@inputs": [
         "./rustc_mir_transform/src/patch.inputs.ts"
+      ],
+      "rustc_mir_transform/post_drop_elaboration/@api": [
+        "./rustc_mir_transform/src/post_drop_elaboration.api.ts"
       ],
       "rustc_mir_transform/remove_noop_landing_pads/@api": [
         "./rustc_mir_transform/src/remove_noop_landing_pads.api.ts"
@@ -11042,6 +11048,12 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
+      ],
+      "./rustc_mir_transform/src/post_drop_elaboration.ts": [
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_mir_transform::pass_manager::@inputs",
+        "type:rustc_session::session::Session",
+        "type:rustc_span::def_id::DefId"
       ],
       "./rustc_mir_transform/src/prettify.ts": [
         "type:rustc_abi::layout::FieldIdx",
@@ -29457,6 +29469,29 @@
           "local": "SourceInfo"
         }
       ],
+      "./rustc_mir_transform/src/post_drop_elaboration.ts": [
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "types/rustc_session",
+          "pkg": "compiler",
+          "source": "type:rustc_session::session::Session",
+          "name": "Session",
+          "local": "Session"
+        }
+      ],
       "./rustc_mir_transform/src/prettify.ts": [
         {
           "module": "types/rustc_span/def_id",
@@ -36303,6 +36338,10 @@
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
+      "./rustc_mir_transform/src/post_drop_elaboration.ts": [
+        "enum:rustc_attr_ir::data_structures::OptimizeAttr",
+        "enum:rustc_session::config::MirStripDebugInfo"
+      ],
       "./rustc_mir_transform/src/prettify.ts": [
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_middle::mir::syntax::BackwardIncompatibleDropReason",
@@ -38671,6 +38710,11 @@
         "rustc_middle/mir/mut",
         "rustc_middle/mir/visit",
         "rustc_mir_transform/patch/@inputs"
+      ],
+      "./rustc_mir_transform/src/post_drop_elaboration.ts": [
+        "@/rustc_mir_transform",
+        "@/rustc_session/config",
+        "rustc_mir_transform/post_drop_elaboration/@api"
       ],
       "./rustc_mir_transform/src/prettify.ts": [
         "@/rustc_index/slice/inverse",
@@ -42131,6 +42175,7 @@
       "./rustc_target/src/callconv/x86_win32.ts",
       "./rustc_target/src/callconv/x86_win64.ts",
       "./rustc_target/src/callconv/xtensa.ts",
+      "./rustc_target/src/json.ts",
       "./rustc_target/src/spec/abi_map.ts",
       "./rustc_target/src/spec/base/aix.ts",
       "./rustc_target/src/spec/base/android.ts",
@@ -42611,6 +42656,7 @@
       "./rustc_mir_transform/src/mentioned_items.ts",
       "./rustc_mir_transform/src/multiple_return_terminators.ts",
       "./rustc_mir_transform/src/patch.ts",
+      "./rustc_mir_transform/src/post_drop_elaboration.ts",
       "./rustc_mir_transform/src/prettify.ts",
       "./rustc_mir_transform/src/remove_noop_landing_pads.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
@@ -43216,6 +43262,7 @@
       "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/noop_method_call.ts",
       "./rustc_lint/src/utils.ts",
+      "./rustc_middle/src/dep_graph/debug.ts",
       "./rustc_middle/src/dep_graph/edges.ts",
       "./rustc_middle/src/dep_graph/retained.ts",
       "./rustc_middle/src/dep_graph/serialized/tests.ts",
@@ -43229,11 +43276,13 @@
       "./rustc_middle/src/mir/graphviz.ts",
       "./rustc_middle/src/mir/tests.ts",
       "./rustc_middle/src/mir/traversal.ts",
+      "./rustc_middle/src/query/system.ts",
       "./rustc_middle/src/traits/specialization_graph.ts",
       "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_middle/src/ty/adjustment.ts",
       "./rustc_middle/src/ty/fast_reject.ts",
       "./rustc_middle/src/ty/significant_drop_order.ts",
+      "./rustc_middle/src/verify_ich.ts",
       "./rustc_mir_build/src/builder/block.ts",
       "./rustc_mir_build/src/builder/cfg.ts",
       "./rustc_mir_build/src/builder/coverageinfo.ts",

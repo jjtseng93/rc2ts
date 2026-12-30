@@ -60,6 +60,7 @@ import {patternColumns} from "./pattern-columns";
 import {debugScope} from "./debug-scope";
 import {inlineLint} from "./inline-lint";
 import {borrowLint} from "./borrow-lint";
+import {delegateLint} from "./delegate-lint";
 import {syntaxDerives} from "./syn-derive";
 import {permutationPasses} from "./permutation-passes";
 import {costVisitors} from "./cost-visitors";
@@ -986,6 +987,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(inline)return inline;
     const packed=borrowLint(tokens,resolveUse.recordIndex);
     if(packed)return packed;
+    const forwardedLint=delegateLint(tokens,resolveUse.recordIndex);
+    if(forwardedLint)return forwardedLint;
     const counterQueries=counterQuery(tokens,resolveUse.recordIndex);
     if(counterQueries)return counterQueries;
     const savedArtifacts=saveArtifacts(tokens,resolveUse.recordIndex);
