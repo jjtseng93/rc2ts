@@ -41,6 +41,7 @@ import type { ResolveUse } from "./use";
 import { modulePath } from "./modules";
 import { configuredItems, hostCfg, importHeader, rustTokens } from "./rust";
 import { InactiveCfgError, translateItems } from "./items";
+import { bodyModule } from "./body-emitter";
 
 // Keep comments before the top-level declaration they interrupt, so that
 // "pub // ... \n const" still has adjacent pub and const tokens. Nested groups
@@ -303,5 +304,23 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     while(body[start]?.startsWith("//"))comments+=body[start++]+"\n";
   }
   const path=modulePath(target,resolve(import.meta.dir,"compat"));
-  return comments+translateItems(source,path,resolveUse,start ? body.slice(start) : body,declarations,undefined,dispatch);
+  const input=start?body.slice(start):body;
+  try{
+    return comments+translateItems(source,path,resolveUse,input,declarations,undefined,dispatch);
+  }catch(error){
+    if(!(error instanceof SyntaxError)||error instanceof InactiveCfgError||!resolveUse?.recordIndex||
+       declarations||!input.includes("fn"))throw error;
+    // Try the structured grammar against the original declarations, never
+    // against partially emitted TS. Preserve the earlier diagnostic if both
+    // grammars reject the module.
+    try{
+      const active=configuredItems(input,resolveUse.cfg??hostCfg());
+      if(active.inactive&&active.tokens.every(t=>t.startsWith("//")))throw error;
+      const row=resolveUse.include?.(active.tokens)??active.tokens;
+      return comments+bodyModule(row,resolveUse.recordIndex(),resolveUse);
+    }catch(reason){
+      if(!(reason instanceof SyntaxError))throw reason;
+      throw error;
+    }
+  }
 }

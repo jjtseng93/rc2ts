@@ -1,0 +1,111 @@
+// Operators are checked on Rust terms, before choosing the JS operator.
+// A suffix affects coercions even when the JS value itself is a number.
+import {decodeRustString} from "./unescape";
+import {stringToken} from "./record-code";
+import {ensure} from "./body-inputs";
+import {big,bool,integer,numeric,term,same,str,unit,value,type Term,type Value} from "./body-values";
+
+export function rustLiteral(token:string,expected?:Term,negative=false):Value{
+  const text=stringToken(token);
+  if(text!==undefined&&!negative)return value({...str,borrow:"shared"},JSON.stringify(text));
+  if(!negative&&(token==="true"||token==="false"))return value(bool,token);
+  if(!negative&&/^(?:b)?'/.test(token)){
+    const bytes=token.startsWith("b"),ch=decodeRustString(token.slice(bytes?2:1,-1));
+    const cp=ch.codePointAt(0);
+    ensure(cp!==undefined&&String.fromCodePoint(cp)===ch&&(!bytes||cp<256),"invalid scalar literal");
+    return bytes?value(term("u8"),String(cp)):value(term("char"),JSON.stringify(ch));
+  }
+  const match=/^(0[xX][\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?[\d_]+)?)([iu](?:8|16|32|64|128|size)|f32|f64)?$/.exec(token);
+  ensure(match,"invalid numeric literal "+token);
+  const raw=match[1].replaceAll("_","");
+  const fractional=!/^0[box]/i.test(raw)&&/[.eE]/.test(raw);
+  const n=match[2]??(expected&&numeric(expected.name)?expected.name:fractional?"f64":"i32");
+  const sign=negative?"-":"";
+  if(integer(n)){
+    ensure(!fractional,"integer expected");
+    const amount=BigInt(raw)*(negative?-1n:1n);
+    const width=n.endsWith("size")?64:Number(n.slice(1));
+    ensure((n.startsWith("u")?BigInt.asUintN(width,amount):BigInt.asIntN(width,amount))===amount,"integer overflow "+token);
+    if(!big(n))ensure(Number.isSafeInteger(Number(amount)),"integer literal outside JS safe range");
+    return value(term(n),sign+raw+(big(n)?"n":""));
+  }
+  return value(term(n),n==="f32"?"Math.fround("+sign+raw+")":sign+raw);
+}
+export function castNumber(v:Value,target:Term){
+  const from=v.type.name,to=target.name;
+  ensure((numeric(from)||from==="char"||from==="bool")&&(numeric(to)||to==="char"),"unsupported scalar cast "+from+" to "+to);
+  if(from===to)return v;
+  let ts=v.ts;
+  if(to==="char"){
+    ensure(from==="u8","expected u8 as char");
+    return value(target,"String.fromCharCode("+ts+")");
+  }
+  if(from==="char")ts="("+ts+").codePointAt(0)!";
+  else if(from==="bool")ts="Number("+ts+")";
+  if(big(to)){
+    ensure(!from.startsWith("f"),"float to wide integer cast");
+    return value(target,"BigInt.as"+(to[0]==="u"?"Uint":"Int")+"N("+to.slice(1)+", "+(big(from)?ts:"BigInt("+ts+")")+")");
+  }
+  if(to==="f32"||to==="f64"){
+    if(big(from))ts="Number("+ts+")";
+    return value(target,to==="f32"?"Math.fround("+ts+")":ts);
+  }
+  if(to==="isize"||to==="usize"){
+    ensure(!big(from)&&integer(from)&&(from[0]===to[0]||to==="isize"),"pointer-sized narrowing");
+    return value(target,ts);
+  }
+  const bits=Number(to.slice(1)),uint=to.startsWith("u");
+  if(big(from))ts="Number(BigInt.as"+(uint?"Uint":"Int")+"N("+bits+", "+ts+"))";
+  else if(from.startsWith("f")){
+    const max=2**(bits-Number(!uint));
+    ts="Math.max("+(uint?0:-max)+", Math.min("+(max-1)+", Math.trunc("+ts+") || 0))";
+  }else if(uint)ts="("+ts+(bits===32?" >>> 0":" & "+(2**bits-1))+")";
+  else ts=bits===32?"("+ts+" | 0)":"("+ts+" << "+(32-bits)+" >> "+(32-bits)+")";
+  return value(target,ts);
+}
+export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
+  const left=lhs.ts,right=rhs.ts,t=lhs.type,n=t.name;
+  const assign=op==="="||op.endsWith("=")&&!["==","!=","<=",">="].includes(op);
+  const arith=assign?op.slice(0,-1):op;
+  ensure(same(t,rhs.type)||(["<<",">>"].includes(arith)&&integer(n)&&integer(rhs.type.name)),
+    "E0308 incompatible operands "+n+" "+op+" "+rhs.type.name);
+  if(assign)ensure(lhs.mutable,"E0594 cannot assign to immutable binding "+left);
+  const expr=(sign:string,ty:Term=t,a=left,b=right)=>value(assign?unit:ty,a+" "+sign+(assign?"=":"")+" "+b);
+  if(!arith)return expr("");
+  if(op==="&&"||op==="||"){
+    ensure(n==="bool","expected bool operands");
+    return expr(op);
+  }
+  if(["==","!=","<=",">=","<",">"].includes(op)){
+    ensure(numeric(n)||["str","String","char","bool"].includes(n),"expected scalar comparison "+n);
+    if(op==="=="||op==="!=")return expr(op+"=",bool);
+    if(n==="char")return expr(op,bool,"("+left+").codePointAt(0)!","("+right+").codePointAt(0)!");
+    ensure(numeric(n),"comparison needs an ordering implementation for "+n);
+    return expr(op,bool);
+  }
+  ensure(numeric(n)&&!t.parameter&&!t.binding,"unexpected operand type "+n);
+  if(["%","/"].includes(arith)&&integer(n)){
+    ensure(!assign,"compound integer division");
+    // Native BigInt division already truncates toward zero.
+    if(big(n))return expr(arith);
+    const den=/^\d+$/.test(right)&&Number(right)>0?right:undefined;
+    ensure(den,"division needs a checked denominator");
+    return arith==="/"?value(t,"Math.trunc("+left+" / "+right+")"):expr("%");
+  }
+  if(["|","&","^",">>","<<"].includes(arith)){
+    ensure(integer(n)&&!n.endsWith("size")&&big(n)===big(rhs.type.name),"unsupported bit operation");
+    if(arith===">>"&&n.startsWith("u")&&!big(n))return expr(">>>");
+    const result=expr(arith);
+    if(n==="u32"){
+      ensure(!assign,"unsigned bit assignment");
+      return value(t,"("+result.ts+") >>> 0");
+    }
+    return result;
+  }
+  ensure(["+","-","*","/","%"].includes(arith),"unsupported binary operator "+op);
+  if(n==="f32"){
+    ensure(!assign,"compound single precision operation");
+    return value(t,"Math.fround("+expr(arith).ts+")");
+  }
+  return expr(arith);
+}

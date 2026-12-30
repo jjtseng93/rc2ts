@@ -12,7 +12,7 @@ import {ensure} from "./body-inputs";
 export type Definition=StructItem|EnumItem|TraitItem|TypeItem;
 export type Term={
   name:string;args:Term[];def?:Definition;binding?:RecordBinding;
-  region?:boolean;parameter?:boolean;borrow?:"mut"|"shared";length?:number;
+  region?:boolean;parameter?:boolean;borrow?:"mut"|"shared";pointee?:Term;length?:number;
 };
 export type Value={type:Term;ts:string;mutable?:boolean};
 export type Variables=Map<string,Term>;
@@ -23,7 +23,8 @@ export const integer=(name:string)=>/^[ui](8|16|32|64|128|size)$/.test(name);
 export const big=(name:string)=>/^[ui](64|128)$/.test(name);
 export const numeric=(name:string)=>integer(name)||name==="f32"||name==="f64";
 export function primitive(name:string){return numeric(name)||["str","bool","char"].includes(name);}
-export const plain=(t:Term):Term=>t.borrow?{...t,borrow:undefined}:t;
+export const plain=(t:Term):Term=>t.pointee??(t.borrow?{...t,borrow:undefined}:t);
+export const borrowed=(t:Term,borrow:"mut"|"shared"):Term=>t.borrow?{...t,borrow,pointee:t}:{...t,borrow};
 export function same(a:Term,b:Term):boolean{
   if(a===b)return true;
   if(a.binding||b.binding){
@@ -165,8 +166,8 @@ export class BodyValues{
       case "reference":{
         if(t.lifetime&&t.lifetime!=="static"&&t.lifetime!=="_")ensure(vars.get("$"+t.lifetime)?.region,"unbound lifetime "+t.lifetime);
         const v=this.resolve(t.target,vars,scope);
-        ensure(!v.borrow,"nested reference requires its own place");
-        return {...v,borrow:t.mutable?"mut":"shared"};
+        ensure(!v.borrow||!t.mutable,"nested mutable reference requires its own place");
+        return borrowed(v,t.mutable?"mut":"shared");
       }
       case "slice":return term("slice",this.resolve(t.element,vars,scope));
       case "array":{

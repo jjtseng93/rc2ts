@@ -1,0 +1,166 @@
+import {expect,test} from "bun:test";
+import {mkdtempSync,rmSync,writeFileSync,mkdirSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {moduleIndex} from "../src/modules";
+import {translateTree} from "../src/main";
+import {bodyModule} from "../src/body-emitter";
+import {hostCfg,rustTokens} from "../src/rust";
+import {auditProbe,buildProbe} from "./native-audit";
+
+function fixture(dir:string,source:string,arch="arm64"){
+  const base=join(dir,"sample"),src=join(base,"src"),out=join(dir,"out",arch);
+  mkdirSync(src,{recursive:true});
+  writeFileSync(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"\n');
+  const file=join(src,"lib.rs");
+  writeFileSync(file,source);
+  const idx=moduleIndex(base,out,hostCfg(arch,"linux"));
+  const target=idx.target(file);
+  const resolver=idx.resolver(file,target,()=>undefined,true);
+  const ts=bodyModule(rustTokens(source,true),resolver.recordIndex!(),resolver);
+  return {idx,ts,out,file,target};
+}
+
+const sample=`pub struct Totals {
+    pub start: i32,
+    pub end: i32,
+}
+impl Totals {
+    pub fn sum(&self) -> i32 {
+        let mut current = self.start;
+        let mut total = 0;
+        while current < self.end {
+            total += current;
+            current += 1;
+        }
+        total
+    }
+    pub fn step(&mut self, increment: i32) {
+        self.start += increment;
+    }
+}
+pub enum Query<T> { Empty, One(T), Two { first: T, second: T } }
+impl<T> Query<T> {
+    pub fn selected(self, default_value: T) -> T {
+        match self {
+            Self::Empty => default_value,
+            Self::One(item) => item,
+            Self::Two { first: _, second } => second,
+        }
+    }
+}
+pub fn choose(value: Option<i32>, alternate: i32) -> i32 {
+    match value {
+        Some(i) => i,
+        None => alternate,
+    }
+}
+pub fn sum_pairs(values: &[i32], from: i32, to: i32) -> i32 {
+    let mut total = 0;
+    for number in from..to { total += number; }
+    for item in values { total += *item; }
+    total
+}
+pub fn emoji(text: &str, code: char) -> usize {
+    if code > '😄' { text.len() } else { 0 }
+}
+pub fn increment(pair: (i32, i32)) -> i32 {
+    let (left, right) = pair;
+    let value = apply(left, |v| v + 3);
+    let value = value + right;
+    value
+}
+fn apply(x: i32, callback: fn(i32) -> i32) -> i32 { callback(x) }
+`;
+
+test("checked whole bodies preserve places, matches, closures, loops and Unicode",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-body-emitter-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {ts,idx,out,file,target}=fixture(dir,sample,arch);
+      expect(ts).toContain("this.start += increment");
+      expect(ts).toContain("switch (this.tag)");
+      expect(ts).toContain("let $value = value + right;");
+      expect(ts).toContain("apply(left, v => v + 3)");
+      const entry=join(out,"src/main.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      await Bun.write(entry,`import {Totals, Query, choose, sum_pairs, emoji, increment} from "./lib";
+const x=new Totals({start:0,end:6});
+console.log(x.sum());
+x.step(2);
+console.log(x.sum());
+function at(q:Query<number>){return q.selected(11)}
+console.log(at(Query.One(3)), at(Query.Empty), at(Query.Two({first:19,second:29})));
+console.log(choose(null,3),choose(0,3));
+console.log(sum_pairs([4,10],1,5),emoji("中文 👩🏽‍💻","🥳"),emoji("hello","😄"),increment([7,12]));
+`);
+      expect(auditProbe(dir,target,config).causes).toBe(0);
+      const {probe,causes}=buildProbe(dir,entry,config);
+      expect(causes).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const result=Bun.spawnSync(cmd,{cwd:out});
+        expect(result.stderr.toString()).toBe("");
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString()).toBe("15\n14\n3 11 29\n3 0\n24 22 0 22\n");
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);
+
+test("a missing body, incompatible binding, or unchecked attribute fails the whole module",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-body-invalid-"));
+  try{
+    for(const s of [
+      "fn gone();", "fn wrong()->i32{false}", "fn nope(){missing();}",
+      "fn bad(x:&mut i32){*x=2;}", "fn bad(x:i32){x=1;}",
+      "fn bad(a:i32)->bool{let v: i32=if a>0{return true}else{0}; v>0}",
+      "fn bad(a:bool)->i32 { match a { true=>1, } }",
+      "fn bad(a:i32)->i32 { apply(a, |x| false) }",
+      "fn bad(a:i32)->i32 { let (x,y)=a; x+y }",
+      "fn bad(a:i32)->u8 { a }", "fn bad()->u8 { 300u8 }",
+      "fn bad()->i32{ let v:i32=12; }", "fn bad()->i32 { 1 + false }",
+      "#[unknown] fn bad(){}", "#[repr(C)] pub struct Unhandled {pub x:i32}",
+      "impl Totals { fn extra(&self) { self.start=12; } }",
+    ])expect(()=>fixture(dir,sample+s)).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("the indexed translator accepts complete slice loops and rejects unknown callees",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"rc2ts-body-tree-"));
+  try{
+    const src=join(root,"input"),out=join(root,"out"),file=join(src,"src/lib.rs");
+    await Bun.write(join(src,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"\n');
+    const rs=`
+pub fn count_selected_numbers(numbers: &[i32], lower_bound: i32, upper_bound: i32) -> i32 {
+    let mut selected_count = 0;
+    for value in numbers {
+        if lower_bound <= *value && *value < upper_bound {
+            selected_count += 1;
+        }
+    }
+    selected_count
+}
+
+pub fn count_selected_pairs(first: &[i32], second: &[i32], lower_bound: i32, upper_bound: i32) -> i32 {
+    let selected_first = count_selected_numbers(first, lower_bound, upper_bound);
+    let selected_second = count_selected_numbers(second, lower_bound, upper_bound);
+    selected_first + selected_second
+}
+`;
+    await Bun.write(file,rs);
+    expect(await translateTree(src,out)).toEqual({written:1,errors:[]});
+    const target=join(out,"src/lib.ts");
+    const ts=await Bun.file(target).text();
+    expect(ts).toContain("for (let value of numbers)");
+    expect(ts).toContain("count_selected_numbers(second, lower_bound, upper_bound)");
+    const entry=join(out,"src/test.ts");
+    await Bun.write(entry,'import {count_selected_pairs} from "./lib"; console.log(count_selected_pairs([-1,2,5],[0,2,4],0,5));');
+    const {probe,causes}=buildProbe(root,entry,join(out,"tsconfig.json"));
+    expect(causes).toBe(0);
+    for(const cmd of [[process.execPath,entry],[probe]])expect(Bun.spawnSync(cmd,{cwd:out}).stdout.toString()).toBe("4\n");
+    await Bun.write(file,rs.replace("count_selected_numbers(first","unresolved(first"));
+    expect((await translateTree(src,out)).written).toBe(0);
+    expect(await Bun.file(target).exists()).toBeFalse();
+  }finally{rmSync(root,{recursive:true,force:true});}
+},30000);

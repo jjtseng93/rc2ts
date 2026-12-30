@@ -1,0 +1,200 @@
+// Build the complete signature table before translating any expression.
+// Emit only if every entry, impl and body can be checked in its source scope.
+import {bodyDeclarations,type Item,type FnItem,type Generics,type StructItem,type EnumItem,type ImplItem} from "./body-declarations";
+import {renderData} from "./body-data";
+import {BodyExpressions,brace} from "./body-expressions";
+import {BodyValues,ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature} from "./body-values";
+import {ensure} from "./body-inputs";
+import {metadataAttribute,attributeError,attributeComment} from "./item-attributes";
+import {types} from "./receiver-types";
+import type {RecordIndex} from "./record-index";
+import type {Row} from "./item-syntax";
+import type {Expr} from "./body-syntax";
+import type {ResolveUse,Visibility} from "./use";
+
+function exported(vis:Visibility){
+  return !!vis&&vis!=="self"&&vis!=="in self";
+}
+function comments(item:Item){
+  const lines=item.notes.map(line=>line.replace(/\r$/,"").replace(/[\r\u2028\u2029]/g,"$&//"));
+  for(const attr of item.attrs){
+    if(!metadataAttribute(attr))throw attributeError(attr);
+    lines.push(attributeComment(["#","[",...attr,"]"]));
+  }
+  return lines;
+}
+function constraints(g:Generics){
+  ensure(!g.predicates.length,"unresolved where clause");
+  return g.params.map(p=>{
+    ensure(p.kind!=="const"&&!p.bounds.length&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
+    return parameterId(p);
+  });
+}
+const typeOnly=(k:string)=>!["Some","None","Ok","Err","unwrapOption","index","assert","assert_eq"].includes(k);
+export type BodyOptions=Pick<ResolveUse,"visibilityLimit"|"binaryRoot"|"compatPath"|"cfg">;
+export class BodyEmitter {
+  readonly space:BodyValues;
+  readonly docs=new Map<Item,Row>();
+  readonly constants=new Set<string>();
+  readonly globals=new Set<string>();
+  constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions){
+    this.space=new BodyValues(ctx,items);
+  }
+  private visibility(vis:Visibility){
+    if(vis)this.opts.visibilityLimit?.(vis,[]);
+    if(!this.opts.visibilityLimit)ensure(!vis||["pub","self","crate","in self","in crate"].includes(vis),"unchecked restricted visibility");
+  }
+  private validate(d:Item){
+    this.visibility(d.vis);
+    this.docs.set(d,comments(d));
+    ensure(!d.modifiers.length||d.kind==="fn"&&d.modifiers.join("")==="const","unsupported modifier "+d.modifiers.join(" "));
+  }
+  private methodSet(d:ImplItem){
+    ensure(!d.trait&&!d.negative&&!d.vis,"trait implementation required "+d.trait?.row.join(""));
+    const params=constraints(d),vars=variables(d);
+    const on=this.space.resolve(d.self,vars);
+    ensure((on.def?.kind==="struct"||on.def?.kind==="enum")&&!on.binding&&!on.borrow,"expected local receiver "+show(on));
+    const actual=on.def.params.map(parameterId);
+    ensure(actual.length===params.length&&actual.every((k,i)=>k===params[i]&&same(on.args[i],vars.get(k)!)),
+      "specialized receiver "+show(on));
+    vars.set("Self",on);
+    const methods=this.space.methods.get(on.name)??{on,vars,items:new Map<string,Signature>()};
+    this.space.methods.set(on.name,methods);
+    for(const item of d.items){
+      this.validate(item);
+      ensure(item.kind==="fn","unsupported associated item "+item.kind);
+      ensure(!methods.items.has(item.name),"duplicate method "+item.name);
+      methods.items.set(item.name,this.space.signature(item,vars));
+    }
+  }
+  private collect(d:Item){
+    this.validate(d);
+    if(d.kind==="impl")return this.methodSet(d);
+    if("name" in d){
+      const key=ident(d.name);
+      ensure(!this.globals.has(key),"duplicate identifier "+key);
+      this.globals.add(key);
+    }
+    switch(d.kind){
+      case "fn":
+        ensure(!d.receiver,"receiver outside impl");
+        this.space.functions.set(d.name,this.space.signature(d));
+        break;
+      case "const":case "static":
+        ensure(!d.mutable&&d.init,"unsupported static or const "+d.name);
+        this.space.constants.set(d.name,this.space.resolve(d.type,new Map()));
+        break;
+      case "enum":case "struct":case "type":break;
+      default:throw SyntaxError("unsupported module declaration "+d.kind);
+    }
+  }
+  private callable(sig:Signature,on?:Term){
+    const {fn,vars,result}=sig,{receiver}=fn;
+    ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
+    const generic=constraints(fn);
+    const expr=new BodyExpressions(this.space,vars,result);
+    const named:Row=[],prologue:Row=[];
+    let prefix="";
+    if(on){
+      if(receiver){
+        ensure(!receiver.type&&(!receiver.lifetime||vars.has("$"+receiver.lifetime)),"typed or unbound receiver");
+        if(on.def?.kind==="enum")named.push("this: "+this.space.spelling(on));
+        const self=receiver.kind==="owned"?on:{...on,borrow:receiver.kind};
+        expr.bind("self",value(self,"this",receiver.mutable));
+      }else{
+        prefix="static ";
+        generic.unshift(...on.def!.params.map(parameterId));
+      }
+    }else prefix=(exported(fn.vis)?"export ":"")+"function ";
+    for(const [i,a] of fn.args.entries()){
+      const p=a.pattern,t=sig.args[i];
+      ensure(a.attrs.every(attr=>metadataAttribute(attr,"member")),"unsupported parameter attribute");
+      ensure(t.borrow!=="mut"||!primitive(t.name),"mutable scalar parameter needs a place");
+      const simple=p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned;
+      // A parameter can shadow a module function in both languages.
+      // A later let, in contrast, can still read the previous binding.
+      const key=simple&&this.space.functions.has(p.name)?ident(p.name):
+        simple?expr.local(p.name):p.kind==="wild"?expr.local("_"):expr.fresh();
+      named.push(key+": "+this.space.spelling(t));
+      if(simple){
+        ensure(!expr.locals.has(p.name),"duplicate binding "+p.name);
+        expr.bind(p.name,value(t,key,p.mutable||t.borrow==="mut"));
+      }else if(p.kind==="wild")expr.names.add(key);
+      else prologue.push(...expr.pattern(p,value(t,key,t.borrow==="mut")));
+    }
+    const ret=fn.result?": "+this.space.spelling(result):"";
+    const lines=expr.statements(fn.body,true);
+    const name=on?fn.name:ident(fn.name);
+    return prefix+name+types(generic)+"("+named.join(", ")+")"+ret+" "+brace([...prologue,...lines]);
+  }
+  private data(d:EnumItem|StructItem){
+    const vars=variables(d),params=types(constraints(d)),ms=this.space.methods.get(d.name);
+    const methods=ms?[...ms.items.values()].map(sig=>this.callable(sig,ms.on)):[];
+    const self=term(d.name,...vars.values());
+    self.def=d;
+    vars.set("Self",self);
+    if(d.kind==="enum"&&methods.length)ensure(!this.space.used.has("Object"),"shadowed Object");
+    return renderData(d,{exported:exported(d.vis),params,args:params,methods,field:f=>{
+      this.visibility(f.vis);
+      return this.space.spelling(this.space.resolve(f.type,vars));
+    }});
+  }
+  // Module initializers run in source order in JS. Avoid both a read
+  // through a temporal dead zone and calls requiring Rust const evaluation.
+  private initializer(x:Expr):boolean{
+    switch(x.kind){
+      case "literal":return true;
+      case "path":return this.constants.has(x.path.segments.join("::"));
+      case "unary":case "cast":return this.initializer(x.value);
+      case "group":return this.initializer(x.inner);
+      case "binary":return this.initializer(x.lhs)&&this.initializer(x.rhs);
+      case "tuple":case "array":return x.items.every(e=>this.initializer(e));
+      default:return false;
+    }
+  }
+  private render(d:Item){
+    const pref=exported(d.vis)?"export ":"";
+    switch(d.kind){
+      case "fn":return this.callable(this.space.functions.get(d.name)!);
+      case "struct":case "enum":return this.data(d);
+      case "type":{
+        ensure(!d.bounds.length&&d.target,"missing alias target "+d.name);
+        const t=this.space.resolve(d.target,variables(d));
+        return pref+"type "+ident(d.name)+types(constraints(d))+" = "+this.space.spelling(t)+";";
+      }
+      case "const":case "static":{
+        ensure(this.initializer(d.init!),"constant requires evaluation "+d.name);
+        const t=this.space.constants.get(d.name)!;
+        const expr=new BodyExpressions(this.space,new Map(),t);
+        const setup:Row=[];
+        const v=expr.expr(d.init!,setup,t);
+        ensure(!setup.length,"constant setup "+d.name);
+        this.constants.add(d.name);
+        return pref+"const "+ident(d.name)+": "+this.space.spelling(t)+" = "+v.ts+";";
+      }
+      case "impl":return d.items.flatMap(m=>this.docs.get(m)!).join("\n");
+      default:throw SyntaxError("unsupported declaration "+d.kind);
+    }
+  }
+  run(){
+    ensure(this.items.some(i=>i.kind==="fn"||i.kind==="impl"&&i.items.some(m=>m.kind==="fn")),"no function bodies");
+    for(const d of this.items)this.collect(d);
+    const output:Row=[];
+    for(const d of this.items){
+      const ts=this.render(d);
+      const code=[...this.docs.get(d)!,ts].join("\n").trimEnd();
+      if(code)output.push(code);
+    }
+    if(this.opts.binaryRoot){
+      const entry=this.space.functions.get("main");
+      ensure(entry&&!entry.args.length&&entry.result===unit&&!entry.fn.params.length,"missing binary main");
+      output.push("main();");
+    }
+    const names=[...this.space.helpers].map(k=>(typeOnly(k)?"type ":"")+k);
+    if(names.length)output.unshift("import { "+names.join(", ")+" } from "+JSON.stringify(this.opts.compatPath??"@rc2ts/compat")+";");
+    return output.join("\n\n")+"\n";
+  }
+}
+export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={}){
+  return new BodyEmitter(bodyDeclarations(row),ctx,options).run();
+}

@@ -1,0 +1,657 @@
+// The Rust expression tree is the source of the emitted TS. Keep the
+// receiver and argument expressions in source order, including arguments
+// which are borrowed, shadowed, or discarded.
+import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
+import {matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
+import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
+import {parts,type Row} from "./item-syntax";
+import {ensure} from "./body-inputs";
+import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
+import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
+  term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
+import {identifierName} from "./rust-tokens";
+import {indent} from "./record-code";
+import {types} from "./receiver-types";
+import type {Case,Shape} from "./body-declarations";
+
+export const brace=(lines:Row)=>lines.length?"{\n"+indent(lines.join("\n"))+"\n}":"{}";
+const group=(v:Expr,s:string)=>["binary","unary","closure","cast","if","match"].includes(v.kind)?"("+s+")":s;
+const scalar=(s:string)=>["char","bool","str","String"].includes(s)||numeric(s);
+function checked(v:Value,t?:Term){
+  if(t)compatible(v.type,t);
+  return v;
+}
+function spelled(shape:Shape){
+  return shape.form==="struct"?shape.fields.map(f=>f.name):shape.form==="tuple"?shape.fields.length:undefined;
+}
+function parseArg(r:Row){
+  const s=new BodyReader(r).read();
+  ensure(s.length===1&&s[0].kind==="expr"&&!s[0].semi,"expected a macro expression");
+  return s[0].value;
+}
+function unitEnum(t:Term){
+  return t.def?.kind==="enum"&&t.def.cases.every(c=>c.form==="unit");
+}
+function variant(t:Term,name:string):Case|undefined{
+  return t.def?.kind==="enum"?t.def.cases.find(c=>c.name===name):undefined;
+}
+export class BodyExpressions{
+  readonly locals=new Map<string,Value>();
+  readonly names=new Set<string>();
+  readonly counter={next:0};
+  readonly inside={loop:0,expression:false};
+  constructor(readonly space:BodyValues,readonly vars:Variables,readonly result:Term){}
+  protected fork(result=this.result){
+    const branch=new BodyExpressions(this.space,this.vars,result);
+    for(const [name,v] of this.locals)branch.locals.set(name,v);
+    for(const name of this.names)branch.names.add(name);
+    branch.inside.loop=this.inside.loop;
+    branch.inside.expression=this.inside.expression;
+    return branch;
+  }
+  fresh(){
+    let id:string;
+    do{id="$"+this.counter.next++;}while(!this.available(id));
+    this.names.add(id);
+    return id;
+  }
+  protected available(id:string){
+    return !this.names.has(id)&&!this.space.used.has(id)&&!this.space.helpers.has(id);
+  }
+  local(name:string){
+    let key=ident(name);
+    while(!this.available(key))key="$"+key;
+    return key;
+  }
+  bind(name:string,v:Value){
+    this.names.add(v.ts);
+    this.locals.set(identifierName(name),v);
+    return v.ts;
+  }
+  private findType(p:Path,want?:Term):Term{
+    const name=p.segments.join("::");
+    ensure(!p.qualifier,"qualified type "+name);
+    if(name==="Self"){
+      const self=this.vars.get(name);
+      ensure(self,"Self outside impl");
+      return self;
+    }
+    if(want?.name===name&&!p.args.some(a=>a.length))return want;
+    return this.space.named(p.segments,p.args.flat().map(a=>this.space.annotation(a,this.vars)),this.vars);
+  }
+  private patternPath(p:Path,t:Term):MatchPath|undefined{
+    const names=p.segments,name=names.at(-1)!;
+    ensure(!p.qualifier&&p.args.every(a=>!a.length),"qualified pattern "+name);
+    if(names.length===1){
+      if(name==="None"||name==="Some"||name==="Ok"||name==="Err"){
+        ensure(this.space.ctx.scope.prelude(name),"shadowed constructor "+name);
+        ensure((name==="None"||name==="Some"?t.name==="Option":t.name==="Result"),"pattern type "+name);
+        return {kind:name==="None"?"none":name==="Some"?"some":name==="Ok"?"ok":"err"};
+      }
+      if(this.space.constants.has(name)){
+        compatible(this.space.constants.get(name)!,t);
+        return {kind:"constant",ts:ident(name)};
+      }
+      if((t.name===name||name==="Self"&&this.vars.get(name)?.name===t.name)&&t.def?.kind==="struct")
+        return {kind:"struct",fields:spelled(t.def)};
+      ensure(!this.space.ctx.scope.find(names),"unhandled pattern binding "+name);
+      return;
+    }
+    const en=this.findType({segments:names.slice(0,-1),args:p.args.slice(0,-1)},t);
+    compatible(t,en);
+    const v=variant(t,name);
+    ensure(v,"missing variant "+name);
+    return unitEnum(t)?{kind:"constant",ts:ident(t.name)+"."+name}:
+      {kind:"variant",tag:JSON.stringify(name),fields:spelled(v)};
+  }
+  ops():MatchOps<Term>{
+    return {
+      fresh:()=>this.fresh(),equal:same,compact:true,
+      compare:(v,op,rhs)=>v.type.name==="char"&&op!=="==="?
+        v.ts+".codePointAt(0)! "+op+" "+rhs+".codePointAt(0)!":undefined,
+      resolve:(p,t)=>this.patternPath(p,t),
+      literal:(word,negative,type)=>checked(rustLiteral(word,type,negative),type).ts,
+      field:(t,k,path)=>{
+        const name=path?.segments.at(-1);
+        if(name==="Some"&&t.name==="Option"||name==="Ok"&&t.name==="Result")return {type:t.args[0]};
+        if(name==="Err"&&t.name==="Result")return {type:t.args[1]};
+        return this.space.field(t,String(k),name?variant(t,name)?.fields:undefined);
+      },
+      bind:(name,p,source)=>{
+        const mutable=p.mutable;
+        const type=p.byRef?borrowed(source.type,p.mutable?"mut":"shared"):source.type;
+        if(p.byRef&&mutable){
+          ensure(source.mutable&&!scalar(type.name),"mutable scalar alias");
+          return {...value(type,source.ts,true),alias:true};
+        }
+        return value(type,this.local(name),mutable||type.borrow==="mut");
+      },
+      tuple:t=>{ensure(t.name==="tuple","tuple expected");return t.args.length;},
+      slice:t=>{
+        ensure(["slice","array","Vec"].includes(t.name),"expected sequence pattern");
+        return {element:t.args[0],rest:term("slice",t.args[0]),length:t.length};
+      },
+      deref:(v,m)=>{
+        ensure(v.type.borrow&&(!m||v.type.borrow==="mut"),"invalid reference pattern");
+        return value(plain(v.type),v.ts,m);
+      }
+    };
+  }
+  protected install(arm:MatchArm<Term>){
+    for(const [name,v] of arm.bindings)this.bind(name,v);
+    return arm.declarations;
+  }
+  pattern(p:Pattern,init:Value,annotation?:Term){
+    if(p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned){
+      const id=this.local(p.name);
+      this.bind(p.name,value(init.type,id,p.mutable||init.type.borrow==="mut"));
+      return ["let "+id+(annotation?": "+this.space.spelling(annotation):"")+" = "+init.ts+";"];
+    }
+    if(p.kind==="wild")return [init.ts+";"];
+    const plan=matchPattern(p,init,this.ops());
+    ensure(plan.arms.length===1&&plan.arms[0].condition==="true","refutable local pattern");
+    return [...plan.setup,...this.install(plan.arms[0])];
+  }
+  protected path(p:Path,want?:Term):Value{
+    const key=p.segments.join("::");
+    ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
+    const local=this.locals.get(identifierName(key));
+    if(local)return local;
+    const constant=this.space.constants.get(key);
+    if(constant)return value(constant,ident(key));
+    const fn=this.space.functions.get(key);
+    if(fn&&!fn.fn.params.length)return value(term("fn",...fn.args,fn.result),ident(key));
+    if(key==="None"&&this.space.ctx.scope.prelude(key)){
+      ensure(want?.name==="Option","missing Option target");
+      return value(want,this.space.helper(key));
+    }
+    if(p.segments.length>1){
+      const type=this.findType({segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)},want);
+      const id=p.segments.at(-1)!,v=variant(type,id);
+      ensure(v?.form==="unit","unresolved constant "+key);
+      return value(type,ident(type.name)+"."+id);
+    }
+    const type=this.findType(p,want);
+    ensure(type.def?.kind==="struct"&&type.def.form==="unit","unresolved name "+key);
+    return value(type,"new "+ident(type.name)+"()");
+  }
+  protected arguments(fn:Signature,args:Expr[],out:Row,want?:Term,concrete:Variables=new Map()){
+    ensure(fn.args.length===args.length,"E0061 argument count for "+fn.fn.name);
+    const generics=new Set(fn.fn.params.map(parameterId));
+    const infer=(t:Term):boolean=>!!(t.parameter&&generics.has(t.name)&&!concrete.has(t.name))||t.args.some(infer);
+    if(want&&infer(fn.result))unify(concrete,fn.result,want);
+    const values=args.map((v,i)=>{
+      const expected=substitute(fn.args[i],concrete);
+      const arg=this.expr(v,out,infer(expected)?undefined:expected);
+      if(infer(expected))unify(concrete,expected,arg.type);
+      return arg.ts;
+    });
+    ensure(!infer(fn.result),"E0282 missing generic argument to "+fn.fn.name);
+    return {args:"("+values.join(", ")+")",result:substitute(fn.result,concrete)};
+  }
+  protected call(p:Path,args:Expr[],out:Row,want?:Term):Value{
+    const names=p.segments,key=names.join("::"),n=names.at(-1)!;
+    const fish=p.args.at(-1)!.map(a=>this.space.annotation(a,this.vars));
+    ensure(!p.qualifier,"qualified call "+key);
+    const local=this.locals.get(key);
+    if(local){
+      const {type}=local;
+      ensure(type.name==="fn"&&type.args.length===args.length+1&&!fish.length,"non-callable "+key);
+      return value(type.args.at(-1)!,local.ts+"("+args.map((v,i)=>this.expr(v,out,type.args[i]).ts).join(", ")+")");
+    }
+    const fn=this.space.functions.get(key);
+    if(fn){
+      const typed=new Map<string,Term>();
+      if(fish.length){
+        ensure(fish.length===fn.fn.params.length,"E0107 type argument count");
+        fn.fn.params.forEach((p,i)=>typed.set(parameterId(p),fish[i]));
+      }
+      const a=this.arguments(fn,args,out,want,typed);
+      return value(a.result,ident(key)+types(fish.map(t=>this.space.spelling(t)))+a.args);
+    }
+    if(!fish.length&&["Ok","Err","Some"].includes(key)&&this.space.ctx.scope.prelude(key)){
+      const opt=key==="Some",err=key==="Err";
+      ensure(args.length===1,"constructor "+key+" expects one argument");
+      ensure(!want||want.name===(opt?"Option":"Result"),"unexpected "+key);
+      const arg=this.expr(args[0],out,want?.args[err?1:0]);
+      ensure(!opt||!["Option","()"].includes(arg.type.name),"ambiguous nullable Option");
+      const t=want??(opt?term("Option",arg.type):err?term("Result",never,arg.type):term("Result",arg.type,never));
+      return value(t,this.space.helper(key)+"("+arg.ts+")");
+    }
+    let type:Term,variantName:string|undefined;
+    if(names.length>1){
+      type=this.findType({segments:names.slice(0,-1),args:p.args.slice(0,-1)},want);
+      const method=this.space.methods.get(type.name)?.items.get(n);
+      if(method){
+        ensure(!method.fn.receiver&&!fish.length,"expected associated function "+key);
+        const a=this.arguments(method,args,out,want,argumentsOf(type));
+        return value(a.result,ident(type.name)+"."+n+a.args);
+      }
+      variantName=n;
+    }else type=this.findType(p,want);
+    const shape=variantName?variant(type,variantName):type.def?.kind==="struct"?type.def:undefined;
+    ensure(shape?.form==="tuple"&&shape.fields.length===args.length,"tuple constructor "+key);
+    const list=args.map((v,i)=>this.expr(v,out,this.space.field(type,String(i),shape.fields).type).ts);
+    const ctor=variantName?ident(type.name)+"."+variantName:"new "+ident(type.name);
+    return value(type,ctor+"("+list.join(", ")+")");
+  }
+  protected method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
+    const {type,ts}=input;
+    const sig=this.space.methods.get(type.name)?.items.get(name);
+    if(sig){
+      const receiver=sig.fn.receiver;
+      ensure(receiver&&!typeArgs.length,"expected method "+name);
+      if(receiver.kind==="mut")ensure(input.mutable,"E0596 expected mutable receiver");
+      const a=this.arguments(sig,args,out,want,argumentsOf(type));
+      return value(a.result,ts+"."+name+a.args);
+    }
+    ensure(!typeArgs.length,"method type arguments for "+name);
+    if(["Vec","array","slice","str","String"].includes(type.name)&&!args.length){
+      if(name==="len"||name==="is_empty"){
+        const text=type.name==="str"||type.name==="String";
+        const count=text&&name==="len"?"Buffer.byteLength("+ts+")":ts+".length";
+        return name==="len"?value(term("usize"),count):value(bool,"("+count+" === 0)");
+      }
+    }
+    if(type.name==="Option"&&!args.length){
+      if(name==="is_some"||name==="is_none")return value(bool,"("+ts+(name==="is_some"?" !== null)":" === null)"));
+      if(name==="unwrap")return value(type.args[0],this.space.helper("unwrapOption")+"("+ts+")");
+    }
+    if(type.name==="Result"&&!args.length&&(name==="is_ok"||name==="is_err"))
+      return value(bool,(name==="is_err"?"!":"")+ts+".ok");
+    if(name==="clone"&&!args.length&&scalar(type.name))return value(plain(type),ts);
+    throw SyntaxError("unresolved method "+show(type)+"."+name);
+  }
+  private record(x:Extract<Expr,{kind:"struct"}>,out:Row,want?:Term){
+    ensure(!x.defaults,"default record fields");
+    const p=x.path,n=p.segments.at(-1)!;
+    const choice=p.segments.length>1&&want?.def?.kind==="enum";
+    const t=this.findType(choice?{segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)}:p,want);
+    const def=choice?variant(t,n):t.def?.kind==="struct"?t.def:undefined;
+    ensure(def&&def.form==="struct","expected a record "+n);
+    const assigned=new Set<string>();
+    const fields=x.fields.map(f=>{
+      ensure(!assigned.has(f.name)&&!f.attrs.length,"duplicate or attributed field "+f.name);
+      assigned.add(f.name);
+      const field=this.space.field(t,f.name,def.fields).type;
+      const v=f.value?this.expr(f.value,out,field):this.locals.get(f.name);
+      ensure(v,"unknown field value "+f.name);
+      compatible(v.type,field);
+      return v.ts===f.name?f.name:f.name+": "+v.ts;
+    });
+    if(x.base){
+      // Rust evaluates named initializers first. A rest expression can
+      // only be moved to the front for a read of a stable local.
+      ensure(x.base.kind==="path"&&!choice,"nontrivial record rest");
+      const rest=this.expr(x.base,out,t);
+      ensure(!rest.mutable,"mutable record rest");
+      fields.unshift("..."+rest.ts);
+    }else ensure(assigned.size===def.fields.length,"incomplete "+n);
+    const init="{ "+fields.join(", ")+" }";
+    const constructor=this.space.methods.has(t.name);
+    return value(t,choice?ident(t.name)+"."+n+"("+init+")":constructor?"new "+ident(t.name)+"("+init+")":init);
+  }
+  private macro(e:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
+    const {path:{segments},input}=e;
+    const name=segments.join("::"),scope=this.space.ctx.scope;
+    ensure(scope.prelude(name)&&!scope.macro(segments),"unsupported macro "+name);
+    if(name==="matches"){
+      const [x,p,...extra]=parts(input,true);
+      ensure(x&&p&&!extra.length,"expected matches! input");
+      const a=matchPattern(readPattern(p),this.expr(parseArg(x),out),this.ops());
+      ensure(!a.arms.some(v=>v.declarations.length),"unexpected guard bindings");
+      const test=a.arms.map(v=>"("+v.condition+")").join(" || ");
+      return value(bool,a.setup.length?"(() => "+brace([...a.setup,"return "+test+";"]) +")()":"("+test+")");
+    }
+    const args=parts(input,true).map(parseArg);
+    if(name==="vec"){
+      const a=args.map(x=>this.expr(x,out,want?.args[0]));
+      const t=want?.args[0]??a[0]?.type;
+      ensure(t,"ambiguous vec! element");
+      a.forEach(v=>compatible(v.type,t));
+      return value(term("Vec",t),"["+a.map(v=>v.ts).join(", ")+"]");
+    }
+    if(name==="assert"||name==="assert_eq"){
+      ensure(args.length===(name==="assert"?1:2),"assertion with additional fields");
+      const v=this.expr(args[0],out,name==="assert"?bool:undefined);
+      const list=[v.ts];
+      if(name==="assert_eq"){
+        ensure(scalar(v.type.name)||unitEnum(v.type),"equality needs PartialEq");
+        list.push(this.expr(args[1],out,v.type).ts);
+      }
+      return value(unit,this.space.helper(name)+"("+list.join(", ")+")");
+    }
+    throw SyntaxError("unsupported macro "+name);
+  }
+  private closure(x:Extract<Expr,{kind:"closure"}>,want?:Term):Value{
+    const fn=want?.name==="fn"?want:undefined;
+    if(fn)ensure(x.params.length===fn.args.length-1,"closure arity");
+    const ret=fn?.args.at(-1);
+    const result=x.result?this.space.annotation(x.result,this.vars):ret?.name==="_"?undefined:ret;
+    const sub=this.fork(result??unit);
+    sub.inside.loop=0;
+    sub.inside.expression=false;
+    const types:Term[]=[],prologue:Row=[];
+    const args=x.params.map((r,i)=>{
+      const p=readPatternParameter(r),ty=p.annotation?this.space.annotation(p.annotation,this.vars):fn?.args[i];
+      ensure(ty&&!p.attrs?.length,"closure argument");
+      if(fn)compatible(ty,fn.args[i]);
+      const binding=p.pattern;
+      let n:string;
+      if(binding.kind==="binding"&&!binding.sub&&!binding.byRef&&!binding.pinned){
+        n=sub.local(binding.name);
+        sub.bind(binding.name,value(ty,n,binding.mutable||ty.borrow==="mut"));
+      }else{
+        n=sub.fresh();
+        if(binding.kind!=="wild")prologue.push(...sub.pattern(binding,value(ty,n,ty.borrow==="mut")));
+      }
+      types.push(ty);
+      return n+(p.annotation?": "+this.space.spelling(ty):"");
+    });
+    const out=prologue;
+    let ty:Term,code:string;
+    if(x.body.kind==="block"&&result){
+      ty=result;
+      code=brace([...out,...sub.statements(x.body.statements,true)]);
+    }else{
+      const v=sub.expr(x.body,out,result);
+      ty=v.type;
+      code=out.length?brace([...out,"return "+v.ts+";"]):v.ts.startsWith("{")?"("+v.ts+")":v.ts;
+    }
+    const params=args.length===1&&!args[0].includes(":")&&!x.result?args[0]:"("+args.join(", ")+")";
+    return value(term("fn",...types,ty),params+(x.result?": "+this.space.spelling(ty):"")+" => "+code);
+  }
+  expr(x:Expr,out:Row,want?:Term):Value{
+    const v=this.evaluate(x,out,want);
+    if(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_")return v;
+    return checked(v,want);
+  }
+  private evaluate(x:Expr,out:Row,want?:Term):Value{
+    switch(x.kind){
+      case "path":return this.path(x.path,want);
+      case "literal":return rustLiteral(x.token,want);
+      case "group":{
+        const v=this.expr(x.inner,out,want);
+        return {...v,ts:"("+v.ts+")"};
+      }
+      case "struct":return this.record(x,out,want);
+      case "tuple":{
+        if(!x.items.length)return value(unit,"undefined");
+        const values=x.items.map((v,i)=>this.expr(v,out,want?.args[i]));
+        return value(term("tuple",...values.map(v=>v.type)),"["+values.map(v=>v.ts).join(", ")+"]");
+      }
+      case "array":{
+        const vals=x.items.map(a=>this.expr(a,out,want?.args[0])),t=want?.args[0]??vals[0]?.type;
+        ensure(!x.count&&t,"unsupported array initializer");
+        vals.forEach(v=>compatible(v.type,t));
+        const kind=want?.name==="slice"?want:{...term("array",t),length:vals.length};
+        return value(kind,"["+vals.map(v=>v.ts).join(", ")+"]");
+      }
+      case "call":{
+        const c=x.callee;
+        if(c.kind==="path")return this.call(c.path,x.args,out,want);
+        if(c.kind==="field"){
+          const base=this.expr(c.base,out);
+          return this.method({...base,ts:group(c.base,base.ts)},c.key,x.args,c.types,out,want);
+        }
+        throw SyntaxError("callee is not a path or method");
+      }
+      case "field":{
+        const input=this.expr(x.base,out),key=x.key;
+        ensure(!x.types.length,"field arguments");
+        const field=this.space.field(input.type,key);
+        const name=field.name??key;
+        return value(field.type,group(x.base,input.ts)+(/^\d+$/.test(name)?"["+name+"]":"."+name),
+          input.mutable&&input.type.borrow!=="shared");
+      }
+      case "index":{
+        const input=this.expr(x.base,out),t=input.type;
+        ensure(["Vec","array","slice"].includes(t.name),"unsupported index "+t.name);
+        const i=this.expr(x.index,out,term("usize"));
+        if(t.length!==undefined&&/^\d+$/.test(i.ts)&&Number(i.ts)<t.length)
+          return value(t.args[0],group(x.base,input.ts)+"["+i.ts+"]",input.mutable);
+        return value(t.args[0],this.space.helper("index")+"("+input.ts+", "+i.ts+")");
+      }
+      case "unary":{
+        if(x.op==="-"&&x.value.kind==="literal")return rustLiteral(x.value.token,want,true);
+        const v=this.expr(x.value,out),type=v.type;
+        if(x.op==="&"||x.op==="& mut"){
+          const mut=x.op==="& mut";
+          ensure(!mut||v.mutable&&!scalar(type.name),"mutable reference requires a shared place");
+          return value(borrowed(type,mut?"mut":"shared"),v.ts,mut);
+        }
+        if(x.op==="*"&&type.borrow)return value(plain(type),v.ts,false);
+        if(x.op==="*"&&type.name==="Box")return value(type.args[0],v.ts,v.mutable);
+        if(x.op==="-"&&numeric(type.name)&&!type.name.startsWith("u"))return value(type,"-"+(v.ts.startsWith("-")?"("+v.ts+")":group(x.value,v.ts)));
+        if(x.op==="!"&&type.name==="bool")return value(bool,"!"+group(x.value,v.ts));
+        if(x.op==="!"&&integer(type.name)&&!type.name.endsWith("size")){
+          const raw=value(term("i32"),"~"+group(x.value,v.ts));
+          return big(type.name)?type.name[0]==="i"?{...raw,type}:castNumber({...raw,type:term("i64")},type):
+            castNumber(raw,type);
+        }
+        throw SyntaxError("unsupported unary "+x.op+show(type));
+      }
+      case "binary":{
+        const compare=["&&","||","==","!=","<","<=",">",">="].includes(x.op);
+        const target=compare||want?.name==="()"?undefined:want;
+        const left=this.expr(x.lhs,out,target);
+        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"?undefined:left.type);
+        const operand=(e:Expr,v:Value)=>({...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts});
+        if(unitEnum(left.type)&&(x.op==="=="||x.op==="!=")){
+          return value(bool,left.ts+" "+x.op+"= "+right.ts);
+        }
+        return scalarBinary(operand(x.lhs,left),x.op,operand(x.rhs,right));
+      }
+      case "cast":return castNumber(this.expr(x.value,out),this.space.annotation(x.target,this.vars));
+      case "macro":return this.macro(x,out,want);
+      case "closure":return this.closure(x,want);
+      case "if":case "block":case "match":{
+        ensure(want&&want.name!=="()","expected annotated branch result");
+        const body=this.fork(want);
+        body.inside.expression=true;
+        body.inside.loop=0;
+        return value(want,"(() => "+brace(body.control(x,true))+")()");
+      }
+      default:throw SyntaxError("unsupported expression "+x.kind);
+    }
+  }
+  private condition(test:Expr,inner:BodyExpressions,out:Row){
+    if(test.kind!=="bind")return {condition:this.expr(test,out,bool).ts,decls:[]};
+    const v=this.expr(test.value,out);
+    const result=matchPattern(readPattern(test.pattern),v,inner.ops());
+    ensure(result.arms.length===1,"branching let condition");
+    out.push(...result.setup);
+    const arm=result.arms[0];
+    return {condition:arm.condition,decls:inner.install(arm)};
+  }
+  private select(x:Extract<Expr,{kind:"match"}>,tail:boolean){
+    const out:Row=[],source=matchInput(this.expr(x.value,out),this.ops());
+    out.push(...source.setup);
+    const groups:{arm:MatchArm<Term>;lines:Row;guard?:string}[]=[];
+    const required=new Set<string>();
+    const t=source.value.type;
+    if(t.def?.kind==="enum")for(const v of t.def.cases)
+      required.add(unitEnum(t)?ident(t.name)+"."+v.name:JSON.stringify(v.name));
+    if(t.name==="bool"){required.add("true");required.add("false");}
+    if(t.name==="Result"){required.add("true");required.add("false");}
+    let complete=false;
+    for(const a of x.arms){
+      ensure(!a.attrs.length&&!complete,"attributed or unreachable match arm");
+      const plan=matchPattern(readPattern(a.pattern),source.value,{...this.ops(),guarded:!!a.guard});
+      ensure(!plan.setup.length,"nested match input");
+      for(const arm of plan.arms){
+        const child=this.fork(),lines=child.install(arm).slice();
+        const guard=a.guard?child.expr(a.guard,lines,bool).ts:undefined;
+        const body=child.control(a.body,tail);
+        if(guard)lines.push("if ("+guard+") "+brace(body));
+        else{
+          if(arm.condition==="true")complete=true;
+          for(const key of arm.cases?.values??[])required.delete(key);
+          lines.push(...body);
+        }
+        groups.push({arm,lines,guard});
+      }
+    }
+    const key=groups.find(g=>g.arm.cases)?.arm.cases?.key;
+    const direct=key&&groups.every(g=>!g.guard&&(g.arm.condition==="true"||g.arm.cases?.key===key));
+    if(direct&&!this.inside.loop){
+      ensure(complete||!required.size&&(!!t.def||t.name==="bool"||t.name==="Result"),"non-exhaustive match");
+      const lines=groups.map(({arm,lines})=>{
+        const labels=arm.cases?arm.cases.values.map(v=>"case "+v+":").join("\n"):"default:";
+        if(!tail||this.result.name==="()")lines.push("break;");
+        return labels+" "+brace(lines);
+      });
+      out.push("switch ("+key+") "+brace(lines));
+      return out;
+    }
+    if(!complete&&groups.length===2&&!groups.some(g=>g.guard)){
+      const [first,last]=groups.map(g=>g.arm.condition);
+      const test=source.value.ts;
+      if(t.name==="Option"&&new Set([first,last]).size===2&&
+         [first,last].every(s=>s===test+" !== null"||s===test+" === null")){
+        complete=true;
+        groups[1].arm.condition="true";
+      }
+    }
+    ensure(complete,"match needs exhaustive alternatives");
+    if(groups.some(g=>g.guard)){
+      ensure(tail&&this.result.name!=="()","guarded nonterminal match");
+      for(const g of groups)out.push(g.arm.condition==="true"?brace(g.lines):"if ("+g.arm.condition+") "+brace(g.lines));
+    }else{
+      out.push(groups.map(g=>(g.arm.condition==="true"?"":"if ("+g.arm.condition+") ")+brace(g.lines)).join(" else "));
+    }
+    return out;
+  }
+  private loop(x:Extract<Expr,{kind:"loop"}>){
+    ensure(!x.label&&x.body.kind==="block"&&!x.body.modifier,"labelled or modified loop");
+    const child=this.fork(),out:Row=[],prologue:Row=[];
+    child.inside.loop++;
+    let header:string;
+    if(x.op==="loop")header="while (true)";
+    else if(x.op==="while"&&x.input){
+      const each:Row=[],c=this.condition(x.input,child,each);
+      if(each.length){
+        header="while (true)";
+        prologue.push(...each,"if (!("+c.condition+")) break;");
+      }else header="while ("+c.condition+")";
+      prologue.push(...c.decls);
+    }else{
+      ensure(x.input&&x.pattern,"missing for loop input");
+      const p=readPattern(x.pattern),range=x.input;
+      if(range.kind==="range"){
+        ensure(range.start&&range.stop&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.mutable,"expected a simple bounded range");
+        const first=this.expr(range.start,out),last=this.expr(range.stop,out,first.type);
+        ensure(integer(first.type.name)&&!big(first.type.name),"range needs an integer type");
+        const id=child.local(p.name);
+        child.bind(p.name,value(first.type,id));
+        const dynamic=range.stop.kind!=="literal"&&(range.stop.kind!=="path"||last.mutable);
+        const end=dynamic?child.fresh():last.ts;
+        const init=id+" = "+first.ts+(dynamic?", "+end+" = "+last.ts:"");
+        header="for (let "+init+"; "+id+(range.op===".."?" < ":" <= ")+end+"; "+id+"++)";
+      }else{
+        const v=this.expr(range,out),item=v.type.args[0];
+        ensure(item&&["array","slice","Vec","Iterator"].includes(v.type.name),"expected an iterator");
+        const element=v.type.borrow?borrowed(item,v.type.borrow):item;
+        ensure(v.type.borrow!=="mut"||!scalar(item.name),"mutable iteration needs a scalar place");
+        const id=p.kind==="binding"&&!p.byRef&&!p.sub?child.local(p.name):child.fresh();
+        if(p.kind==="binding"&&!p.byRef&&!p.sub)child.bind(p.name,value(element,id,p.mutable));
+        else prologue.push(...child.pattern(p,value(element,id)));
+        header="for (let "+id+" of "+v.ts+")";
+      }
+    }
+    out.push(header+" "+brace([...prologue,...child.statements(x.body.statements,false)]));
+    return out;
+  }
+  private control(x:Expr,tail:boolean):Row{
+    const lines:Row=[];
+    if(x.kind==="block"){
+      ensure(!x.modifier&&!x.label,"modified block");
+      return this.fork().statements(x.statements,tail);
+    }
+    if(x.kind==="if"){
+      const sub=this.fork(),c=this.condition(x.test,sub,lines);
+      ensure(!tail||this.result.name==="()"||x.no,"expected an else expression");
+      let code="if ("+c.condition+") "+brace([...c.decls,...sub.control(x.yes,tail)]);
+      if(x.no){
+        const alt=this.fork().control(x.no,tail);
+        code+=" else "+(x.no.kind==="if"&&alt.length===1?alt[0]:brace(alt));
+      }
+      lines.push(code);
+      return lines;
+    }
+    if(x.kind==="match")return this.select(x,tail);
+    if(x.kind==="loop"){
+      ensure(!tail||this.result.name==="()"||x.op==="loop","unexpected loop result");
+      return this.loop(x);
+    }
+    if(x.kind==="jump"){
+      ensure(!x.label,"labelled jump");
+      if(x.op==="return"){
+        ensure(!this.inside.expression,"return across expression boundary");
+        if(!x.value){compatible(unit,this.result);return ["return;"];}
+        if(x.value.kind==="if"||x.value.kind==="match"||x.value.kind==="block")return this.control(x.value,true);
+        const result=this.expr(x.value,lines,this.result);
+        return [...lines,"return "+result.ts+";"];
+      }
+      ensure(this.inside.loop&&!x.value&&(x.op==="break"||x.op==="continue"),"invalid jump");
+      return [x.op+";"];
+    }
+    const result=this.expr(x,lines,tail?this.result:undefined);
+    const prefix=tail&&this.result.name!=="()"? "return ":"";
+    lines.push(prefix+(!prefix&&result.ts.startsWith("{")?"("+result.ts+")":result.ts)+";");
+    return lines;
+  }
+  private let(s:Extract<Statement,{kind:"let"}>){
+    const out:Row=[],p=readPattern(s.pattern),want=s.annotation?this.space.annotation(s.annotation,this.vars):undefined;
+    ensure(s.value,"uninitialized local");
+    let v:Value;
+    if(s.value.kind==="try"){
+      ensure(!this.inside.expression,"try across expression boundary");
+      const input=this.expr(s.value.value,out),t=input.type,ret=this.result;
+      ensure(t.name===ret.name&&(t.name==="Option"||t.name==="Result"&&same(ret.args[1],t.args[1])),"unsupported try coercion");
+      const n=this.fresh();
+      out.push("let "+n+" = "+input.ts+";");
+      if(t.name==="Option"){
+        out.push("if ("+n+" === null) return null;");
+        v=value(t.args[0],n);
+      }else{
+        out.push("if (!"+n+".ok) return "+n+";");
+        v=value(t.args[0],n+".value");
+      }
+      checked(v,want);
+    }else v=this.expr(s.value,out,want);
+    if(!s.otherwise)return [...out,...this.pattern(p,v,want)];
+    const failure=this.fork().control(s.otherwise,false);
+    ensure(diverges(s.otherwise),"let-else must diverge");
+    const plan=matchLetElse(p,v,this.ops(),name=>!want&&this.available(name));
+    ensure(plan.arms.length===1,"multiple let-else bindings");
+    const arm=plan.arms[0];
+    return [...out,...plan.setup,"if ("+(arm.failure??"!("+arm.condition+")")+") "+brace(failure),...this.install(arm)];
+  }
+  statements(list:Statement[],terminal:boolean){
+    const lines:Row=[];
+    if(terminal&&this.result.name!=="()"){
+      const tail=list.at(-1);
+      ensure(tail?.kind==="expr"&&(!tail.semi||diverges(tail.value)),"missing function return");
+    }
+    for(const [i,s] of list.entries()){
+      ensure(!s.attrs.length,"attributed statement");
+      if(s.kind==="let")lines.push(...this.let(s));
+      else if(s.kind==="expr"){
+        const tail=terminal&&i===list.length-1&&!s.semi;
+        const stmt=this.control(s.value,tail);
+        if(s.value.kind==="block")lines.push(brace(stmt));
+        else lines.push(...stmt);
+      }else throw SyntaxError("nested item "+s.row[0]);
+    }
+    return lines;
+  }
+}
+function diverges(x:Expr):boolean{
+  if(x.kind==="jump")return true;
+  if(x.kind==="block"){
+    const last=x.statements.at(-1);
+    return last?.kind==="expr"&&diverges(last.value);
+  }
+  return x.kind==="if"&&!!x.no&&diverges(x.yes)&&diverges(x.no);
+}
