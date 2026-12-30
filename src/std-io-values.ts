@@ -88,7 +88,7 @@ export class Metadata{
 }
 // Native methods remain available on the direct return from a syscall.
 // A user-defined Result can also consist of ordinary Ok/Err records.
-type Native<T,E=IoError>=Result<T,E>&{
+export type Native<T,E=IoError>=Result<T,E>&{
   unwrap():T;
   expect(message:string):T;
   is_ok():boolean;
@@ -99,7 +99,7 @@ type Native<T,E=IoError>=Result<T,E>&{
 };
 // Both variants use the same methods. The private constructors keep
 // the discriminant and payload coherent, including a successful unit.
-function nativeResult<T,E extends IoError|VarError=IoError>(){
+export function nativeResult<T,E extends IoError|VarError=IoError>(){
   return class Outcome<Ok extends boolean>{
     private constructor(readonly ok:Ok,private readonly v:T|undefined,private readonly e:E|null){}
     static success(value:T){return new Outcome(true,value,null);}
@@ -193,6 +193,6 @@ export function current_dir():Native<PathBuf>{
 export function temp_dir(){return PathBuf.from(var_os("TMPDIR")??"/tmp");}
 export const env={var:env_var,var_os,current_dir,temp_dir};
 export function failIo(error:IoError|VarError,message:string):never{
-  const reason=error.to_string();
+  const reason=String(error);
   throw Error(message+": "+reason,{cause:reason});
 }

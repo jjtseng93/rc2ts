@@ -7983,3 +7983,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [標準巨集](src/body-assertions.ts) 支援已解析的 `panic!`、`unreachable!`、`todo!`、`unimplemented!`、斷言與 stdout／stderr。斷言訊息只在失敗時求值，具名、重複及位置引數保留求值順序。無換行寫入沿用 [同步位元組寫入](src/std-write.ts)，避免結束程序前遺失 UTF‑8 資料。未知型別的比較、未驗證的外部格式化及被遮蔽的巨集仍會拒絕。
 - 初版混合入口 6 causes，包含測試捕獲錯誤後讀取未知欄位、直接操作 stream 及展開參數。改用共用同步寫入、直接傳入引數陣列並由測試觀察完整錯誤字串。雙目標[測試](tests/body-assertions.test.ts) 34 次斷言，JIT、Native AOT、模組和核心通過。用原版 Rust 的 panic hook 核對相同的訊息與輸出順序，不包含呼叫位置和回溯文字。隔離掃描 1,088 份可解析來源，可獨立產生的項目由 5,530 增至 5,658，分布於 62 檔，整檔另計。
+
+## 2026-12-31 · Command、Stdio 和 Output
+
+- 將既有 [Command](src/host-command.ts) 拆成共用的 `Bun.spawnSync` 主機邊界，保留原有匯出。標準庫的 [程序介面](src/std-process-values.ts) 使用明確的參數陣列、獨立環境變數與工作目錄，不經過 shell。`output()` 保留原始位元組；`status()` 分辨無法啟動、非零退出和訊號終止。尚未處理非同步子程序或可由使用者持有的 pipe。
+- [驗證](tests/body-process.test.ts) 涵蓋參數含空格、`$HOME`、emoji、NUL、工作目錄與無效 UTF‑8 輸出。含上游建構函式的混合樣本 70.55%，雙 cfg 下入口與模組皆 0 causes。加入工作目錄 NUL 案例後與 I/O 及舊主機共 9 項、164 次斷言通過。全專案 5,262 檔型別與編譯核心通過。

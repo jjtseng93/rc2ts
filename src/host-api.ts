@@ -190,93 +190,10 @@ export const String={
   }
 };
 
-export const Stdio={inherit(){return "inherit" as const;}};
-type Output={stdout:Uint8Array;stderr:Uint8Array;status:number|null};
+import {Command,Stdio} from "./host-command";
+export {Command,Stdio,type CommandExt} from "./host-command";
 export {OwnedPath,BytePath,CliArg,asPath,split,lines,unwrap_err} from "./host-tool";
-class OutputResult {
-  map_err(map:(error:string)=>string):{ok:true;output:Output}|{ok:false;error:string}{
-    if(!this.value)return {ok:false,error:map(globalThis.String(this.error))};
-    return {ok:true,output:this.value};
-  }
-  constructor(readonly value:Output|undefined,readonly error?:unknown){}
-  unwrap(){
-    if(!this.value)throw Error("called Result::unwrap() on an Err value",{cause:this.error});
-    return this.value;
-  }
-}
-import {ExitStatus} from "./host-build";
 export {BuildEnv,BuildFs,BuildPath,find_msvc_tools,buildFormat,buildPrintln} from "./host-build";
-export interface CommandExt {exec():str;}
-export class Command implements CommandExt{
-  private readonly cmd:string[];
-  private readonly overrides=new Map<string,string>();
-  private readonly removed=new Set<string>();
-  private error:"inherit"|"pipe"="pipe";
-  private constructor(private readonly bin:string){this.cmd=[bin];}
-  static new(bin:Path){return new Command(bin);}
-  stderr(stream:"inherit"){this.error=stream;return this;}
-  arg(arg:string){this.cmd.push(arg);return this;}
-  args(values:readonly string[]){
-    for(const arg of values)this.cmd.push(arg);
-    return this;
-  }
-  env(name:string,value:string){this.removed.delete(name);this.overrides.set(name,value);return this;}
-  env_remove(name:string){
-    if(!name||/[=\0]/.test(name))throw Error("invalid environment");
-    this.overrides.delete(name);this.removed.add(name);return this;
-  }
-  debug(){
-    let out="";
-    for(const item of Array.from(this.cmd,globalThis.String))out+=(out?" ":"")+JSON.stringify(item);
-    return out;
-  }
-  private environment(){
-    // As in Command, inherit at spawn time. Keep overrides local to this
-    // invocation and pass the argv array directly, without a shell.
-    const vars={...Bun.env};
-    for(const key of this.removed)Reflect.deleteProperty(vars,key);
-    for(const [name,value] of this.overrides){
-      if(!name||/[=\0]/.test(name)||value.includes("\0"))throw Error("invalid environment");
-      Object.defineProperty(vars,name,{value,enumerable:true});
-    }
-    if(this.cmd.some(arg=>arg.includes("\0")))throw Error("invalid process argument");
-    return vars;
-  }
-  exec(){
-    try{
-      if(!process.execve)throw Error("native process replacement unavailable");
-      const vars=this.environment();
-      const file=this.bin.includes("/")?this.bin:Bun.which(this.bin,{PATH:this.overrides.get("PATH")??env.var("PATH")});
-      if(!file)throw Error("command not found: "+this.bin);
-      return process.execve(file,this.cmd,vars);
-    }catch(error){return globalThis.String(error);}
-  }
-  status(){
-    try{
-      // Extract the primitive exit status once at the Bun boundary. Signal
-      // termination has a null exitCode and may expose a named signal.
-      const result=Bun.spawnSync({cmd:this.cmd,env:this.environment(),stdin:"inherit",stdout:"inherit",stderr:"inherit"});
-      let code:number|null=null,signal:string|number|undefined;
-      for(const [name,value] of Object.entries(result)){
-        if(name==="exitCode"&&typeof value==="number")code=value;
-        if(name==="signalCode"&&(typeof value==="string"||typeof value==="number"))signal=value;
-      }
-      if(code===null&&!signal)throw Error("missing child status");
-      return new ExitStatus(code??-1,globalThis.String(signal??""));
-    }catch(e){return new ExitStatus(-1,"",globalThis.String(e));}
-  }
-  output(){
-    try{
-      const vars=this.environment();
-      const child=Bun.spawnSync({cmd:this.cmd,env:vars,stdin:"ignore",stdout:"pipe",stderr:this.error});
-      const stdout=Reflect.get(child,"stdout"),status=Reflect.get(child,"exitCode");
-      const stderr=Reflect.get(child,"stderr")??new Uint8Array();
-      if(!(stdout instanceof Uint8Array)||!(stderr instanceof Uint8Array)||status!==null&&typeof status!=="number")
-        throw Error("invalid process output");
-      return new OutputResult({stdout,stderr,status});
-    }catch(error){return new OutputResult(undefined,error);}
-  }
-}
 const processApi={Command,Stdio,exit(code:number):never{return process.exit(code);}};
 export {processApi as process};
 export const std={env,process:processApi,path};

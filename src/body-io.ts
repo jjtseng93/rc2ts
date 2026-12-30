@@ -21,12 +21,16 @@ function host(t:Term,ts:string):Direct{
   return v;
 }
 const error=term("std.io.Error"),kind=term("std.io.ErrorKind"),envError=term("std.env.VarError");
+const command=term("std.process.Command"),output=term("std.process.Output");
+const status=term("std.process.ExitStatus"),stream=term("std.process.Stdio");
+const processKeys=new Set(["Command","Output","ExitStatus","Stdio"]);
 const meta=term("std.fs.Metadata"),permissions=term("std.fs.Permissions");
 const buf=term("std.path.PathBuf"),os=term("std.ffi.OsString"),string=term("String");
 const result=(ok:Term,err=error)=>term("Result",ok,err);
 const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter&&!t.region;
 const isError=(t:Term)=>native(t)&&(t.name===error.name||t.name===envError.name);
-const classes=new Map([["IoError",error],["IoKind",kind],["VarError",envError],["Metadata",meta],["Permissions",permissions]]);
+const classes=new Map([["Command",command],["Output",output],["ExitStatus",status],["Stdio",stream],
+  ["IoError",error],["IoKind",kind],["VarError",envError],["Metadata",meta],["Permissions",permissions]]);
 const keys=new Map(Array.from(classes,([key,t])=>[t.name,key]));
 const functions=new Map<string,Term>([
   ["fs::metadata",result(meta)],["fs::symlink_metadata",result(meta)],["fs::exists",result(bool)],
@@ -42,6 +46,7 @@ const exported=new Map<string,string>([
   ["std::io::ErrorKind","IoKind"],["core::io::error::ErrorKind","IoKind"],
   ["std::env::VarError","VarError"],["std::fs::Metadata","Metadata"],["std::fs::Permissions","Permissions"],
 ]);
+for(const key of processKeys)exported.set("std::process::"+key,key);
 for(const key of functions.keys())exported.set("std::"+key,key==="env::var"?"env_var":key.split("::")[1]);
 function keyOf(b?:RecordBinding){
   if(b?.external&&(b.kind==="external"||!b.owner.local))return exported.get(b.external);
@@ -94,7 +99,8 @@ export class IoValues{
   projection(t:Term){
     if(!native(t)||!keys.has(t.name))return;
     this.spelling(t);
-    return 'import("@rc2ts/io-values").'+keys.get(t.name);
+    const key=keys.get(t.name)!;
+    return 'import("@rc2ts/'+(processKeys.has(key)?"process":"io")+'-values").'+key;
   }
   spelling(t:Term):string|undefined{
     if(!native(t))return;
@@ -107,8 +113,13 @@ export class IoValues{
   }
   publish(){
     if(!this.names.size)return;
-    const imports=Array.from(this.names,([key,id])=>(key==="IoResult"?"type ":"")+key+(key===id?"":" as "+id));
-    return 'import { '+imports.join(", ")+' } from "@rc2ts/io-values";';
+    const imports:string[]=[],process:string[]=[];
+    for(const [key,id] of this.names){
+      const list=processKeys.has(key)?process:imports;
+      list.push((key==="IoResult"?"type ":"")+key+(key===id?"":" as "+id));
+    }
+    return [imports.length?'import { '+imports.join(", ")+' } from "@rc2ts/io-values";':"",
+      process.length?'import { '+process.join(", ")+' } from "@rc2ts/process-values";':""].filter(Boolean).join("\n");
   }
   constant(p:Path,vars:Variables){
     if(p.segments.length<2||p.qualifier||p.args.some(a=>a.length))return;
@@ -124,6 +135,18 @@ export class IoValues{
   call(p:Path,vars:Variables,args:Expr[],out:Row,expr:Evaluate){
     if(p.qualifier||p.args.some(a=>a.length))return;
     const scope=this.space.ctx.scope,op=p.segments.at(-1)!,ns=p.segments.slice(0,-1);
+    if(ns.length&&!vars.has(ns.join("::"))){
+      if(op==="new"&&keyOf(scope.find(ns))==="Command"){
+        ensure(args.length===1,"invalid Command constructor");
+        const arg=expr(args[0],out);
+        ensure(acceptsPath(arg.type),"expected a command name");
+        return value(command,this.use("Command")+".new("+pathArgument(arg)+")",true);
+      }
+      if(["inherit","null","piped"].includes(op)&&keyOf(scope.find(ns))==="Stdio"){
+        ensure(!args.length,"unexpected Stdio argument");
+        return value(stream,this.use("Stdio")+"."+op+"()");
+      }
+    }
     if((op==="new"||op==="other")&&ns.length&&!vars.has(ns.join("::"))&&keyOf(scope.find(ns))==="IoError"){
       ensure(args.length===(op==="new"?2:1),"invalid io::Error constructor");
       const prefix=op==="new"?expr(args[0],out,kind).ts+", ":"";
@@ -145,9 +168,47 @@ export class IoValues{
     }
     return host(r,this.fn(key)+"("+arg+")");
   }
+  field(t:Term,key:string){
+    if(!native(t)||t.name!==output.name)return;
+    if(key==="status")return {type:status};
+    if(key==="stdout"||key==="stderr")return {type:term("Vec",term("u8"))};
+  }
+  private command(input:Value,name:string,args:Expr[],expr:Evaluate){
+    if(name==="get_program"||name==="get_current_dir"){
+      ensure(!args.length,"unexpected Command arguments");
+      if(name==="get_current_dir")return value(term("Option",borrowed(term("std.path.Path"),"shared")),input.ts+".get_current_dir()");
+      return value(borrowed(term("std.ffi.OsStr"),"shared"),input.ts+".get_program()");
+    }
+    ensure(input.mutable&&input.type.borrow!=="shared","E0596 immutable Command");
+    const ts=input.write?.()??input.ts;
+    if(name==="output"||name==="status"){
+      ensure(!args.length,"unexpected launch arguments");
+      return name==="output"?host(result(output),ts+".output()"):value(result(status),ts+".status()");
+    }
+    const streamOp=name==="stdin"||name==="stdout"||name==="stderr";
+    ensure((streamOp||["arg","args","env","env_remove","env_clear","current_dir"].includes(name))&&
+      args.length===(name==="env"?2:name==="env_clear"?0:1),"invalid Command operation "+name);
+    const setup:Row=[];
+    const values=args.map(a=>{
+      const v=expr(a,setup),t=v.type;
+      ensure(!setup.length,"nonlocal Command argument");
+      if(name==="args"){
+        ensure(native(t)&&["Vec","slice","array"].includes(t.name)&&acceptsPath(t.args[0])&&
+          !(t.args[0].name==="String"&&t.args[0].borrow==="mut"),"expected command arguments");
+      }else if(streamOp)ensure(native(t)&&t.name===stream.name&&!t.borrow,"invalid stream target");
+      else ensure(acceptsPath(t),"invalid Command argument");
+      return pathArgument(v);
+    });
+    return value(borrowed(command,"mut"),ts+"."+name+"("+values.join(", ")+")",true);
+  }
   method(input:Value,name:string,args:Expr[],types:Row[],expr:Evaluate){
     const {type:t,ts}=input;
     if(types.length||!native(t))return;
+    if(t.name===command.name)return this.command(input,name,args,expr);
+    if(t.name===status.name&&!args.length){
+      if(name==="success")return value(bool,ts+".success()");
+      if(name==="code")return value(term("Option",term("i32")),ts+".code()");
+    }
     if((input as Direct)[direct]){
       const [ok,err]=t.args;
       const apply=(r:Term,param?:Term)=>{

@@ -9,7 +9,7 @@ import {IoValues} from "./body-io";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
 import {written,formatter} from "./body-write";
-import {same,term,ident,parameterId,type Variables,type Term} from "./body-values";
+import {same,term,ident,parameterId,type Variables,type Term,type FieldAccess} from "./body-values";
 import type {Import,Item,FnItem} from "./body-declarations";
 import type {BodyType} from "./body-type";
 import type {RecordIndex} from "./record-index";
@@ -141,6 +141,9 @@ export class StandardBindings extends BodyBindings{
       }
     }
     return super.resolve(t,vars,scope);
+  }
+  override field(...input:Parameters<BodyBindings["field"]>):FieldAccess{
+    return this.io.field(input[0],input[1])??super.field(...input);
   }
   override spelling(t:Term):string{
     if(t.word)return this.useNative("usize");
