@@ -245,7 +245,8 @@ export class BodyEmitter {
     }
   }
   run(){
-    ensure(this.items.some(i=>i.kind==="fn"||i.kind==="impl"&&i.items.some(m=>m.kind==="fn")),"no function bodies");
+    ensure(this.items.some(i=>i.kind==="fn"||i.kind==="impl"&&i.items.some(m=>m.kind==="fn")||
+      ["struct","enum","const","static","type"].includes(i.kind)),"no data or function declarations");
     for(const d of this.items)this.collect(d);
     const output:Row=[];
     for(const d of this.ordered()){

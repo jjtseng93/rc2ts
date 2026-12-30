@@ -309,7 +309,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     return comments+translateItems(source,path,resolveUse,input,declarations,undefined,dispatch);
   }catch(error){
     if(!(error instanceof SyntaxError)||error instanceof InactiveCfgError||error instanceof BindingConflict||!resolveUse?.recordIndex||
-       declarations||!input.includes("fn"))throw error;
+       declarations||!input.some(t=>["fn","struct","enum","const","static","type"].includes(t)))throw error;
     // Try the structured grammar against the original declarations, never
     // against partially emitted TS. Preserve the earlier diagnostic if both
     // grammars reject the module.

@@ -313,3 +313,44 @@ console.log(sequential(sequence),sequence.length);
     ])expect(()=>fixture(dir,bad)).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60000);
+
+test("data-only modules retain constant dependencies, field types and derived methods",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-body-data-only-"));
+  try{
+    const source=`
+pub const OFFSET: u32 = 19;
+pub const LIMIT: u32 = OFFSET + 23;
+pub type Label<'s> = &'s str;
+#[derive(Clone, Default)]
+pub struct Limits { pub start: u32, pub end: u32 }
+pub enum Mode { Disabled, Enabled }
+`;
+    for(const arch of ["arm64","x64"]){
+      const {idx,ts,out,file,target}=fixture(dir,source,arch);
+      expect(ts).toContain("LIMIT: u32 = OFFSET + 23;");
+      expect(ts).toContain("type Label<$s> = str;");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const entry=join(out,"main.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(entry,`
+import {Mode, Limits, LIMIT, type Label} from "./src/lib";
+const label: Label<"static">="區間🦀";
+const item=Limits.default();
+item.end=LIMIT;
+console.log(label,item.clone().end,Mode.Enabled);
+`);
+      const audit=auditProbe(dir,target,config);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("區間🦀 42 1\n");
+      }
+    }
+    for(const bad of ["pub struct A{pub x: Unresolved}", "pub static mut N: i32=0;",
+        "pub const X:u32=unknown();", "pub type R=Unknown;", "pub const X:u32=Y;pub const Y:u32=0;"])
+      expect(()=>fixture(dir,bad),bad).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);
