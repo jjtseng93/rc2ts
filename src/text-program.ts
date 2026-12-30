@@ -10,6 +10,7 @@ import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,wr
 import {dequePrelude,debugPrelude,pathPrelude,strPrelude,ioPrelude,bytesPrelude,assertPrelude,allocPrelude} from "./argument-prelude";
 import {floatPrelude,parseFloatPrelude} from "./argument-prelude";
 import type {ToolUnit} from "./tool-modules";
+import {arrayElement} from "./ordered-slices";
 
 const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
 const unit=ref("void");
@@ -84,8 +85,9 @@ class TextFunction extends TextExpressions {
     if(!row.includes("=")&&row.includes(">="))row.splice(row.indexOf(">="),1,">","=");
     const eq=row.indexOf("="),mut=row[1]==="mut",at=mut?2:1;
     if(eq<=at||eq!==at+1&&row[at+1]!==":")throw SyntaxError("expected let binding");
-    let declared=eq===at+1?undefined:this.items.readType(row.slice(at+2,eq),this.fn.owner);
-    const rhs=row.slice(eq+1);
+    const rhs=row.slice(eq+1),spec=row.slice(at+2,eq);
+    const element=arrayElement(this.items.g,spec,rhs);
+    let declared=element?ref("Vec",[ref(element)]):spec.length?this.items.readType(spec,this.fn.owner):undefined;
     if(row[at]==="_"&&rhs[0]==="write"&&rhs[1]==="!"&&rhs.length===3&&!declared){
       out.push(this.expr(locals,rhs).code+";");
       return;
@@ -109,7 +111,7 @@ class TextFunction extends TextExpressions {
       out.push("let ["+ids.join(", ")+"] = "+init.code+";");
       return;
     }
-    const name=this.bind(locals,row[at],declared??init.type,mut);
+    const name=this.bind(locals,row[at],declared??init.type,init.type.name==="$Slice"?!!init.mutable:mut);
     if(mut&&init.tuple){
       // Fixed fields keep arithmetic on tuple slots monomorphic in AOT.
       const tuple=ref("$Tuple",(declared??init.type).args);
@@ -150,7 +152,7 @@ class TextFunction extends TextExpressions {
         variable="["+this.bind(inner,tuple[0],ref("usize"))+", "+this.bind(inner,tuple[2],iter.type.args[0]??ref("str"))+"]";
       }else{
         const element=iter.type.name==="Lines"?ref("str"):iter.type.name==="Args"?ref("string"):
-          ["Vec","[]","Iter","SliceIter","VecDeque","Chunks","ByteIter"].includes(iter.type.name)?iter.type.args[0]:undefined;
+          ["Vec","[]","$Slice","Iter","SliceIter","VecDeque","Chunks","ByteIter"].includes(iter.type.name)?iter.type.args[0]:undefined;
         if(!element)throw SyntaxError("unsupported for iterator");
         variable=this.bind(inner,arg[0],element);
       }
@@ -280,7 +282,7 @@ class TextFunction extends TextExpressions {
         requireType(rhs.type,local.type);
         out.push(local.code+" "+stmt[op]+" "+rhs.code+";");
       }else if((head==="assert_eq"||head==="assert")&&stmt[1]==="!"&&stmt.length===3){
-        const args=parts(this.items.g.body(stmt[2]),true).map(p=>this.expr(locals,p));
+        const args=parts(this.items.g.body(stmt[2]),true).map(p=>this.expr(locals,p,head==="assert"?ref("bool"):undefined));
         if(args.length!==(head==="assert"?1:2))throw SyntaxError("wrong assertion arity");
         requireType(args[0].type,head==="assert"?ref("bool"):args[1].type);
         this.items.native.add("assert");
@@ -307,9 +309,9 @@ class TextFunction extends TextExpressions {
     const {item,params,owner,async,result}=this.fn,locals:Locals=new Map();
     if(this.fn.receiver)locals.set("self",value(owner,"self",this.fn.receiver.mutable));
     const args=params.map(p=>this.bind(locals,p.name,p.type,p.mutable)+": "+tsType(p.type));
-    const type=tsType(result);
+    const type=tsType(result),generic=this.fn.bound?"<"+this.fn.bound+" extends number>":"";
     const signature=(owner?this.fn.receiver?"":"static ":item.vis==="pub"?"export ":"")+(async?"async ":"")+
-      (owner?methodName(item):"function "+item.name)+"("+args.join(", ")+")"+
+      (owner?methodName(item):"function "+item.name)+generic+"("+args.join(", ")+")"+
       (result.name==="void"?"":": "+(async?"Promise<"+type+">":type));
     const prefix=this.fn.receiver?["const self = this;"]:[];
     if(this.fn.nested)for(const fn of this.fn.nested.values())prefix.push(new TextFunction(this.items,fn).render());
@@ -340,8 +342,10 @@ function render(items:TextItems,embedded=false){
       }
       continue;
     }
-    const fns=group.items.map(item=>new TextFunction(items,{item,params:[],owner:"",result:unit,async:false,calls:new Set()}).render());
-    output.push((embedded||entry?"function "+group.name+"()":"if (import.meta.main)")+" "+braces([...fns,...group.items.map(t=>t.name+"();")]));
+    const fns=group.items.map(item=>new TextFunction(items,{item,params:[],owner:"",result:unit,async:false,calls:new Set(),inputs:group.inputs}).render());
+    const header=group.inputs?.signatures.size?group.inputs.header(group.name):
+      embedded||entry?"function "+group.name+"()":"if (import.meta.main)";
+    output.push(header+" "+braces([...fns,...group.items.map(t=>t.name+"();")]));
   }
   if(entry){
     const result=entry.result.name==="Result"&&entry.result.args[0].name==="void";

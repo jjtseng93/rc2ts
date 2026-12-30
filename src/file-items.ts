@@ -5,6 +5,7 @@ import {identifierToken} from "./rust-tokens";
 import {functionHeader,parameter,receiver,parts,takeLocalFunctions,type Row} from "./item-syntax";
 import {standardFilePath,fileImports,fileType,standardType} from "./file-imports";
 import {FileCall,ProgramRuntime} from "./program-args";
+import {orderParameter,orderedSlice,orderedArgument} from "./ordered-slices";
 
 export const str="&str",size="usize",vector="Vec<&str>",deque="VecDeque<&str>";
 export const pathRef="&Path",metadata="std::fs::Metadata";
@@ -29,9 +30,37 @@ export class FileFunction {
   parent?:FileFunction;
   readonly params=new Map<string,string>();
   readonly mutable=new Set<string>();
+  readonly borrowed=new Map<string,string>();
+  private readonly instances=new Map<string,FileFunction>();
   result="()";
   constructor(readonly name:string,readonly symbol:string,readonly owner:string,readonly visible:boolean,
-    readonly body:Row,readonly argumentsList:Row[],readonly output:Row){}
+    readonly body:Row,readonly argumentsList:Row[],readonly output:Row,readonly bound="",private readonly unit?:FileItems){}
+
+  // Queue only requested instances, in the unit that owns the body and
+  // its names. Register the symbol before lowering a recursive invocation.
+  specialize(actual:Row){
+    if(!this.bound)return this;
+    let element="",i=0;
+    for(const ty of this.params.values()){
+      const arg=actual.at(i++)!;
+      if(ty==="$Ord")element=orderedArgument(element,arg);
+      if(ty==="Vec<$Ord>")element=orderedArgument(element,elementOf(arg));
+    }
+    need(this.unit&&element,"E0282 cannot infer "+this.bound);
+    if(element==="integer")element="i32";
+    const cached=this.instances.get(element);
+    if(cached)return cached;
+    const instance=new FileFunction(this.name,this.symbol+"_"+element,this.owner,this.visible,this.body,this.argumentsList,this.output);
+    instance.parent=this.parent;
+    for(const [name,child] of this.nested)instance.nested.set(name,child);
+    for(const [name,ty] of this.params)instance.params.set(name,ty.replace("$Ord",element));
+    for(const name of this.mutable)instance.mutable.add(name);
+    for(const [name,borrow] of this.borrowed)instance.borrowed.set(name,borrow);
+    instance.result=this.result.replace("$Ord",element);
+    this.instances.set(element,instance);
+    this.unit.local.push(instance);
+    return instance;
+  }
 }
 export class FileItems {
   readonly defs=new Map<string,RecordDef>();
@@ -72,14 +101,14 @@ export class FileItems {
         i+=3;
       }else{
         const header=functionHeader(row,i,this.g);
-        need(header&&!header.predicates.length&&row.at(header.body)?.startsWith("{"),"unsupported file program item "+row[i]);
-        for(const param of header.generics)
-          need(param.length===1&&param[0].startsWith("'"),"expected lifetime argument");
+        need(header&&row.at(header.body)?.startsWith("{"),"unsupported file program item "+row[i]);
+        const bound=orderParameter(header.generics,header.predicates);
+        need(!bound||!owner&&name!=="main","unsupported generic method or entry point");
         const path=owner?owner+"::"+name:name;
         const scope=parent?parent.nested:this.functions;
         need(!scope.has(path),"duplicate function "+path);
         const symbol=path==="main"&&!parent&&!this.tag&&header.result[0]!=="Result"?"main":this.runtime.filePrefix+this.tag+"fn"+this.local.length+"_"+name;
-        const fn=new FileFunction(path,symbol,owner,pub,this.g.body(String(row.at(header.body))),header.params,header.result);
+        const fn=new FileFunction(path,symbol,owner,pub,this.g.body(String(row.at(header.body))),header.params,header.result,bound,this);
         fn.parent=parent;
         scope.set(path,fn);
         this.local.push(fn);
@@ -202,10 +231,14 @@ export class FileItems {
         }
         const arg=parameter(row);
         need(arg&&!fn.params.has(arg.name),"invalid parameter in "+fn.name);
-        fn.params.set(arg.name,this.type(arg.type,fn.owner));
+        const slice=orderedSlice(this.g,arg.type,fn.bound);
+        if(slice){
+          fn.params.set(arg.name,slice===fn.bound?"Vec<$Ord>":vectorOf(slice));
+          fn.borrowed.set(arg.name,arg.type.includes("mut")?"&mut":"&");
+        }else fn.params.set(arg.name,fn.bound&&arg.type.length===1&&arg.type[0]===fn.bound?"$Ord":this.type(arg.type,fn.owner));
         if(arg.mutable)fn.mutable.add(arg.name);
       }
-      fn.result=this.type(fn.output,fn.owner);
+      fn.result=fn.bound&&fn.output.length===1&&fn.output[0]===fn.bound?"$Ord":this.type(fn.output,fn.owner);
     }
   }
   private bind(module:FileItems,key:string,path:string,local:string){
@@ -218,7 +251,7 @@ export class FileItems {
       this.tuples.set(name,slots);
       this.constructors.set(name,module.constructors.get(name)!);
     }
-    if(fn?.visible&&!fn.owner){
+    if(fn instanceof FileFunction&&fn.visible&&!fn.owner){
       this.functions.set(path,fn);
       return;
     }
@@ -237,6 +270,7 @@ export class FileItems {
         imported=new FileFunction(local+suffix,method.symbol,local,true,method.body,method.argumentsList,method.output);
         for(const [name,ty] of method.params)imported.params.set(name,ty===key?local:ty);
         for(const name of method.mutable)imported.mutable.add(name);
+        for(const [name,borrow] of method.borrowed)imported.borrowed.set(name,borrow);
         imported.result=method.result===key?local:method.result;
       }
       this.functions.set(path+suffix,imported);

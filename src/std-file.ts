@@ -52,6 +52,33 @@ export function $slice<T>(items: readonly T[], start: number, end = items.length
     if (!(start >= 0 && start <= end && end <= items.length)) return $panic("slice index out of bounds");
     return items.slice(start, end);
 }
+// A borrowed numeric slice aliases the caller's vector. Keep bounds
+// relative to this view when it is sliced again, including empty views.
+export class $Slice<T extends number> {
+    constructor(readonly items:T[],readonly start=0,readonly end=items.length){
+        if(!(start>=0 && start<=end && end<=items.length)) $panic("slice index out of bounds");
+    }
+    len(){return this.end-this.start;}
+    is_empty(){return this.start===this.end;}
+    view(start:number,end=this.len()){
+        if(!(start>=0 && start<=end && end<=this.len())) $panic("slice index out of bounds");
+        return new $Slice(this.items,this.start+start,this.start+end);
+    }
+    get(i:number):T{
+        if(!(i>=0 && i<this.len()))return $panic("index out of bounds");
+        return this.items.at(this.start+i)!;
+    }
+    swap(i:number,j:number){
+        const a=this.get(i), b=this.get(j);
+        const left=this.start+i, right=this.start+j;
+        this.items.fill(b,left,left+1);
+        this.items.fill(a,right,right+1);
+    }
+    *[Symbol.iterator](){for(let i=0;i<this.len();i++)yield this.get(i);}
+}
+export function $mut<T extends number>(items:T[],start?:number,end?:number){
+    return new $Slice(items,start,end);
+}
 const $FileResult = $resultType();
 type $File<T> = InstanceType<typeof $FileResult<T, string>>;
 export function $io<T>(result: $File<T>): $File<T> {

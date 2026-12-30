@@ -179,6 +179,39 @@ return:
 export function scalarVectorsLLVM(prefix:string,features:Set<string>){
   const fn='@"crate::'+prefix;
   let definitions="";
+  if(features.has("vec_swap"))definitions+=`
+define internal void ${fn}vec_swap"(i64 %v, i64 %i, i64 %j) {
+  %a = call ptr @io.vec_slot(i64 %v, i64 %i)
+  %b = call ptr @io.vec_slot(i64 %v, i64 %j)
+  %left = load %slice, ptr %a
+  %right = load %slice, ptr %b
+  store %slice %right, ptr %a
+  store %slice %left, ptr %b
+  ret void
+}
+`;
+  if(features.has("vec_clone"))definitions+=`
+define internal i64 ${fn}vec_clone"(i64 %handle) {
+entry:
+  %new = call i64 ${fn}vec_new"()
+  %n = call i64 ${fn}vec_len"(i64 %handle)
+  %empty = icmp eq i64 %n, 0
+  br i1 %empty, label %done, label %copy
+copy:
+  %src = call ptr @io.vec_slot(i64 %handle, i64 0)
+  %bytes = shl i64 %n, 4
+  %buf = call ptr @io.alloc(i64 %bytes)
+  call ptr @memcpy(ptr %buf, ptr %src, i64 %bytes)
+  %a = insertvalue %io.vec poison, i64 %n, 0
+  %b = insertvalue %io.vec %a, i64 %n, 1
+  %c = insertvalue %io.vec %b, ptr %buf, 2
+  %dest = inttoptr i64 %new to ptr
+  store %io.vec %c, ptr %dest
+  br label %done
+done:
+  ret i64 %new
+}
+`;
   for(const key of ["i32","u32","bool","usize"]){
     const ty=key==="usize"?"i64":key==="bool"?"i1":"i32";
     if(features.has("append_"+key))definitions+=`

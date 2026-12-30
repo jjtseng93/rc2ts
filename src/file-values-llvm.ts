@@ -62,7 +62,7 @@ define internal i64 ${fn}vec_len"(i64 %handle) {
   ret i64 %n
 }
 
-define internal %slice ${fn}vec_get"(i64 %handle, i64 %index) {
+define internal ptr @io.vec_slot(i64 %handle, i64 %index) {
   %n = call i64 ${fn}vec_len"(i64 %handle)
   %exists = icmp ult i64 %index, %n
   br i1 %exists, label %read, label %missing
@@ -74,6 +74,11 @@ read:
   %data = getelementptr %io.vec, ptr %v, i32 0, i32 2
   %base = load ptr, ptr %data
   %slot = getelementptr %slice, ptr %base, i64 %index
+  ret ptr %slot
+}
+
+define internal %slice ${fn}vec_get"(i64 %handle, i64 %index) {
+  %slot = call ptr @io.vec_slot(i64 %handle, i64 %index)
   %s = load %slice, ptr %slot
   ret %slice %s
 }

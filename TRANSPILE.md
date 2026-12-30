@@ -7769,6 +7769,12 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 ## 2026-12-31 · 命令列浮點數及連續的問號運算子
 
-- **已解決**　[temperature-conversion](https://github.com/rust-rosetta/rust-rosetta/blob/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks/temperature-conversion/src/main.rs) 的 `env::args().nth(1).ok_or(... )?.parse()?` 可讀取 `f64`。在失敗時立即傳遞原本的錯誤，缺少、空白和格式無效的參數會產生不同訊息。主機解析用 [Number](src/std-parse-float.ts)，[LLVM](src/file-float-llvm.ts) 使用受字元集合和結尾檢查約束的 `strtod`，防止自動接受空白與十六進位格式。
+- **已解決**　[temperature-conversion](https://github.com/rust-rosetta/rust-rosetta/blob/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks/temperature-conversion/src/main.rs) 的 `env::args().nth(1).ok_or(...)?.parse()?` 可讀取 `f64`。在失敗時立即傳遞原本的錯誤，缺少、空白和格式無效的參數會產生不同訊息。主機解析用 [Number](src/std-parse-float.ts)，[LLVM](src/file-float-llvm.ts) 使用受字元集合和結尾檢查約束的 `strtod`，防止自動接受空白與十六進位格式。
 - [固定精度](src/std-fixed.ts) 和原有 fmt 相容層共用十進位捨入。保留負零、無窮大及 NaN，精確中點取最接近的偶數。工具路徑的 `f64` 支援欄寬和小數位數，尚未涵蓋全部格式指令或任意型別的 `FromStr`。
 - 未更動上游程式，相似度 69.59%，AOT 0 causes，JIT 和 AOT 編譯器輸出的 TS、MIR、LLVM IR 逐位元組一致。含邊界值及隨機樣本的 1,245 次比對都與官方 rustc 相符。[獨立測試](tests/float-tools.test.ts) 含 `.125` 類中點及錯誤訊息的跳脫，和字元及路徑功能合併驗證共 3 項測試、406 次斷言通過。
+
+## 2026-12-31 · 數值 Ord 及可變切片
+
+- **已解決**　[泛型宣告](src/ordered-slices.ts) 接受單一 `T: Ord` 或 `where T: Ord`。TS 保留泛型函式，使用 [切片檢查](src/text-slices.ts) 和以原陣列為底的檢視。[LLVM 編譯路徑](src/file-items.ts) 在定義函式的模組按引數實例化，[交換](src/file-slices-llvm.ts) 直接寫回原來的元素。`clone` 仍複製陣列。範圍限 `i32`、`u32`、`u8`、`usize`，TS 整數需在安全範圍內。
+- [TheAlgorithms 的 bubble_sort.rs](https://github.com/TheAlgorithms/Rust/blob/976f1cdcdab3fab85301c38b28c28e6c5c503e9a/src/sorting/bubble_sort.rs) 保留 3 個測試。測試模組引用的兩個外部判斷函式由[測試環境傳入](src/text-test-imports.ts)，正式入口不會執行測試。原始檔 66.02%、另寫的呼叫入口 75.69%、合併檔 69.50%。兩個編譯器入口產出的 TS、MIR 與 LLVM IR 相同。24 組陣列測資與官方 rustc 比對無差異，超出範圍的交換結束碼為 101。
+- [獨立測試](tests/sort-tools.test.ts) 用選擇排序測試重複數字、子切片、空陣列、別名及型別錯誤。極短的呼叫範例起初為 58.21%，把數值陣列的 `{:?}` 交給[共用格式掃描器](src/std-print.ts) 後為 60.94%。與字元映射、模組匯入整合時，Bun 對函式表取值的型別產生疑問，分別在讀取點用 `instanceof FileFunction` 檢查。主編譯器和外部載入器兩種入口均為 0 causes。

@@ -9,11 +9,12 @@ import {mapClosure} from "./iterator-map";
 import {binaryAt,binaryRank,close,firstPush,matchArms,MatchArm} from "./item-syntax";
 import {identifierToken} from "./rust-tokens";
 import {ProgramRuntime,FileCall} from "./program-args";
+import {orderedNumber,orderedOperations,arrayElement} from "./ordered-slices";
 
 type Row=string[];
 type Locals=Map<string,string>;
 class Operand{
-  constructor(readonly ty:string,readonly code:string,readonly step=""){}
+  constructor(readonly ty:string,readonly code:string,readonly step="",readonly place=""){}
 }
 function compatible(actual:string,expected:string){
   return actual===expected||actual==="integer"&&(expected===size||expected==="i32"||expected==="u32"||expected==="u8")||
@@ -96,6 +97,8 @@ class FileProgram {
     this.native("close_reader",[size],"()");
     this.native("byte_char",[size],str);
     this.native("vec_new",[],size);
+    this.native("vec_clone",[size],size);
+    this.native("vec_swap",[size,size,size],"()");
     for(const type of [size,"i32","u32","bool",str]){
       const key=type===str?"text":type;
       this.native("append_"+key,[size,type],size);
@@ -106,7 +109,7 @@ class FileProgram {
     this.native("queue_get",[size,size],str);
     this.native("queue_pop",[size,"bool"],size);
     this.native("option_text",[size],str);
-    this.native("vec_debug",[size],str);
+    this.native("vec_debug",[size,"i32"],str);
     this.native("quoted",[str],str);
     this.native("parse_size",[str],size);
     this.native("parse_f64",[str],size);
@@ -196,6 +199,12 @@ class FileProgram {
       return new Operand("Result:"+str,this.call("arg_required",[text,base.step,expectType(args[0],str)]).code);
     const element=elementOf(type);
     if(element){
+      if(type!=="Args"&&name==="clone"&&!args.length)
+        return new Operand(type,this.call("vec_clone",[text]).code,"","mut");
+      if(name==="swap"&&args.length===2&&orderedNumber(element)){
+        need(base.place==="mut"||base.place==="&mut","E0596 swap requires a mutable slice");
+        return this.call("vec_swap",[text,expectType(args[0],size),expectType(args[1],size)]);
+      }
       if((name==="collect"||name==="iter"||name==="into_iter")&&!args.length)
         return new Operand(type==="Args"?"argv":type,text);
       if(name==="enumerate"&&!args.length)return new Operand("Enumerated:"+type,text);
@@ -262,16 +271,19 @@ class FileProgram {
     return new Operand(element,this.call(element===str?"vec_get":"get_"+abi(element),[handle,index]).code);
   }
   private vector(group:string,locals:Locals,hint:string){
-    const args=this.args(group,locals),element=elementOf(hint)||args[0]?.ty||str;
+    const args=this.args(group,locals);
+    let element=elementOf(hint)||args[0]?.ty||str;
+    if(element==="integer")for(const item of args)if(item.ty!=="integer"){element=item.ty;break;}
     const ty=vectorOf(element);
     let code=this.call("vec_new",[]).code;
     for(const item of args)code=this.append(code,elementOf(ty),item);
-    return new Operand(ty,code);
+    return new Operand(ty,code,"","mut");
   }
   private mapChars(input:Operand,path:Row){
     const name=path.join(""),key=(this.items.imports.get(path[0])??path[0])+path.slice(1).join("");
     const fn=this.localFunction(name)??this.items.functions.get(key);
-    need(fn instanceof FileFunction&&fn.params.size===1&&fn.argumentsList[0]?.at(-1)==="char"&&fn.output[0]==="char",
+    if(!(fn instanceof FileFunction))throw SyntaxError("expected fn(char) -> char");
+    need(fn.params.size===1&&fn.argumentsList[0]?.at(-1)==="char"&&fn.output[0]==="char",
       "expected fn(char) -> char");
     const symbol=this.fresh(),ty=this.annotation(str);
     const next=this.call("char_next",["input","pos"]).code;
@@ -316,12 +328,14 @@ class FileProgram {
       need(ty==="()"||ty===str||abi(ty)===size,"unsupported result payload");
       return new Operand(result,this.call(ty===str?"ok_text":"ok",[ty==="()"?"0usize":arg]).code);
     }
-    const fn=this.localFunction(path)??this.items.functions.get(path);
-    if(fn instanceof FileFunction){
-      need(args.length===fn.params.size,"E0061 incorrect argument count for "+path);
+    const target=this.localFunction(path)??this.items.functions.get(path);
+    if(target instanceof FileFunction){
+      need(args.length===target.params.size,"E0061 incorrect argument count for "+path);
+      const fn=target.bound?target.specialize(args.map(a=>a.ty)):target;
       const params:Row=[];
-      for(const type of fn.params.values()){
+      for(const [name,type] of fn.params){
         const arg=args.at(params.length)!;
+        if(fn.borrowed.get(name)==="&mut")need(arg.place==="&mut","E0308 expected a mutable slice for "+name);
         params.push(type==="Bytes"&&arg.ty==="Vec<u8>"?this.call("vec_bytes",[arg.code]).code:expectType(arg,type));
       }
       return new Operand(fn.result,fn.symbol+"("+params.join(", ")+")");
@@ -424,7 +438,13 @@ class FileProgram {
       need(ty==="bool"?rank<=2:rank>=2&&["u8","integer",size,"i32","u32","f64"].includes(ty),"unsupported operands for "+sign);
       return new Operand(rank<3?"bool":ty,left.code+" "+sign+" "+right.code);
     }
-    if(first==="&")return this.expr(row.slice(row[1]==="mut"?2:1),locals,row[1]==="mut"?"&mut":"");
+    if(first==="&"){
+      const mut=row[1]==="mut";
+      const arg=this.expr(row.slice(mut?2:1),locals,mut?"&mut":"");
+      if(!elementOf(arg.ty))return arg;
+      if(mut)need(arg.place==="mut"||arg.place==="&mut","E0596 expected mutable vector");
+      return new Operand(arg.ty,arg.code,"",mut?"&mut":"&");
+    }
     if(row.at(-2)==="as"&&row.at(-1)==="u8"){
       const ch=this.expr(row.slice(0,-2),locals);
       return new Operand("u8","("+this.call("char_code",[expectType(ch,str)]).code+" % 256usize)");
@@ -490,7 +510,8 @@ class FileProgram {
       else{
         const ty=locals.get(first);
         need(ty&&i===1,"unresolved file binding "+first);
-        base=new Operand(ty,locals.get("binding "+first)??(first==="self"?this.prefix+"self":first));
+        const place=locals.get("borrow "+first)??(locals.has("mut "+first)?"mut":"");
+        base=new Operand(ty,locals.get("binding "+first)??(first==="self"?this.prefix+"self":first),"",place);
       }
     }
     while(i<row.length){
@@ -531,7 +552,7 @@ class FileProgram {
           const start=range?expectType(this.expr(sub.slice(0,range),locals),size):"0usize";
           const args=[base.code,start];
           if(range+1<sub.length)args.push(expectType(this.expr(sub.slice(range+1),locals),size));
-          base=new Operand(base.ty,this.call(args.length===2?"vec_from":"vec_slice",args).code);
+          base=new Operand(base.ty,this.call(args.length===2?"vec_from":"vec_slice",args).code,"",base.place);
         }else base=this.get(base.code,element,expectType(this.expr(sub,locals),size));
       }else if(token==="."){
         const name=row[i++];
@@ -798,8 +819,10 @@ class FileProgram {
         let value=this.expr(raw,locals);
         if(debug){
           if(value.ty===str)value=this.call("quoted",[value.code]);
-          else if(value.ty==="argv"||value.ty===vector)value=this.call("vec_debug",[value.code]);
-          else need([size,"integer","i32","u32","bool"].includes(value.ty),"unsupported Debug type "+value.ty);
+          else if(value.ty==="argv"||value.ty===vector)value=this.call("vec_debug",[value.code,"0i32"]);
+          else if(orderedNumber(elementOf(value.ty)))
+            value=this.call("vec_debug",[value.code,elementOf(value.ty)==="i32"?"1i32":"2i32"]);
+          else need(orderedNumber(value.ty)||value.ty==="integer"||value.ty==="bool","unsupported Debug type "+value.ty);
         }
         text.push(value.code);
         fmt+="{}";
@@ -830,8 +853,8 @@ class FileProgram {
       need(eq>at&&(identifierToken(name)||name.startsWith("(")),"expected let binding");
       const before:Row=[];
       need(at+1===eq||stmt[at+1]===":","expected type");
-      let hint=at+1===eq?"":this.items.type(stmt.slice(at+2,eq),this.fn.owner);
-      const init=stmt.slice(eq+1);
+      const init=stmt.slice(eq+1),spec=stmt.slice(at+2,eq),element=arrayElement(this.g,spec,init);
+      let hint=element?vectorOf(element):spec.length?this.items.type(spec,this.fn.owner):"";
       const pushed=hint?undefined:firstPush(this.g,init,name,body,end);
       if(pushed&&(!identifierToken(pushed[0])||locals.has(pushed[0])||pushed[0]==="true"||pushed[0]==="false"))
         hint=vectorOf(this.expr(pushed,locals).ty);
@@ -841,6 +864,8 @@ class FileProgram {
       if(name.startsWith("("))return before.join("")+this.unpack(name,rhs,locals);
       if(at===2)locals.set("mut "+name,"true");
       else locals.delete("mut "+name);
+      if(rhs.place.startsWith("&"))locals.set("borrow "+name,rhs.place);
+      else locals.delete("borrow "+name);
       if(at===2&&rhs.ty===str&&(hint===str||init[0]==="String"||this.items.imports.get(init[0])==="String"||
          init[1]==="::"&&standardCall(init.slice(0,-1).join("")).startsWith("String::"))){
         locals.set(name,"Buffer");
@@ -907,6 +932,7 @@ class FileProgram {
     let code="";
     for(const fn of this.items.local){
       if(!(fn instanceof FileFunction))throw TypeError("expected file function");
+      if(fn.bound)continue;
       this.fn=fn;
       const params:Row=[];
       for(const [key,ty] of fn.params)
@@ -914,6 +940,7 @@ class FileProgram {
       const result=fn.result==="()"?"":" -> "+this.annotation(fn.result);
       const locals=new Map(fn.params);
       for(const name of fn.mutable)locals.set("mut "+name,"true");
+      for(const [name,borrow] of fn.borrowed)locals.set("borrow "+name,borrow);
       code+="fn "+fn.symbol+"("+params.join(", ")+")"+result+" { "+this.block(fn.body,locals)+" }\n";
       if(fn.name==="main"&&!fn.parent&&!this.items.tag&&fn.symbol!=="main"){
         need(!params.length&&fn.result==="Result:()","E0580 invalid main signature");
@@ -929,7 +956,7 @@ export function lowerFileProgram(g:Groups,source:string,dispatch:ProgramRuntime,
   if(!modules&&!textOperations(g.root)&&!g.root.some((t,i)=>t==="#"&&g.root[i+1]?.startsWith("[")&&g.body(g.root[i+1]).join("")==="test")){
     let uses=false;
     for(const tokens of g.nodes.values())if(textOperations(tokens))uses=true;
-    if(!uses)return;
+    if(!uses&&!(g.root.includes("use")&&orderedOperations(g.flat())))return;
   }
   let prefix="__rust_io_";
   let all=source;
@@ -938,6 +965,7 @@ export function lowerFileProgram(g:Groups,source:string,dispatch:ProgramRuntime,
   dispatch.filePrefix=prefix;
   if(modules){
     const linked=new Map<string,FileItems>();
+    const programs:FileProgram[]=[];
     let out="";
     for(const mod of modules){
       const entry=mod.id==="crate";
@@ -946,14 +974,17 @@ export function lowerFileProgram(g:Groups,source:string,dispatch:ProgramRuntime,
       items.load(input,linked,mod.imports);
       const program=new FileProgram(items);
       if(!linked.size)program.init();
-      out+=program.lower();
+      programs.push(program);
       linked.set(mod.id,items);
     }
+    // Callers select the specializations emitted by their dependencies.
+    for(const program of programs.reverse())out=program.lower()+out;
     return out;
   }
   const unit=new FileItems(g,dispatch,"");
   const sibling=unit.load(input);
   const program=new FileProgram(unit);
   program.init();
-  return (sibling?new FileProgram(sibling).lower():"")+program.lower();
+  const main=program.lower();
+  return (sibling?new FileProgram(sibling).lower():"")+main;
 }

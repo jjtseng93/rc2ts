@@ -29,6 +29,7 @@ import {wordProgram} from "./host-word-program";
 import {ProgramRuntime} from "./program-args";
 import {textProgram} from "./text-program";
 import {textOperations} from "./file-imports";
+import {orderedOperations} from "./ordered-slices";
 import {Groups} from "./source-groups";
 import {structuredProgram} from "./source-items";
 import {recordProgram} from "./record-program";
@@ -251,7 +252,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   }
   if(tokens.includes("fn")&&(tokens.includes("read_to_string")||tokens.includes("lines")&&tokens.includes("Vec")||
       tokens.includes("alloc")&&(tokens.includes("extern")||tokens.includes("no_std")||tokens.includes("write"))||
-      tokens.includes("main")&&textOperations(tokens))){
+      orderedOperations(tokens)||tokens.includes("main")&&textOperations(tokens))){
     try{return textProgram(source,resolveUse?.cfg??hostCfg(),resolveUse?.siblingLibrary);}
     catch(error){
       if(!(error instanceof SyntaxError)||!resolveUse?.recordIndex)throw error;

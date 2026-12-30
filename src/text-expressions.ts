@@ -9,6 +9,7 @@ import {numeric,requireType,stringType,TextItems,tsType,localFunction,type Funct
 import {binaryAt,binaryRank} from "./item-syntax";
 import {decodeRustString} from "./unescape";
 import {mapClosure} from "./iterator-map";
+import {sliceCall} from "./text-slices";
 
 export type TextValue={code:string;type:Ref;mutable?:boolean;cell?:string;tuple?:TextValue[];owned?:string};
 export type Locals=Map<string,TextValue>;
@@ -81,9 +82,14 @@ export abstract class TextExpressions {
         return "{}";
       }
       if(fixed)throw SyntaxError("expected f64 for "+token);
-      if(debug&&(stringType(display)||display.name==="Vec"||display.name==="[]")){
+      if(debug&&display.name==="Vec"&&numeric(display.args[0])){
+        args.push(arg.code);
+        return "{:?}";
+      }
+      if(debug&&(stringType(display)||display.name==="Vec"||display.name==="[]"||display.name==="$Slice")){
         this.items.native.add("debug");
-        args.push((stringType(display)?"$quoted":"$debug")+"("+arg.code+")");
+        const input=display.name==="$Slice"?"Array.from("+arg.code+")":arg.code;
+        args.push((stringType(display)?"$quoted":"$debug")+"("+input+")");
         return "{}";
       }
       if(!numeric(display)&&!stringType(display)&&display.name!=="bool"&&!this.items.importedTypes.has(display.name))throw SyntaxError("unsupported Display type "+typeText(arg.type));
@@ -100,6 +106,17 @@ export abstract class TextExpressions {
     const module=this.items, name=module.path(path),code=module.qualified.get(name)??path.filter(Boolean).join(".");
     const args=parts(module.g.body(group),true).map(p=>this.expr(locals,p));
     const fn=localFunction(this.fn,path.join("::"))??module.signatures.get(name);
+    if(path.length===1&&this.fn.inputs?.imports.has(code)){
+      if(hint?.name!=="bool")throw SyntaxError("expected test predicate "+code);
+      this.fn.inputs.predicate(code,args.map(a=>a.type));
+      return value("bool",code+"("+args.map(a=>a.code).join(", ")+")");
+    }
+    let resultType:Ref|undefined;
+    if(fn&&(fn.bound||fn.params.some(p=>p.type.name==="$Slice"))){
+      arity(name,args,fn.params.length);
+      module.native.add("file");
+      resultType=sliceCall(fn,args,this.fn.bound);
+    }
     const call=code+"("+args.map((p,i)=>{
       if(p.type.name==="Vec"&&fn?.params[i]&&bytes(fn.params[i].type)){
         module.native.add("bytes");
@@ -109,8 +126,8 @@ export abstract class TextExpressions {
     }).join(", ")+")";
     if(fn){
       if(fn.receiver)throw SyntaxError("expected method receiver for "+name);
-      checkArgs(name,args,fn.params.map(p=>p.type));
-      return value(fn.result,fn.async?"(await "+call+")":call);
+      if(!resultType)checkArgs(name,args,fn.params.map(p=>p.type));
+      return value(resultType??fn.result,fn.async?"(await "+call+")":call);
     }
     if(name==="String::new"||name==="String::from"){
       checkArgs(name,args,name==="String::new"?[]:[str]);
@@ -245,6 +262,15 @@ export abstract class TextExpressions {
     if(annotation)throw SyntaxError("unexpected method type arguments");
     if(own==="Args"&&name==="nth")return call("Nth",[ref("usize")]);
     if(own==="Nth"&&name==="ok_or")return call(result(ref("string")),[str]);
+    if(own==="Vec"&&name==="clone")return call(type,[],"slice");
+    if(own==="$Slice"&&(name==="len"||name==="is_empty"))return call(name==="len"?"usize":"bool");
+    if(name==="swap"&&(own==="$Slice"||own==="Vec"&&numeric(type.args[0]))){
+      if(!owner.mutable)throw SyntaxError("E0596 swap requires a mutable slice");
+      checkArgs(key,args,[ref("usize"),ref("usize")]);
+      this.items.native.add("file");
+      const list=own==="$Slice"?code:"$mut("+code+")";
+      return value(unit,list+".swap("+args[0].code+", "+args[1].code+")");
+    }
     if(numeric(type)&&(name==="max"||name==="min")){
       checkArgs(key,args,[type]);
       return value(type,"Math."+name+"("+code+", "+args[0].code+")");
@@ -400,9 +426,9 @@ export abstract class TextExpressions {
     if(first.startsWith("[")||first==="vec"&&row[1]==="!"&&row[2]?.startsWith("[")){
       const array=first.startsWith("[");
       const args=parts(g.body(array?first:row[2]),true).map(arg=>this.expr(locals,arg));
-      const elem=hint?.name==="Vec"?hint.args[0]:args[0]?.type??str;
+      const elem=hint?.name==="Vec"?hint.args[0]:args.find(arg=>arg.type.name!=="number")?.type??args[0]?.type??str;
       for(const arg of args)requireType(arg.type,elem);
-      return {input:value(ref("Vec",[elem]),"["+args.map(a=>a.code).join(", ")+"]"),at:array?1:3};
+      return {input:value(ref("Vec",[elem]),"["+args.map(a=>a.code).join(", ")+"]",true),at:array?1:3};
     }
     let {path,at}=pathAt(row);
     const name=path[0];
@@ -440,7 +466,7 @@ export abstract class TextExpressions {
     if(path.length!==1||!local)throw SyntaxError("unresolved name "+path.join("::"));
     return {input:local,at};
   }
-  expr(locals:Locals,row:Row,hint?:Ref,out?:Row):TextValue{
+  expr(locals:Locals,row:Row,hint?:Ref,out?:Row,borrow=false):TextValue{
     if(!row.length)throw SyntaxError("expected an expression");
     const head=row[0],g=this.items.g;
     if(head==="write"&&row[1]==="!"&&row.length===3){
@@ -465,7 +491,8 @@ export abstract class TextExpressions {
     }
     const op=binaryAt(row),rank=binaryRank(row[op]);
     if(op){
-      const left=this.expr(locals,row.slice(0,op)),right=this.expr(locals,row.slice(op+1));
+      const expected=rank<2?ref("bool"):undefined;
+      const left=this.expr(locals,row.slice(0,op),expected),right=this.expr(locals,row.slice(op+1),expected);
       requireType(right.type,left.type);
       if(rank<2)requireType(left.type,ref("bool"));
       if(rank>2&&!numeric(left.type)&&left.type.name!=="f64")throw SyntaxError("expected numeric operands");
@@ -477,7 +504,19 @@ export abstract class TextExpressions {
       const token=sign==="=="?"===":sign==="!="?"!==":sign;
       return value(rank<3?"bool":left.type,left.code+" "+token+" "+right.code);
     }
-    if(head==="&")return this.expr(locals,row.slice(row[1]==="mut"?2:1),hint);
+    if(head==="&"){
+      const mut=row[1]==="mut";
+      const arg=this.expr(locals,row.slice(mut?2:1),hint,out,mut);
+      if(arg.type.name==="$Slice"||arg.type.name==="Vec"&&numeric(arg.type.args[0])){
+        if(mut&&!arg.mutable)throw SyntaxError("E0596 expected mutable vector");
+        if(mut&&arg.type.name==="Vec"){
+          this.items.native.add("file");
+          return value(ref("$Slice",arg.type.args),"$mut("+arg.code+")",true);
+        }
+        return value(arg.type,arg.code,mut);
+      }
+      return arg;
+    }
     if(row.at(-2)==="as"&&row.at(-1)==="u8"){
       const ch=this.expr(locals,row.slice(0,-2));
       if(ch.type.name!=="char")throw SyntaxError("expected char as u8");
@@ -500,7 +539,7 @@ export abstract class TextExpressions {
       return value(ref("i32"),"-"+rhs.code);
     }
     if(head==="!"){
-      const rhs=this.expr(locals,row.slice(1));
+      const rhs=this.expr(locals,row.slice(1),ref("bool"));
       requireType(rhs.type,ref("bool"));
       return value("bool","!"+rhs.code);
     }
@@ -513,7 +552,8 @@ export abstract class TextExpressions {
       }
       if(row[at].startsWith("[")){
         const text=stringType(input.type);
-        if(!text&&!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");
+        const view=input.type.name==="$Slice";
+        if(!text&&!view&&!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");
         const sub=g.body(row[at++]),range=sub.indexOf("..");
         const index=(part:Row)=>{
           const v=this.expr(locals,part);
@@ -529,12 +569,16 @@ export abstract class TextExpressions {
         if(range>=0){
           const start=range?index(sub.slice(0,range)):"0";
           const end=range+1<sub.length?", "+index(sub.slice(range+1)):"";
-          if(bytes(input.type)){
+          if(view||borrow&&!text&&numeric(input.type.args[0])){
+            const call=view?input.code+".view(":"$mut("+input.code+", ";
+            input=value(ref("$Slice",input.type.args),call+start+end+")",input.mutable);
+          }else if(bytes(input.type)){
             this.items.native.add("bytes");
             input=value(input.type,"$byteSlice("+input.code+", "+start+end+")");
           }else input=text?value(str,"new $str("+input.code+").slice("+start+end+")"):
             value(ref("[]",input.type.args),"$slice("+input.code+", "+start+end+")");
-        }else{
+        }else if(view)input=value(input.type.args[0],input.code+".get("+index(sub)+")");
+        else{
           const element=input.type.args[0],read="$at("+input.code+", "+index(sub)+")";
           input=value(element,element.name==="str"?"String("+read+")":read);
         }

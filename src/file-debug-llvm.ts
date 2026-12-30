@@ -171,18 +171,38 @@ finish:
   ret %slice %out
 }
 
-define internal %slice ${fn}vec_debug"(i64 %v) {
+@io.signed = private constant [5 x i8] c"%lld\\00"
+@io.unsigned = private constant [5 x i8] c"%llu\\00"
+define internal %slice ${fn}vec_debug"(i64 %v, i32 %kind) {
 entry:
   %parts = call i64 ${fn}vec_new"()
   %n = call i64 ${fn}vec_len"(i64 %v)
+  %strings = icmp eq i32 %kind, 0
+  %signed = icmp eq i32 %kind, 1
+  %fmt = select i1 %signed, ptr @io.signed, ptr @io.unsigned
   br label %loop
 loop:
-  %i = phi i64 [ 0, %entry ], [ %next, %quote ]
+  %i = phi i64 [ 0, %entry ], [ %next, %append ]
   %done = icmp eq i64 %i, %n
-  br i1 %done, label %finish, label %quote
-quote:
+  br i1 %done, label %finish, label %item
+item:
   %s = call %slice ${fn}vec_get"(i64 %v, i64 %i)
-  %q = call %slice ${fn}quoted"(%slice %s)
+  br i1 %strings, label %quote, label %number
+quote:
+  %quoted = call %slice ${fn}quoted"(%slice %s)
+  br label %append
+number:
+  %bits = extractvalue %slice %s, 1
+  %low = trunc i64 %bits to i32
+  %ext = sext i32 %low to i64
+  %value = select i1 %signed, i64 %ext, i64 %bits
+  %text = call ptr @io.alloc(i64 21)
+  %width = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %text, i64 21, ptr %fmt, i64 %value)
+  %digits = zext i32 %width to i64
+  %numeric = call %slice @io.slice(ptr %text, i64 0, i64 %digits)
+  br label %append
+append:
+  %q = phi %slice [ %quoted, %quote ], [ %numeric, %number ]
   call void ${fn}vec_push"(i64 %parts, %slice %q)
   %next = add i64 %i, 1
   br label %loop

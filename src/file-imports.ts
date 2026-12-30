@@ -2,6 +2,7 @@ import {Groups} from "./source-groups";
 import {readDirective,type Directives} from "./use";
 import {metadataAttribute} from "./item-attributes";
 import {functionHeader} from "./item-syntax";
+import {orderedOperations} from "./ordered-slices";
 
 const modules=new Set(["std::env","std::fs","std::process","std::io","std::path"]);
 const functions=new Set(["std::env::args","std::env::var","std::fs::read_to_string","std::fs::read","std::fs::metadata","std::process::exit"]);
@@ -16,6 +17,7 @@ export function standardFilePath(path:string){
 // Match tokens, not substrings of comments or string literals. Keep the
 // scalar nth(..).and_then(..) / as_deref() path for numeric CLI options.
 export function textOperations(row:string[]){
+  if(orderedOperations(row))return true;
   for(let i=0;i<row.length;i++){
     const t=row[i];
     if(t==="chars"&&row[i-1]==="."&&row.includes("map"))return true;

@@ -1,5 +1,5 @@
 import {writeSync as $writeSync} from "node:fs";
-import {$format} from "./std-print";
+import {$format,type $PrintArg} from "./std-print";
 
 // A pending Bun.write can be lost on process::exit. Resume a partial
 // synchronous write at a byte offset, even in the middle of a UTF-8 scalar.
@@ -13,9 +13,9 @@ function $writeAll(fd:number,text:string){
         at+=n;
     }
 }
-export function print(format:string,...args:(string|number|boolean)[]){
+export function print(format:string,...args:$PrintArg[]){
     $writeAll(1,$format(format,args));
 }
-export function eprint(format:string,...args:(string|number|boolean)[]){
+export function eprint(format:string,...args:$PrintArg[]){
     $writeAll(2,$format(format,args));
 }

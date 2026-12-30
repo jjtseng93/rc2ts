@@ -534,7 +534,8 @@ export function lowerAggregates(source:string,dispatch=new ProgramRuntime(),file
     source.includes("path")||source.includes("metadata")||source.includes("map")||
     source.includes("Result")||source.includes("File")||source.includes("BufReader")||source.includes("Vec")||source.includes("vec")||
     source.includes("mod")||source.includes("write")||source.includes("chunks")||source.includes("alloc")||source.includes("test")||
-    source.includes("chars")&&source.includes("map");
+    source.includes("chars")&&source.includes("map")||
+    source.includes("Ord")||source.includes("swap")||source.includes("mut")&&source.includes("[");
   if(!source.includes("main")||!textSyntax&&!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait"))return source;
   const groups=new Groups(source);
   const root=groups.root;

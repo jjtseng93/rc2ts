@@ -8,11 +8,14 @@ import {configuredItems} from "./rust";
 import type {Use} from "./use";
 import {fileImports,standardFilePath,readerPath,fileType,standardCall,standardType} from "./file-imports";
 import {ref,type Ref,sameType,typeText} from "./record-schema";
+import {orderParameter,orderedSlice} from "./ordered-slices";
+import {TestInputs} from "./text-test-imports";
 
 export type FunctionInfo={
   item:Item;owner:string;params:{name:string;type:Ref;mutable:boolean}[];
   result:Ref;async:boolean;calls:Set<FunctionInfo>;receiver?:{mutable:boolean;borrow:boolean};
   parent?:FunctionInfo;nested?:Map<string,FunctionInfo>;
+  bound?:string;inputs?:TestInputs;
 };
 export function localFunction(fn:FunctionInfo|undefined,name:string):FunctionInfo|undefined{
   while(fn){
@@ -22,7 +25,7 @@ export function localFunction(fn:FunctionInfo|undefined,name:string):FunctionInf
   }
 }
 export function methodName(item:Item){return item.name.replace(/^\$/,"");}
-export type TestGroup={name:string;items:Item[]};
+export type TestGroup={name:string;items:Item[];inputs?:TestInputs};
 export type Peer={name:string;items:TextItems;spec?:string};
 const primitives=new Set(["str","bool","String","Vec","Ok","Err","Result","Box","usize","i32","u32","f64","std"]);
 
@@ -47,10 +50,11 @@ export function tsType(t:TextRef):string {
   return (t.spelling??t.name)+(t.args.length?"<"+t.args.map(tsType).join(", ")+">":"");
 }
 
-function testModule(g:Groups,body:Row){
+function testModule(g:Groups,body:Row,inputs:TestInputs){
   const functions:Row=[];
   for(let i=0;i<body.length;){
     if(body.slice(i,i+5).join("")==="usesuper::*;"){i+=5;continue;}
+    if(body[i]==="use"){i=inputs.read(g,body,i);continue;}
     if(body[i]!=="#"||g.body(body[i+1]).join("")!=="test"||body[i+2]!=="fn"||
        !body[i+4]?.startsWith("(")||g.body(body[i+4]).length||!body[i+5]?.startsWith("{"))
       throw SyntaxError("unsupported inline test declaration");
@@ -62,12 +66,13 @@ function testModule(g:Groups,body:Row){
 
 export function textItems(source:string,cfg:ReadonlySet<string>){
   const g=new Groups(source);
-  const suites:{name:string;body:Row}[]=[];
+  const suites:{name:string;body:Row;inputs:TestInputs}[]=[];
   for(let i=0;i<g.root.length;i++){
     if(g.root[i]!=="#"||g.root[i+2]!=="mod"||!g.root[i+4]?.startsWith("{"))continue;
     if(g.flat([g.root[i+1]]).join("")!=="[cfg(test)]")continue;
-    const body=testModule(g,g.body(g.root[i+4]));
-    suites.push({name:ident(g.root[i+3]),body:g.flat(body)});
+    const inputs=new TestInputs();
+    const body=testModule(g,g.body(g.root[i+4]),inputs);
+    suites.push({name:ident(g.root[i+3]),body:g.flat(body),inputs});
     g.root.splice(i--,5);
   }
   if(g.root.includes("#")){
@@ -85,7 +90,7 @@ export function textItems(source:string,cfg:ReadonlySet<string>){
     // Share the same balanced groups, so test expressions use precisely
     // the same calls and string-literal decoder as the exported functions.
     const append=(row:Row):Row=>row.map(t=>group.nodes.has(t)?g.add(t[0],append(group.body(t))):t);
-    items.tests.push({name:suite.name,items:items.read(append(group.root),new Item("mod",suite.name,[]))});
+    items.tests.push({name:suite.name,items:items.read(append(group.root),new Item("mod",suite.name,[])),inputs:suite.inputs});
   }
   items.uses=uses;
   return items;
@@ -236,14 +241,22 @@ export class TextItems extends SourceItems {
   private declareFn(item:Item,owner:string,parent?:FunctionInfo){
     const key=owner?owner+"::"+methodName(item):item.name;
     const scope=parent?parent.nested!:this.signatures;
-    if(scope.has(key)||item.generics.length)throw SyntaxError("unsupported function declaration "+key);
+    const bound=orderParameter(item.generics);
+    if(scope.has(key)||bound&&(owner||key==="main"))throw SyntaxError("unsupported function declaration "+key);
     const recv=owner&&item.params.length?receiver(item.params[0]):undefined;
     const params=item.params.slice(recv?1:0).map(p=>{
       const arg=parameter(p);
       if(!arg)throw SyntaxError("unsupported parameter "+p.join(" "));
-      return {...arg,name:ident(arg.name),type:this.readType(arg.type,owner)};
+      const slice=orderedSlice(this.g,arg.type,bound);
+      if(slice){
+        this.native.add("file");
+        return {name:ident(arg.name),type:ref("$Slice",[ref(slice)]),mutable:arg.type.includes("mut")};
+      }
+      const type=bound&&arg.type.length===1&&arg.type[0]===bound?ref(bound):this.readType(arg.type,owner);
+      return {...arg,name:ident(arg.name),type};
     });
-    const fn:FunctionInfo={item,owner,params,result:this.readType(item.result,owner),async:false,calls:new Set(),receiver:recv,parent};
+    const result=bound&&item.result.length===1&&item.result[0]===bound?ref(bound):this.readType(item.result,owner);
+    const fn:FunctionInfo={item,owner,params,result,bound,async:false,calls:new Set(),receiver:recv,parent};
     scope.set(key,fn);
     if(item.body.includes("fn")){
       fn.nested=new Map();
