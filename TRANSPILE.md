@@ -7778,3 +7778,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - **已解決**　[泛型宣告](src/ordered-slices.ts) 接受單一 `T: Ord` 或 `where T: Ord`。TS 保留泛型函式，使用 [切片檢查](src/text-slices.ts) 和以原陣列為底的檢視。[LLVM 編譯路徑](src/file-items.ts) 在定義函式的模組按引數實例化，[交換](src/file-slices-llvm.ts) 直接寫回原來的元素。`clone` 仍複製陣列。範圍限 `i32`、`u32`、`u8`、`usize`，TS 整數需在安全範圍內。
 - [TheAlgorithms 的 bubble_sort.rs](https://github.com/TheAlgorithms/Rust/blob/976f1cdcdab3fab85301c38b28c28e6c5c503e9a/src/sorting/bubble_sort.rs) 保留 3 個測試。測試模組引用的兩個外部判斷函式由[測試環境傳入](src/text-test-imports.ts)，正式入口不會執行測試。原始檔 66.02%、另寫的呼叫入口 75.69%、合併檔 69.50%。兩個編譯器入口產出的 TS、MIR 與 LLVM IR 相同。24 組陣列測資與官方 rustc 比對無差異，超出範圍的交換結束碼為 101。
 - [獨立測試](tests/sort-tools.test.ts) 用選擇排序測試重複數字、子切片、空陣列、別名及型別錯誤。極短的呼叫範例起初為 58.21%，把數值陣列的 `{:?}` 交給[共用格式掃描器](src/std-print.ts) 後為 60.94%。與字元映射、模組匯入整合時，Bun 對函式表取值的型別產生疑問，分別在讀取點用 `instanceof FileFunction` 檢查。主編譯器和外部載入器兩種入口均為 0 causes。
+
+## 2026-12-31 · 共同的宣告、型別和模式語法
+
+- **解析已接通，尚未計入整檔**　以 1,140 份產物為基準，現有 [BodyReader](src/body-syntax.ts) 已能讀取大部分受阻函式的本體。對照完整匯入及逐項聚焦匯入，許多檔案仍同時需要跨模組方法、泛型、閉包和模式判斷。單獨修第一條錯誤通常無法解除整個檔案的阻擋。
+- [項目](src/body-declarations.ts) 將函式和方法的簽章與本體放在一起，保留獨立的 `impl`、關聯項目、實作目標和可見性。[型別](src/body-type.ts) 區分泛型參數、生命週期、關聯型別與 `where` 條件。[模式](src/body-pattern.ts) 保存 `ref`、`mut`、結構、切片和替代式，單一名稱等解析作用域時才決定是綁定還是單元變體。
+- 對 1,137 個尚未通過的輸入做獨立語法預篩，Linux ARM64 可完整讀取 1,091 份項目列表，x64 可讀取 1,100 份。此診斷可先拆出尚不支援的 crate 屬性，巨集仍可保留 token tree。這些數字只表示可繼續做語意檢查。實際翻譯仍須驗證屬性、巨集、依賴、型別、呼叫和產物。
+- `bun test tests/body-{declarations,type,pattern}.test.ts` 通過 15 項測試和 236 次斷言。專案嚴格檢查 5,182 檔通過。尚未改變輸出或相似度算法。
