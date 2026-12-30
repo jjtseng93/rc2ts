@@ -105,6 +105,7 @@ const namedRuntimes=[
   {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts",parser:true},
   {key:"sessionRuntimeUsers",spec:"@rc2ts/session",entry:"session.ts"},
   {key:"printRuntimeUsers",spec:"@rc2ts/print",entry:"host-print.ts"},
+  {key:"stdioRuntimeUsers",spec:"@rc2ts/stdio",entry:"host-stdio.ts"},
   {key:"stableHashRuntimeUsers",spec:"@rc2ts/hasher",entry:"host-stable-hash.ts"},
   {key:"toolchainRuntimeUsers",spec:"@rc2ts/toolchain",entry:"host-toolchain.ts"},
   {key:"relocationRuntimeUsers",spec:"@rc2ts/relocation",entry:"host-relocation.ts"},

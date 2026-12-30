@@ -284,6 +284,9 @@
       "@rc2ts/static": [
         "./../src/host-static.ts"
       ],
+      "@rc2ts/stdio": [
+        "./../src/host-stdio.ts"
+      ],
       "@rc2ts/syn": [
         "./../src/host-syn.ts"
       ],
@@ -2359,6 +2362,9 @@
       ],
       "rustc_driver_impl::highlighter::Highlighter": [
         "./rustc_driver_impl/src/highlighter.ts"
+      ],
+      "rustc_driver_impl/print/@imports": [
+        "./rustc_driver_impl/src/print.imports.ts"
       ],
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
@@ -5644,6 +5650,9 @@
       ],
       "rustc_span/edition": [
         "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span/fatal_error": [
+        "./rustc_span/src/fatal_error.ts"
       ],
       "rustc_span/hygiene/@locations": [
         "./rustc_span/src/hygiene.locations.ts"
@@ -37569,6 +37578,9 @@
         "rustc_index/bit_set/@api",
         "rustc_index/bit_set/@matrix"
       ],
+      "./rustc_driver_impl/src/print.ts": [
+        "rustc_driver_impl/print/@imports"
+      ],
       "./rustc_driver/build.ts": [
         "dep:text:rustc_windows_rc/rustc.rc.in"
       ],
@@ -42942,6 +42954,9 @@
     ],
     "printRuntimeUsers": [
       "./rustc_session/src/config/print_request.ts"
+    ],
+    "stdioRuntimeUsers": [
+      "./rustc_driver_impl/src/print.ts"
     ],
     "stableHashRuntimeUsers": [
       "./rustc_data_structures/src/stable_hash/tests.ts",

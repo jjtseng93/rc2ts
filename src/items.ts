@@ -201,6 +201,7 @@ import {byteWrapper} from "./byte-wrapper";
 import {inherentBodies} from "./inherent-module";
 import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
+import {macroFunctions} from "./macro-functions";
 import {templateModule} from "./template-module";
 import {levelRecords} from "./level-records";
 import {enumFamilies} from "./abi-family";
@@ -638,6 +639,9 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(callbacks)return callbacks;
     const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
+    const mixedMacros=macroFunctions(source,tokens,resolveUse.recordIndex,text=>
+      translateItems(text,compatPath,resolveUse,rustTokens(text,"docs"),declarations,concrete,virtuals));
+    if(mixedMacros)return mixedMacros;
     const expectations=expectationTable(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(expectations)return expectations;
     const pairs=pairModule(tokens,resolveUse.recordIndex);

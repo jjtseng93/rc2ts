@@ -7785,3 +7785,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [項目](src/body-declarations.ts) 將函式和方法的簽章與本體放在一起，保留獨立的 `impl`、關聯項目、實作目標和可見性。[型別](src/body-type.ts) 區分泛型參數、生命週期、關聯型別與 `where` 條件。[模式](src/body-pattern.ts) 保存 `ref`、`mut`、結構、切片和替代式，單一名稱等解析作用域時才決定是綁定還是單元變體。
 - 對 1,137 個尚未通過的輸入做獨立語法預篩，Linux ARM64 可完整讀取 1,091 份項目列表，x64 可讀取 1,100 份。此診斷可先拆出尚不支援的 crate 屬性，巨集仍可保留 token tree。這些數字只表示可繼續做語意檢查。實際翻譯仍須驗證屬性、巨集、依賴、型別、呼叫和產物。
 - `bun test tests/body-{declarations,type,pattern}.test.ts` 通過 15 項測試和 236 次斷言。專案嚴格檢查 5,182 檔通過。尚未改變輸出或相似度算法。
+
+## 2026-12-31 · 文字巨集與同模組的輸出函式
+
+- **已解決**　[共用路徑](src/macro-functions.ts) 在同一作用域內核對整段 `macro_rules!` 與後續獨立函式，保留具名轉錄器。已宣告的本地巨集若在後續函式內被使用，仍需先展開才可採用。格式化輸出沿用[同步寫入](src/std-write.ts)，[標準串流](src/host-stdio.ts) 按需取得格式化片段，寫入失敗時關閉產生器。格式化函式本身拋出的例外原樣傳出。
+- [print.rs](compiler/rustc_driver_impl/src/print.rs) [完整產物](output/rustc_driver_impl/src/print.ts) 60.72%。透過重新匯出找到既有 `FatalError.raise`。兩種目標設定均為 1,141／2,277（50.11%），新增一份，前 1,140 份均保留原始分數。另有一份互斥 `cfg` 的巨集試作若保留停用的分支才會達標，未採用。
+- [測試](tests/macro-functions.test.ts) 在暫存目錄自建最小的標準庫名稱索引，使用實際編譯器來源及錯誤處理。驗證 UTF-8、emoji、NUL、嵌套巨集、寫入唯讀描述符及格式化例外。ARM64 和 x64 設定的產物和混合入口皆為 AOT 0 causes。整合時另修復無效 `#[test]` 診斷，七個測試檔共 37 項、1,050 次斷言通過，編譯器入口 0 causes。
