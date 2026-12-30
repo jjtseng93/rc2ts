@@ -109,10 +109,10 @@ export class Generator {
         let body = this.block(0, Vec.new<string>(), 16);
         let parts = [PRELUDE];
         for (let helper of this.helpers) {
-            void parts.push(helper.join("\n") + "\n");
+            parts.push(helper.join("\n") + "\n");
         }
-        void parts.push(format_str("fn body() {{\n{}\n}}\n", indent(body, 1).join("\n")));
-        void parts.push(MAIN);
+        parts.push(format_str("fn body() {{\n{}\n}}\n", indent(body, 1).join("\n")));
+        parts.push(MAIN);
         return parts.join("\n");
     }
     /// A new id, unique in the program, for a step, a value with a destructor or a name.
@@ -153,7 +153,7 @@ export class Generator {
         for (let $0 = 0, $1 = this.random.range(1, Math.max(budget, 1)); $0 < $1; $0++) {
             Vec.extend_from_slice(lines, this.statement(depth, scope));
             if (this.random.chance(50n)) {
-                void lines.push(format_str("step({});", this.fresh()));
+                lines.push(format_str("step({});", this.fresh()));
             }
         }
         return lines;
@@ -168,7 +168,7 @@ export class Generator {
         switch ($0) {
             case Statement.Let: {
                 let name = format_str("v{}", this.fresh());
-                void scope.push(name);
+                scope.push(name);
                 return [format_str("let {name} = D({});", name, this.fresh())];
             }
             case Statement.Step: {
@@ -176,7 +176,7 @@ export class Generator {
             }
             case Statement.LetOption: {
                 let name = format_str("v{}", this.fresh());
-                void scope.push(name);
+                scope.push(name);
                 let condition = this.random.boolean();
                 return [format_str("let {name} = if cond({condition}) {{ Some(D({})) }} else {{ None }};", name, condition, this.fresh())];
             }
@@ -230,10 +230,10 @@ export class Generator {
                 let before = this.block(depth + 1, Vec.new<string>(), 2);
                 Vec.extend_from_slice(lines, indent(before, 1));
                 let condition = this.random.boolean();
-                void lines.push(format_str("    if cond({condition}) {{ break {label}; }}", condition, label));
+                lines.push(format_str("    if cond({condition}) {{ break {label}; }}", condition, label));
                 let after = this.block(depth + 1, Vec.new<string>(), 2);
                 Vec.extend_from_slice(lines, indent(after, 1));
-                void lines.push("}");
+                lines.push("}");
                 return lines;
             }
             case Statement.EarlyReturn: {
@@ -243,7 +243,7 @@ export class Generator {
                 let lines = ["{"];
                 let body = this.block(depth + 1, Vec.new<string>(), 4);
                 Vec.extend_from_slice(lines, indent(body, 1));
-                void lines.push("}");
+                lines.push("}");
                 return lines;
             }
             case Statement.If: {
@@ -251,10 +251,10 @@ export class Generator {
                 let lines = [format_str("if cond({condition}) {{", condition)];
                 let then_body = this.block(depth + 1, Vec.new<string>(), 3);
                 Vec.extend_from_slice(lines, indent(then_body, 1));
-                void lines.push("} else {");
+                lines.push("} else {");
                 let else_body = this.block(depth + 1, Vec.new<string>(), 3);
                 Vec.extend_from_slice(lines, indent(else_body, 1));
-                void lines.push("}");
+                lines.push("}");
                 return lines;
             }
             case Statement.Loop: {
@@ -263,7 +263,7 @@ export class Generator {
                 let lines = [format_str("for {index} in 0..{iterations}u32 {{", $index, iterations), format_str("    let w = D({} * 100 + {index});", this.fresh(), $index)];
                 let body = this.block(depth + 1, Vec.new<string>(), 3);
                 Vec.extend_from_slice(lines, indent(body, 1));
-                void lines.push("}");
+                lines.push("}");
                 return lines;
             }
             case Statement.Match: {
@@ -276,9 +276,9 @@ export class Generator {
                 Vec.extend_from_slice(lines, ["    }", "    E::B(first, second) => {", "        drop(second);"]);
                 let second_arm = this.block(depth + 2, Vec.new<string>(), 2);
                 Vec.extend_from_slice(lines, indent(second_arm, 2));
-                void lines.push("    }");
-                void lines.push(format_str("    E::C => step({}),", this.fresh()));
-                void lines.push("}");
+                lines.push("    }");
+                lines.push(format_str("    E::C => step({}),", this.fresh()));
+                lines.push("}");
                 return lines;
             }
             case Statement.Call: {
@@ -296,7 +296,7 @@ export class Generator {
                 Vec.extend_from_slice(lines, indent(body, 2));
                 Vec.extend_from_slice(lines, ["        drop(captured);", "    }", "};"]);
                 let condition = this.random.boolean();
-                void lines.push(format_str("if cond({condition}) {{ {name}(); }}", condition, name));
+                lines.push(format_str("if cond({condition}) {{ {name}(); }}", condition, name));
                 return lines;
             }
             case Statement.Catch: {
@@ -304,8 +304,8 @@ export class Generator {
                 let lines = ["let caught = panic::catch_unwind(AssertUnwindSafe(|| {"];
                 let body = this.block(depth + 1, Vec.new<string>(), 3);
                 Vec.extend_from_slice(lines, indent(body, 1));
-                void lines.push("}));");
-                void lines.push(format_str("log(if caught.is_err() {{ CAUGHT }} else {{ NOT_CAUGHT }}, {identifier});", identifier));
+                lines.push("}));");
+                lines.push(format_str("log(if caught.is_err() {{ CAUGHT }} else {{ NOT_CAUGHT }}, {identifier});", identifier));
                 return lines;
             }
             case Statement.MaybeMove: {
@@ -325,8 +325,8 @@ export class Generator {
         let body = this.block(depth + 1, ["argument"], 3);
         let lines = [this.inline_attribute(), format_str("fn {name}(argument: D) {{", name)];
         Vec.extend_from_slice(lines, indent(body, 1));
-        void lines.push("}");
-        void this.helpers.push(lines);
+        lines.push("}");
+        this.helpers.push(lines);
         return name;
     }
     /// Add a helper function that may return `Err` early while a guard is alive, as `?` does, and
@@ -336,13 +336,13 @@ export class Generator {
         let name = format_str("r{}", this.helper_count);
         let body = this.block(depth + 1, Vec.new<string>(), 2);
         let condition = this.random.boolean();
-        void body.push(format_str("if cond({condition}) {{ return Err({}); }}", condition, this.fresh()));
+        body.push(format_str("if cond({condition}) {{ return Err({}); }}", condition, this.fresh()));
         Vec.extend_from_slice(body, this.block(depth + 1, Vec.new<string>(), 2));
-        void body.push("Ok(())");
+        body.push("Ok(())");
         let lines = [this.inline_attribute(), format_str("fn {name}() -> Result<(), u32> {{", name), format_str("    let guard = D({});", this.fresh())];
         Vec.extend_from_slice(lines, indent(body, 1));
-        void lines.push("}");
-        void this.helpers.push(lines);
+        lines.push("}");
+        this.helpers.push(lines);
         return name;
     }
     /// Add a helper function that may `return` from a nested scope, which drops the values of both
@@ -354,13 +354,13 @@ export class Generator {
         let inner_body = this.block(depth + 1, Vec.new<string>(), 2);
         Vec.extend_from_slice(body, indent(inner_body, 1));
         let condition = this.random.boolean();
-        void body.push(format_str("    if cond({condition}) {{ return; }}", condition));
-        void body.push("}");
+        body.push(format_str("    if cond({condition}) {{ return; }}", condition));
+        body.push("}");
         Vec.extend_from_slice(body, this.block(depth + 1, Vec.new<string>(), 2));
         let lines = [this.inline_attribute(), format_str("fn {name}() {{", name)];
         Vec.extend_from_slice(lines, indent(body, 1));
-        void lines.push("}");
-        void this.helpers.push(lines);
+        lines.push("}");
+        this.helpers.push(lines);
         return name;
     }
 }
