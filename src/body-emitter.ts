@@ -3,7 +3,8 @@
 import {bodyDeclarations,type Item,type FnItem,type Generics,type StructItem,type EnumItem,type ImplItem} from "./body-declarations";
 import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
-import {BodyValues,ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature} from "./body-values";
+import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature} from "./body-values";
+import {BodyBindings} from "./body-bindings";
 import {ensure} from "./body-inputs";
 import {metadataAttribute,attributeError,attributeComment} from "./item-attributes";
 import {types} from "./receiver-types";
@@ -33,12 +34,13 @@ function constraints(g:Generics){
 const typeOnly=(k:string)=>!["Some","None","Ok","Err","unwrapOption","index","assert","assert_eq"].includes(k);
 export type BodyOptions=Pick<ResolveUse,"visibilityLimit"|"binaryRoot"|"compatPath"|"cfg">;
 export class BodyEmitter {
-  readonly space:BodyValues;
+  readonly space:BodyBindings;
   readonly docs=new Map<Item,Row>();
   readonly constants=new Set<string>();
   readonly globals=new Set<string>();
   constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions){
-    this.space=new BodyValues(ctx,items);
+    this.space=new BodyBindings(ctx,items);
+    for(const d of items)if(d.kind==="use")this.space.register(d);
   }
   private visibility(vis:Visibility){
     if(vis)this.opts.visibilityLimit?.(vis,[]);
@@ -76,6 +78,7 @@ export class BodyEmitter {
       this.globals.add(key);
     }
     switch(d.kind){
+      case "use":break;
       case "fn":
         ensure(!d.receiver,"receiver outside impl");
         this.space.functions.set(d.name,this.space.signature(d));
@@ -103,7 +106,8 @@ export class BodyEmitter {
         expr.bind("self",value(self,"this",receiver.mutable));
       }else{
         prefix="static ";
-        generic.unshift(...on.def!.params.map(parameterId));
+        ensure(on.def,"associated function requires a type declaration");
+        generic.unshift(...on.def.params.map(parameterId));
       }
     }else prefix=(exported(fn.vis)?"export ":"")+"function ";
     for(const [i,a] of fn.args.entries()){
@@ -155,6 +159,7 @@ export class BodyEmitter {
   private render(d:Item){
     const pref=exported(d.vis)?"export ":"";
     switch(d.kind){
+      case "use":return "";
       case "fn":return this.callable(this.space.functions.get(d.name)!);
       case "struct":case "enum":return this.data(d);
       case "type":{
@@ -192,6 +197,8 @@ export class BodyEmitter {
     }
     const names=[...this.space.helpers].map(k=>(typeOnly(k)?"type ":"")+k);
     if(names.length)output.unshift("import { "+names.join(", ")+" } from "+JSON.stringify(this.opts.compatPath??"@rc2ts/compat")+";");
+    const imports=this.space.publish();
+    if(imports.length)output.unshift(imports.join("\n"));
     return output.join("\n\n")+"\n";
   }
 }

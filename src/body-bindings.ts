@@ -1,0 +1,212 @@
+// A projection describes values the caller receives, never a substitute
+// for an imported function or constructor. Resolve executable imports only
+// after every local body has succeeded, to keep failed probes independent.
+import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition} from "./body-values";
+import {BodyInference} from "./body-inference";
+import {ensure} from "./body-inputs";
+import type {Item,Import,Field} from "./body-declarations";
+import {sameBinding} from "./input-shapes";
+import type {RecordBinding,RecordIndex} from "./record-index";
+import type {Use} from "./use";
+import type {Row} from "./item-syntax";
+import {types} from "./receiver-types";
+import {indent} from "./record-code";
+
+type Surface={
+  name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
+  methods:Map<string,string>;used:boolean;
+};
+type Link={binding:RecordBinding;name:string;local:string};
+const standard=(t:Term)=>/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64)|Vec|Option|Result)$/.test(t.name);
+function put(map:Map<string,string>,name:string,text:string){
+  ensure(!map.has(name)||map.get(name)===text,"inconsistent use of "+name);
+  map.set(name,text);
+}
+function alias(name:string,local:string){return name+(name===local?"":" as "+local);}
+
+export class BodyBindings extends BodyValues{
+  readonly infer:BodyInference;
+  readonly sources=new Map<string,Use>();
+  private views=new Map<string,Surface>();
+  private symbols=new Set<string>();
+  private routes=new Map<string,{name:string;local:string}>();
+  private dependencies=new Map<string,Link>();
+  private importsOf=new Map<Use,RecordBinding>();
+  private internalTypes=new Set<string>();
+  private localTypes=new Set<string>();
+  constructor(ctx:RecordIndex,items:Item[]){
+    super(ctx,items);
+    this.infer=new BodyInference(ctx.scope,(b,d)=>this.view(b,d).name);
+  }
+  register(d:Import){
+    for(const u of d.uses){
+      ensure(!u.vis&&!u.glob&&!u.extern&&u.local!=="_"&&!this.sources.has(u.local),
+        "unsupported import "+u.path.join("::"));
+      this.sources.set(u.local,u);
+    }
+  }
+  private binding(u:Use){
+    let b=this.importsOf.get(u);
+    if(b)return b;
+    const scope=this.ctx.scope;
+    b=scope.find(u.path);
+    ensure(b&&sameBinding(scope.find([u.local]),b),"unresolved import "+u.path.join("::"));
+    this.importsOf.set(u,b);
+    return b;
+  }
+  private view(b:RecordBinding,d:Definition){
+    const key=id(b);
+    let v=this.views.get(key);
+    if(v)return v;
+    let name=ident(b.name);
+    while(this.symbols.has(name)||this.local.has(name)||standard(term(name)))name="$"+name;
+    this.symbols.add(name);
+    this.views.set(key,v={name,binding:b,def:d,fields:new Map(),methods:new Map(),used:false});
+    return v;
+  }
+  private surface(t:Term){
+    ensure(t.binding&&t.def,"expected a named input");
+    return this.view(t.binding,t.def);
+  }
+  override external(b:RecordBinding,path:Row,args:Term[],from=this.ctx.scope):Term{
+    const t=this.infer.external(b,args,from);
+    if(!t.binding||from!==this.ctx.scope)return t;
+    const v=this.surface(t);
+    if(path.length===1){
+      const u=this.sources.get(path[0]);
+      if(u){
+        ensure(sameBinding(this.binding(u),b),"shadowed type import "+path[0]);
+        const local=ident(u.local);
+        this.routes.set(local,{name:v.name,local});
+        return {...t,name:local};
+      }
+    }
+    return t;
+  }
+  override spelling(t:Term):string{
+    if(t.binding){
+      const v=this.surface(t);
+      v.used=true;
+      const name=ident(t.name);
+      const prior=this.routes.get(name);
+      ensure(!prior||prior.name===v.name,"ambiguous import "+name);
+      this.routes.set(name,{name:v.name,local:name});
+    }
+    return super.spelling(t);
+  }
+  private internal(t:Term):string{
+    const args=t.args.map(a=>this.internal(a));
+    if(t.parameter)return t.name;
+    if(t.region)return JSON.stringify(t.name.slice(1));
+    if(t.binding)return this.surface(t).name+types(args);
+    if(t.def){
+      ensure(!!t.def.vis,"private type escapes module "+t.name);
+      this.localTypes.add(ident(t.name));
+      return ident(t.name)+types(args);
+    }
+    if(t.name==="()")return "void";
+    if(t.name==="!")return "never";
+    if(t.name==="tuple")return "["+args.join(", ")+"]";
+    if(t.name==="fn")return "("+args.slice(0,-1).map((a,i)=>"x"+i+": "+a).join(", ")+") => "+args.at(-1);
+    if(t.name==="slice"||t.name==="array")return (t.borrow==="shared"?"ReadonlyArray":"Array")+types(args);
+    if(t.name==="String")return "string";
+    if(t.name==="Box")return args[0];
+    if(/^\d+$/.test(t.name))return t.name;
+    ensure(standard(t),"unresolved projected input "+show(t));
+    this.internalTypes.add(t.name);
+    return t.name+types(args);
+  }
+  override field(t:Term,key:string,fields?:Field[]){
+    if(!t.binding)return super.field(t,key,fields);
+    const result=this.infer.field(t,key,fields);
+    ensure(result,"E0609 unknown field "+key+" on "+show(t));
+    const v=this.surface(t);
+    ensure(v.def.kind!=="enum","enum requires checked variant projection "+t.name);
+    const formal=this.infer.field(this.infer.generic(t),key,fields);
+    ensure(formal&&formal.owner===result.owner,"specialized field "+key);
+    put(v.fields,result.name,result.name+": "+this.internal(formal.type)+";");
+    return {name:result.name,type:result.type};
+  }
+  override inputMethod(t:Term,key:string,mutable:boolean){
+    if(!t.binding)return;
+    const result=this.infer.method(t,key,{mutable});
+    if(!result)return;
+    const v=this.surface(t),generic=this.infer.generic(t);
+    const method=this.infer.method(generic,key,{mutable});
+    ensure(method&&method.owner===result.owner&&method.fn.receiver,"specialized method "+key);
+    ensure(!method.fn.predicates.length&&!method.impl.predicates.length&&
+      [...method.fn.params,...method.impl.params].every(p=>p.kind!=="const"&&!p.bounds.length),
+      "unverified method bounds "+key);
+    const args=method.args.map((a,i)=>"x"+i+": "+this.internal(a));
+    const text=key+types(method.fn.params.map(parameterId))+"("+args.join(", ")+"): "+this.internal(method.result)+";";
+    put(v.methods,key,text);
+    return result;
+  }
+  override inputFunction(path:Row){
+    const [head]=path;
+    const u=this.sources.get(head);
+    const b=path.length===1&&u?this.binding(u):this.ctx.scope.find(path);
+    if(!b||b.kind!=="fn"||!b.owner.local||b.owner===this.ctx.scope)return;
+    const signature=this.infer.function(b);
+    const fn=signature.fn;
+    ensure(fn.vis&&!fn.receiver&&fn.modifiers.every(m=>m==="const"),"unsupported external function "+b.name);
+    ensure(!fn.predicates.length&&fn.params.every(p=>p.kind!=="const"&&!p.bounds.length),
+      "unverified function bounds "+b.name);
+    const name=ident(b.name),local=path.length===1?ident(head):name;
+    const prior=this.dependencies.get(local);
+    ensure((!prior||sameBinding(prior.binding,b))&&(!this.used.has(local)||u&&local===head),"duplicate function import "+local);
+    this.dependencies.set(local,{binding:b,name,local});
+    return {signature,local};
+  }
+  private declarations(){
+    const lines:Row=[];
+    let opaque=false;
+    for(const v of this.views.values()){
+      const params=v.def.params.map(parameterId);
+      const head=v.name+types(params);
+      ensure([...v.fields.keys()].every(k=>!v.methods.has(k)),"overlapping field and method "+v.name);
+      const members=[...v.fields.values(),...v.methods.values()];
+      if(members.length)lines.push("export interface "+head+" {\n"+indent(members.join("\n"))+"\n}");
+      else{
+        opaque=true;
+        const identity=[JSON.stringify(id(v.binding)),...params].join(", ");
+        lines.push("export type "+head+" = { readonly [$rust]: readonly ["+identity+"] };");
+      }
+    }
+    if(opaque)lines.unshift("declare const $rust: unique symbol;");
+    ensure(!this.localTypes.size,"input refers to local type "+[...this.localTypes].join(", "));
+    if(this.internalTypes.size)lines.unshift('import type { '+[...this.internalTypes].join(", ")+' } from "@rc2ts/compat";');
+    return lines.join("\n")+"\n";
+  }
+  publish(){
+    const types=new Map<string,string>(),values=new Map<string,string[]>();
+    for(const [key,u] of this.sources){
+      const b=this.binding(u);
+      const dep=this.dependencies.get(ident(key));
+      if(dep){
+        ensure(sameBinding(dep.binding,b),"inconsistent value import "+key);
+        continue;
+      }
+      const v=this.views.get(id(b));
+      ensure(v&&v.used,"unconsumed use "+u.path.join("::"));
+      types.set(ident(key),v.name);
+    }
+    for(const [local,{name}] of this.routes)types.set(local,name);
+    for(const dep of this.dependencies.values()){
+      const code=this.ctx.load(dep.binding.owner);
+      ensure(code&&new Bun.Transpiler({loader:"ts"}).scan(code).exports.includes(dep.name),
+        "missing executable provider "+id(dep.binding));
+      const spec=this.ctx.link(dep.binding.owner);
+      const names=values.get(spec)??[];
+      names.push(alias(dep.name,dep.local));
+      values.set(spec,names);
+    }
+    const lines=Array.from(values,([spec,names])=>"import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+    if(types.size){
+      const spec=this.ctx.inputs(this.ctx.scope,this.declarations());
+      const names=Array.from(types,([local,name])=>alias(name,local));
+      lines.unshift("import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+    }
+    return lines;
+  }
+}

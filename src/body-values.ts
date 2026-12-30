@@ -82,7 +82,6 @@ export function argumentsOf(t:Term){
 
 export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
-export type PublicInput={name:string;binding:RecordBinding;members:Map<string,string>;def?:Definition};
 export function id(binding:RecordBinding){
   return binding.owner.id+"::"+binding.name;
 }
@@ -91,15 +90,13 @@ export function decimal(text:string){
   ensure(Number.isSafeInteger(n)&&n>=0,"expected an unsigned length");
   return n;
 }
-export class BodyValues{
+export abstract class BodyValues{
   readonly local=new Map<string,Definition>();
   readonly functions=new Map<string,Signature>();
   readonly methods=new Map<string,MethodSet>();
   readonly constants=new Map<string,Term>();
   readonly helpers=new Set<string>();
   readonly used=new Set<string>();
-  readonly imports=new Map<string,{id:string;from:string}>();
-  readonly inputs=new Map<string,PublicInput>();
   constructor(readonly ctx:RecordIndex,readonly items:Item[]){
     for(const d of items){
       if(d.kind==="struct"||d.kind==="enum"||d.kind==="type"||d.kind==="trait"){
@@ -141,11 +138,11 @@ export class BodyValues{
     }
     const binding=scope.find(path);
     ensure(binding&&["struct","type","enum","trait"].includes(binding.kind),"unresolved type "+name);
-    return this.external(binding,path,args);
+    return this.external(binding,path,args,scope);
   }
-  external(binding:RecordBinding,path:Row,args:Term[]):Term{
-    throw SyntaxError("external declaration required "+id(binding));
-  }
+  abstract external(binding:RecordBinding,path:Row,args:Term[],scope:RecordScope):Term;
+  abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
+  abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
   argument(arg:BodyArgument,vars:Variables,scope=this.ctx.scope):Term{
     if(arg.kind==="type")return this.resolve(arg.type,vars,scope);
     if(arg.kind==="lifetime"){

@@ -199,7 +199,9 @@ export class BodyExpressions{
       ensure(type.name==="fn"&&type.args.length===args.length+1&&!fish.length,"non-callable "+key);
       return value(type.args.at(-1)!,local.ts+"("+args.map((v,i)=>this.expr(v,out,type.args[i]).ts).join(", ")+")");
     }
-    const fn=this.space.functions.get(key);
+    const target=this.space.functions.get(key);
+    const service=target||names[0]==="Self"||this.space.local.has(names[0])?undefined:this.space.inputFunction(names);
+    const fn=target??service?.signature;
     if(fn){
       const typed=new Map<string,Term>();
       if(fish.length){
@@ -207,7 +209,7 @@ export class BodyExpressions{
         fn.fn.params.forEach((p,i)=>typed.set(parameterId(p),fish[i]));
       }
       const a=this.arguments(fn,args,out,want,typed);
-      return value(a.result,ident(key)+types(fish.map(t=>this.space.spelling(t)))+a.args);
+      return value(a.result,(service?.local??ident(key))+types(fish.map(t=>this.space.spelling(t)))+a.args);
     }
     if(!fish.length&&["Ok","Err","Some"].includes(key)&&this.space.ctx.scope.prelude(key)){
       const opt=key==="Some",err=key==="Err";
@@ -237,12 +239,12 @@ export class BodyExpressions{
   }
   protected method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {type,ts}=input;
-    const sig=this.space.methods.get(type.name)?.items.get(name);
+    const sig=type.binding?this.space.inputMethod(type,name,!!input.mutable):this.space.methods.get(type.name)?.items.get(name);
     if(sig){
       const receiver=sig.fn.receiver;
       ensure(receiver&&!typeArgs.length,"expected method "+name);
       if(receiver.kind==="mut")ensure(input.mutable,"E0596 expected mutable receiver");
-      const a=this.arguments(sig,args,out,want,argumentsOf(type));
+      const a=this.arguments(sig,args,out,want,type.binding?new Map():argumentsOf(type));
       return value(a.result,ts+"."+name+a.args);
     }
     ensure(!typeArgs.length,"method type arguments for "+name);
@@ -268,6 +270,7 @@ export class BodyExpressions{
     const choice=p.segments.length>1&&want?.def?.kind==="enum";
     const t=this.findType(choice?{segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)}:p,want);
     const def=choice?variant(t,n):t.def?.kind==="struct"?t.def:undefined;
+    ensure(!t.binding,"external record requires a constructor "+n);
     ensure(def&&def.form==="struct","expected a record "+n);
     const assigned=new Set<string>();
     const fields=x.fields.map(f=>{
