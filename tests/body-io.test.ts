@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {mkdtempSync,mkdirSync,chmodSync,writeFileSync,symlinkSync,rmSync} from "node:fs";
+import {mkdtempSync,mkdirSync,chmodSync,writeFileSync,symlinkSync,linkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {bodyModule} from "../src/body-emitter";
@@ -186,6 +186,162 @@ test("an I/O error guard consumes only NotFound and propagates other errors in b
         expect(run.stdout.toString()).toBe(
           "true false false true true\nread error: No such file or directory (os error 2) true 🦀 4 4n false\n"+
           "true true false 資料 資料\nbad input true 🦀 true\ntrue false\n");
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
+
+test("filesystem writes preserve byte contents, symlink boundaries and syscall failures",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-io-files-"));
+  try{
+    const top=PathBuf.from(dir),nest=top.join("child/nested"),file=nest.join("data"),copy=top.join("copied");
+    expect(fs.create_dir_all("").is_ok()).toBe(true);
+    expect(fs.create_dir_all(nest).is_ok()).toBe(true);
+    expect(fs.create_dir_all(nest).is_ok()).toBe(true);
+    expect(fs.write(file,[0xfe,0,0x80]).is_ok()).toBe(true);
+    expect(fs.read(file).unwrap()).toEqual([0xfe,0,0x80]);
+    expect(fs.create_dir_all(file).is_err_and(e=>e.kind()===IoKind.AlreadyExists)).toBe(true);
+    expect(fs.create_dir_all(file.join("sub")).is_err_and(e=>e.kind()===IoKind.NotADirectory)).toBe(true);
+    expect(fs.remove_dir_all(file).is_err_and(e=>e.kind()===IoKind.NotADirectory)).toBe(true);
+    expect(fs.copy(file,copy).unwrap()).toBe(3n);
+    expect(fs.copy(nest,copy).is_err_and(e=>e.kind()===IoKind.InvalidInput)).toBe(true);
+    expect(fs.read(copy).unwrap()).toEqual([0xfe,0,0x80]);
+    const link=top.join("link"),bad=top.join("invalid");
+    symlinkSync("child/nested",link.text);
+    expect(fs.read_link(link).unwrap().text).toBe("child/nested");
+    expect(fs.canonicalize(link.join("..")).unwrap().text).toBe(fs.canonicalize(top.join("child")).unwrap().text);
+    expect(fs.canonicalize("").is_err_and(e=>e.kind()===IoKind.NotFound)).toBe(true);
+    expect(fs.symlink_metadata(link).unwrap().file_type().is_symlink()).toBe(true);
+    expect(fs.metadata(link).unwrap().file_type().is_dir()).toBe(true);
+    symlinkSync(Buffer.from([0x80]),bad.text);
+    expect(fs.read_link(bad).is_err_and(e=>e.kind()===IoKind.InvalidData)).toBe(true);
+    for(const path of [link.text+"/",link.text+"/.",link.text+"///",nest.text+"/.",nest.text+"/.."]){
+      expect(fs.remove_dir_all(path).is_err_and(e=>e.kind()===IoKind.InvalidInput)).toBe(true);
+      expect(fs.symlink_metadata(link).unwrap().file_type().is_symlink()).toBe(true);
+      expect(fs.read(file).unwrap()).toEqual([0xfe,0,0x80]);
+    }
+    expect(fs.remove_dir_all(file.text+"/").is_err_and(e=>e.kind()===IoKind.NotADirectory)).toBe(true);
+    expect(fs.remove_dir_all(link).is_ok()).toBe(true);
+    expect(fs.read(file).unwrap()).toEqual([0xfe,0,0x80]);
+    for(const result of [fs.write(dir+"/bad\0","x"),fs.rename(file,dir+"/bad\0"),fs.read_link(dir+"/bad\0")])
+      expect(result.is_err_and(e=>e.kind()===IoKind.InvalidInput)).toBe(true);
+    expect(fs.rename(nest.join("missing"),copy).is_err_and(e=>e.raw_os_error()===2)).toBe(true);
+    expect(fs.hard_link(file,copy).is_err_and(e=>e.kind()===IoKind.AlreadyExists)).toBe(true);
+    symlinkSync(copy.text,nest.join("inside").text);
+    expect(fs.remove_dir_all(top.join("child").text+"///").is_ok()).toBe(true);
+    expect(fs.read(copy).unwrap()).toEqual([0xfe,0,0x80]);
+    expect(fs.remove_dir_all(top.join("child")).is_err_and(e=>e.kind()===IoKind.NotFound)).toBe(true);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("standard filesystem calls require paths, byte buffers and the right arity",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-io-types-"));
+  try{
+    const imports="use std::{io,fs};use std::path::Path;";
+    for(const code of [
+      "fn bad(p:&Path){fs::write(p, false);}",
+      "fn bad(p:&Path){fs::write(p, vec![256]);}",
+      "fn bad(p:&Path){fs::write(p, &[1i32]);}",
+      "fn bad(p:&Path,v:&[u16]){fs::write(p,v);}",
+      "fn bad(p:&Path){fs::write(p,p);}",
+      "fn bad(p:&Path){fs::rename(p);}",
+      "fn bad(p:&Path){fs::hard_link(p,1);}",
+      "fn bad(p:&Path){fs::copy(p,1);}",
+      "fn bad(p:&Path)->io::Result<()> {fs::copy(p,p)}",
+      "fn bad(p:&Path){fs::create_dir_all(p,p);}",
+      "fn bad(p:&Path){fs::remove_dir_all(3);}",
+      "fn bad(p:&Path){p.canonicalize(p);}",
+      "fn bad(p:&Path){p.read_link(p);}",
+      "fn bad(p:&Path){p.metadata().unwrap().file_type().len();}",
+      "fn bad(p:&Path)->bool { p==false }",
+    ])expect(()=>fixture(dir,imports+code),code).toThrow();
+    const aliases=fixture(dir,`
+use std::fs::{write as save, FileType as Kind};
+fn write_to_file(path:&str){save(path,b"data").unwrap();}
+fn link(kind:Kind)->bool{kind.is_symlink()}
+`);
+    expect(aliases.ts).toContain("write as save");
+    expect(aliases.ts).toContain("FileType as Kind");
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+const mutations=String.raw`
+use std::fs;
+use std::io;
+use std::path::{Path,PathBuf};
+
+pub fn create_dir_all(path: &Path) -> io::Result<()> { fs::create_dir_all(path) }
+pub fn write(path: &Path, data:&[u8]) -> io::Result<()> { fs::write(path,data) }
+pub fn write_str(path:&Path, data:&str) -> io::Result<()> { fs::write(path,data) }
+pub fn write_bytes(path:&Path) -> io::Result<()> { fs::write(path,b"xyz\x00\xff") }
+pub fn write_array(path:&Path) -> io::Result<()> { fs::write(path,&[0,255,3]) }
+pub fn write_vec(path:&Path) -> io::Result<()> { fs::write(path,vec![1,255]) }
+pub fn read(path:&Path) -> io::Result<Vec<u8>> { fs::read(path) }
+pub fn rename(src:&Path,dst:&Path) -> io::Result<()> { fs::rename(src,dst) }
+pub fn hard_link(src:&Path,dst:&Path) -> io::Result<()> { fs::hard_link(src,dst) }
+pub fn canonicalize(path:&Path) -> io::Result<PathBuf> { path.canonicalize() }
+pub fn read_link(path:&Path) -> io::Result<PathBuf> { fs::read_link(path) }
+pub fn is_symlink(path:&Path)->bool { path.symlink_metadata().unwrap().file_type().is_symlink() }
+pub fn is_file(path:&Path)->bool { fs::metadata(path).unwrap().file_type().is_file() }
+pub fn same(p:&Path,q:&Path)->bool {p==q}
+pub fn different(p:&Path,q:&Path)->bool {p!=q}
+pub fn remove_dir_all(path:&Path)->io::Result<()> {fs::remove_dir_all(path)}
+pub fn copy(src:&Path,dst:&Path) -> io::Result<u64> { fs::copy(src,dst) }
+`;
+const mutationRunner=`
+import {Path} from "@rc2ts/path-values";
+import {create_dir_all,write,write_str,write_array,write_vec,write_bytes,read,rename,hard_link,canonicalize,read_link,is_symlink,is_file,same,different,remove_dir_all} from "./lib";
+const top=Path.new("sample"),sub=top.join("nested/s"),file=sub.join("data"),next=sub.join("moved");
+console.log(create_dir_all(sub).ok,create_dir_all(sub).ok,write_str(file,"🦀").ok);
+let data=read(file);
+if(data.ok)console.log(data.value.join(","));
+console.log(rename(file,next).ok,is_file(next),is_symlink(next));
+const link=hard_link(next,file);
+if(link.ok)console.log("linked",is_file(file));
+else console.log("denied",link.error.raw_os_error());
+const writable=link.ok?file:next;
+console.log(write(writable,[1,2]).ok,write_array(writable).ok,write_vec(writable).ok,write_bytes(writable).ok);
+let raw=read(next);
+if(raw.ok)console.log(raw.value.join(","));
+import {copy} from "./lib";
+const copied=copy(writable,sub.join("copied"));
+if(copied.ok)console.log(copied.value);
+const loc=canonicalize(sub);
+if(loc.ok)console.log(loc.value.ends_with("sample/nested/s"));
+console.log(read_link(next).ok,same(sub,Path.new("sample//nested/./s/")),different(file,next));
+console.log(remove_dir_all(writable).ok,is_file(writable),remove_dir_all(top).ok,remove_dir_all(top).ok);
+`;
+test("generated Unix filesystem operations are synchronous and preserve byte counts in both backends",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-io-mutations-"));
+  try{
+    // Android may disallow hard links even within the app's own tmpdir.
+    // Compare the actual operation and error number with the host syscall.
+    let hardLink="linked true";
+    writeFileSync(join(dir,"source"),"data");
+    try{linkSync(join(dir,"source"),join(dir,"target"));}
+    catch(e){
+      const errno=Math.abs((e as NodeJS.ErrnoException).errno!);
+      expect([1,13]).toContain(errno);
+      hardLink="denied "+errno;
+    }
+    for(const arch of ["arm64","x64"]){
+      const {idx,out,file,target,ts}=fixture(dir,mutations,arch);
+      expect(ts).toContain("fs.write(path, [0, 255, 3])");
+      expect(ts).toContain("fs.remove_dir_all(path)");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const config=join(out,"tsconfig.json"),entry=join(out,"src/main.ts");
+      await Bun.write(entry,mutationRunner);
+      const audit=auditProbe(dir,target,config);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,cmd[0]+"\n"+run.stdout.toString()+run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe(
+          "true true true\n240,159,166,128\ntrue true false\n"+hardLink+"\ntrue true true true\n"+
+          "120,121,122,0,255\n5n\ntrue\nfalse true true\nfalse true true false\n");
       }
     }
   }finally{rmSync(dir,{recursive:true,force:true});}

@@ -28,18 +28,21 @@ const error=term("std.io.Error"),kind=term("std.io.ErrorKind"),envError=term("st
 const command=term("std.process.Command"),output=term("std.process.Output");
 const status=term("std.process.ExitStatus"),stream=term("std.process.Stdio");
 const processKeys=new Set(["Command","Output","ExitStatus","Stdio"]);
-const meta=term("std.fs.Metadata"),permissions=term("std.fs.Permissions");
+const meta=term("std.fs.Metadata"),permissions=term("std.fs.Permissions"),fileType=term("std.fs.FileType");
 const buf=term("std.path.PathBuf"),os=term("std.ffi.OsString"),string=term("String");
 const result=(ok:Term,err=error)=>term("Result",ok,err);
 const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter&&!t.region;
 const isError=(t:Term)=>native(t)&&(t.name===error.name||t.name===envError.name);
 const classes=new Map([["Command",command],["Output",output],["ExitStatus",status],["Stdio",stream],
-  ["IoError",error],["IoKind",kind],["VarError",envError],["Metadata",meta],["Permissions",permissions]]);
+  ["IoError",error],["IoKind",kind],["VarError",envError],["Metadata",meta],["Permissions",permissions],["FileType",fileType]]);
 const keys=new Map(Array.from(classes,([key,t])=>[t.name,key]));
 const functions=new Map<string,Term>([
   ["fs::metadata",result(meta)],["fs::symlink_metadata",result(meta)],["fs::exists",result(bool)],
   ["fs::read",result(term("Vec",term("u8")))],["fs::read_to_string",result(string)],
   ["fs::remove_file",result(unit)],["fs::create_dir",result(unit)],["fs::remove_dir",result(unit)],
+  ["fs::create_dir_all",result(unit)],["fs::remove_dir_all",result(unit)],["fs::write",result(unit)],
+  ["fs::rename",result(unit)],["fs::hard_link",result(unit)],["fs::canonicalize",result(buf)],["fs::read_link",result(buf)],
+  ["fs::copy",result(term("u64"))],
   ["env::var",result(string,envError)],["env::var_os",term("Option",os)],
   ["env::current_dir",result(buf)],["env::temp_dir",buf],
 ]);
@@ -49,6 +52,7 @@ const exported=new Map<string,string>([
   ["std::io::Error","IoError"],["core::io::error::Error","IoError"],
   ["std::io::ErrorKind","IoKind"],["core::io::error::ErrorKind","IoKind"],
   ["std::env::VarError","VarError"],["std::fs::Metadata","Metadata"],["std::fs::Permissions","Permissions"],
+  ["std::fs::FileType","FileType"],
 ]);
 for(const key of processKeys)exported.set("std::process::"+key,key);
 for(const key of functions.keys())exported.set("std::"+key,key==="env::var"?"env_var":key.split("::")[1]);
@@ -56,6 +60,21 @@ function keyOf(b?:RecordBinding){
   if(b?.external&&(b.kind==="external"||!b.owner.local))return exported.get(b.external);
 }
 type Evaluate=(x:Expr,out:Row,want?:Term)=>Value;
+function byteHint(x:Expr):Term|undefined{
+  const byte=term("u8");
+  if(x.kind==="array")return {...term("array",byte),length:x.items.length};
+  if(x.kind==="macro"&&x.path.segments.at(-1)==="vec")return term("Vec",byte);
+  if(x.kind==="unary"&&x.op==="&"){
+    if(x.value.kind==="array")return borrowed(term("slice",byte),"shared");
+    if(x.value.kind==="macro"&&x.value.path.segments.at(-1)==="vec")return borrowed(term("Vec",byte),"shared");
+  }
+}
+function writable(t:Term){
+  if(!native(t)||t.pointee||t.container)return false;
+  if(t.name==="String"||t.name==="str")return true;
+  const byte=t.args[0];
+  return ["Vec","array","slice"].includes(t.name)&&t.args.length===1&&native(byte)&&byte.name==="u8"&&!byte.borrow;
+}
 
 export class IoValues{
   private readonly names=new Map<string,string>();
@@ -163,12 +182,18 @@ export class IoValues{
     const key=b.external!.slice(5),r=functions.get(key);
     if(!r)return;
     const empty=key==="env::current_dir"||key==="env::temp_dir";
-    ensure(args.length===(empty?0:1),"incorrect argument count for "+key);
+    const write=key==="fs::write",pair=write||key==="fs::rename"||key==="fs::hard_link"||key==="fs::copy";
+    ensure(args.length===(empty?0:pair?2:1),"incorrect argument count for "+key);
     let arg="";
     if(!empty){
       const v=expr(args[0],out);
       ensure(acceptsPath(v.type),"expected a path argument for "+key);
       arg=pathArgument(v);
+      if(pair){
+        const setup:Row=[],other=expr(args[1],setup,write?byteHint(args[1]):undefined);
+        ensure(!setup.length&&(write?writable(other.type):acceptsPath(other.type)),"invalid second argument for "+key);
+        arg+=", "+pathArgument(other);
+      }
     }
     return host(r,this.fn(key)+"("+arg+")");
   }
@@ -248,12 +273,14 @@ export class IoValues{
     }
     if(t.name===meta.name){
       if(name==="is_dir"||name==="is_file")return call(bool);
+      if(name==="file_type")return call(fileType);
       if(name==="permissions")return call(permissions);
       if(name==="len")return call(term("u64"));
     }
+    if(t.name===fileType.name&&["is_dir","is_file","is_symlink"].includes(name))return call(bool);
     if(t.name===permissions.name&&name==="readonly")return call(bool);
     if(t.name===buf.name||t.name==="std.path.Path"){
-      if(name==="metadata"||name==="symlink_metadata"||name==="try_exists"){
+      if(["metadata","symlink_metadata","try_exists","canonicalize","read_link"].includes(name)){
         const key="fs::"+(name==="try_exists"?"exists":name);
         return host(functions.get(key)!,this.fn(key)+"("+ts+")");
       }
