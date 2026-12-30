@@ -44,8 +44,12 @@ function hashImports(scope:RecordScope,flags:ReadonlySet<string>,imports:Imports
     seen.add(u.local);
     owner=b.owner;
   }
-  const tokens=owner?.packageTokens?.();
-  check(tokens&&seen.has("FxBuildHasher")&&flags.has("target_pointer_width=64")&&
+  check(owner&&seen.has("FxBuildHasher"),"hasher binding");
+  verifyHashBuilder(owner,flags);
+}
+export function verifyHashBuilder(owner:RecordScope,flags:ReadonlySet<string>){
+  const tokens=owner.packageTokens?.();
+  check(owner.id==="rustc_hash"&&owner.registry==="rustc-hash-2.1.4"&&tokens&&flags.has("target_pointer_width=64")&&
     (flags.has("target_arch=aarch64")||flags.has("target_arch=x86_64"))&&
     !tokens.includes("write_str")&&!tokens.includes("write_length_prefix"),"hasher target");
   for(const source of [

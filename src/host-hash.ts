@@ -85,6 +85,16 @@ class NativeMap<K,V,S>{
   clear(){this.data.clear();}
   get(key:K){return this.data.get(key)??null;}
   contains_key(key:K){return this.data.has(key);}
+  index(key:K):V{
+    const slot=this.get(key);
+    if(slot===null)throw RangeError("no entry found for key");
+    return slot.value;
+  }
+  remove(key:K){
+    const old=this.get(key);
+    if(old!==null)this.data.delete(key);
+    return old;
+  }
   insert(key:K,value:V){
     const old=this.get(key);
     this.data.set(key,new Stored(value));
@@ -104,6 +114,7 @@ class NativeSet<T,S>{
   is_empty(){return this.data.size===0;}
   clear(){this.data.clear();}
   contains(value:T){return this.data.has(value);}
+  remove(value:T){return this.data.delete(value);}
   insert(value:T){
     const size=this.data.size;
     this.data.add(value);
@@ -122,9 +133,15 @@ class NativeSet<T,S>{
   retain2(keep:(item:T)=>boolean){for(const item of this.data)if(!keep(item))this.data.delete(item);}
 }
 export type FxHashMap<K,V>=NativeMap<K,V,FxBuildHasher>;
-export const FxHashMap=class {static with_hasher<K,V>(builder:FxBuildHasher){return new NativeMap<K,V,FxBuildHasher>(builder);}};
+export const FxHashMap=class {
+  static default<K,V>(){return new NativeMap<K,V,FxBuildHasher>(FxBuildHasher.default());}
+  static with_hasher<K,V>(builder:FxBuildHasher){return new NativeMap<K,V,FxBuildHasher>(builder);}
+};
 export type FxHashSet<T>=NativeSet<T,FxBuildHasher>;
-export const FxHashSet=class {static with_hasher<T>(builder:FxBuildHasher){return new NativeSet<T,FxBuildHasher>(builder);}};
+export const FxHashSet=class {
+  static default<T>(){return new NativeSet<T,FxBuildHasher>(FxBuildHasher.default());}
+  static with_hasher<T>(builder:FxBuildHasher){return new NativeSet<T,FxBuildHasher>(builder);}
+};
 
 // Entries occur in type aliases. Keep the distinction between an occupied
 // slot and a borrowed vacant key, including the original borrowing lifetime.

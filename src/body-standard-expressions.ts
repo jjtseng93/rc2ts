@@ -48,9 +48,15 @@ export class StandardExpressions extends BodyExpressions{
       return {kind:"constant",ts:v.ts};
     }};
   }
+  protected override emptyCollection(x:Expr,context?:Term,hint?:Term){
+    return this.space.hashes.empty(x,this.vars,context,hint)??super.emptyCollection(x,context,hint);
+  }
+  protected override indexValue(input:Value,index:Expr,out:Row){
+    return this.space.hashes.index(input,index,(x,o,t)=>this.expr(x,o,t))??super.indexValue(input,index,out);
+  }
   protected override path(p:Path,want?:Term):Value{
     const special=this.space.io.constant(p,this.vars)??this.space.indices.constant(p,this.vars)??
-      (this.locals.has(p.segments[0])?undefined:this.space.interned.constant(p));
+      (this.locals.has(p.segments[0])?undefined:this.space.interned.constant(p)??this.space.hashes.constant(p,this.vars));
     if(special)return special;
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
     if(clean(p)&&ns.length){
@@ -107,7 +113,8 @@ export class StandardExpressions extends BodyExpressions{
     if(!this.locals.has(p.segments[0])){
       const emit=(x:Expr,o:Row,t?:Term)=>this.expr(x,o,t);
       const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit)??
-        this.space.cow.call(p,this.vars,args,out,want,emit)??this.space.utf8.call(p,this.vars,args,out,emit)??this.space.indices.call(p,this.vars,args,out,want,emit);
+        this.space.cow.call(p,this.vars,args,out,want,emit)??this.space.utf8.call(p,this.vars,args,out,emit)??this.space.indices.call(p,this.vars,args,out,want,emit)??
+        this.space.hashes.call(p,this.vars,args,want,emit);
       if(native)return native;
     }
     return super.call(p,args,out,want);
@@ -194,7 +201,8 @@ export class StandardExpressions extends BodyExpressions{
       }
     }
     const special=this.space.cow.method(input,name,args,typeArgs,want)??
-      this.space.utf8.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t));
+      this.space.utf8.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??
+      this.space.hashes.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t));
     if(special)return special;
     const view=cowView(input);
     if(view)return this.method(view,name,args,typeArgs,out,want);

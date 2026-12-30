@@ -1,0 +1,195 @@
+// The storage in host-hash uses JS Map/Set equality. Type-only uses and
+// empty constructors do not compare keys. Verify the actual key type at
+// every operation that does, including the borrowed argument to a lookup.
+import {verifyHashBuilder} from "./collection-aliases";
+import {emptySlot,open} from "./body-construct";
+import {exact} from "./body-iter";
+import {iteratorPayload} from "./body-iterator-bounds";
+import {ensure} from "./body-inputs";
+import {sameBinding} from "./input-shapes";
+import {bool,borrowed,ident,integer,plain,same,term,unit,value,
+  type BodyValues,type Term,type Value,type Variables} from "./body-values";
+import {types} from "./receiver-types";
+import type {Expr,Path} from "./body-syntax";
+import type {RecordBinding,RecordScope} from "./record-index";
+import type {Use} from "./use";
+import type {Row} from "./item-syntax";
+
+type Evaluate=(x:Expr,out:Row,want?:Term)=>Value;
+const map=(b?:RecordBinding)=>!!b?.hashMap;
+const collection=(b?:RecordBinding)=>map(b)||!!b?.hashSet;
+const builder=(b?:RecordBinding)=>b?.kind==="struct"&&b.name==="FxBuildHasher"&&b.owner.id==="rustc_hash"&&
+  b.owner.registry==="rustc-hash-2.1.4";
+const known=(b?:RecordBinding)=>collection(b)||builder(b);
+const option=(item:Term)=>term("Option",iteratorPayload(item));
+const text=(t:Term)=>!t.binding&&!t.def&&!t.parameter&&(t.name==="String"||t.name==="str");
+function keyType(k:Term){
+  ensure(k.borrow!=="mut"&&!k.pointee&&(k.indexed==="Idx"||
+    !k.binding&&!k.parameter&&!k.def&&(integer(k.name)||k.name==="bool"||k.name==="char"||
+      k.name==="String"||k.name==="str"&&k.borrow==="shared")),"unsupported hash key "+k.name);
+}
+function argument(x:Expr,emit:Evaluate,want?:Term){
+  const pre:Row=[],v=emit(x,pre,want&&open(want)?undefined:want);
+  ensure(!pre.length,"non-local hash argument");
+  if(want)exact(v.type,want);
+  return v;
+}
+function lookup(k:Term,x:Expr,emit:Evaluate){
+  keyType(k);
+  if(x.kind==="unary"&&x.op==="&"&&x.value.kind==="literal"&&!text(k))
+    return argument(x.value,emit,plain(k)).ts;
+  const v=argument(x,emit);
+  ensure(v.type.borrow,"hash lookup needs a borrowed key");
+  const q=plain(v.type);
+  if(!k.borrow&&k.name==="String"&&text(q)&&q.name==="str"&&!q.borrow)return v.ts;
+  ensure(same(k,q)&&(!q.borrow||q.borrow===k.borrow),"wrong borrowed hash key "+q.name);
+  return q.name==="String"&&v.type.borrow==="mut"?v.ts+".text":v.ts;
+}
+export class HashValues{
+  private readonly names=new Map<string,string>();
+  private readonly values=new Set<string>();
+  private readonly checked=new Set<RecordScope>();
+  constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
+  private verify(b:RecordBinding){
+    const owner=b.owner;
+    if(this.checked.has(owner))return;
+    verifyHashBuilder(owner,this.cfg);
+    ensure(owner.find(["HashMap"])?.external==="std::collections::hash::map::HashMap"&&
+      owner.find(["HashSet"])?.external==="std::collections::hash::set::HashSet"&&
+      builder(owner.find(["FxBuildHasher"])),"unexpected hash storage");
+    this.checked.add(owner);
+  }
+  private use(b:RecordBinding,needed=false){
+    this.verify(b);
+    if(needed)this.values.add(b.name);
+    const local=this.names.get(b.name);
+    if(local)return local;
+    ensure(!this.space.used.has(b.name),"shadowed hash runtime "+b.name);
+    this.space.used.add(b.name);
+    this.names.set(b.name,b.name);
+    return b.name;
+  }
+  register(u:Use){
+    if(u.vis||u.glob||u.extern||u.local==="_")return false;
+    const s=this.space.ctx.scope,b=s.find(u.path);
+    if(!b||!known(b))return false;
+    this.verify(b);
+    ensure(!this.names.has(b.name)&&sameBinding(s.find([u.local]),b)&&!this.space.local.has(u.local),
+      "invalid hash binding "+u.local);
+    this.names.set(b.name,ident(u.local));
+    return true;
+  }
+  external(b:RecordBinding,args:Term[]):Term|undefined{
+    if(!known(b))return;
+    this.verify(b);
+    ensure(args.length===(map(b)?2:b.hashSet?1:0)&&!args.some(a=>a.region),"invalid hash arity "+b.name);
+    return {...term(b.name,...args),binding:b};
+  }
+  spelling(t:Term){
+    if(t.binding&&known(t.binding))return this.use(t.binding)+types(t.args.map(a=>this.space.spelling(a)));
+  }
+  projection(t:Term,args:Row){
+    if(!t.binding||!known(t.binding))return;
+    this.use(t.binding);
+    return 'import("@rc2ts/hash").'+t.binding.name+types(args);
+  }
+  publish(){
+    if(!this.names.size)return;
+    const list=Array.from(this.names,([key,id])=>(this.values.has(key)?"":"type ")+key+(key===id?"":" as "+id));
+    return 'import { '+list.join(", ")+' } from "@rc2ts/hash";';
+  }
+  constant(p:Path,vars:Variables){
+    if(p.qualifier||p.args.some(a=>a.length)||vars.has(p.segments.join("::")))return;
+    const b=this.space.ctx.scope.find(p.segments);
+    if(b&&builder(b))return value(this.external(b,[])!,this.use(b,true));
+  }
+  private owner(p:Path,vars:Variables,want?:Term){
+    const ns=p.segments.slice(0,-1),name=ns.join("::"),op=p.segments.at(-1)!;
+    if(!ns.length||p.qualifier||p.args.at(-1)!.length||p.args.slice(0,-2).some(r=>r.length)||
+       vars.has(name)||this.space.local.has(name)||!["with_hasher","default"].includes(op))return;
+    const s=this.space.ctx.scope;
+    if(name==="Default"&&op==="default"&&s.prelude("Default")&&!s.find(ns)&&known(want?.binding))return want?.binding;
+    const b=s.find(ns);
+    if(b&&known(b))return b;
+  }
+  private target(b:RecordBinding,p:Path,vars:Variables,want?:Term,allowOpen=false){
+    const n=map(b)?2:b.hashSet?1:0;
+    const params=p.args.at(-2)!;
+    ensure(!params.length||params.length===n,"wrong hash type argument count");
+    if(want)ensure(!want.borrow&&sameBinding(want.binding,b),"unexpected hash constructor result");
+    const args=Array.from({length:n},(_,i)=>{
+      const expected=want?.args[i];
+      const explicit=params[i]&&params[i].join("")!=="_"?this.space.annotation(params[i],vars):undefined;
+      if(explicit&&expected&&expected.name!=="_")exact(explicit,expected);
+      const t=explicit??(expected&&expected.name==="_"&&!open(expected)?undefined:expected);
+      ensure(t||allowOpen,"E0282 missing hash type argument");
+      return t??emptySlot();
+    });
+    return this.external(b,args)!;
+  }
+  empty(x:Expr,vars:Variables,context?:Term,hint?:Term){
+    if(x.kind!=="call"||x.callee.kind!=="path")return;
+    const p=x.callee.path,b=this.owner(p,vars,hint??context);
+    if(!b||!collection(b))return;
+    const want=hint??(sameBinding(context?.binding,b)?context:undefined);
+    return this.target(b,p,vars,want,true);
+  }
+  call(p:Path,vars:Variables,args:Expr[],want:Term|undefined,emit:Evaluate){
+    const b=this.owner(p,vars,want);
+    if(!b)return;
+    const t=this.target(b,p,vars,want),op=p.segments.at(-1)!;
+    const typeArgs=p.args.at(-2)!.length&&!t.args.some(open)?types(t.args.map(a=>this.space.spelling(a))):"";
+    const name=this.use(b,true)+"."+op+typeArgs;
+    if(op==="default"){
+      const scope=this.space.ctx.scope;
+      ensure(!args.length&&scope.prelude("Default")&&!scope.find(["Default"]),"unverified hash Default");
+      return value(t,name+"()");
+    }
+    ensure(collection(b)&&args.length===1,"invalid hash constructor");
+    const build=b.owner.find(["FxBuildHasher"])!;
+    const v=argument(args[0],emit,this.external(build,[])!);
+    return value(t,name+"("+v.ts+")");
+  }
+  index(input:Value,key:Expr,emit:Evaluate){
+    const {type:t,ts}=input;
+    if(!map(t.binding))return;
+    const k=lookup(t.args[0],key,emit);
+    const v=value(t.args[1],ts+".index("+k+")");
+    v.write=()=>{throw SyntaxError("HashMap has no IndexMut");};
+    return v;
+  }
+  method(input:Value,name:string,args:Expr[],fish:Row[],emit:Evaluate){
+    const {type:t,ts}=input,b=t.binding;
+    if(!b||!collection(b))return;
+    ensure(!fish.length,"unsupported hash method type arguments");
+    const [key,item]=t.args,isMap=map(b);
+    const invoke=(result:Term,mut:boolean,...params:string[])=>{
+      ensure(params.length===args.length,"invalid hash method arity "+name);
+      if(mut)ensure(input.mutable&&t.borrow!=="shared","cannot mutate shared hash storage");
+      const operand=mut&&input.write?input.write():ts;
+      const call=operand+"."+name+"("+params.join(", ")+")";
+      return value(result,isMap&&result.name==="Option"?"("+call+"?.value ?? null)":call);
+    };
+    if(name==="len")return invoke(term("usize"),false);
+    if(name==="is_empty")return invoke(bool,false);
+    if(name==="clear")return invoke(unit,true);
+    if(name==="hasher"){
+      const build=b.owner.find(["FxBuildHasher"])!;
+      return invoke(borrowed(this.external(build,[])!,"shared"),false);
+    }
+    if(name==="insert"){
+      ensure(args.length===(isMap?2:1),"invalid hash insertion arity");
+      const k=argument(args[0],emit,key);
+      keyType(key);
+      if(!isMap)return invoke(bool,true,k.ts);
+      const v=argument(args[1],emit,item);
+      return invoke(option(item),true,k.ts,v.ts);
+    }
+    if(args.length===1){
+      if(name===(isMap?"contains_key":"contains"))return invoke(bool,false,lookup(key,args[0],emit));
+      if(name==="remove")return invoke(isMap?option(item):bool,true,lookup(key,args[0],emit));
+      if(isMap&&name==="get")return invoke(option(borrowed(item,"shared")),false,lookup(key,args[0],emit));
+    }
+    throw SyntaxError("unsupported hash method "+name);
+  }
+}

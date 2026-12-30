@@ -13,7 +13,7 @@ import {ensure} from "./body-inputs";
 import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
 import {coerceIterator,collectionHint,inferred,iteratorMethod,rangeCursor} from "./body-iter";
 import {iteration} from "./body-iterator-bounds";
-import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,vectorDeclaration,vectorMacro} from "./body-construct";
+import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
 import {coerceContainer,containerCall,containerMethod,containerView,handleResult,leaseResult,
   pointerTarget,underLease,type ContainerContext} from "./body-container-calls";
@@ -600,6 +600,7 @@ export class BodyExpressions{
     out.push("const "+name+annotation+" = "+v.ts+";");
     return {...v,ts:name};
   }
+  protected indexValue(_input:Value,_index:Expr,_out:Row):Value|undefined{return;}
   protected evaluate(x:Expr,out:Row,want?:Term):Value{
     switch(x.kind){
       case "path":return this.path(x.path,want);
@@ -656,6 +657,8 @@ export class BodyExpressions{
         while(input.type.container)input=pointerTarget(input)??containerView(input,false)??failField("index");
         input=cowView(input)??input;
         const t=input.type;
+        const lookup=this.indexValue(input,x.index,out);
+        if(lookup)return underLease(input,lookup);
         const keyed=t.indexed==="IndexVec"||t.indexed==="IndexSlice";
         ensure(keyed||["Vec","array","slice"].includes(t.name),"unsupported index "+t.name);
         const i=this.expr(x.index,out,keyed?t.args[0]:term("usize"));
@@ -1027,19 +1030,22 @@ export class BodyExpressions{
     }
     return value(t.args[0],n+".value");
   }
+  protected emptyCollection(x:Expr,context?:Term,_hint?:Term){
+    return emptyVector(this.space,this.vars,x,context);
+  }
   private let(s:Extract<Statement,{kind:"let"}>,returned?:string):Row|(()=>Row){
     const out:Row=[],p=readPattern(s.pattern);
     const hint=s.annotation?.includes("_")?collectionHint(this.space,s.annotation,this.vars):undefined;
     let want=s.annotation&&!hint?this.space.annotation(s.annotation,this.vars):undefined;
     ensure(s.value,"uninitialized local");
     if(!want&&!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned){
-      const context=emptyVector(this.space,this.vars,s.value,p.name===returned?this.expected():undefined);
+      const context=this.emptyCollection(s.value,p.name===returned?this.expected():undefined,hint);
       if(context){
         const init=this.expr(s.value,out,context),id=this.local(p.name);
         this.bind(p.name,value(context,id,p.mutable));
         return ()=>{
           if(hint)inferred(hint,context);
-          return [...out,vectorDeclaration(this.space,context,id,init.ts)];
+          return [...out,collectionDeclaration(this.space,context,id,init.ts)];
         };
       }
     }

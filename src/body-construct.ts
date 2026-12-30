@@ -72,15 +72,16 @@ function vectorMacroPath(space:BodyValues,p:Path){
   return space.runtime(p.segments)==="std::vec";
 }
 
-// An empty vector can have no item type at its declaration. The marker
+// An empty collection can have unknown types at its declaration. The marker
 // belongs to a single binding and is shared with all borrows of that local.
 // No global or user-defined term is changed by inference.
-const vacant=Symbol("empty vector element");
+const vacant=Symbol("empty collection argument");
 type Slot=Term&{[vacant]:true};
+export function emptySlot():Term{return {...term("_"),[vacant]:true} as Slot;}
 export function open(t:Term):t is Slot{return t.name==="_"&&vacant in t;}
 function unresolved(t:Term):boolean{return t.name==="_"||t.name==="!"||t.args.some(unresolved);}
 function fill(slot:Slot,t:Term){
-  ensure(!unresolved(t),"cannot infer vector element");
+  ensure(!unresolved(t),"cannot infer collection argument");
   Object.assign(slot,t);
 }
 export function inferEmpty(a:Term,b:Term){
@@ -89,6 +90,9 @@ export function inferEmpty(a:Term,b:Term){
   else if(open(b))fill(b,a);
   else if(a.name==="Vec"&&b.name==="Vec"&&native(a)&&native(b))inferEmpty(a.args[0],b.args[0]);
   else if(a.container?.kind==="ThinVec"&&sameContainer(a,b))inferEmpty(a.args[0],b.args[0]);
+  else if((a.binding?.hashMap||a.binding?.hashSet)&&a.binding.owner===b.binding?.owner&&
+          a.binding.name===b.binding.name&&a.args.length===b.args.length)
+    a.args.forEach((slot,i)=>inferEmpty(slot,b.args[i]));
 }
 export function emptyVector(space:BodyValues,vars:Variables,x:Expr,context?:Term){
   if(x.kind==="macro"){
@@ -99,8 +103,7 @@ export function emptyVector(space:BodyValues,vars:Variables,x:Expr,context?:Term
       !space.local.has(p.segments[0])&&!p.args.at(-2)?.some(a=>!blank(a))){
       const path=p.segments.slice(0,-1),c=container(space.ctx.scope.find(path));
       if(c?.kind==="ThinVec"){
-        const slot:Slot={...term("_"),[vacant]:true};
-        const t=containerTerm(space.containers.named(c,path),[slot]);
+        const t=containerTerm(space.containers.named(c,path),[emptySlot()]);
         if(context&&!context.borrow&&sameContainer(t,context)&&!unresolved(context))return context;
         return t;
       }
@@ -109,11 +112,10 @@ export function emptyVector(space:BodyValues,vars:Variables,x:Expr,context?:Term
        p.args.at(-2)?.some(a=>!blank(a))||owner(space,vars,p)!=="Vec")return;
   }else return;
   if(context&&native(context)&&context.name==="Vec"&&!context.borrow&&!unresolved(context))return context;
-  const slot:Slot={...term("_"),[vacant]:true};
-  return term("Vec",slot);
+  return term("Vec",emptySlot());
 }
-export function vectorDeclaration(space:BodyValues,type:Term,id:string,init:string){
-  ensure(!unresolved(type),"E0282 missing empty vector element type");
+export function collectionDeclaration(space:BodyValues,type:Term,id:string,init:string){
+  ensure(!unresolved(type),"E0282 missing empty "+type.name+" type argument");
   return "let "+id+": "+space.spelling(type)+" = "+init+";";
 }
 function vectorInit(space:BodyValues,item:Term|undefined,method:string,args:string){

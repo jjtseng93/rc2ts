@@ -23,7 +23,7 @@ function sameRefs(a:Term,b:Term):boolean{
   return a.borrow===b.borrow&&(!a.pointee&&!b.pointee||!!a.pointee&&!!b.pointee&&sameRefs(a.pointee,b.pointee))
     &&a.args.length===b.args.length&&a.args.every((v,i)=>sameRefs(v,b.args[i]));
 }
-function exact(a:Term,b:Term){
+export function exact(a:Term,b:Term){
   inferEmpty(a,b);
   compatible(a,b);
   ensure(sameRefs(a,b),"incompatible argument references");
