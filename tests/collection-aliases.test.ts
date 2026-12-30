@@ -58,6 +58,11 @@ test("64-bit FxHasher uses the selected integer widths, byte windows and indepen
     const a=FxHasher.default(),b=FxHasher.default();
     a.write(bytes);b.write_u64(wide);
     expect(a.finish()).toBe(b.finish());
+    for(const padded of [Buffer.from([1,...bytes,2]),new Uint8Array([1,...bytes,2])]){
+      const slice=FxHasher.default();
+      slice.write(padded.subarray(1,1+bytes.length));
+      expect(slice.finish()).toBe(b.finish());
+    }
   }
   const h=FxHasher.default();
   h.write_u128((1n<<128n)-1n);

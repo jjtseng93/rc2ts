@@ -63,6 +63,16 @@ export class HashValues{
     this.names.set(b.name,b.name);
     return b.name;
   }
+  hasher(key:"Hasher"|"Hash"="Hasher",runtime=false){
+    if(runtime)this.values.add(key);
+    const local=this.names.get(key);
+    if(local)return local;
+    let name:string=key;
+    while(this.space.used.has(name))name="$"+name;
+    this.space.used.add(name);
+    this.names.set(key,name);
+    return name;
+  }
   register(u:Use){
     if(u.vis||u.glob||u.extern||u.local==="_")return false;
     const s=this.space.ctx.scope,b=s.find(u.path);

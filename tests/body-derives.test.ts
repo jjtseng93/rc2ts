@@ -140,7 +140,7 @@ test("unsupported derives, invalid defaults and unproven or inaccessible fields 
   try{
     for(const [from,to] of [["#[default] Pending","Pending"],["Complete=9","#[default] Complete=9"],
       ["    Data(T),","    #[default] Data(T),"],["pub part: Option<T>","pub part: Option<Option<T>>"],
-      ["Debug, PartialEq","Debug, Hash, PartialEq"],["pub active:bool","pub active:f32"],
+      ["Debug, PartialEq","Debug, Unknown, PartialEq"],["pub active:bool","pub active:f32"],
       ["pub value: &'a T","pub value: &'a mut T"],["pub items: Vec<T>","pub items: Vec<U>"],
       ["pub amount:u64","pub amount:String"],["pub name: &'a str","pub name: &'b str"]]){
       await expect(fixture(dir,records.replace(from,to))).rejects.toThrow(SyntaxError);
@@ -153,3 +153,65 @@ test("unsupported derives, invalid defaults and unproven or inaccessible fields 
     await expect(fixture(dir,rows+"fn unknown(){missing!();}")).rejects.toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+const hashTypes=`
+#[derive(Hash)] pub struct Row(pub u8,pub u16,pub i8,pub i128,pub bool,pub char,pub String);
+#[derive(Hash)] pub enum Empty { A }
+#[derive(Hash)] pub enum All { B=3,D=-1 }
+#[derive(Hash)] pub enum Data { A,B(u32),C{n:bool} }
+#[derive(Hash)] pub enum Single { Only(u32) }
+#[derive(Hash)] pub struct Packet<T>(pub T, pub Option<u8>,pub Result<u8,u8>);
+#[derive(Hash)] pub struct Unit(pub Packet<i32>, pub Vec<u16>, pub Vec<bool>, pub Vec<char>);
+`;
+test("Hash keeps the original scalar operations, native integer slice bytes and enum discriminants",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-derived-hash-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,file,dest,code,out}=await fixture(dir,hashTypes,input,arch);
+      expect(code).toContain("this._0.hash(state,");
+      await Bun.write(dest,code);
+      await idx.writePaths(new Map([[file,code]]));
+      const entry=join(out,"src/run.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(entry,`import {Row,Empty,All,Data,Single,Unit,Packet} from "./owner";
+import {FxHasher,Hash} from "@rc2ts/hash";
+const observed=FxHasher.default(),expected=FxHasher.default();
+new Row(1,256,-8,-90n,false,"🦀","甲🦀").hash(observed);
+expected.write_u8(1);expected.write_u16(256);expected.write_i8(-8);expected.write_i128(-90n);
+expected.write_u8(0);expected.write_u32(129408);expected.write([231,148,178,240,159,166,128]);expected.write_u8(255);
+function verify(){
+  if(observed.finish()!==expected.finish())throw Error("Hash operation mismatch");
+}
+verify();
+Empty.hash(Empty.A,observed);verify();
+All.hash(All.B,observed);expected.write_isize(3);verify();
+All.hash(All.D,observed);expected.write_isize(-1);verify();
+Data.A.hash(observed);expected.write_isize(0);verify();
+Data.B(2).hash(observed);expected.write_isize(1);expected.write_u32(2);verify();
+Data.C({n:true}).hash(observed);expected.write_isize(2);expected.write_u8(1);verify();
+Single.Only(42).hash(observed);expected.write_u32(42);verify();
+new Unit(new Packet(-3,123,{ok:false,error:3}),[1,2],[true,false],["a","🦀"]).hash(observed);
+expected.write_i32(-3);expected.write_isize(1);expected.write_u8(123);expected.write_isize(1);expected.write_u8(3);
+expected.write_length_prefix(2);expected.write([1,0,2,0]);
+expected.write_length_prefix(2);expected.write_u8(1);expected.write_u8(0);
+expected.write_length_prefix(2);expected.write_u32(97);expected.write_u32(129408);verify();
+new Packet("測試",null,{ok:true,value:1}).hash(observed,Hash.str);
+expected.write_str("測試");expected.write_isize(0);expected.write_isize(0);expected.write_u8(1);verify();
+`);
+      const report=auditProbe(dir,dest,config);
+      expect(report.causes,report.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const result=Bun.spawnSync(cmd,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+      }
+    }
+    for(const bad of [
+      "#[derive(Hash)] pub struct Bad(pub f64);",
+      "#[derive(Hash)] pub struct Bad<T>(pub Vec<T>);",
+      "pub struct Data(pub i32); #[derive(Hash)] pub struct Bad(pub Data);",
+      "trait Hash {} #[derive(Hash)] pub struct Bad(pub u32);",
+      "#[derive(Hash,Hash)] pub struct Bad(pub u32);",
+    ])await expect(fixture(dir,bad)).rejects.toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

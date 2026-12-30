@@ -10,13 +10,14 @@ import {parts,type Row} from "./item-syntax";
 import {metadataAttribute} from "./item-attributes";
 import {types} from "./receiver-types";
 import type {RecordScope} from "./record-index";
+import {deriveHash} from "./body-hash-derive";
 
 export type DataItem=StructItem|EnumItem;
 type Operation="clone"|"eq"|"debug"|"default"|"cmp";
 const traits=new Map<Operation,string>([
   ["clone","Clone"],["eq","PartialEq"],["debug","Debug"],["default","Default"],["cmp","PartialOrd"]
 ]);
-const supported=new Set([...traits.values(),"Ord","Eq","Copy"]);
+const supported=new Set([...traits.values(),"Ord","Eq","Copy","Hash"]);
 const numericEnum=(d:DataItem)=>d.kind==="enum"&&d.cases.every(c=>c.form==="unit");
 const fieldName=(s:Shape,i:number)=>s.form==="tuple"?"_"+i:s.fields[i].name;
 const quote=(s:string)=>JSON.stringify(s);
@@ -226,6 +227,7 @@ export function derivedMethods(space:StandardBindings,d:DataItem){
   const shapes:Shape[]=d.kind==="enum"?d.cases:[d];
   ensure(shapes.length,"cannot derive on an empty enum");
   const all=shapes.map(s=>s.fields.map(f=>space.resolve(f.type,vars)));
+  if(active.has("Hash"))code.push(deriveHash(space,d,target,all));
   if(active.has("Copy"))ensure(all.flat().every(t=>canCopy(space,t)),"a field is not Copy in "+d.name);
   if(active.has("Eq")){
     const equivalent=(t:Term):boolean=>{

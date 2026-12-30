@@ -13,11 +13,6 @@ function word(n:number|bigint){
   if(typeof n==="number"&&!Number.isSafeInteger(n))throw RangeError("use bigint for an exact 64-bit word");
   return BigInt(n);
 }
-function little(bytes:Bytes,offset:number,width:number){
-  let value=0n;
-  for(let i=offset+width-1;i>=offset;i--)value=value<<8n|BigInt(bytes[i]);
-  return value;
-}
 function mix(x:bigint,y:bigint){
   const product=x*y;
   return (product&mask)^(product>>64n);
@@ -25,23 +20,23 @@ function mix(x:bigint,y:bigint){
 
 // The 64-bit fast-wide-multiply branch of rustc-hash. Never read beyond
 // the supplied slice. The final 16-byte window can overlap the last block.
-function hashBytes(bytes:Bytes){
-  const n=bytes.length;
+function hashBytes(bytes:DataView){
+  const n=bytes.byteLength;
   let left=0x243f6a8885a308d3n,right=0x13198a2e03707344n;
   if(n>=8){
     for(let i=0;i+16<n;i+=16){
-      const next=mix(left^little(bytes,i,8),0xa4093822299f31d0n^little(bytes,i+8,8));
+      const next=mix(left^bytes.getBigUint64(i,true),0xa4093822299f31d0n^bytes.getBigUint64(i+8,true));
       left=right;
       right=next;
     }
-    left^=little(bytes,n<=16?0:n-16,8);
-    right^=little(bytes,n-8,8);
+    left^=bytes.getBigUint64(n<=16?0:n-16,true);
+    right^=bytes.getBigUint64(n-8,true);
   }else if(n>=4){
-    left^=little(bytes,0,4);
-    right^=little(bytes,n-4,4);
+    left^=BigInt(bytes.getUint32(0,true));
+    right^=BigInt(bytes.getUint32(n-4,true));
   }else if(n){
-    left^=BigInt(bytes[0]);
-    right^=BigInt((bytes[n-1]<<8)|bytes[n>>1]);
+    left^=BigInt(bytes.getUint8(0));
+    right^=BigInt((bytes.getUint8(n-1)<<8)|bytes.getUint8(n>>1));
   }
   return mix(left,right)^BigInt(n);
 }
@@ -52,7 +47,13 @@ export class FxHasher {
   static with_seed(seed:number|bigint){return new FxHasher(word(seed)&mask);}
   clone(){return new FxHasher(this.state);}
   private add(value:bigint){this.state=((this.state+value)*0xf1357aea2e62a9c5n)&mask;}
-  write(bytes:Bytes){this.add(hashBytes(bytes));}
+  write(bytes:Bytes){
+    // Use the same typed-array view for Uint8Array and Buffer. In
+    // particular, keep a nonzero byte offset without copying the buffer.
+    const view=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
+    const a=Uint8Array.prototype.subarray.call(view,0);
+    this.add(hashBytes(new DataView(a.buffer,a.byteOffset,a.byteLength)));
+  }
   write_u8(i:number){this.add(BigInt(i&255));}
   write_u16(i:number){this.add(BigInt(i&65535));}
   write_u32(i:number){this.add(BigInt(i>>>0));}
@@ -69,6 +70,61 @@ export class FxHasher {
   write_length_prefix(n:number|bigint){this.write_usize(n);}
   finish(){return ((this.state<<26n)&mask)|(this.state>>38n);}
 }
+// A Hash implementation writes to the caller's hasher. Keep the public
+// operations structural so a different hasher can observe the write order.
+export type Hasher=Pick<FxHasher,Extract<keyof FxHasher,"write"|"finish"|`write_${string}`>>;
+
+// The Hash witness is independent of the hasher instance. Reuse immutable
+// primitive witnesses across generic callers and accept structural witnesses
+// for user types. Equal JS representations can have different Rust widths.
+export interface Hash<T>{hash(value:T,state:Hasher):void}
+class ScalarHash<T>{
+  constructor(private readonly kind:string){}
+  hash(value:T,state:Hasher){
+    if(typeof value==="number"){
+      switch(this.kind){
+        case "u8":return state.write_u8(value);
+        case "u16":return state.write_u16(value);
+        case "u32":return state.write_u32(value);
+        case "i8":return state.write_i8(value);
+        case "i16":return state.write_i16(value);
+        case "i32":return state.write_i32(value);
+        case "usize":return state.write_usize(value);
+        case "isize":return state.write_isize(value);
+      }
+    }else if(typeof value==="bigint"){
+      switch(this.kind){
+        case "u64":return state.write_u64(value);
+        case "u128":return state.write_u128(value);
+        case "i64":return state.write_i64(value);
+        case "i128":return state.write_i128(value);
+        case "usize":return state.write_usize(value);
+        case "isize":return state.write_isize(value);
+      }
+    }else if(typeof value==="string"){
+      if(this.kind==="str")return state.write_str(value);
+      if(this.kind==="char")return state.write_u32(value.codePointAt(0)!);
+    }else if(typeof value==="boolean"&&this.kind==="bool")return state.write_u8(value?1:0);
+    throw TypeError("invalid scalar Hash argument for "+this.kind);
+  }
+}
+export const Hash={
+  u8:new ScalarHash<number>("u8"),
+  u16:new ScalarHash<number>("u16"),
+  u32:new ScalarHash<number>("u32"),
+  u64:new ScalarHash<bigint>("u64"),
+  u128:new ScalarHash<bigint>("u128"),
+  usize:new ScalarHash<number|bigint>("usize"),
+  i8:new ScalarHash<number>("i8"),
+  i16:new ScalarHash<number>("i16"),
+  i32:new ScalarHash<number>("i32"),
+  i64:new ScalarHash<bigint>("i64"),
+  i128:new ScalarHash<bigint>("i128"),
+  isize:new ScalarHash<number|bigint>("isize"),
+  str:new ScalarHash<string>("str"),
+  char:new ScalarHash<string>("char"),
+  bool:new ScalarHash<boolean>("bool"),
+} as const;
 class Builder {
   default(){return this;}
   clone(){return this;}
