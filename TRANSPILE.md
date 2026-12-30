@@ -7968,3 +7968,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [事件與屬性](src/body-tracing.ts) 確認登錄來源、實際展開及欄位格式證據。沿用 [flow](src/flow.ts) 和 [span](src/host-spans.ts) 的訂閱介面，無訂閱者時不執行事件參數。函式記錄可選擇跳過參數、記錄回傳值，在提早返回、拋錯或訂閱端失敗時關閉追蹤。未支援的 span 選項、同名本地巨集、未證實的 Debug 或 Display 都拒絕。
 - 將不同回傳閉包送入同一處理函式的測試出現 2 個 unknown-callee。改用原位置的區域函式與 `finally`，合併後 [追蹤測試](tests/body-tracing.test.ts) 與 5 個相關檔案共 21 項、311 次斷言，雙目標 JIT 與 Native AOT 通過，編譯核心 0 causes，5,254 檔無型別錯誤。隔離篩選有 28 個項目新增成功，尚未增加整檔數。
+
+## 2026-12-31 · fmt::Write、Debug 與 Display
+
+- [寫入](src/body-write.ts) 解析 `std::fmt` 和 `Write as _` 的真實來源，支援 `write!`、`writeln!`、`write_str`、`write_char`、debug tuple / struct 及明確的 trait 委派。[格式化實作](src/std-write-fmt.ts) 保留 UTF‑8 內容、具名與重複位置引數、指定範圍的補零和十六進位。引數先各自求值一次，寫入時依序呼叫被選中的方法，第一個 `fmt::Error` 終止之後的寫入。
+- [混合格式化測試](tests/body-write.test.ts) 與兩輪相關回歸共 26 項、457 次斷言，5,257 檔無型別錯誤。編譯核心、兩種目標下的格式化入口和寫入失敗情境均 0 causes。生成器 2,052 組種子以雙目標 JIT 及 Native AOT 重跑，與原始 Rust 輸出逐位元組相同。

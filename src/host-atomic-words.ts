@@ -3,7 +3,9 @@
 export {usize} from "./host-words";
 import {quoted} from "./host-numbers";
 import {cmp_str} from "./std-utf8";
-import type {fmt} from "./compat";
+import type {fmt as base} from "./compat";
+import {debugString} from "./std-write-fmt";
+export {write_fmt} from "./std-write-fmt";
 export {AtomicU64 as AtomicUsize,Ordering} from "./atomics";
 type Scalar=bigint|number|boolean|string;
 export const Ord={
@@ -15,7 +17,8 @@ export const Ord={
   cmp(a:bigint,b:bigint){return a<b?-1:a>b?1:0;}
 };
 
-type Written=fmt.Result;
+type Written=base.Result;
+type WriteFailure=Extract<Written,{ok:false}>["error"];
 class DebugText {
   constructor(readonly text:string){}
   toString(){return this.text;}
@@ -24,17 +27,21 @@ type DebugField=Scalar|DebugText;
 export namespace std {
   export namespace fmt {
     export type Result=Written;
+    export type Error=WriteFailure;
     export type Field=DebugField;
     export interface DebugStruct {
       field(key:string,value:DebugField):DebugStruct;
       finish():Result;
+      finish_non_exhaustive():Result;
     }
     export interface DebugTuple {
       field(value:DebugField):DebugTuple;
       finish():Result;
+      finish_non_exhaustive():Result;
     }
     export interface Formatter {
       write_str(value:string):Result;
+      write_char(value:string):Result;
       debug_struct(name:string):DebugStruct;
       debug_tuple(name:string):DebugTuple;
     }
@@ -42,42 +49,72 @@ export namespace std {
   }
 }
 
+// Direct and renamed type imports use the same formatter protocol.
+export type Formatter=std.fmt.Formatter;
+export type Result=std.fmt.Result;
+export type Write=base.Write;
+export type Display=std.fmt.Debug;
+export type Debug=std.fmt.Debug;
+export namespace fmt {
+  export type Formatter=std.fmt.Formatter;
+  export type Result=std.fmt.Result;
+  export type Error=WriteFailure;
+}
+
 function scalar(value:DebugField){
   return typeof value==="string"?quoted(value):String(value);
 }
-class StructFields implements std.fmt.DebugStruct {
-  private fields:string[]=[];
-  constructor(private out:FormatBuffer,private name:string){}
-  field(key:string,value:DebugField){
-    this.fields.push(String(key)+": "+scalar(value));
+// A builder retains its first error. Later field expressions still run
+// at the call site, but no more pieces are sent to the writer.
+class Fields implements std.fmt.DebugStruct,std.fmt.DebugTuple {
+  private count=0;
+  private failure?:Written;
+  constructor(private out:std.fmt.Formatter,private name:string,private tuple:boolean){
+    this.observe(out.write_str(name));
+  }
+  private observe(result:Written){
+    if(!result.ok)this.failure=result;
+  }
+  private piece(text:string){
+    if(!this.failure)this.observe(this.out.write_str(text));
+  }
+  field(value:DebugField):this;
+  field(key:string,value:DebugField):this;
+  field(first:DebugField,second?:DebugField){
+    this.piece(this.count?", ":this.tuple?"(":" { ");
+    if(!this.tuple){
+      this.piece(String(first));
+      this.piece(": ");
+    }
+    const value=second??first;
+    if(!this.failure)this.observe(typeof value==="string"?debugString(this.out,value):this.out.write_str(String(value)));
+    this.count++;
     return this;
   }
   finish():Written{
-    this.out.text+=this.name+(this.fields.length?" { "+this.fields.join(", ")+" }":"");
-    return {ok:true,value:undefined};
+    if(this.tuple&&this.count===1&&!this.name)this.piece(",");
+    if(this.count)this.piece(this.tuple?")":" }");
+    return this.failure??{ok:true,value:undefined};
+  }
+  finish_non_exhaustive():Written{
+    this.piece(this.tuple?this.count?", ..)":"(..)":this.count?", .. }":" { .. }");
+    return this.failure??{ok:true,value:undefined};
   }
 }
-class TupleFields implements std.fmt.DebugTuple {
-  private fields:string[]=[];
-  constructor(private out:FormatBuffer,private name:string){}
-  field(value:DebugField){
-    this.fields.push(scalar(value));
-    return this;
-  }
-  finish():Written{
-    this.out.text+=this.name+(this.fields.length?"("+this.fields.join(", ")+")":"");
-    return {ok:true,value:undefined};
-  }
-}
+// Keep the caller's mutable String alive across nested formatters.
+// In particular an Err leaves the already written prefix in the String.
 export class FormatBuffer implements std.fmt.Formatter {
-  text="";
+  constructor(private out:{text:string}={text:""}){}
+  get text(){return this.out.text;}
+  set text(value:string){this.out.text=value;}
   complete(result:Written){
     if(!result.ok)throw result.error;
     return new DebugText(this.text);
   }
   write_str(value:string):Written{this.text+=value;return {ok:true,value:undefined};}
-  debug_struct(name:string){return new StructFields(this,name);}
-  debug_tuple(name:string){return new TupleFields(this,name);}
+  write_char(value:string){return this.write_str(value);}
+  debug_struct(name:string){return new Fields(this,name,false);}
+  debug_tuple(name:string){return new Fields(this,name,true);}
 }
 // Pre-render nested values once. A DebugText is distinct from a Rust
 // string field, which still has to be quoted and escaped.

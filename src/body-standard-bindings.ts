@@ -8,7 +8,8 @@ import {PathValues} from "./body-path";
 import {IoValues} from "./body-io";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
-import {term,ident,parameterId,type Variables,type Term} from "./body-values";
+import {written,formatter} from "./body-write";
+import {same,term,ident,parameterId,type Variables,type Term} from "./body-values";
 import type {Import,Item,FnItem} from "./body-declarations";
 import type {BodyType} from "./body-type";
 import type {RecordIndex} from "./record-index";
@@ -25,6 +26,10 @@ export class StandardBindings extends BodyBindings{
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
   readonly debugging=new Set<string>();
+  readonly displaying=new Set<string>();
+  readonly fmtImports=new Map<string,string>();
+  readonly formatFns=new Map<FnItem,string>();
+  readonly formatScopes=new WeakMap<Variables,string>();
   constructor(ctx:RecordIndex,items:Item[],readonly cfg:ReadonlySet<string>=new Set()){
     super(ctx,items);
     this.paths=new PathValues(this,cfg);
@@ -39,7 +44,7 @@ export class StandardBindings extends BodyBindings{
   useNative(key:string){
     const local=this.native.get(key);
     if(local)return local;
-    ensure(!this.used.has(key),"shadowed runtime "+key);
+    ensure(!this.used.has(key)||key==="Debug"&&this.fmtImports.get(key)===key,"shadowed runtime "+key);
     this.used.add(key);
     this.native.set(key,key);
     return key;
@@ -51,6 +56,8 @@ export class StandardBindings extends BodyBindings{
   }
   override signature(fn:FnItem,outer?:Variables){
     const sig=super.signature(fn,outer),scope=this.ctx.scope;
+    const trait=this.formatFns.get(fn);
+    if(trait)this.formatScopes.set(sig.vars,trait);
     for(const p of fn.params){
       if(p.kind!=="type"||p.bounds.length!==1)continue;
       const b=p.bounds[0];
@@ -73,9 +80,19 @@ export class StandardBindings extends BodyBindings{
   override register(d:Import){
     const scope=this.ctx.scope;
     super.register({...d,uses:d.uses.filter(u=>{
-      if(u.vis||u.glob||u.extern||u.local==="_")return true;
+      if(u.vis||u.glob||u.extern)return true;
+      if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
       if(this.paths.register(u)||this.io.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
+      if(["fmt","Debug","Display","Formatter","Result","Write"].includes(key)&&
+          this.runtime(u.path)===(key==="fmt"?"std::fmt":"std::fmt::"+key)){
+        const b=scope.find(u.path);
+        ensure(b&&(u.local==="_"?b.kind==="trait"&&!this.used.has("_"):sameBinding(scope.find([u.local]),b))&&
+          !this.fmtImports.has(key)&&!this.local.has(u.local),
+          "invalid formatter import "+key);
+        this.fmtImports.set(key,ident(u.local));
+        return false;
+      }
       if(!natives.has(key)||this.runtime(u.path)!==natives.get(key))return true;
       const b=scope.find(u.path);
       ensure(b&&sameBinding(scope.find([u.local]),b)&&!this.native.has(key)&&!this.local.has(u.local),
@@ -105,12 +122,13 @@ export class StandardBindings extends BodyBindings{
     }
     if(external==="std::fmt::Formatter"){
       ensure(!args.length||args.length===1&&args[0].region,"formatter lifetime");
-      return term("std.fmt.Formatter");
+      return formatter;
     }
     if(external==="std::fmt::Result"){
       ensure(!args.length,"invalid fmt result");
-      return term("std.fmt.Result");
+      return written;
     }
+    if(external==="std::fmt::Error"&&!args.length)return written.args[1];
     return super.external(...input);
   }
   override resolve(t:BodyType|undefined,vars:Variables,scope=this.ctx.scope):Term{
@@ -126,6 +144,11 @@ export class StandardBindings extends BodyBindings{
   }
   override spelling(t:Term):string{
     if(t.word)return this.useNative("usize");
+    if(same(t,written.args[1])&&this.fmtImports.has("fmt"))return this.fmtImports.get("fmt")+".Error";
+    if(same(t,written)||same(t,formatter)){
+      const key=same(t,written)?"Result":"Formatter";
+      return this.fmtImports.get(key)??(this.fmtImports.get("fmt")??this.useNative("std")+".fmt")+"."+key;
+    }
     if(!t.def&&!t.binding&&!t.parameter){
       if(natives.has(t.name))return this.useNative(t.name);
       if(t.name.startsWith("std.fmt."))return this.useNative("std")+t.name.slice(3);
@@ -138,8 +161,10 @@ export class StandardBindings extends BodyBindings{
     if(paths)lines.unshift(paths);
     const io=this.io.publish();
     if(io)lines.unshift(io);
-    if(this.native.size){
+    if(this.native.size||this.fmtImports.size){
       const imports=Array.from(this.native,([k,v])=>(k==="std"?"type ":"")+k+(v===k?"":" as "+v));
+      for(const [k,v] of this.fmtImports)if(this.native.get(k)!==v)
+        imports.push("type "+k+(k===v?"":" as "+v));
       lines.unshift('import { '+imports.join(", ")+' } from "@rc2ts/atomic-words";');
     }
     return lines;

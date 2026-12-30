@@ -6,6 +6,7 @@ import type {Expr} from "./body-syntax";
 import type {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
 import {ensure} from "./body-inputs";
+import {formatter,written} from "./body-write";
 import {variables,same,term,type BodyValues,type Term,type Variables} from "./body-values";
 import {metadataAttribute} from "./item-attributes";
 import {derivedMethods,derivedTraits,type DataItem} from "./body-derives";
@@ -77,7 +78,7 @@ export function traitMethods(space:BodyValues,d:ImplItem,on:Term,vars:Variables)
     }
     case "core::fmt::Debug":
     case "core::fmt::Display":
-      check(0,"fmt","shared",[{...term("std.fmt.Formatter"),borrow:"mut"}],term("std.fmt.Result"));
+      check(0,"fmt","shared",[{...formatter,borrow:"mut"}],written);
       break;
     default:throw SyntaxError("unsupported trait "+p.segments.join("::"));
   }
@@ -103,7 +104,12 @@ export class StandardImpls{
     if(!this.first.has(on.name)&&on.def?.kind==="struct")this.first.set(on.name,d);
     if(d.trait){
       const methods=traitMethods(this.space,d,on,vars);
-      if(d.trait.kind==="path"&&this.space.runtime(d.trait.path.segments)==="std::fmt::Debug")this.space.debugging.add(on.name);
+      if(d.trait.kind==="path"){
+        const key=this.space.runtime(d.trait.path.segments);
+        if(key==="std::fmt::Debug")this.space.debugging.add(on.name);
+        if(key==="std::fmt::Display")this.space.displaying.add(on.name);
+        if(key==="std::fmt::Debug"||key==="std::fmt::Display")this.space.formatFns.set(methods[0],key.slice(10));
+      }
       return methods;
     }
     return d.items.filter(item=>{

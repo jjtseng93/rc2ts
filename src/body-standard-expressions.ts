@@ -8,11 +8,12 @@ import {parts,type Row} from "./item-syntax";
 import type {Pattern} from "./body-pattern";
 import type {Expr,Path} from "./body-syntax";
 import {displayTemplate} from "./body-template";
+import {destination,formatter,supportsFormat,writeCall,writer,written} from "./body-write";
 import {stringToken} from "./record-code";
 import type {MatchOps} from "./body-match";
 
 const order=term("Ordering"),atomic=term("AtomicUsize");
-const formatter=term("std.fmt.Formatter"),builder=term("std.fmt.DebugStruct"),written=term("std.fmt.Result");
+const builder=term("std.fmt.DebugStruct"),tuple=term("std.fmt.DebugTuple");
 const basic=(t:Term)=>native(t)&&(t.word||t.name==="String"||t.name==="str"||t.name==="bool");
 const clean=(p:Path)=>!p.qualifier&&p.args.every(a=>!a.length);
 const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter;
@@ -20,7 +21,7 @@ export class StandardExpressions extends BodyExpressions{
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
-    return super.available(id)&&!["Array","Number","Math","BigInt","Vec","Iter","IntoIterator","index","format_str","usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
+    return super.available(id)&&!["Array","Number","Math","BigInt","Vec","Iter","IntoIterator","index","format_str","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
   }
   override pattern(p:Pattern,init:Value,annotation?:Term){
     // A new Copy binding owns its own scalar fields, even if the source
@@ -60,6 +61,15 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!,key=ns.join("::"),scope=this.space.ctx.scope;
+    if(clean(p)&&name==="fmt"&&ns.length){
+      const trait=this.space.runtime(ns);
+      if(trait==="std::fmt::Debug"||trait==="std::fmt::Display"){
+        ensure(args.length===2&&args[1].kind==="path","invalid fmt arguments");
+        const setup:Row=[],arg=this.expr(args[0],setup),f=this.expr(args[1],setup);
+        ensure(!setup.length&&arg.type.borrow,"expected a borrowed format argument");
+        return this.delegate(arg,f,trait==="std::fmt::Debug");
+      }
+    }
     if(clean(p)&&name==="default"&&ns.length&&!args.length){
       const type=key==="Self"?this.vars.get(key):key==="Default"&&scope.prelude("Default")&&!scope.find(ns)?
         want:want?.name===key?want:this.space.derives.has(key)?this.space.named(ns,[],this.vars):undefined;
@@ -88,6 +98,15 @@ export class StandardExpressions extends BodyExpressions{
       if(native)return native;
     }
     return super.call(p,args,out,want);
+  }
+  private delegate(input:Value,f:Value,debug:boolean){
+    const {type:t,ts}=input;
+    ensure(supportsFormat(this.space,t,debug),"unverified format implementation");
+    const target=destination(f);
+    if(t.def)return value(written,ts+".fmt("+target+")");
+    if(t.name==="char")return value(written,target+".write_char("+ts+")");
+    const text=t.name==="String"&&t.borrow==="mut"?ts+".text":ts;
+    return value(written,this.space.useNative("write_fmt")+"("+target+", "+JSON.stringify(debug?"{:?}":"{}")+", "+text+")");
   }
   protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {ts,type:t}=input;
@@ -126,18 +145,34 @@ export class StandardExpressions extends BodyExpressions{
         const eq=derivedCall(this.space,"eq",plain(t),ts,other.ts);
         return value(bool,name==="eq"?eq:"!("+eq+")");
       }
-      if(same(t,formatter)&&name==="debug_struct"){
-        ensure(t.borrow==="mut","mutable formatter required");
-        return call(builder,str);
+      if((same(t,formatter)||native(t)&&t.name==="String")&&(name==="write_str"||name==="write_char")){
+        const ch=name==="write_char";
+        ensure(args.length===1&&(!ch||this.space.fmtImports.has("Write")),"expected fmt::Write method");
+        const target=writer(this.space,input),arg=this.expr(args[0],out,ch?term("char"):{...str,borrow:"shared"});
+        return value(written,target+"."+name+"("+arg.ts+")");
       }
-      if(same(t,builder)){
-        if(name==="finish")return call(written);
+      if(same(t,formatter)){
+        destination(input);
+        if(name==="debug_struct")return call(builder,{...str,borrow:"shared"});
+        if(name==="debug_tuple")return call(tuple,{...str,borrow:"shared"});
+      }
+      if(same(t,builder)||same(t,tuple)){
+        if(name==="finish"||name==="finish_non_exhaustive")return call(written);
         if(name==="field"){
-          ensure(args.length===2,"debug field arity");
-          const label=this.expr(args[0],out,str),v=this.expr(args[1],out);
-          ensure(v.type.borrow&&basic(v.type),"unsupported debug field type");
-          return value(builder,ts+".field("+label.ts+", "+v.ts+")");
+          const named=same(t,builder);
+          ensure(args.length===(named?2:1),"debug field arity");
+          const label=named?this.expr(args[0],out,str).ts+", ":"",v=this.expr(args.at(-1)!,out);
+          ensure(v.type.borrow&&supportsFormat(this.space,v.type,true)&&!v.type.def,"unsupported debug field type");
+          const text=v.type.name==="String"&&v.type.borrow==="mut"?v.ts+".text":v.ts;
+          return value(t,ts+".field("+label+text+")");
         }
+      }
+      if(name==="fmt"&&args.length===1&&args[0].kind==="path"&&!t.binding){
+        const visible=(trait:string)=>this.space.fmtImports.has(trait)||this.space.formatScopes.get(this.vars)===trait;
+        const debug=visible("Debug")&&supportsFormat(this.space,t,true);
+        const display=visible("Display")&&supportsFormat(this.space,t,false);
+        if(debug!==display)return this.delegate(input,this.expr(args[0],out),debug);
+        ensure(!debug&&!this.space.debugging.has(t.name)&&!this.space.displaying.has(t.name),"ambiguous or unavailable fmt trait");
       }
     }
     return this.space.paths.method(input,name,args,typeArgs,want,(x,o,t)=>this.expr(x,o,t))??
@@ -147,9 +182,19 @@ export class StandardExpressions extends BodyExpressions{
     const event=this.space.tracing.event(x.path,x.input,this);
     if(event)return event;
     const scope=this.space.ctx.scope,key=x.path.segments.join("::");
-    if(!["debug_assert","format"].includes(key))return super.macro(x,out,want);
+    if(!["debug_assert","format","write","writeln"].includes(key))return super.macro(x,out,want);
     ensure(clean(x.path)&&scope.prelude(key)&&!scope.macro(x.path.segments),"shadowed standard macro "+key);
     const items=parts(x.input,true).map(parseArg);
+    if(key==="write"||key==="writeln"){
+      const setup:Row=[],target=items.shift(),msg=items.shift();
+      ensure(target,"missing writer");
+      const f=writer(this.space,this.expr(target,setup)),newline=key==="writeln";
+      const text=msg?.kind==="literal"?stringToken(msg.token):!msg&&newline?"":undefined;
+      ensure(text!==undefined,"literal format string required");
+      const call=writeCall(this.space,f,text+(newline?"\n":""),items.map(a=>this.expr(a,setup)),this.locals);
+      ensure(!setup.length,"nonlocal write argument");
+      return value(written,call);
+    }
     const condition=key==="debug_assert"&&items.length?this.expr(items.shift()!,out,bool):undefined;
     const msg=items.shift();
     const text=msg?.kind==="literal"?stringToken(msg.token):undefined;
