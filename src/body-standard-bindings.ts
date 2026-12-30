@@ -1,6 +1,7 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
 import {BodyBindings} from "./body-bindings";
+import {bindCallables,callType} from "./body-callables";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
 import {term,ident,parameterId,type Variables,type Term} from "./body-values";
@@ -45,12 +46,14 @@ export class StandardBindings extends BodyBindings{
       ensure(scope.prelude("Copy")&&!scope.find(path.segments),"shadowed Copy bound");
       (sig.constraints??=new Map()).set(parameterId(p),"boolean | number | bigint | string");
     }
-    if(sig.constraints)sig.verify=concrete=>{
-      for(const name of sig.constraints!.keys()){
+    const copied=[...sig.constraints?.keys()??[]];
+    if(copied.length)sig.verify=concrete=>{
+      for(const name of copied){
         const t=concrete.get(name);
         ensure(t&&this.scalarCopy(t),"unverified Copy argument "+name);
       }
     };
+    bindCallables(sig,this);
     return sig;
   }
   override register(d:Import){
@@ -91,13 +94,9 @@ export class StandardBindings extends BodyBindings{
     return super.external(...input);
   }
   override resolve(t:BodyType|undefined,vars:Variables,scope=this.ctx.scope):Term{
-    if(t?.kind==="impl"&&t.bounds.length===1){
-      const b=t.bounds[0];
-      ensure(b.kind==="trait"&&!b.optional&&!b.constant&&!b.async&&!b.negative&&!b.binders.length,"unsupported callback");
-      const p=b.path,n=p.segments.join("::");
-      ensure(!p.qualifier&&p.args.every(a=>!a.length)&&p.call&&n==="Fn"&&scope.prelude(n)&&!scope.find(p.segments),
-        "expected std Fn bound");
-      return term("fn",...p.call.params.map(a=>this.resolve(a,vars,scope)),this.resolve(p.call.result,vars,scope));
+    if(t?.kind==="impl"||t?.kind==="dyn"){
+      const callback=callType(t.bounds,vars,scope,ty=>this.resolve(ty,vars,scope));
+      if(callback)return callback;
     }
     return super.resolve(t,vars,scope);
   }

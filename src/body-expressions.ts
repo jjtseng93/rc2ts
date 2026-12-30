@@ -10,6 +10,7 @@ import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
 import {collectionHint,inferred,iteratorMethod,rangeCursor} from "./body-iter";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,vectorDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
+import {callSignature,checkCallKind} from "./body-callables";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
   term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
 import {identifierName} from "./rust-tokens";
@@ -34,6 +35,7 @@ function coerceSlice(v:Value,t:Term){
   return v;
 }
 function checked(v:Value,t?:Term){
+  if(t?.callKind)checkCallKind(v.type,t);
   if(t){
     if(t.borrow&&v.type.borrow&&boxed(v.type)&&!boxed(t))v={...v,type:unboxed(v.type)};
     v=coerceSlice(v,t);
@@ -77,6 +79,7 @@ export class BodyExpressions{
   private counter={next:0};
   readonly inside={loop:0,expression:false};
   private tail?:Destination;
+  private consumed=new Set<Value>();
   private returning?:Destination;
   constructor(readonly space:BodyValues,readonly vars:Variables,readonly result:Term){}
   protected create(result:Term){return new BodyExpressions(this.space,this.vars,result);}
@@ -85,6 +88,7 @@ export class BodyExpressions{
     // A branch may emit its first input in the enclosing statement list.
     // Sibling conditions must not redeclare that temporary.
     branch.counter=this.counter;
+    branch.consumed=new Set(this.consumed);
     for(const [name,v] of this.locals)branch.locals.set(name,v);
     for(const name of this.names)branch.names.add(name);
     branch.inside.loop=this.inside.loop;
@@ -258,6 +262,21 @@ export class BodyExpressions{
     const provided:Term[]=[];
     const values=args.map((v,i)=>{
       const expected=substitute(fn.args[i],concrete);
+      const callable=callSignature(fn.args[i],fn.vars);
+      if(callable){
+        const pattern=substitute(callable,concrete);
+        const inputs=pattern.args.slice(0,-1),ret=pattern.args.at(-1)!;
+        const hint=inputs.some(infer)?undefined:infer(ret)?{...pattern,args:[...inputs,term("_")]}:pattern;
+        const arg=this.expr(v,out,v.kind==="closure"?hint:undefined);
+        const actual=callSignature(arg.type,this.vars);
+        ensure(actual,"non-callable argument "+i+" to "+fn.fn.name);
+        checkCallKind(actual,pattern);
+        if(infer(pattern))unify(concrete,pattern,actual);
+        compatible(actual,substitute(pattern,concrete));
+        if(fn.args[i].parameter)unify(concrete,fn.args[i],arg.type);
+        if(fn.verify)provided.push(arg.type);
+        return arg.ts;
+      }
       const arg=infer(expected)?coerceSlice(this.expr(v,out),expected):this.expr(v,out,expected);
       if(infer(expected))unify(concrete,expected,arg.type);
       if(fn.verify)provided.push(arg.type);
@@ -276,8 +295,13 @@ export class BodyExpressions{
     ensure(!p.qualifier,"qualified call "+key);
     const local=this.locals.get(key);
     if(local){
-      const {type}=local;
-      ensure(type.name==="fn"&&type.args.length===args.length+1&&!fish.length,"non-callable "+key);
+      const type=callSignature(local.type,this.vars);
+      ensure(type&&type.args.length===args.length+1&&!fish.length,"non-callable "+key);
+      if(type.callKind==="FnMut")ensure(local.mutable&&local.type.borrow!=="shared","immutable callback "+key);
+      if(type.callKind==="FnOnce"){
+        ensure(!local.type.borrow&&!this.consumed.has(local)&&!this.inside.loop,"reused consuming callback "+key);
+        this.consumed.add(local);
+      }
       return value(type.args.at(-1)!,local.ts+"("+args.map((v,i)=>this.expr(v,out,type.args[i]).ts).join(", ")+")");
     }
     const target=this.space.functions.get(key);
@@ -422,6 +446,27 @@ export class BodyExpressions{
     const ret=fn?.args.at(-1);
     const result=x.result?this.space.annotation(x.result,this.vars):ret?.name==="_"?undefined:ret;
     const sub=this.fork(result??unit);
+    const snapshots=new Map<string,string>();
+    if(x.move||fn?.callKind==="Fn"){
+      for(const [key,v] of sub.locals){
+        if(!v.mutable)continue;
+        if(!x.move){
+          sub.locals.set(key,{...v,mutable:false,write:undefined});
+          continue;
+        }
+        // A move closure owns a copy of captured Copy scalars. Defer
+        // recording the copy until actual name resolution reaches it:
+        // arguments and patterns inside the closure can shadow this name.
+        const saved=sub.fresh();
+        sub.locals.set(key,{type:v.type,mutable:fn?.callKind!=="Fn",get ts(){
+          ensure(!v.write&&!v.type.borrow&&!v.type.binding&&!v.type.def&&!v.type.parameter&&
+            (numeric(v.type.name)||v.type.name==="char"||v.type.name==="bool"),
+            "unsupported move capture "+key);
+          snapshots.set(saved,v.ts);
+          return saved;
+        }});
+      }
+    }
     sub.tail=undefined;
     sub.returning=undefined;
     sub.inside.loop=0;
@@ -456,7 +501,11 @@ export class BodyExpressions{
       code=out.length?brace([...out,"return "+v.ts+";"]):v.ts.startsWith("{")?"("+v.ts+")":v.ts;
     }
     const params=args.length===1&&!args[0].includes(":")&&!x.result?args[0]:"("+args.join(", ")+")";
-    return value(term("fn",...types,ty),params+(x.result?": "+this.space.spelling(ty):"")+" => "+code);
+    const arrow=params+(x.result?": "+this.space.spelling(ty):"")+" => "+code;
+    const output=term("fn",...types,ty);
+    if(!snapshots.size)return value(output,arrow);
+    const saved=Array.from(snapshots,([name,source])=>"let "+name+" = "+source+";");
+    return value(output,"((): "+this.space.spelling(output)+" => "+brace([...saved,"return "+arrow+";"])+")()");
   }
   expr(x:Expr,out:Row,want?:Term,place=false):Value{
     const v=this.evaluate(x,out,want);

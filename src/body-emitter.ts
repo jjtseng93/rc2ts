@@ -5,6 +5,7 @@ import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
 import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
+import {callableParameter} from "./body-callables";
 import {BodyExtensions} from "./body-extensions";
 import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
@@ -30,7 +31,7 @@ function comments(item:Item,checked:(attr:Row)=>boolean){
   return lines;
 }
 function constraints(g:Generics,sig?:Signature){
-  ensure(!g.predicates.length,"unresolved where clause");
+  ensure(!g.predicates.length||sig?.verifiedWhere,"unresolved where clause");
   return g.params.map(p=>{
     const bound=sig?.constraints?.get(parameterId(p));
     ensure(p.kind!=="const"&&(!p.bounds.length||bound)&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
@@ -141,7 +142,7 @@ export class BodyEmitter {
       // A later let, in contrast, can still read the previous binding.
       const key=simple&&this.space.functions.has(p.name)?ident(p.name):
         simple?expr.local(p.name):p.kind==="wild"?expr.local("_"):expr.fresh();
-      named.push(key+": "+this.space.spelling(t));
+      named.push(key+": "+callableParameter(sig,t,this.space.spelling(t)));
       if(simple){
         ensure(!expr.locals.has(p.name),"duplicate binding "+p.name);
         expr.bind(p.name,value(t,key,p.mutable||t.borrow==="mut"));

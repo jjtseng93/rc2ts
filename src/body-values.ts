@@ -17,6 +17,7 @@ export type Term={
   word?:true;
   doubleEnded?:boolean;exactSize?:boolean;peek?:boolean;
   qualifiedName?:string;
+  callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;
 };
 export type Value={type:Term;ts:string;mutable?:boolean;write?:()=>string;stringPlace?:string};
 export type FieldAccess={type:Term;name?:string;path?:string;write?:()=>string};
@@ -88,6 +89,7 @@ export function argumentsOf(t:Term){
 }
 
 export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:string;constraints?:Map<string,string>;
+  verifiedWhere?:boolean;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
 export function id(binding:RecordBinding){
