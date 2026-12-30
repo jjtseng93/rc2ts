@@ -5234,8 +5234,14 @@
       "rustc_parse::parser::TokenType": [
         "./rustc_parse/src/parser/token_type.ts"
       ],
+      "rustc_parse/diagnostics/@api": [
+        "./rustc_parse/src/diagnostics.api.ts"
+      ],
       "rustc_parse/diagnostics/@data.TokenSubstitution": [
         "./rustc_parse/src/diagnostics.data.TokenSubstitution.ts"
+      ],
+      "rustc_parse/diagnostics/@derive": [
+        "./rustc_parse/src/diagnostics.derive.ts"
       ],
       "rustc_parse/lexer/diagnostics": [
         "./rustc_parse/src/lexer/diagnostics.ts"
@@ -5728,6 +5734,9 @@
       ],
       "rustc_span/symbol/@kw": [
         "./rustc_span/src/symbol.kw.ts"
+      ],
+      "rustc_span/symbol/@printer": [
+        "./rustc_span/src/symbol.printer.ts"
       ],
       "rustc_structures::collapse_macro_debug_info::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
@@ -6651,6 +6660,15 @@
         "./rustc_ast/src/attr/version.RustcVersion.input.d.ts"
       ],
       "type:rustc_ast::token::DocFragmentKind": [
+        "./rustc_ast/src/token.types.d.ts"
+      ],
+      "type:rustc_ast::token::Lit": [
+        "./rustc_ast/src/token.types.d.ts"
+      ],
+      "type:rustc_ast::token::MetaVarKind": [
+        "./rustc_ast/src/token.types.d.ts"
+      ],
+      "type:rustc_ast::token::Token": [
         "./rustc_ast/src/token.types.d.ts"
       ],
       "type:rustc_attr_ir::attr::Attribute": [
@@ -7696,6 +7714,9 @@
       ],
       "type:rustc_span::Spanned": [
         "./rustc_span/src/lib.types.d.ts"
+      ],
+      "type:rustc_span::symbol::@inputs": [
+        "./rustc_span/src/@symbol.d.ts"
       ],
       "type:rustc_span::symbol::Ident": [
         "./rustc_span/src/symbol.types.d.ts"
@@ -11591,6 +11612,19 @@
       ],
       "./rustc_next_trait_solver/src/solve/project_goals/mod.ts": [
         "type:rustc_next_trait_solver::solve::project_goals::@inputs"
+      ],
+      "./rustc_parse/src/diagnostics.ts": [
+        "type:rustc_ast::token::Lit",
+        "type:rustc_ast::token::MetaVarKind",
+        "type:rustc_ast::token::Token",
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::@inputs",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_passes/src/abi_test.ts": [
         "type:rustc_middle::ty::generic_args::@inputs",
@@ -33506,6 +33540,78 @@
           "local": "QueryResultOrRerunNonErased"
         }
       ],
+      "./rustc_parse/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_ast/token",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::token::MetaVarKind",
+          "name": "MetaVarKind",
+          "local": "MetaVarKind"
+        },
+        {
+          "module": "types/rustc_ast/token",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::token::Lit",
+          "name": "Lit",
+          "local": "Lit"
+        },
+        {
+          "module": "types/rustc_ast/token",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::token::Token",
+          "name": "Token",
+          "local": "Token"
+        }
+      ],
       "./rustc_passes/src/abi_test.ts": [
         {
           "module": "rustc_span/def_id",
@@ -36774,6 +36880,10 @@
       "./rustc_next_trait_solver/src/solve/project_goals/mod.ts": [
         "enum:rustc_type_ir::solve::GoalSource"
       ],
+      "./rustc_parse/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_passes/src/diagnostics.ts": [
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel",
@@ -39215,6 +39325,17 @@
       "./rustc_next_trait_solver/src/solve/project_goals/mod.ts": [
         "rustc_type_ir/@goal",
         "rustc_type_ir/solve/@certainty"
+      ],
+      "./rustc_parse/src/diagnostics.ts": [
+        "rustc_ast/token/@partial",
+        "rustc_ast_pretty/pprust/state/@cow",
+        "rustc_ast_pretty/pprust/state/@punctuation",
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_parse/diagnostics/@api",
+        "rustc_parse/diagnostics/@derive",
+        "rustc_span/symbol/@printer"
       ],
       "./rustc_parse/src/lexer/diagnostics.ts": [
         "rustc_ast/token/@partial",
@@ -42394,6 +42515,7 @@
       "./rustc_monomorphize/src/diagnostics.ts",
       "./rustc_monomorphize/src/graph_checks/statics.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/mod.ts",
+      "./rustc_parse/src/diagnostics.ts",
       "./rustc_parse/src/parser/token_type.ts",
       "./rustc_parse_format/src/tests.ts",
       "./rustc_passes/src/abi_test.ts",
@@ -43257,6 +43379,7 @@
       "./rustc_monomorphize/src/util.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/free_alias.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/inherent.ts",
+      "./rustc_parse/src/diagnostics.ts",
       "./rustc_passes/src/abi_test.ts",
       "./rustc_passes/src/delegation.ts",
       "./rustc_passes/src/diagnostics.ts",
@@ -43335,6 +43458,7 @@
     ],
     "atomicWordRuntimeUsers": [
       "./rustc_mir_build/src/diagnostics.ts",
+      "./rustc_parse/src/diagnostics.ts",
       "./rustc_thread_pool/src/sleep/counters.ts"
     ],
     "hashRuntimeUsers": [
@@ -43442,6 +43566,7 @@
       "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_mir_transform/src/diagnostics.ts",
       "./rustc_next_trait_solver/src/delegate.ts",
+      "./rustc_parse/src/diagnostics.ts",
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_trait_selection/src/diagnostics/note_and_explain.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mismatched_static_lifetime.ts",

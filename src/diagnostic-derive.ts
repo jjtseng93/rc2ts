@@ -10,7 +10,7 @@ import {types} from "./receiver-types";
 import {need} from "./traversal-model";
 
 const q=JSON.stringify;
-const numeric=new Set(["u64","usize","i128","u128"]);
+const numeric=new Set(["u32","u64","usize","i128","u128"]);
 export function checkedCode(model:DiagnosticSchema,id:string){
   const er=model.scope.find([id]);
   need(/^E\d{4}$/.test(id)&&er?.owner.id==="rustc_errors::codes"&&er.kind==="const"&&er.name===id,"unknown error code");
@@ -35,9 +35,11 @@ function references(text:string,used:Set<string>){
   }
   pattern(msg.value);
 }
-function argument(f:Field){
+function argument(f:Field,model:DiagnosticSchema){
   const value="self."+f.name;
-  if(f.inner==="String"||f.inner==="bool"||/^&'\w+str$/.test(f.inner))return value;
+  if(f.inner==="String"||f.inner==="bool"||/^&'\w+str$|^Cow<'\w+,str>$/.test(f.inner))return value;
+  if(f.inner==="Edition")return "edition_string("+value+")";
+  if(model.arguments.has(f.inner))return "fluent_value("+f.inner+"_full_string("+value+"))";
   if(f.inner==="Symbol")return value+".to_ident_string()";
   if(f.inner==="std::io::Error")return value+".toString()";
   if(f.inner==="Ident")return value+".to_string()";
@@ -66,9 +68,13 @@ export function interpolate(code:string,lookup:(key:string)=>string){
 function snippet(code:string,fields:Map<string,Field>){
   return interpolate(code,key=>{
     const f=fields.get(key);
-    need(f&&!f.wrapper&&!f.attrs.length&&["String","Symbol","Ident","&'staticstr"].includes(f.raw),"unknown suggestion field");
+    need(f&&!f.wrapper&&!f.attrs.length&&(["String","Symbol","Ident"].includes(f.raw)||
+      /^&'\w+str$|^Cow<'\w+,str>$/.test(f.raw)),"unknown suggestion field "+key);
     return "self."+f.name+(f.raw==="Symbol"||f.raw==="Ident"?".to_string()":"");
   });
+}
+function replacement(a:Rule,fields:Map<string,Field>){
+  return "["+[a.code!,...a.alternatives??[]].map(t=>snippet(t,fields)).join(", ")+"]";
 }
 function application(a:Rule){
   return q(a.applicability??"Unspecified")+", "+q(a.style??"ShowCode");
@@ -88,7 +94,9 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
   const sub=b.derive==="Subdiagnostic",used=new Set<string>();
   const plain:Row=[],prep:Row=[],fields:Row=[],calls:Row=[],codes=new Map<Rule,string>();
   const heads=p.attrs.filter(a=>a.name==="diag"),parts=p.attrs.filter(a=>a.name==="multipart_suggestion");
-  need(sub?!!p.attrs.length&&!heads.length&&parts.length<=1:heads.length===1&&!parts.length,"diagnostic message count");
+  const nested=[...p.fields.values()].some(f=>f.attrs.some(a=>a.name==="subdiagnostic"));
+  if(sub&&b.kind==="enum"&&!p.attrs.length&&!p.fields.size)return ["return;"];
+  need(sub?(!!p.attrs.length||nested)&&!heads.length&&parts.length<=1:heads.length===1&&!parts.length,"diagnostic message count");
   const multiple=parts.length===1;
   for(const a of p.attrs){
     if(a.text!==undefined)references(a.text,used);
@@ -96,10 +104,10 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
       need(sub&&!multiple,"expected single subdiagnostic suggestion");
       const id="snippet"+codes.size;
       codes.set(a,id);
-      prep.push("const "+id+" = "+snippet(a.code!,p.fields)+";");
+      prep.push("const "+id+" = "+replacement(a,p.fields)+";");
     }
   }
-  let primary:string|undefined;
+  let primary:string|undefined,applicability:string|undefined;
   for(const f of p.fields.values()){
     const primaryAttrs=f.attrs.filter(a=>a.name==="primary_span");
     if(primaryAttrs.length){
@@ -114,7 +122,7 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
           (multiple||!sub&&f.wrapper!=="Vec"),"invalid suggestion field");
         const id="snippet"+codes.size;
         codes.set(a,id);
-        prep.push("const "+id+" = "+snippet(a.code!,p.fields)+";");
+        prep.push("const "+id+" = "+(multiple?snippet(a.code!,p.fields):replacement(a,p.fields))+";");
       }
     }
   }
@@ -123,13 +131,18 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
   for(const f of p.fields.values()){
     if(used.delete(f.name)){
       need(!f.attrs.length&&!f.wrapper,"non-argument field in diagnostic "+f.name);
-      const value=argument(f);
+      const value=argument(f,model);
       if(sub)plain.push("sub_args.set("+q(f.name)+", "+(f.inner==="bool"?"String("+value+")":value)+");");
-      else if(numeric.has(f.inner)||f.inner==="DiagArgValue")plain.push("diag.deref_mut().args.set("+q(f.name)+", "+value+");");
+      else if(numeric.has(f.inner)||f.inner==="DiagArgValue"||model.arguments.has(f.inner))plain.push("diag.deref_mut().args.set("+q(f.name)+", "+value+");");
       else plain.push("diag.arg("+q(f.name)+", "+value+");");
     }
     for(const a of f.attrs){
-      if(a.name==="subdiagnostic"){
+      if(a.name==="applicability"){
+        need(sub&&!applicability&&f.raw==="Applicability"&&f.attrs.length===1&&
+          p.attrs.some(a=>["suggestion","multipart_suggestion"].includes(a.name)&&!a.applicability),
+          "invalid dynamic applicability");
+        applicability="self."+f.name;
+      }else if(a.name==="subdiagnostic"){
         const name=f.inner.split("<",1)[0],item=model.records.get(name);
         need(item?.derive==="Subdiagnostic"||manual.has(name),"missing nested diagnostic "+f.inner);
         const method=name+"_add_to_diag";
@@ -139,8 +152,10 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
         else{
           // The checked span method replaces the whole MultiSpan. Resolve
           // Into<MultiSpan> from Span here, without an untyped shape test.
-          need(f.wrapper!=="Vec","unsupported vector primary span");
-          fields.push(guarded(f,v=>"diag.deref_mut().span = MultiSpan.from_span("+v+");"));
+          if(f.wrapper==="Vec"){
+            model.primaryList=true;
+            fields.push("diag.deref_mut().span = primary_spans(self."+f.name+");");
+          }else fields.push(guarded(f,v=>"diag.deref_mut().span = MultiSpan.from_span("+v+");"));
         }
       }else if(a.name==="suggestion_part"){
         fields.push(guarded(f,v=>"suggestions.push({span: "+v+", snippet: "+codes.get(a)+"});"));
@@ -156,7 +171,7 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
         else{
           need(f.inner==="Span","expected span field for "+a.name);
           fields.push(guarded(f,v=>a.name==="context"?"diag.span_context("+v+");":
-            a.name==="suggestion"?"diag.span_suggestion_with_style("+v+", "+msg+", "+codes.get(a)+", "+application(a)+");":
+            a.name==="suggestion"?"diag.span_suggestions_with_style("+v+", "+msg+", "+codes.get(a)+", "+application(a)+");":
             spanCall(a,v,msg)));
         }
       }
@@ -172,11 +187,12 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
     }
     need(a.text!==undefined,"missing diagnostic message");
     const msg="msg("+q(a.text)+")",message=sub?"format_diag_message("+msg+", sub_args)":msg;
+    const form=applicability&&!a.applicability?applicability+", "+q(a.style??"ShowCode"):application(a);
     if(a.name==="multipart_suggestion"){
-      calls.push("diag.multipart_suggestion_with_style("+message+", suggestions, "+application(a)+");");
+      calls.push("diag.multipart_suggestion_with_style("+message+", suggestions, "+form+");");
     }else if(a.name==="suggestion"){
       need(primary,"missing suggestion primary span");
-      calls.push("diag.span_suggestion_with_style("+primary+", "+message+", "+codes.get(a)+", "+application(a)+");");
+      calls.push("diag.span_suggestions_with_style("+primary+", "+message+", "+codes.get(a)+", "+form+");");
     }else if(sub&&primary)calls.push(spanCall(a,primary,message));
     else{
       need(a.name==="note"||a.name==="help","unhandled diagnostic preamble");
@@ -189,6 +205,7 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
     ...prep,...calls,...plain,...fields,"return diag;"];
 }
 function debugBody(b:RecordLayout){
+  need(b.kind==="struct","expected struct Debug");
   const lines=["const builder = f.debug_struct("+q(b.name)+");"];
   for(const field of b.payloads[0].fields.values()){
     const name=field.name,value="self."+name;
@@ -198,13 +215,68 @@ function debugBody(b:RecordLayout){
       "    if (!result.ok) return result;",
       "    builder.field("+q(name)+", out.complete(result));","}");
     else{
-      need(field.raw==="String"||field.raw==="&'staticstr","unsupported Debug member "+name);
+      need(field.raw==="String"||field.raw==="bool"||field.raw==="&'staticstr","unsupported Debug member "+name);
       lines.push("builder.field("+q(name)+", "+value+");");
     }
   }
   lines.push("return builder.finish();");
   return "export function "+b.name+"_fmt(self: inputs."+b.type+", f: Formatter): Result {\n"+
     indent(lines.join("\n"))+"\n}";
+}
+function copyBodies(model:DiagnosticSchema,b:RecordLayout){
+  const result:Row=[],arg="self: inputs."+b.type,ret=": inputs."+b.type;
+  const lines:Row=[];
+  if(b.tagged)lines.push("switch (self.tag) {");
+  else need(b.kind==="struct","unverified Copy payload");
+  for(const p of b.payloads){
+    const fields:Row=[];
+    if(b.tagged)fields.push("tag: "+b.name+"."+p.name);
+    for(const field of p.fields.values()){
+      need(field.raw==="Span"||field.raw==="MetaVarKind","non-Copy member "+b.name+"."+field.name);
+      if(field.raw==="Span"){
+        const binding=model.scope.find(["Span"]);
+        need(binding?.owner.id==="rustc_span::span_encoding"&&binding.name==="Span"&&
+          binding.owner.source().items.get("Span")?.attrs.some(a=>a.join("")==="derive(Clone,Copy,Eq,PartialEq,Hash)"),
+          "unverified span Copy");
+      }
+      fields.push(field.name+": self."+field.name);
+    }
+    const tag=b.name+"."+p.name;
+    if(b.tupleClass&&p.fields.size){
+      lines.push("    case "+tag+": {","        "+tupleGuard(b,"self"),
+        "        return new "+b.tupleClass+"("+tag+", self._0);","    }");
+    }else lines.push((b.tagged?"    case "+tag+": ":"")+"return { "+fields.join(", ")+" };");
+  }
+  if(b.tagged)lines.push("}");
+  result.push("export function "+b.name+"_clone("+arg+")"+ret+" {\n"+indent(lines.join("\n"))+"\n}");
+  if(b.eq||b.debug&&b.kind==="enum"){
+    need(b.eq&&b.debug&&b.tagged,"unverified enum derives");
+    const eq=["if (self.tag !== other.tag) return false;","switch (self.tag) {"],debug=["switch (self.tag) {"];
+    for(const p of b.payloads){
+      const tag=b.name+"."+p.name,arm="    case "+tag+": ";
+      if(!p.fields.size){
+        eq.push(arm+"return true;");
+        debug.push(arm+"return f.write_str("+q(p.name)+");");
+      }else{
+        need(p.fields.size===1&&p.fields.get("_0")?.raw==="MetaVarKind","unverified derived comparison");
+        eq.push(arm+"{","        if (other.tag !== "+tag+") return false;",
+          "        "+tupleGuard(b,"self"),"        "+tupleGuard(b,"other"),
+          "        return self._0.eq(other._0);","    }");
+        debug.push(arm+"{","        "+tupleGuard(b,"self"),"        const builder = f.debug_tuple("+q(p.name)+");",
+          "        const out = Debug.buffer();","        const result = self._0.fmt(out);",
+          "        if (!result.ok) return result;","        builder.field(out.complete(result));",
+          "        return builder.finish();","    }");
+      }
+    }
+    eq.push("}");debug.push("}");
+    result.push("export function "+b.name+"_eq("+arg+", other: inputs."+b.type+"): boolean {\n"+indent(eq.join("\n"))+"\n}",
+      "export function "+b.name+"_fmt("+arg+", f: Formatter): Result {\n"+indent(debug.join("\n"))+"\n}");
+  }
+  return result;
+}
+function tupleGuard(b:RecordLayout,id:string){
+  need(b.tupleClass,"missing tuple class");
+  return "if (!("+id+" instanceof "+b.tupleClass+")) throw TypeError("+q("invalid tuple of "+b.name)+");";
 }
 export function deriveBodies(model:DiagnosticSchema,manual:ReadonlySet<string>){
   const result:Row=[];
@@ -219,13 +291,18 @@ export function deriveBodies(model:DiagnosticSchema,manual:ReadonlySet<string>){
     else{
       body.push("switch (self.tag) {");
       for(const p of b.payloads){
-        body.push("    case "+b.name+"."+p.name+": {",
-          indent(indent(payload(model,b,p,manual).join("\n"))),"    }");
+        const steps=payload(model,b,p,manual);
+        if(b.tupleClass&&p.fields.size)steps.unshift(tupleGuard(b,"self"));
+        body.push("    case "+b.name+"."+p.name+": {",indent(indent(steps.join("\n"))),"    }");
       }
       body.push("}",'throw TypeError("unhandled variant of '+b.name+'");');
     }
     result.push("export function "+b.name+"_"+header+" {\n"+indent(body.join("\n"))+"\n}");
-    if(b.debug)result.push(debugBody(b));
+  }
+  for(const b of model.records.values()){
+    if(b.copy)result.push(...copyBodies(model,b));
+    if(b.debug&&b.kind==="struct")result.push(debugBody(b));
+    if(b.debug&&b.kind==="enum")need(b.copy&&b.eq,"unsupported enum Debug");
   }
   return result.join("\n\n");
 }

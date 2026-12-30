@@ -464,6 +464,27 @@ function suggestionMethods(s:RecordScope){
     lines.push("        return this;","    }","    with_"+name+"("+params+extra+") {",
       "        this."+name+"(sp, msg, suggestion, applicability"+(style?", style":"")+");","        return this;","    }");
   }
+  const alternatives=`pub fn span_suggestions_with_style(
+    &mut self,sp:Span,msg:impl Into<DiagMessage>,suggestions:impl IntoIterator<Item=String>,
+    applicability:Applicability,style:SuggestionStyle,
+  )->&mut Self{
+    let substitutions=suggestions.into_iter().map(|snippet|{
+      debug_assert!(!(sp.is_empty()&&snippet.is_empty()),"Span \`{sp:?}\` must not be empty and have no suggestion");
+      Substitution{parts:vec![SubstitutionPart{snippet,span:sp}]}
+    }).collect();
+    self.push_suggestion(CodeSuggestion{substitutions,msg:msg.into(),style,applicability,});
+    self
+  }`;
+  signature(s,alternatives);source.push(alternatives);
+  lines.push(`    span_suggestions_with_style(sp: SuggestionSpan, msg: Into<DiagMessage>, suggestions: string[], applicability: Applicability, style: SuggestionStyle) {
+        let substitutions: CodeSuggestion["substitutions"] = [];
+        for (const snippet of suggestions) {
+            if (sp.is_empty() && !snippet.length) throw Error("Span must not be empty and have no suggestion");
+            substitutions.push({ parts: [{ snippet, span: sp }] });
+        }
+        this.push_suggestion({ substitutions, msg, style, applicability });
+        return this;
+    }`);
   for(const method of ["lo(self)->BytePos","hi(self)->BytePos","overlaps(self,other:Span)->bool"])
     signature(lib,"pub fn "+method);
   types.push('export type MultipartSpan = SuggestionSpan & { lo(): number; hi(): number; overlaps(other: Span): boolean };');

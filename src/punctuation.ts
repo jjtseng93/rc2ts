@@ -97,8 +97,10 @@ export function match(tok:Fixed,entries:Map<number,Cow>){
   return ctx.relative(state,"punctuation");
 }
 
-export function punctuation(ctx:RecordIndex){
-  const token=definition(ctx.scope,"Delimiter","enum","rustc_ast::token");
+// Both pprust entry points use the same spelling table and the same
+// discriminants. Resolve the imported token type in the caller.
+export function punctuation(ctx:RecordIndex,name:"Delimiter"|"Token"="Delimiter"){
+  const token=definition(ctx.scope,name,name==="Delimiter"?"enum":"struct","rustc_ast::token");
   const printer=definition(ctx.scope,"pprust::token_kind_to_string","fn","rustc_ast_pretty::pprust");
   const state=definition(printer,"State","struct",printer.id+"::state");
   signature(printer,"pub fn token_kind_to_string(tok:&TokenKind)->Cow<'static,str>{State::new().token_kind_to_string(tok)}");

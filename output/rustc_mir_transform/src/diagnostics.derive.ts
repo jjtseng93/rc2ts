@@ -90,9 +90,9 @@ export function FfiUnwindCall_into_diag<$diag>(self: inputs.FfiUnwindCall, dcx: 
 
 export function FnItemRef_into_diag<$diag>(self: inputs.FnItemRef, dcx: DiagCtxtHandle<$diag>, level: Level, at: Loc): Diag<$diag> {
     const diag = Diag.new(dcx, level, msg("taking a reference to a function item does not give a function pointer"), at);
-    const snippet0 = self.sugg;
+    const snippet0 = [self.sugg];
     diag.arg("ident", self.ident.to_string());
-    diag.span_suggestion_with_style(self.span, msg("cast `{$ident}` to obtain a function pointer"), snippet0, "Unspecified", "ShowCode");
+    diag.span_suggestions_with_style(self.span, msg("cast `{$ident}` to obtain a function pointer"), snippet0, "Unspecified", "ShowCode");
     return diag;
 }
 

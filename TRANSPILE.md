@@ -8258,3 +8258,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * 依實際套件、cfg、`Array for [T; N]`、元素型別和每個方法簽章選取相容實作。`SmallVec<[T, N]>` 保留型別和容量參數，`new` 及 `default` 都配置獨立陣列，`from_vec` 和 `into_vec` 保留已轉移的序列。編輯、借用切片、索引和反轉共用既有向量與切片操作。
 * 不支援容量查詢、reserve、溢出狀態或自訂 Array。直接配置 JS 陣列消除經由其他向量建構器轉呼叫時的 6 項 AOT 診斷。`tests/body-smallvec.test.ts` 驗證兩種 cfg、欄位投影、方法簽章與變更權限，相關 4 份共 19 項、嚴格型別、混合入口 JIT 和 AOT 通過。
+
+### 解析器診斷與 token 顯示
+
+* [解析器診斷](compiler/rustc_parse/src/diagnostics.rs)的[整檔輸出](output/rustc_parse/src/diagnostics.ts)原始分 62.09%。綁定實際的 Diagnostic 和 Subdiagnostic 宣告、321 份衍生方法、手寫診斷方法、符號、標點及 payload。保留 doc comment、raw identifier、生命週期、UTF-8、多段建議與失敗後的寫入順序。
+* 將識別字顯示交給實際接收器，標點重用已檢查的對照，payload 依原始 match 判別。檢查輔助來源與 TS，含匯入的識別字顯示模組 60.34%，`fmt` 60.97%，payload 62.82%，doc comment 61.45%，Fluent list 60.42%。這些支援片段不增加完整檔案數。
+* `tests/diagnostic-parser.test.ts` 和相關 14 份共 34 項通過。雙架構全樹各 1,149／2,277，保留既有 1,148 份，原始達標 1,148 份，既有人工審核 1 份。九個新增或變更的執行模組分別 AOT 0 causes。

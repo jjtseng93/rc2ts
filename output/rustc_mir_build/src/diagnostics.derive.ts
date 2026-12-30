@@ -568,7 +568,7 @@ export function NonConstPath_into_diag<$diag>(self: inputs.NonConstPath, dcx: Di
 
 export function UnreachablePatternInner_into_diag<$tcx, $diag>(self: inputs.UnreachablePatternInner<$tcx>, dcx: DiagCtxtHandle<$diag>, level: Level, at: Loc): Diag<$diag> {
     const diag = Diag.new(dcx, level, msg("unreachable pattern"), at);
-    const snippet0 = "";
+    const snippet0 = [""];
     diag.arg("matches_no_values_ty", self.matches_no_values_ty.into_diag_arg(diag.deref_mut()));
     if (self.span !== null) {
         diag.span_label(self.span, msg("no value can reach this"));
@@ -601,7 +601,7 @@ export function UnreachablePatternInner_into_diag<$tcx, $diag>(self: inputs.Unre
         diag.span_note(self.covered_by_many, msg("multiple earlier patterns match some of the same values"));
     }
     if (self.suggest_remove !== null) {
-        diag.span_suggestion_with_style(self.suggest_remove, msg("remove the match arm"), snippet0, "MachineApplicable", "ShowCode");
+        diag.span_suggestions_with_style(self.suggest_remove, msg("remove the match arm"), snippet0, "MachineApplicable", "ShowCode");
     }
     if (self.non_exhaustive_attr !== null) {
         diag.span_note(self.non_exhaustive_attr, msg("`#[non_exhaustive]` does not affect exhaustiveness checking within the defining crate"));
@@ -610,11 +610,11 @@ export function UnreachablePatternInner_into_diag<$tcx, $diag>(self: inputs.Unre
 }
 
 export function WantedConstant_add_to_diag<$diag>(self: inputs.WantedConstant, diag: Diag<$diag>): void {
-    const snippet0 = self.const_path;
+    const snippet0 = [self.const_path];
     const sub_args = new Map<string, string | number>();
     sub_args.set("is_typo", String(self.is_typo));
     sub_args.set("const_name", self.const_name);
-    diag.span_suggestion_with_style(self.span, format_diag_message(msg("you might have meant to pattern match against the value of {$is_typo ->\n    [true] similarly named constant\n    *[false] constant\n    } `{$const_name}` instead of introducing a new catch-all binding"), sub_args), snippet0, "MachineApplicable", "ShowCode");
+    diag.span_suggestions_with_style(self.span, format_diag_message(msg("you might have meant to pattern match against the value of {$is_typo ->\n    [true] similarly named constant\n    *[false] constant\n    } `{$const_name}` instead of introducing a new catch-all binding"), sub_args), snippet0, "MachineApplicable", "ShowCode");
     return;
 }
 
@@ -668,12 +668,12 @@ export function UpperRangeBoundCannotBeMin_into_diag<$diag>(self: inputs.UpperRa
 
 export function BindingsWithVariantName_into_diag<$diag>(self: inputs.BindingsWithVariantName, dcx: DiagCtxtHandle<$diag>, level: Level, at: Loc): Diag<$diag> {
     const diag = Diag.new(dcx, level, msg("pattern binding `{$name}` is named the same as one of the variants of the type `{$ty_path}`"), at);
-    const snippet0 = self.ty_path + "::" + self.name.to_string();
+    const snippet0 = [self.ty_path + "::" + self.name.to_string()];
     diag.code(170 as ErrCode);
     diag.arg("ty_path", self.ty_path);
     diag.arg("name", self.name.to_string());
     if (self.suggestion !== null) {
-        diag.span_suggestion_with_style(self.suggestion, msg("to match on the variant, qualify the path"), snippet0, "MachineApplicable", "ShowCode");
+        diag.span_suggestions_with_style(self.suggestion, msg("to match on the variant, qualify the path"), snippet0, "MachineApplicable", "ShowCode");
     }
     return diag;
 }
@@ -704,25 +704,12 @@ export function IrrefutableLetPatternsLetElse_into_diag<$diag>(self: inputs.Irre
 }
 
 export function LetElseReplacementSuggestion_add_to_diag<$diag>(self: inputs.LetElseReplacementSuggestion, diag: Diag<$diag>): void {
-    const snippet0 = "let " + self.lhs + " = " + self.rhs;
+    const snippet0 = ["let " + self.lhs + " = " + self.rhs];
     const sub_args = new Map<string, string | number>();
     sub_args.set("lhs", self.lhs);
     sub_args.set("rhs", self.rhs);
-    diag.span_suggestion_with_style(self.span, format_diag_message(msg("consider using `let {$lhs} = {$rhs}` to match on a specific variant"), sub_args), snippet0, "MachineApplicable", "ShowCode");
+    diag.span_suggestions_with_style(self.span, format_diag_message(msg("consider using `let {$lhs} = {$rhs}` to match on a specific variant"), sub_args), snippet0, "MachineApplicable", "ShowCode");
     return;
-}
-
-export function LetElseReplacementSuggestion_fmt(self: inputs.LetElseReplacementSuggestion, f: Formatter): Result {
-    const builder = f.debug_struct("LetElseReplacementSuggestion");
-    {
-        const out = Debug.buffer();
-        const result = self.span.fmt(out);
-        if (!result.ok) return result;
-        builder.field("span", out.complete(result));
-    }
-    builder.field("lhs", self.lhs);
-    builder.field("rhs", self.rhs);
-    return builder.finish();
 }
 
 export function IrrefutableLetPatternsWhileLet_into_diag<$diag>(self: inputs.IrrefutableLetPatternsWhileLet, dcx: DiagCtxtHandle<$diag>, level: Level, at: Loc): Diag<$diag> {
@@ -735,7 +722,7 @@ export function IrrefutableLetPatternsWhileLet_into_diag<$diag>(self: inputs.Irr
 
 export function BorrowOfMovedValue_into_diag<$tcx, $diag>(self: inputs.BorrowOfMovedValue<$tcx>, dcx: DiagCtxtHandle<$diag>, level: Level, at: Loc): Diag<$diag> {
     const diag = Diag.new(dcx, level, msg("borrow of moved value"), at);
-    const snippet0 = "ref ";
+    const snippet0 = ["ref "];
     diag.arg("name", self.name.to_string());
     diag.arg("ty", self.ty.into_diag_arg(diag.deref_mut()));
     diag.deref_mut().span = MultiSpan.from_span(self.binding_span);
@@ -745,7 +732,7 @@ export function BorrowOfMovedValue_into_diag<$tcx, $diag>(self: inputs.BorrowOfM
         diag.span_label(item, msg("value borrowed here after move"));
     }
     if (self.suggest_borrowing !== null) {
-        diag.span_suggestion_with_style(self.suggest_borrowing, msg("borrow this binding in the pattern to avoid moving the value"), snippet0, "MachineApplicable", "ShowCode");
+        diag.span_suggestions_with_style(self.suggest_borrowing, msg("borrow this binding in the pattern to avoid moving the value"), snippet0, "MachineApplicable", "ShowCode");
     }
     return diag;
 }
@@ -992,12 +979,6 @@ export function Inform_add_to_diag<$diag>(self: inputs.Inform, diag: Diag<$diag>
     return;
 }
 
-export function Inform_fmt(self: inputs.Inform, f: Formatter): Result {
-    const builder = f.debug_struct("Inform");
-    builder.field("descr", self.descr);
-    return builder.finish();
-}
-
 export function InterpretedAsConst_add_to_diag<$diag>(self: inputs.InterpretedAsConst, diag: Diag<$diag>): void {
     const sub_args = new Map<string, string | number>();
     sub_args.set("variable", self.variable);
@@ -1006,9 +987,9 @@ export function InterpretedAsConst_add_to_diag<$diag>(self: inputs.InterpretedAs
 }
 
 export function InterpretedAsConstSugg_add_to_diag<$diag>(self: inputs.InterpretedAsConstSugg, diag: Diag<$diag>): void {
-    const snippet0 = self.variable + "_var";
+    const snippet0 = [self.variable + "_var"];
     const sub_args = new Map<string, string | number>();
-    diag.span_suggestion_with_style(self.span, format_diag_message(msg("introduce a variable instead"), sub_args), snippet0, "MaybeIncorrect", "ShowAlways");
+    diag.span_suggestions_with_style(self.span, format_diag_message(msg("introduce a variable instead"), sub_args), snippet0, "MaybeIncorrect", "ShowAlways");
     return;
 }
 
@@ -1026,10 +1007,10 @@ export function SuggestLet_add_to_diag<$diag>(self: inputs.SuggestLetValue, diag
             return;
         }
         case SuggestLet.Else: {
-            const snippet0 = " else " + "{" + " todo!() " + "}";
+            const snippet0 = [" else " + "{" + " todo!() " + "}"];
             const sub_args = new Map<string, string | number>();
             sub_args.set("count", IntoDiagArg.into_diag_arg(self.count));
-            diag.span_suggestion_with_style(self.end_span, format_diag_message(msg("you might want to use `let...else` to handle the {$count ->\n            [one] variant that isn't\n            *[other] variants that aren't\n        } matched"), sub_args), snippet0, "HasPlaceholders", "ShowCode");
+            diag.span_suggestions_with_style(self.end_span, format_diag_message(msg("you might want to use `let...else` to handle the {$count ->\n            [one] variant that isn't\n            *[other] variants that aren't\n        } matched"), sub_args), snippet0, "HasPlaceholders", "ShowCode");
             return;
         }
     }
@@ -1039,9 +1020,9 @@ export function SuggestLet_add_to_diag<$diag>(self: inputs.SuggestLetValue, diag
 export function MiscPatternSuggestion_add_to_diag<$diag>(self: inputs.MiscPatternSuggestionValue, diag: Diag<$diag>): void {
     switch (self.tag) {
         case MiscPatternSuggestion.AttemptedIntegerLiteral: {
-            const snippet0 = "_";
+            const snippet0 = ["_"];
             const sub_args = new Map<string, string | number>();
-            diag.span_suggestion_with_style(self.start_span, format_diag_message(msg("alternatively, you could prepend the pattern with an underscore to define a new named variable; identifiers cannot begin with digits"), sub_args), snippet0, "MaybeIncorrect", "ShowCode");
+            diag.span_suggestions_with_style(self.start_span, format_diag_message(msg("alternatively, you could prepend the pattern with an underscore to define a new named variable; identifiers cannot begin with digits"), sub_args), snippet0, "MaybeIncorrect", "ShowCode");
             return;
         }
     }
@@ -1140,4 +1121,23 @@ export function ConstContinueUnknownJumpTarget_into_diag<$diag>(self: inputs.Con
     const diag = Diag.new(dcx, level, msg("the target of this `#[const_continue]` is not statically known"), at);
     diag.deref_mut().span = MultiSpan.from_span(self.span);
     return diag;
+}
+
+export function LetElseReplacementSuggestion_fmt(self: inputs.LetElseReplacementSuggestion, f: Formatter): Result {
+    const builder = f.debug_struct("LetElseReplacementSuggestion");
+    {
+        const out = Debug.buffer();
+        const result = self.span.fmt(out);
+        if (!result.ok) return result;
+        builder.field("span", out.complete(result));
+    }
+    builder.field("lhs", self.lhs);
+    builder.field("rhs", self.rhs);
+    return builder.finish();
+}
+
+export function Inform_fmt(self: inputs.Inform, f: Formatter): Result {
+    const builder = f.debug_struct("Inform");
+    builder.field("descr", self.descr);
+    return builder.finish();
 }

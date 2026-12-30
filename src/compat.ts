@@ -86,6 +86,28 @@ export namespace fmt {
   }
 }
 
+// Blanket ToString for Display. Keep the formatter result, including
+// failures returned after a partially written prefix.
+export class FmtWriter implements fmt.Write {
+  text="";
+  readonly #sink:fmt.Write|null;
+  constructor(sink:fmt.Write|null=null){this.#sink=sink;}
+  write_str(s:string):fmt.Result{
+    const writer=this.#sink;
+    if(writer!==null)return writer.write_str(s);
+    this.text+=s;
+    return {ok:true,value:undefined};
+  }
+}
+export abstract class ToString {
+  abstract fmt(f:fmt.Formatter):fmt.Result;
+  to_string(){
+    const f=new FmtWriter(),result=this.fmt(f);
+    if(!result.ok)throw result.error;
+    return f.text;
+  }
+}
+
 // The translator checks a literal prefix/suffix and one capture, or two
 // adjacent captures. Return the first error before writing any later piece.
 export function write(out:fmt.Write,pattern:str,value:u64|str|number,index?:u32,...rest:number[]):fmt.Result {
@@ -846,6 +868,11 @@ class Str {
   to_lowercase(){return this.text.toLowerCase();}
   split_once(pattern:string){return split_once(this.text,pattern);}
   strip_prefix(prefix:string){return Option(this.text.startsWith(prefix)?this.text.slice(prefix.length):null);}
+  // Fuse strip_prefix(...).expect(...) without exposing a temporary Option.
+  strip_prefix_expect(prefix:string,message:string){
+    if(!this.text.startsWith(prefix))throw Error(message);
+    return this.text.slice(prefix.length);
+  }
   contains(pattern:string){return this.text.includes(pattern);}
   is_empty(): bool { return this.text.length === 0; }
   as_bytes(): Buffer { return Buffer.from(this.text); }
@@ -1232,9 +1259,9 @@ export function matchesTuple(value:readonly [string,...unknown[]],tag:string,fir
 export function assert_eq_ok<T,E,F>(a:Result<T,E>,b:Result<T,F>,eq:(a:T,b:T)=>boolean){
   if(!a.ok||!b.ok||!eq(a.value,b.value))throw Error("assertion failed: expected matching Ok values");
 }
-// Arms contain only enum constants and already evaluated boolean locals.
+// Arms contain enum constants, strings and already evaluated boolean locals.
 // A guarded row must not replace the next unguarded row with the same key.
-export function match_pair<A extends number,B extends number,T extends number>(
+export function match_pair<A extends number,B extends number,T extends number|string>(
     value:readonly [A,B],arms:readonly ([A,B,T]|[A,B,boolean,T])[]):T|null {
   for(const arm of arms){
     if(arm[0]!==value[0]||arm[1]!==value[1])continue;

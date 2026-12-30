@@ -8,17 +8,19 @@ import {attributes,type Declaration,type RecordScope} from "./record-index";
 import {types} from "./receiver-types";
 import {groupEnd} from "./rust";
 import {need} from "./traversal-model";
+import {visibility} from "./use";
 
 export type Derive="Diagnostic"|"Subdiagnostic";
-export type Rule={name:string;text?:string;code?:string;applicability?:string;style?:string};
+export type Rule={name:string;text?:string;code?:string;alternatives?:string[];applicability?:string;style?:string};
 export type Field={name:string;type:string;raw:string;inner:string;wrapper?:string;attrs:Rule[]};
 export type Payload={name:string;fields:Map<string,Field>;attrs:Rule[]};
 export type RecordLayout={
   name:string;kind:"enum"|"struct";derive?:Derive;debug:boolean;params:Row;payloads:Payload[];declaration:string;type:string;
+  tagged:boolean;copy:boolean;eq:boolean;tuple:boolean;tupleClass?:string;
 };
 const comment=(a:Row)=>attributeComment(["#","[",...a,"]"]);
 const names=new Set(["diag","primary_span","subdiagnostic","context","label","note","help",
-  "suggestion","suggestion_part","multipart_suggestion"]);
+  "suggestion","suggestion_part","multipart_suggestion","applicability"]);
 const style=new Map([["normal","ShowCode"],["verbose","ShowAlways"],["short","HideCodeInline"],
   ["hidden","HideCodeAlways"],["tool-only","CompletelyHidden"]]);
 const applicability=new Map([["machine-applicable","MachineApplicable"],["maybe-incorrect","MaybeIncorrect"],
@@ -31,7 +33,7 @@ function literal(a:Row){
 function helper(s:RecordScope,derive:Derive|undefined,row:Row){
   const name=row[0],out:Rule={name};
   need(derive&&names.has(name)&&s.derive?.(derive,name)?.id==="rustc_macros","unresolved diagnostic helper "+name);
-  if(["primary_span","subdiagnostic","context"].includes(name)){
+  if(["primary_span","subdiagnostic","context","applicability"].includes(name)){
     need(row.length===1,"unexpected arguments to "+name);
     return out;
   }
@@ -41,6 +43,13 @@ function helper(s:RecordScope,derive:Derive|undefined,row:Row){
   const suggestion=name==="suggestion"||name==="multipart_suggestion";
   for(const part of p){
     const [key,eq,v]=part;
+    if(key==="code"&&eq==="("&&name==="suggestion"&&groupEnd(part,1)===part.length){
+      need(!Object.hasOwn(out,"code"),"repeated suggestion code");
+      const [code,...alternatives]=parts(part.slice(2,-1)).map(literal);
+      need(code!==undefined,"missing suggestion alternatives");
+      out.code=code;out.alternatives=alternatives;
+      continue;
+    }
     need(eq==="="&&part.length===3&&!Object.hasOwn(out,key),"repeated or malformed diagnostic option");
     if(key==="code"&&name==="diag"){
       need(/^E\d{4}$/.test(v),"invalid diagnostic code");
@@ -67,24 +76,47 @@ function generics(r:Row,i:number){
   return {end:g.end,ids};
 }
 
+function derives(scope:RecordScope,attr:Row|undefined){
+  const seen=new Set<string>();
+  let derive:Derive|undefined;
+  if(attr){
+    need(attr[0]==="derive"&&attr[1]==="("&&groupEnd(attr,1)===attr.length,"unexpected diagnostic attributes");
+    for(const part of parts(attr.slice(2,-1))){
+      const id=part.at(-1)!;
+      need(id&&!seen.has(id),"duplicate diagnostic derive");
+      seen.add(id);
+      if(id==="Diagnostic"||id==="Subdiagnostic"){
+        need(!derive&&(part.length===1||part.join("")==="rustc_macros::"+id&&scope.find(part.filter(t=>t!=="::"))?.owner.id==="rustc_macros"),
+          "invalid diagnostic derive");
+        derive=id;
+      }else need(part.length===1&&["Copy","Clone","Debug","Eq","PartialEq"].includes(id)&&
+        scope.prelude(id)&&!scope.macro([id])&&!scope.find([id]),"unsupported sibling derive "+id);
+    }
+    need(seen.size&&seen.has("Copy")===seen.has("Clone")&&seen.has("Eq")===seen.has("PartialEq")&&
+      (!seen.has("Eq")||seen.has("Copy")),"unpaired diagnostic derives");
+  }
+  return {derive,debug:seen.has("Debug"),copy:seen.has("Copy"),eq:seen.has("Eq")};
+}
 export class DiagnosticSchema{
   readonly records=new Map<string,RecordLayout>();
   readonly used=new Set<string>();
+  readonly arguments=new Set<string>();
+  primaryList=false;
+  readonly privateFields=new Set<string>();
   constructor(readonly scope:RecordScope,rows:Declaration[],private readonly inProvider=false){
     for(const d of rows){
       const {row:r,start:i}=d,kind=r[i];
-      need(d.vis==="crate"||d.vis==="pub","unexported diagnostic");
+      need(d.vis==="crate"||d.vis==="pub"||d.vis==="super","unexported diagnostic");
       need(kind==="enum"||kind==="struct","unsupported diagnostic item");
       const name=typeName(r[i+1]),{end,ids}=generics(r,i+2);
       const unit=kind==="struct"&&end+1===r.length&&r[end]===";"&&!ids.length;
-      need(!this.records.has(name)&&(unit||r[end]==="{"&&groupEnd(r,end)===r.length),"invalid diagnostic "+name);
-      const attr=d.attrs[0],derive=attr?.[2],debug=attr?.[4]==="Debug";
-      if(debug)need(kind==="struct"&&!ids.length&&scope.prelude("Debug")&&!scope.macro(["Debug"])&&!scope.find(["Debug"]),
-        "unsupported Debug derive");
-      if(attr)need(attr[0]==="derive"&&attr.join("")==="derive("+derive+(debug?",Debug":"")+")"&&
-        (derive==="Diagnostic"||derive==="Subdiagnostic"),"unexpected diagnostic attributes");
-      this.records.set(name,{name,kind,debug,derive:derive as Derive|undefined,params:ids,payloads:[],declaration:"",
-        type:name+(kind==="enum"&&derive?"Value":"")+types(ids)});
+      const tuple=kind==="struct"&&r[end]==="("&&groupEnd(r,end)===r.length-1&&r.at(-1)===";";
+      need(!this.records.has(name)&&(unit||tuple||r[end]==="{"&&groupEnd(r,end)===r.length),"invalid diagnostic "+name);
+      const derive=derives(scope,d.attrs[0]);
+      need(!derive.debug&&!derive.copy||!ids.length&&!tuple,"generic or tuple diagnostic derive");
+      const tagged=kind==="enum"&&(!!derive.derive||parts(r.slice(end+1,-1)).some(p=>p.length!==attributes(p).end+1));
+      this.records.set(name,{name,kind,tagged,tuple,...derive,params:ids,payloads:[],declaration:"",
+        type:name+(tagged?"Value":"")+types(ids)});
     }
     for(const d of rows)this.fill(d);
   }
@@ -93,6 +125,14 @@ export class DiagnosticSchema{
     const raw=row.join("");
     if(raw==="String"){need(this.scope.prelude("String"),"shadowed String");return "string";}
     if(raw==="()")return "undefined";
+    if(/^Cow<'\w+,str>$/.test(raw)){
+      this.used.add("Cow");
+      return "Cow<"+this.type(["&","'",row[3],"str"],params)+">";
+    }
+    if(raw==="(char,Span)"||raw==="(Span,Ident)"){
+      this.used.add("Pair");
+      return "Pair<"+parts(row.slice(1,-1)).map(p=>this.type(p,params)).join(", ")+">";
+    }
     if(row[0]==="&"&&row[1]==="'"&&row[3]==="RustcPatCtxt"){
       need(row[4]==="<"&&row[5]==="'"&&row[2]===row[6],"invalid context lifetime");
       return this.type(row.slice(3),params);
@@ -114,13 +154,14 @@ export class DiagnosticSchema{
     if(local){
       need(g.params.length===local.params.length&&g.params.every((p,i)=>(p[0]==="'")===local.params[i].startsWith("$")),
         "incorrect type arguments "+raw);
-      return id+(local.kind==="enum"&&local.derive?"Value":"")+types(g.params.map(p=>this.type(p,params)));
+      return id+(local.tagged?"Value":"")+types(g.params.map(p=>this.type(p,params)));
     }
     const generic=["AssertKind","Ty","TyCtxt","DiagSymbolList","Option","Vec"].includes(id);
-    const primitive=["bool","u64","usize","u128","i128"].includes(id);
+    const primitive=["bool","u64","usize","u128","i128","u32","char"].includes(id);
     need(id==="RustcPatCtxt"?g.params.length===2&&g.params.every(p=>p[0]==="'"):
       generic?g.params.length===1&&(["Ty","TyCtxt"].includes(id)===(g.params[0][0]==="'")):
-      !g.params.length&&(primitive||["Span","Symbol","Ident","DefId","DiagArgValue","MultiSpan","Uncovered"].includes(id)),
+      !g.params.length&&(primitive||["Span","Symbol","Ident","DefId","DiagArgValue","MultiSpan","Uncovered",
+        "Token","MetaVarKind","Edition","Applicability"].includes(id)),
       "unsupported input "+raw);
     if(id==="Option"||id==="Vec")need(this.scope.prelude(id),"shadowed "+id);
     if(primitive)need(this.scope.primitive(id),"shadowed "+id);
@@ -131,12 +172,15 @@ export class DiagnosticSchema{
     const {row:r,start:i}=d,b=this.records.get(r[i+1])!,{kind,derive,params}=b;
     const body=r.slice(r.indexOf("{")+1,-1),head=[...d.attrs.map(comment)];
     const tags:Row=[],slots:Row=[];
-    const add=(name:string,fields:Row,attrs:Row[])=>{
+    const add=(name:string,fields:Row,attrs:Row[],tuple=false)=>{
       const values=new Map<string,Field>(),lines:Row=[];
       for(const row of parts(fields)){
-        const [f]=recordFields(row,()=>true).values(),a=attributes(row).attrs;
+        const {attrs:a,end}=attributes(row),at=visibility(row,end).end;
+        const named=tuple?[...row.slice(0,at),"_"+values.size,":",...row.slice(at)]:row;
+        const [f]=recordFields(named,()=>true).values();
         need(f&&!f.initial&&!values.has(f.name)&&
-          (kind==="enum"?!f.vis:f.vis==="pub"||f.vis==="crate"||this.inProvider&&!f.vis),"invalid diagnostic field");
+          (kind==="enum"?!f.vis:f.vis==="pub"||f.vis==="crate"||!f.vis),"invalid diagnostic field");
+        if(!f.vis&&kind==="struct"&&!this.inProvider)this.privateFields.add(name);
         const raw=f.type.join(""),wrap=/^(Vec|Option)<(.+)>$/.exec(raw);
         let type=this.type(f.type,params);
         if(b.debug&&type==="Span"){
@@ -152,24 +196,39 @@ export class DiagnosticSchema{
       return lines.length?"{\n"+indent(lines.join("\n"))+"\n}":"{}";
     };
     if(kind==="struct"){
-      const unit=r.at(-1)===";",fields=add(b.name,unit?[]:body,d.attrs.slice(1));
+      const unit=!b.tuple&&r.at(-1)===";",fields=add(b.name,b.tuple?r.slice(r.indexOf("(",i+2)+1,-2):unit?[]:body,d.attrs.slice(1),b.tuple);
       const constrained=[...b.payloads[0].fields.values()].some(f=>f.type.startsWith("RustcPatCtxt<"));
       if(constrained)need(!derive&&params.length===2&&params.every(x=>x.startsWith("$")),"unverified context lifetime relation");
       const ids=constrained?[params[0],params[1]+" extends "+params[0]]:params;
       head.push("export "+(unit?"class ":"interface ")+b.name+types(ids)+" "+fields);
     }else{
       need((!params.length||derive&&params.every(p=>p.startsWith("$")))&&d.attrs.length<=1,"unexpected diagnostic enum header");
+      let tupleType:string|undefined;
+      const tupleTags:Row=[];
       for(const row of parts(body)){
         const {attrs,end}=attributes(row),name=typeName(row[end]),unit=end+1===row.length;
-        need(derive?!!attrs.length:!attrs.length&&unit,"unhandled diagnostic variant "+name);
-        need(unit||row[end+1]==="{"&&groupEnd(row,end+1)===row.length,"expected struct variant");
-        const fields=add(name,unit?[]:row.slice(end+2,-1),attrs);
+        need(derive?!!attrs.length||derive==="Subdiagnostic":!attrs.length,"unhandled diagnostic variant "+name);
+        const tuple=row[end+1]==="(";
+        need(unit||(tuple||row[end+1]==="{")&&groupEnd(row,end+1)===row.length,"expected enum payload");
+        const fields=add(name,unit?[]:row.slice(end+2,-1),attrs,tuple);
         tags.push(...attrs.map(comment),name+",");
-        if(derive)slots.push(name+": "+fields+",");
+        if(b.copy&&!unit){
+          const values=b.payloads.at(-1)!.fields,ty=values.get("_0")?.type;
+          need(tuple&&values.size===1&&ty&&(!tupleType||tupleType===ty),"unverified Copy tuple enum");
+          tupleType=ty;
+          const tag=b.name+"."+name;
+          b.tupleClass=b.name+"Tuple";tupleTags.push(tag);
+          slots.push(name+": "+b.tupleClass+"<"+tag+">,");
+        }else if(b.tagged)slots.push(name+": "+fields+",");
       }
       need(b.payloads.length,"empty diagnostic enum");
       head.push("export enum "+b.name+" {\n"+indent(tags.join("\n"))+"\n}");
-      if(derive){
+      if(b.tupleClass){
+        head.push("export class "+b.tupleClass+"<K extends "+tupleTags.join(" | ")+"> {",
+          "    constructor(readonly tag: K, private readonly value: "+tupleType+") {}",
+          "    get _0() { return this.value; }","}");
+      }
+      if(b.tagged){
         this.used.add("Tagged");
         head.push("export type "+b.type+" = Tagged<typeof "+b.name+", {\n"+indent(slots.join("\n"))+"\n}>;");
       }

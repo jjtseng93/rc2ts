@@ -105,6 +105,15 @@ export class Diag<$a> {
         this.span_suggestion_verbose(sp, msg, suggestion, applicability);
         return this;
     }
+    span_suggestions_with_style(sp: SuggestionSpan, msg: Into<DiagMessage>, suggestions: string[], applicability: Applicability, style: SuggestionStyle) {
+        let substitutions: CodeSuggestion["substitutions"] = [];
+        for (const snippet of suggestions) {
+            if (sp.is_empty() && !snippet.length) throw Error("Span must not be empty and have no suggestion");
+            substitutions.push({ parts: [{ snippet, span: sp }] });
+        }
+        this.push_suggestion({ substitutions, msg, style, applicability });
+        return this;
+    }
     multipart_suggestion(msg: Into<DiagMessage>, suggestion: {span: MultipartSpan; snippet: string}[], applicability: Applicability) {
         return this.multipart_suggestion_with_style(msg, suggestion, applicability, SuggestionStyle.ShowAlways);
     }

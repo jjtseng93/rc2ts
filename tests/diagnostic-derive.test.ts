@@ -86,7 +86,7 @@ test("checked diagnostic derive and mixed impls execute across generated modules
         ["diag.subdiagnostic(reason);",""],["self.assert_kind.to_string()","self.span.to_string()"],
         ["ARITHMETIC_OVERFLOW,","UNCONDITIONAL_PANIC,"],["pub ty: Ty<'tcx>","pub ty: Ty<'b>"],
         ["use rustc_span::{Ident, Span, Symbol}","use rustc_middle::{Ident, Span, Symbol}"],
-        ["#[primary_span]\n    pub attr_span: Span","#[primary_span]\n    pub attr_span: Vec<Span>"],
+        ["#[primary_span]\n    pub attr_span: Span","#[primary_span]\n    pub attr_span: Vec<Symbol>"],
         ["#[primary_span]\n    pub attr_span","#[primary_span] #[primary_span]\n    pub attr_span"],
         ["#[diag(\"function cannot return","#[diag(\"{$not_a_field} cannot return"]
       ]){

@@ -4,6 +4,7 @@ import {implementationItems} from "./associated-impl-syntax";
 import {bind,inside,read} from "./choice-head";
 import {implementation,members,msg,record,text} from "./diagnostic-action";
 import {patternAction} from "./diagnostic-patterns";
+import {ParserActions} from "./diagnostic-parser";
 import {deriveBodies} from "./diagnostic-derive";
 import {diagnosticInputs} from "./diagnostic-derive-inputs";
 import {DiagnosticSchema,type RecordLayout} from "./diagnostic-schema";
@@ -119,6 +120,15 @@ function imports(ctx:RecordIndex,groups:Use[][],model:DiagnosticSchema,lints:Set
   const s=ctx.scope,lines:Row=[],used=new Set(model.used),api=q(ctx.relative(s,"api"));
   const requested=new Set<string>(),locals=new Set<string>();
   if(used.has("AssertKind"))used.add("Debug");
+  if(used.has("Edition")){
+    used.add("LATEST_STABLE_EDITION");used.add("was_invoked_from_cargo");
+  }
+  if(used.has("Token")){
+    need(used.has("MetaVarKind")&&used.has("Symbol"),"incompatible token inputs");
+    used.add("token");used.add("InvisibleOrigin");used.add("token_to_string");
+    used.add("DocToken");used.add("InvisibleToken");
+  }else need(!used.has("MetaVarKind"),"missing token input");
+  if(used.has("char"))used.add("debug_char");
   if(used.has("RustcPatCtxt")){
     need(!used.has("TyCtxt")&&!used.has("DefId")&&used.has("Ty"),"incompatible pattern context inputs");
     used.add("ty");used.add("ErrCode");used.add("IntoDiagArg");
@@ -128,7 +138,7 @@ function imports(ctx:RecordIndex,groups:Use[][],model:DiagnosticSchema,lints:Set
     const exports:Row=[];
     for(const u of group){
       const path=u.path.join("::"),id=u.local;
-      need(!u.renamed&&(!u.selfImport||id==="ty"&&path==="rustc_middle::ty")&&!requested.has(path),
+      need(!u.renamed&&(!u.selfImport||id==="ty"&&path==="rustc_middle::ty"||id==="token"&&path==="rustc_ast::token")&&!requested.has(path),
         "renamed or repeated diagnostic input");
       requested.add(path);
       if(u.glob){
@@ -149,10 +159,16 @@ function imports(ctx:RecordIndex,groups:Use[][],model:DiagnosticSchema,lints:Set
         definition(s,id,id==="Level"?"enum":id.endsWith("iagnostic")?"trait":"struct",
           ["Level","DiagCtxtHandle"].includes(id)?"rustc_errors":"rustc_errors::diagnostic");
         if(id.endsWith("iagnostic"))continue;
+      }else if(id==="pprust"||id==="IntoDiagArg"||id==="SuggestionStyle"){
+        need(id==="pprust"&&path==="rustc_ast_pretty::pprust"&&model.used.has("Token")||
+          id==="IntoDiagArg"&&path==="rustc_errors::IntoDiagArg"&&model.arguments.size||
+          id==="SuggestionStyle"&&path==="rustc_errors::SuggestionStyle"&&model.used.has("char"),
+          "invalid parser diagnostic import "+path);
+        continue;
       }else if(id==="Applicability"||id==="Lint"||lints.has(id)){
         need(path==="rustc_lint_defs::builtin::"+id&&lints.has(id)||path==="rustc_errors::Applicability"||path==="rustc_lint_defs::Lint",
           "invalid lint or suggestion provider "+path);
-        continue;
+        if(id!=="Applicability"||!used.delete(id))continue;
       }else need(used.delete(id),"unhandled diagnostic import "+path);
       exports.push(id);
     }
@@ -162,7 +178,8 @@ function imports(ctx:RecordIndex,groups:Use[][],model:DiagnosticSchema,lints:Set
     need(locals.has(id),"missing diagnostic import "+id);
   if(model.used.has("MultiSpan"))need(locals.has("MultiSpan"),"missing MultiSpan import");
   for(const id of ["Span","Symbol","Ident","DefId","Ty","TyCtxt","DiagSymbolList","AssertKind",
-      "ty","RustcPatCtxt","DiagArgValue","Uncovered"])
+      "ty","RustcPatCtxt","DiagArgValue","Uncovered","Cow","token","MetaVarKind","InvisibleOrigin","Token",
+      "LATEST_STABLE_EDITION","Edition","Applicability"])
     need(!used.has(id),"missing input import "+id);
   for(const item of model.records.values())if(item.derive)
     need(requested.has("rustc_macros::"+item.derive),"unverified derive import "+item.derive);
@@ -186,19 +203,22 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
   }
   for(const b of model.records.values()){
     claim(b.name);
+    if(b.tagged)claim(b.name+"Value");
+    if(b.tupleClass)claim(b.tupleClass);
+    if(b.debug)claim(b.name+"_fmt");
+    if(b.copy)claim(b.name+"_clone");
+    if(b.eq)claim(b.name+"_eq");
     if(b.derive){
-      if(b.kind==="enum")claim(b.name+"Value");
-      if(b.debug)claim(b.name+"_fmt");
       claim(b.name+(b.derive==="Diagnostic"?"_into_diag":"_add_to_diag"));
     }
   }
-  const output:Row=[],nested=new Set<string>();
+  const output:Row=[],parser=new ParserActions(model),nested=parser.nested;
   for(const {d,kind,at} of module.items){
     output.push(...module.notes(at+1));
     if(kind==="impl"){
-      const method:{b:RecordLayout;sub?:boolean;nested?:string;related?:RecordLayout;ts:string}=
-        patternAction(model,d.row)??manual(model,d.row,lints);
-      need(pending.delete(method.b),"repeated diagnostic implementation");
+      const method:{b:RecordLayout;sub?:boolean;nested?:string;related?:RecordLayout;ts:string;additional?:boolean}=
+        patternAction(model,d.row)??parser.action(d.row)??manual(model,d.row,lints);
+      need(method.additional?!!method.b.derive:pending.delete(method.b),"repeated diagnostic implementation");
       if(method.related)need(pending.delete(method.related),"conflicting nested diagnostic layout");
       claim(method.b.name+"_"+d.row[d.row.indexOf("fn")+1]);
       if(method.sub)manualSubs.add(method.b.name);
@@ -207,6 +227,7 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
     }else output.push(model.records.get(d.row[d.start+1])!.declaration);
   }
   need(!pending.size,"incomplete diagnostic actions");
+  parser.finish();
   const header=imports(ctx,module.groups,model,lints),sub=[...model.records.values()].some(r=>r.derive==="Subdiagnostic");
   const available=new Set(manualSubs);
   if(model.used.has("Uncovered"))available.add("Uncovered");
@@ -214,13 +235,17 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
   diagnosticInputs(ctx,model,lints,sub);
   const api=["Diag","DiagCtxtHandle","Level","ErrCode","Loc","msg","Sublevel","MultiSpan","MultipartSpan","IntoDiagArg"];
   if(sub)api.push("format_diag_message");
+  if(model.primaryList)api.push("primary_spans");
+  if(model.used.has("Edition"))api.push("edition_string");
   if(model.used.has("DiagSymbolList"))api.push("symbol_list");
   if(model.used.has("Uncovered"))api.push("Uncovered_add_to_diag");
   if(model.used.has("DiagArgValue"))api.push("fluent_value");
   // Use named, statically resolved functions. The two modules can refer
   // to one another's items, but read them only when a method is invoked.
   const runtime=[...manualSubs].map(name=>name+"_add_to_diag");
-  for(const b of model.records.values())if(b.derive&&b.kind==="enum")runtime.push(b.name);
+  for(const name of model.arguments)runtime.push(name+"_full_string");
+  for(const b of model.records.values())if(b.tagged)runtime.push(b.name);
+  for(const b of model.records.values())if(b.tupleClass)runtime.push(b.tupleClass);
   ctx.provide(s,"derive",[
     "import type * as inputs from "+q(ctx.relative(s))+";",
     ...[...model.records.values()].some(b=>b.debug)?
