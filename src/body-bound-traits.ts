@@ -2,7 +2,7 @@
 // with coincidentally matching member names is not a Rust implementation.
 import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding} from "./record-index";
-import {bodyDeclaration,type FnItem} from "./body-declarations";
+import {bodyDeclaration,type Generics} from "./body-declarations";
 import {traitContract,traitNeedsSelf,traitParts,traitTargets} from "./body-traits";
 import {sameBinding} from "./input-shapes";
 import {BodyObligations,sameProjectedType} from "./body-obligations";
@@ -22,7 +22,7 @@ type Bound={
 export class ParameterTraits{
   private readonly selected=new WeakMap<object,Bound|ParameterInput>();
   constructor(private readonly space:StandardBindings){}
-  parameters(fn:FnItem,vars:Variables){
+  parameters(fn:Generics,vars:Variables){
     const {space}=this,scope=space.ctx.scope;
     for(const param of fn.params){
       if(param.kind!=="type"||param.bounds.length!==1)continue;
@@ -69,6 +69,18 @@ export class ParameterTraits{
     }
     return vars;
   }
+  extensionParams(g:Generics,vars:Variables){
+    const bounds=new Map<string,string>();
+    for(const p of g.params){
+      const key=parameterId(p),on=vars.get(key);
+      if(on?.traitKey){
+        const selected=this.selected.get(on.traitKey);
+        ensure(selected,"unverified receiver bound "+key);
+        bounds.set(key,selected.head);
+      }
+    }
+    return bounds;
+  }
   constrain(sig:Signature){
     const bounds=new Map<string,Bound|ParameterInput>();
     for(const p of sig.fn.params){
@@ -103,6 +115,11 @@ export class ParameterTraits{
   associated(on:Term,name:string){
     const bound=on.traitKey&&this.selected.get(on.traitKey);
     if(bound instanceof ParameterInput)return bound.associated(on,name);
+    if(bound){
+      const i=Array.from(bound.api.associated.keys()).indexOf(name);
+      ensure(i>=0,"undeclared associated type "+name);
+      return bound.associated[i];
+    }
   }
   private external(on:Term,b:Bound,args:Term[]){
     const {space}=this;

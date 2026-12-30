@@ -40,7 +40,7 @@ function constraints(g:Generics,sig?:Signature,vars=sig?.vars){
   return g.params.map(p=>{
     const bound=sig?.constraints?.get(parameterId(p));
     const t=vars?.get(parameterId(p));
-    ensure(p.kind!=="const"&&(!p.bounds.length||bound||t?.defaultBound||t?.staticBound)&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
+    ensure(p.kind!=="const"&&(!p.bounds.length||bound||t?.defaultBound||t?.staticBound||t?.traitKey)&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
     return parameterId(p)+(bound?" extends "+bound:"");
   });
 }
@@ -81,15 +81,18 @@ export class BodyEmitter {
     const vars=variables(d);
     const bounds=!d.trait&&this.space instanceof StandardBindings?inlineBounds(d):d;
     if(!d.trait&&this.space instanceof StandardBindings)standardBounds(bounds,vars,this.ctx.scope);
-    const params=constraints(bounds,undefined,vars);
     const on=this.space.resolve(d.self,vars);
     if(on.binding){
+      const {space}=this;
+      const outer=!d.trait&&space instanceof StandardBindings?space.parametersOf.extensionParams(bounds,
+        space.parametersOf.parameters(bounds,vars)):undefined;
+      const params=constraints(bounds,undefined,vars);
       ensure(![...vars.values()].some(t=>t.defaultBound||t.staticBound),"unchecked external impl bound");
       for(const item of d.items)this.validate(item);
-      const {space}=this;
       const select=d.trait&&space instanceof StandardBindings?()=>space.traits.extension(d,on,vars):undefined;
-      return this.extensions.collect(space,d,on,params,vars,select);
+      return this.extensions.collect(space,d,on,params,vars,select,outer);
     }
+    const params=constraints(bounds,undefined,vars);
     ensure((on.def?.kind==="struct"||on.def?.kind==="enum")&&!on.binding&&!on.borrow,"expected local receiver "+show(on));
     receiverParameters(d,on,params,vars);
     vars.set("Self",on);

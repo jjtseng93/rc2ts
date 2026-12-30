@@ -134,6 +134,7 @@ export class BodyInference{
   // an input field and a generic argument sent back to the source catalog.
   runtime?:{
     external(b:RecordBinding,args:Term[]):Term|undefined;
+    associated?(on:Term,name:string):Term|undefined;
     bound?(type:BodyType,vars:Variables,scope:RecordScope,resolve:(ty:BodyType)=>Term):Term|undefined;
     syntax(t:Term,from:RecordScope):BodyType|undefined;
     projection(t:Term,args:string[]):string|undefined;
@@ -310,6 +311,13 @@ export class BodyInference{
       }
       case "path":{
         const p=type.path;
+        if(p.qualifier&&!p.qualifier.trait&&!p.call&&p.segments.length===1&&!p.args[0].length&&this.runtime?.associated){
+          const on=this.resolve(p.qualifier.type,vars,scope);
+          if(on.parameter&&on.traitKey&&!on.borrow){
+            const slot=this.runtime.associated(on,p.segments[0]);
+            if(slot)return slot;
+          }
+        }
         check(!p.call&&!p.qualifier&&p.args.slice(0,-1).every(a=>!a.length),
           "qualified associated type "+type.row.join(" "));
         const name=p.segments.join("::"),formal=vars.get(name)??vars.get(tsName(name));

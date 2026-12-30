@@ -437,3 +437,54 @@ if(!w.available()||w.selected()!=="🦀")throw Error("region selection");`);
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("an out-of-line impl gives each method its declared trait and associated result",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-extension-bounds-"));
+  const model=`pub trait Reader {
+    type Data;
+    fn read(&self)->Self::Data;
+}
+pub struct Input<T>{pub inner:T}`;
+  const src=`use crate::model::{Input,Reader as Source};
+impl<T> Input<T> where T:Source {
+    pub fn fetch(&self)->T::Data { self.inner.read() }
+    pub fn echo(&self, v:T::Data)->T::Data { v }
+}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,run}=await setup(dir,src,model,arch);
+      const ts=run(undefined);
+      expect(ts).toContain('fetch<T extends Source>(this: Input<T>): T["Data"]');
+      expect(ts).toContain('echo<T extends Source>(this: Input<T>, v: T["Data"]): T["Data"]');
+      expect(ts).toContain("this.inner.read()");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {implInput} from "./src/consumer";
+class Label {declare readonly Data:string;read(){return "🦀";}}
+const db={inner:new Label(),...implInput};
+const text:string=db.fetch();
+console.log(text,db.echo("檔案"));`);
+      const audit=auditProbe(dir,index.target(file),cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const built=buildProbe(dir,main,cfg);
+      expect(built.causes,built.log).toBe(0);
+      for(const args of [[process.execPath,main],[built.probe]]){
+        const r=Bun.spawnSync(args,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("🦀 檔案\n");
+      }
+    }
+    for(const bad of [
+      src.replace("T:Source","T:Unknown"),
+      src.replace("T:Source","T:Source+Other"),
+      src.replace("->T::Data","->T::Item"),
+      src.replace("inner.read()","inner.unknown()"),
+      src.replace("T:Source","T:Source, U:Copy"),
+      src.replace("where T:Source",""),
+    ]){
+      const {run}=await setup(dir,bad,model);
+      expect(()=>run(undefined),bad).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},60000);

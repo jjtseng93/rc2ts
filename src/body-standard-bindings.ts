@@ -61,6 +61,7 @@ export class StandardBindings extends BodyBindings{
     this.readers=new ReaderValues(this,cfg);
     this.hashes=new HashValues(this,cfg);
     this.infer.runtime={
+      associated:(on,name)=>this.parametersOf.associated(on,name),
       external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args)??this.nonzero.external(b,args),
       projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args)??this.nonzero.projection(t,args),
       syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from)??this.cow.syntax(t,from)??this.utf8.syntax(t,from),

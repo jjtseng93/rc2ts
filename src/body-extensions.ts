@@ -52,12 +52,13 @@ function crate(scope:RecordScope){
 export class BodyExtensions{
   private readonly groups=new Map<string,Group>();
   readonly definitions=new Map<ImplItem,Extension>();
-  collect(space:BodyBindings,d:ImplItem,on:Term,params:Row,vars:Variables,select?:()=>Trait){
+  collect(space:BodyBindings,d:ImplItem,on:Term,params:Row,vars:Variables,select?:()=>Trait,bounds?:Map<string,string>){
     const {scope}=space.ctx,{binding,def}=on;
     ensure(binding?.owner.local&&binding.owner!==scope&&!on.borrow&&!!d.trait===!!select&&
       (def?.kind==="struct"||def?.kind==="enum"),
       "invalid out-of-line impl for "+on.name);
     params=receiverParameters(d,on,params,vars);
+    if(bounds?.size)params=params.map(k=>bounds.has(k)?k+" extends "+bounds.get(k):k);
     ensure(d.items.length,"empty out-of-line impl");
     vars.set("Self",on);
     // Trait selection verifies the original impl row, associated types and
