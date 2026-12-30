@@ -6,7 +6,7 @@ import {BodyExpressions,brace} from "./body-expressions";
 import {BlockItems} from "./body-block-items";
 import {ident,parameterId,variables,value,term,unit,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
-import {standardBounds} from "./body-bound-default";
+import {inlineBounds,standardBounds} from "./body-bound-default";
 import {callableParameter} from "./body-callables";
 import {sharedOwner} from "./body-container-calls";
 import {BodyExtensions,receiverParameters} from "./body-extensions";
@@ -79,8 +79,9 @@ export class BodyEmitter {
     if(!d.trait&&!d.items.length)
       ensure(this.ctx.scope.source().implementations.some(i=>sameRow(i.row,d.row)),"unindexed empty impl");
     const vars=variables(d);
-    if(!d.trait&&this.space instanceof StandardBindings)standardBounds(d,vars,this.ctx.scope);
-    const params=constraints(d,undefined,vars);
+    const bounds=!d.trait&&this.space instanceof StandardBindings?inlineBounds(d):d;
+    if(!d.trait&&this.space instanceof StandardBindings)standardBounds(bounds,vars,this.ctx.scope);
+    const params=constraints(bounds,undefined,vars);
     const on=this.space.resolve(d.self,vars);
     if(on.binding){
       ensure(![...vars.values()].some(t=>t.defaultBound||t.staticBound),"unchecked external impl bound");
@@ -127,7 +128,7 @@ export class BodyEmitter {
   protected callable(sig:Signature,on?:Term,outer?:{params:Row;head?:string},items?:BlockItems,local?:string):string{
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
-    const generic=[...constraints(fn,sig),...sig.inputRegions??[]];
+    const generic=[...constraints(inlineBounds(fn),sig),...sig.inputRegions??[]];
     const expr=this.expressions(vars,result);
     expr.items=items??new BlockItems(d=>{
       this.validate(d);

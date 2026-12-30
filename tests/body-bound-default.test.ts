@@ -60,6 +60,12 @@ test("generic Default uses a checked factory and borrowed Iterator arguments ret
     for(const arch of ["arm64","x64"]){
       const {file,out,emit,index,target}=await setup(dir,arch);
       const ts=emit(source);
+      const equivalent=source
+        .replace("impl<O: Default+'static> Holder<O>","impl<O> Holder<O> where O:Default, O:'static")
+        .replace("fn make<T:Default>() -> T","fn make<T>() -> T where T:Default")
+        .replace("fn read<I:Iterator<Item=String>>(it:&mut I)->Option<String>",
+          "fn read<I>(it:&mut I)->Option<String> where I:Iterator<Item=String>");
+      expect(emit(equivalent)).toBe(ts);
       expect(ts).toContain("$defaultO()");
       expect(ts).toContain("make(Data.default)");
       expect(ts).toContain("Holder.fresh(Data.default)");
@@ -81,6 +87,11 @@ test("generic Default uses a checked factory and borrowed Iterator arguments ret
     for(const bad of [
       "pub struct Plain{pub value:u8} pub fn bad()->Plain{make()}",
       "pub fn bad<T>()->T{make()}",
+      "pub fn bad<T>()->T where T:Default,T:Missing {make()}",
+      "pub fn bad<T>()->T where T:Default,T::Item:Default {make()}",
+      "pub fn bad<T>()->T where T:Default,for<'a> T:Foo<'a> {make()}",
+      "pub fn bad<T>()->T where T:Default,U:Default {make()}",
+      "pub fn bad<T>(v:T)->T where T:Copy{v} pub fn test(s:String)->String{bad(s)}",
       "pub fn leak<T:'static>(v:T)->T {v} pub fn bad<'a>(x:&'a str)->&'a str{leak(x)}",
       "pub fn wrong<I:Iterator<Item=String>>(it:&I)->Option<String>{read(it)}",
       "pub fn wrong<I:Iterator<Item=String>>(it:I)->Option<String>{read(it)}",

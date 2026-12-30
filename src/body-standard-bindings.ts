@@ -2,7 +2,7 @@
 // imports retain their original local names, including renamed imports.
 import {DebugValues} from "./body-debug-values";
 import {BodyBindings} from "./body-bindings";
-import {bindDefaults,standardBounds} from "./body-bound-default";
+import {bindDefaults,inlineBounds,standardBounds} from "./body-bound-default";
 import {BodyTracing} from "./body-tracing";
 import {BodyTraits} from "./body-traits";
 import {traitGuard} from "./body-trait-input";
@@ -92,9 +92,10 @@ export class StandardBindings extends BodyBindings{
       return !!this.derives.get(t.name)?.has("Copy");
     return super.scalarCopy(t);
   }
-  override signature(fn:FnItem,outer?:Variables){
+  override signature(item:FnItem,outer?:Variables){
+    const fn=inlineBounds(item);
     const sig=super.signature(fn,outer),scope=this.ctx.scope;
-    const trait=this.formatFns.get(fn);
+    const trait=this.formatFns.get(item);
     if(trait)this.formatScopes.set(sig.vars,trait);
     for(const p of fn.params){
       if(p.kind!=="type"||p.bounds.length!==1)continue;
@@ -117,6 +118,7 @@ export class StandardBindings extends BodyBindings{
     bindDefaults(sig,this);
     this.debugValues.constrain(sig);
     if(sig.defaults?.size)this.defaultInputs.set(sig.vars,sig.defaults);
+    sig.fn=item;
     return sig;
   }
   override register(d:Import){

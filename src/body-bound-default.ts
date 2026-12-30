@@ -8,6 +8,25 @@ import {ident,parameterId,show,type Term,type Signature,type Variables} from "./
 import type {StandardBindings} from "./body-standard-bindings";
 import {defaultFor} from "./body-derives";
 
+// A predicate on the parameter itself has the same meaning as a bound
+// beside its declaration. Preserve the original item and its token row for
+// identity, diagnostics and comparisons with the indexed implementation.
+export function inlineBounds<G extends Generics>(g:G):G{
+  if(!g.predicates.length)return g;
+  const params=g.params.slice();
+  const predicates=g.predicates.filter(p=>{
+    if(p.kind!=="type"||p.binders.length||p.type.kind!=="path")return true;
+    const path=p.type.path;
+    if(path.qualifier||path.call||path.segments.length!==1||path.args.some(args=>args.length))return true;
+    const index=params.findIndex(param=>param.kind==="type"&&param.name===path.segments[0]);
+    const param=params[index];
+    if(!param||param.kind!=="type"||!p.bounds.length)return true;
+    params[index]={...param,bounds:[...param.bounds,...p.bounds]};
+    return false;
+  });
+  return predicates.length===g.predicates.length?g:{...g,params,predicates};
+}
+
 export function standardBounds(g:Generics,vars:Variables,scope:RecordScope){
   for(const p of g.params){
     if(p.kind!=="type"||!p.bounds.length)continue;
