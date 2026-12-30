@@ -3,7 +3,7 @@
 // and line iterators to the current %slice ABI.
 import {Groups,split} from "./source-groups";
 import {textOperations,standardCall} from "./file-imports";
-import {byteString,hexWrite} from "./file-format";
+import {byteString,hexWrite,charRanges,CharRange} from "./file-format";
 import {FileItems,FileFunction,need,abi,str,size,vector,deque,vectorOf,elementOf} from "./file-items";
 import {binaryAt,binaryRank,close,firstPush,matchArms,MatchArm} from "./item-syntax";
 import {identifierToken} from "./rust-tokens";
@@ -36,6 +36,14 @@ class FileProgram {
     this.prefix=items.runtime.filePrefix;
   }
   fresh(){return this.prefix+this.items.tag+(this.serial++);}
+  private localFunction(name:string){
+    let fn:FileFunction|undefined=this.fn;
+    while(fn instanceof FileFunction){
+      const child=fn.nested.get(name);
+      if(child instanceof FileFunction)return child;
+      fn=fn.parent;
+    }
+  }
   native(name:string,inputs:Row,output:string){
     this.runtime.fileCalls.set(this.prefix+name,new FileCall(inputs,output));
   }
@@ -73,6 +81,8 @@ class FileProgram {
     this.native("char_count",[str],size);
     this.native("char_take",[str,size],str);
     this.native("char_at",[str,size],str);
+    this.native("char_next",[str,size],str);
+    this.native("char_code",[str],size);
     this.native("char_vec",[str],size);
     this.native("slice",[str,size,size],str);
     this.native("format_number",[str,size,str],str);
@@ -233,6 +243,20 @@ class FileProgram {
     for(const item of args)code=this.append(code,elementOf(ty),item);
     return new Operand(ty,code);
   }
+  private mapChars(input:Operand,path:Row){
+    const name=path.join(""),key=(this.items.imports.get(path[0])??path[0])+path.slice(1).join("");
+    const fn=this.localFunction(name)??this.items.functions.get(key);
+    need(fn instanceof FileFunction&&fn.params.size===1&&fn.argumentsList[0]?.at(-1)==="char"&&fn.output[0]==="char",
+      "expected fn(char) -> char");
+    const symbol=this.fresh(),ty=this.annotation(str);
+    const next=this.call("char_next",["input","pos"]).code;
+    const add=this.call("buffer_add",["output",fn.symbol+"(ch)"]).code;
+    this.adapters+="fn "+symbol+"(input: "+ty+") -> "+ty+" { "+
+      "let output = "+this.call("buffer",['""']).code+"; let mut pos = 0usize; "+
+      "let n = "+this.call("len",["input"]).code+"; while pos < n { let ch = "+next+"; "+
+      add+"; pos += "+this.call("len",["ch"]).code+"; } "+this.call("buffer_text",["output"]).code+" }\n";
+    return new Operand("MappedChars",symbol+"("+input.code+")");
+  }
   private invoke(path:string,args:Operand[],hint:string){
     path=standardCall(path);
     if(path==="String::new"&&!args.length)return new Operand(str,'""');
@@ -263,7 +287,7 @@ class FileProgram {
       need(ty==="()"||ty===str||abi(ty)===size,"unsupported result payload");
       return new Operand(result,this.call(ty===str?"ok_text":"ok",[ty==="()"?"0usize":arg]).code);
     }
-    const fn=this.items.functions.get(path);
+    const fn=this.localFunction(path)??this.items.functions.get(path);
     if(fn instanceof FileFunction){
       need(args.length===fn.params.size,"E0061 incorrect argument count for "+path);
       const params:Row=[];
@@ -371,6 +395,10 @@ class FileProgram {
       return new Operand(rank<3?"bool":ty,left.code+" "+sign+" "+right.code);
     }
     if(first==="&")return this.expr(row.slice(row[1]==="mut"?2:1),locals,row[1]==="mut"?"&mut":"");
+    if(row.at(-2)==="as"&&row.at(-1)==="u8"){
+      const ch=this.expr(row.slice(0,-2),locals);
+      return new Operand("u8","("+this.call("char_code",[expectType(ch,str)]).code+" % 256usize)");
+    }
     if(row.at(-2)==="as"&&row.at(-1)==="char"){
       const byte=this.expr(row.slice(0,-2),locals);
       return this.call("byte_char",[expectType(byte,"u8")]);
@@ -417,7 +445,7 @@ class FileProgram {
         base=new Operand(inner.ty,"("+inner.code+")");
       }
     }else{
-      let path=this.items.imports.get(first)??first;
+      let path=this.localFunction(first)?first:this.items.imports.get(first)??first;
       if(path==="Vec"&&row[i]==="::"&&row[i+1]==="<"){
         const end=close(row,i+1);
         hint=vectorOf(this.items.type(row.slice(i+2,end)));
@@ -468,7 +496,11 @@ class FileProgram {
         const name=row[i++];
         if(base.ty==="Buffer"&&name!=="push"&&name!=="push_str"&&name!=="clear")
           base=this.call("buffer_text",[base.code]);
-        if(name==="collect"&&base.ty==="Chars"){
+        if(name==="map"&&base.ty==="Chars"&&row[i]?.startsWith("(")){
+          base=this.mapChars(base,this.g.body(row[i++]));
+          continue;
+        }
+        if(name==="collect"&&(base.ty==="Chars"||base.ty==="MappedChars")){
           let output=hint;
           if(row[i]==="::"){
             const end=close(row,i+1);
@@ -477,6 +509,7 @@ class FileProgram {
           }
           need(row[i]?.startsWith("(")&&!this.g.body(row[i]).length,"expected collect()");
           i++;
+          if(base.ty==="MappedChars")need(output===str,"expected String after char map");
           if(output===str)base=new Operand(str,base.code);
           else if(output===vector){
             if(row[i]?.startsWith("[")&&!this.g.body(row[i]).includes(".."))base=new Operand("CharList",base.code);
@@ -635,12 +668,13 @@ class FileProgram {
   private match(arg:Row,body:Row,locals:Locals){
     const input=this.expr(arg,locals),id=this.fresh(),arms=matchArms(this.g,body);
     const result=input.ty.startsWith("Result:");
-    let out="let "+id+" = "+input.code+"; ";
+    let init="let "+id+" = "+input.code+"; ",out="";
     if(result)need(arms.length===2&&arms[0].pattern[0]!==arms[1].pattern[0],"expected Ok and Err arms");
     else {
       const last=arms[arms.length-1];
       need(last instanceof MatchArm&&last.pattern.length===1&&last.pattern[0]==="_","expected fallback arm");
     }
+    let scalar="";
     for(const arm of arms){
       const pattern=arm.pattern,inner=new Map(locals);
       let condition="",binding="";
@@ -653,6 +687,18 @@ class FileProgram {
         inner.set(name,ty);
         if(arm===arms[0])condition=(ok?"":"!")+this.call("is_ok",[id]).code;
         if(name!=="_")binding="let "+name+" = "+(ok?this.project(id,ty):this.call("error",[id]).code)+"; ";
+      }else if(input.ty===str&&pattern[0].startsWith("'")){
+        if(!scalar){
+          scalar=this.fresh();
+          init+="let "+scalar+" = "+this.call("char_code",[id]).code+"; ";
+        }
+        const tests:Row=[];
+        for(const part of charRanges(pattern)){
+          need(part instanceof CharRange,"invalid character pattern");
+          tests.push(this.call("in_range",[part.low.codePointAt(0)+"usize",part.high.codePointAt(0)+"usize",
+            scalar,String(part.inclusive)]).code);
+        }
+        condition=tests.join(" || ");
       }else if(pattern[0]!=="_"){
         const other=expectType(this.expr(pattern,locals),input.ty);
         condition=input.ty===str?this.call("equal",[id,other]).code:id+" == "+other;
@@ -661,7 +707,7 @@ class FileProgram {
       if(condition)out+="if "+condition+" ";
       out+="{ "+binding+this.block(arm.body,inner)+" } ";
     }
-    return out;
+    return init+out;
   }
   private unpack(name:string,rhs:Operand,locals:Locals){
     const bindings=split(this.g.body(name)),fields=this.items.tuples.get(rhs.ty);
@@ -814,7 +860,7 @@ class FileProgram {
       const locals=new Map(fn.params);
       for(const name of fn.mutable)locals.set("mut "+name,"true");
       code+="fn "+fn.symbol+"("+params.join(", ")+")"+result+" { "+this.block(fn.body,locals)+" }\n";
-      if(fn.name==="main"&&!this.items.tag&&fn.symbol!=="main"){
+      if(fn.name==="main"&&!fn.parent&&!this.items.tag&&fn.symbol!=="main"){
         need(!params.length&&fn.result==="Result:()","E0580 invalid main signature");
         code+="fn main() { "+this.call("report",[fn.symbol+"()"]).code+"; }\n";
       }

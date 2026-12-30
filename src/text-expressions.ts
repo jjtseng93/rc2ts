@@ -5,7 +5,7 @@ import {byteString,hexWrite} from "./file-format";
 import {ident,parts,close,type Row} from "./source-items";
 import {identifierName,identifierToken} from "./rust";
 import {integerDivision} from "./scalar-block";
-import {numeric,requireType,stringType,TextItems,tsType,type FunctionInfo} from "./text-items";
+import {numeric,requireType,stringType,TextItems,tsType,localFunction,type FunctionInfo} from "./text-items";
 import {binaryAt,binaryRank} from "./item-syntax";
 import {decodeRustString} from "./unescape";
 
@@ -71,7 +71,7 @@ export abstract class TextExpressions {
   private call(locals:Locals,path:Row,group:string,hint?:Ref):TextValue{
     const module=this.items, name=module.path(path),code=module.qualified.get(name)??path.filter(Boolean).join(".");
     const args=parts(module.g.body(group),true).map(p=>this.expr(locals,p));
-    const fn=module.signatures.get(name);
+    const fn=localFunction(this.fn,path.join("::"))??module.signatures.get(name);
     const call=code+"("+args.map((p,i)=>{
       if(p.type.name==="Vec"&&fn?.params[i]&&bytes(fn.params[i].type)){
         module.native.add("bytes");
@@ -133,6 +133,27 @@ export abstract class TextExpressions {
   private method(locals:Locals,owner:TextValue,name:string,group:string,annotation?:Ref):TextValue{
     const {type,code}=owner,raw=parts(this.items.g.body(group),true);
     const own=type.name,key=own+"."+name;
+    if(own==="Range"&&name==="map"){
+      arity(key,raw,1);
+      const row=raw[0];
+      if(row[0]!=="|"||row[2]!=="|"||row.length<4)throw SyntaxError("expected a single iterator argument");
+      const param=ident(row[1]),child=new Map(locals);
+      child.set(param,value(type.args[0],param));
+      const expr=this.expr(child,row.slice(3));
+      return value(ref("Mapped",[expr.type]),code+".map("+param+" => "+expr.code+")");
+    }
+    if(own==="Mapped"&&name==="all"){
+      arity(key,raw,1);
+      return value("bool",code+".every("+this.closure(locals,raw[0],type.args[0],ref("bool"))+")");
+    }
+    if(own==="Chars"&&name==="map"){
+      arity(key,raw,1);
+      const path=raw[0],binding=path.join("");
+      const fn=localFunction(this.fn,binding)??this.items.signatures.get(this.items.path(path.filter(t=>t!=="::")));
+      if(!fn||fn.async||fn.params.length!==1||fn.params[0].type.name!=="char"||fn.result.name!=="char")
+        throw SyntaxError("expected fn(char) -> char");
+      return value("MappedChars",code+".map("+binding.replaceAll("::",".")+")");
+    }
     if(name==="unwrap_or_else"&&own==="Result"){
       arity(key,raw,1);
       const fn=this.closure(locals,raw[0],type.args[1],type.args[0]);
@@ -164,6 +185,10 @@ export abstract class TextExpressions {
       return value(ret,code+"."+method+"("+args.map(a=>a.code).join(", ")+")");
     };
     if(name==="collect"){
+      if(own==="MappedChars"){
+        if(annotation)requireType(str,annotation);
+        return call("string");
+      }
       if(own==="Chars"){
         if(annotation&&stringType(annotation))return call("string",[],"string");
         const chars=ref("Vec",[ref("char")]);
@@ -318,6 +343,8 @@ export abstract class TextExpressions {
         if(row[2]==="collect"&&!inclusive&&!g.body(row[3]).length){
           return {input:value(ref("Vec",[lo.type]),"Array.from($range("+lo.code+", "+hi.code+"))"),at:4};
         }
+        if(row[2]==="map"&&!inclusive)
+          return {input:value(ref("Range",[lo.type]),"$range("+lo.code+", "+hi.code+")"),at:1};
       }
       if(body.includes(",")){
         const values=parts(body,true).map(p=>this.expr(locals,p));
@@ -415,10 +442,15 @@ export abstract class TextExpressions {
       return value(rank<3?"bool":left.type,left.code+" "+token+" "+right.code);
     }
     if(head==="&")return this.expr(locals,row.slice(row[1]==="mut"?2:1),hint);
+    if(row.at(-2)==="as"&&row.at(-1)==="u8"){
+      const ch=this.expr(locals,row.slice(0,-2));
+      if(ch.type.name!=="char")throw SyntaxError("expected char as u8");
+      return value("u8","u8("+ch.code+")");
+    }
     if(row.at(-2)==="as"&&row.at(-1)==="char"){
-      const n=this.expr(locals,row.slice(0,-2));
+      const n=this.expr(locals,row.length===3&&head.startsWith("(")?g.body(head):row.slice(0,-2));
       requireType(n.type,ref("u8"));
-      return value(str,"char("+n.code+")");
+      return value("char","char("+n.code+")");
     }
     if(head==="*"){
       const item=this.expr(locals,row.slice(1));
@@ -447,6 +479,10 @@ export abstract class TextExpressions {
           return v.code;
         };
         if(text&&range<0)throw SyntaxError("Rust str requires a range");
+        if(text&&range===0&&sub.length===1){
+          input=value(str,input.code);
+          continue;
+        }
         this.items.native.add(text?"slice":"file");
         if(range>=0){
           const start=range?index(sub.slice(0,range)):"0";

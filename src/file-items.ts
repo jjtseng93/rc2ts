@@ -2,7 +2,7 @@
 // Function headers, field definitions and imports share the source grammar.
 import {Groups,RecordDef,addField,fieldIndex} from "./source-groups";
 import {identifierToken} from "./rust-tokens";
-import {functionHeader,parameter,receiver,parts,type Row} from "./item-syntax";
+import {functionHeader,parameter,receiver,parts,takeLocalFunctions,type Row} from "./item-syntax";
 import {standardFilePath,fileImports,fileType,standardType} from "./file-imports";
 import {FileCall,ProgramRuntime} from "./program-args";
 
@@ -24,6 +24,8 @@ export function abi(ty:string){
   return ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty==="()"?ty:size;
 }
 export class FileFunction {
+  readonly nested=new Map<string,FileFunction>();
+  parent?:FileFunction;
   readonly params=new Map<string,string>();
   readonly mutable=new Set<string>();
   result="()";
@@ -42,7 +44,7 @@ export class FileItems {
   constructor(readonly g:Groups,readonly runtime:ProgramRuntime,readonly tag:string){
     if(!(g instanceof Groups)||!(runtime instanceof ProgramRuntime))throw TypeError("expected program input");
   }
-  private declarations(row:Row,owner:string){
+  private declarations(row:Row,owner:string,parent?:FileFunction){
     for(let i=0;i<row.length;){
       if(!owner&&row[i]==="#"&&row[i+2]==="mod"&&row[i+4]?.startsWith("{")&&
          this.g.flat([row[i+1]]).join("")==="[cfg(test)]"){
@@ -73,11 +75,14 @@ export class FileItems {
         for(const param of header.generics)
           need(param.length===1&&param[0].startsWith("'"),"expected lifetime argument");
         const path=owner?owner+"::"+name:name;
-        need(!this.functions.has(path),"duplicate function "+path);
-        const symbol=path==="main"&&!this.tag&&header.result[0]!=="Result"?"main":this.runtime.filePrefix+this.tag+"fn"+this.local.length+"_"+name;
+        const scope=parent?parent.nested:this.functions;
+        need(!scope.has(path),"duplicate function "+path);
+        const symbol=path==="main"&&!parent&&!this.tag&&header.result[0]!=="Result"?"main":this.runtime.filePrefix+this.tag+"fn"+this.local.length+"_"+name;
         const fn=new FileFunction(path,symbol,owner,pub,this.g.body(String(row.at(header.body))),header.params,header.result);
-        this.functions.set(path,fn);
+        fn.parent=parent;
+        scope.set(path,fn);
         this.local.push(fn);
+        if(fn.body.includes("fn"))this.declarations(takeLocalFunctions(this.g,fn.body),"",fn);
         i=header.body+1;
       }
     }

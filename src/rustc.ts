@@ -144,7 +144,8 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
     if(dispatch.fileLowercase)support+=fileUnicodeLLVM(files);
     const features=dispatch.fileFeatures;
     support+=fileBytesLLVM(files,features,dispatch.byteLiterals);
-    if(features.has("char_count")||features.has("char_take")||features.has("char_at")||features.has("char_vec")||features.has("slice"))
+    if(features.has("char_count")||features.has("char_take")||features.has("char_at")||features.has("char_vec")||features.has("slice")||
+       features.has("char_next")||features.has("char_code"))
       support+=fileCharsLLVM(files);
     if(features.has("buffer")||features.has("format_number"))support+=fileBufferLLVM(files);
     if(features.has("canonicalize")||features.has("is_relative")||features.has("is_file")||features.has("metadata"))

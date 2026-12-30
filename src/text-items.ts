@@ -3,7 +3,7 @@
 // type must never accidentally acquire access to the host file system.
 import {Groups} from "./source-groups";
 import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
-import {parameter,receiver} from "./item-syntax";
+import {parameter,receiver,takeLocalFunctions} from "./item-syntax";
 import {configuredItems} from "./rust";
 import type {Use} from "./use";
 import {fileImports,standardFilePath,readerPath,fileType,standardCall,standardType} from "./file-imports";
@@ -12,7 +12,15 @@ import {ref,type Ref,sameType,typeText} from "./record-schema";
 export type FunctionInfo={
   item:Item;owner:string;params:{name:string;type:Ref;mutable:boolean}[];
   result:Ref;async:boolean;calls:Set<FunctionInfo>;receiver?:{mutable:boolean;borrow:boolean};
+  parent?:FunctionInfo;nested?:Map<string,FunctionInfo>;
 };
+export function localFunction(fn:FunctionInfo|undefined,name:string):FunctionInfo|undefined{
+  while(fn){
+    const found=fn.nested?.get(name);
+    if(found)return found;
+    fn=fn.parent;
+  }
+}
 export function methodName(item:Item){return item.name.replace(/^\$/,"");}
 export type TestGroup={name:string;items:Item[]};
 export type Peer={name:string;items:TextItems;spec?:string};
@@ -224,16 +232,22 @@ export class TextItems extends SourceItems {
       }else throw SyntaxError("unsupported text program item "+item.kind);
     }
   }
-  private declareFn(item:Item,owner:string){
+  private declareFn(item:Item,owner:string,parent?:FunctionInfo){
     const key=owner?owner+"::"+methodName(item):item.name;
-    if(this.signatures.has(key)||item.generics.length)throw SyntaxError("unsupported function declaration "+key);
+    const scope=parent?parent.nested!:this.signatures;
+    if(scope.has(key)||item.generics.length)throw SyntaxError("unsupported function declaration "+key);
     const recv=owner&&item.params.length?receiver(item.params[0]):undefined;
     const params=item.params.slice(recv?1:0).map(p=>{
       const arg=parameter(p);
       if(!arg)throw SyntaxError("unsupported parameter "+p.join(" "));
       return {...arg,name:ident(arg.name),type:this.readType(arg.type,owner)};
     });
-    this.signatures.set(key,{item,owner,params,result:this.readType(item.result,owner),async:false,calls:new Set(),receiver:recv});
+    const fn:FunctionInfo={item,owner,params,result:this.readType(item.result,owner),async:false,calls:new Set(),receiver:recv,parent};
+    scope.set(key,fn);
+    if(item.body.includes("fn")){
+      fn.nested=new Map();
+      for(const child of this.read(takeLocalFunctions(this.g,item.body),item))this.declareFn(child,"",fn);
+    }
   }
   readType(row:Row,owner=""):TextRef{
     if(!row.length)return ref("void");

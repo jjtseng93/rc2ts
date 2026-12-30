@@ -7747,3 +7747,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - **已解決**　[標準庫](src/std-file.ts) 讓 `env::args()` 直接提供迭代器，也保留明確呼叫 `collect()` 的形式。Bun AOT 把入口掛載在 `/$bunfs/`，因此遇到這類虛擬入口時第一個參數改取真正的 `argv0`。後續參數即使有相同前綴也照原樣傳遞。單一模組可生成 `const env = std.env;`，顯式 `as` 仍建立具名綁定。`use std::process;` 仍為 `void std.process;`。
 - [共同語法](src/file-imports.ts) 讓普通執行檔略過獨立的 `#[test]` 函式。TS 保留能翻譯的函式，呼叫 `main` 時不執行測試。若測試主體需要額外的巨集或測試框架，產物會以註解標示略過，原始分母仍含該段程式碼。函式內的固定陣列和 `for &item in &[...]` 兩路共用向量的元素型別。
 - [Rust Rosetta](https://github.com/rust-rosetta/rust-rosetta/tree/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks) 未修改的 `command-line-arguments`、`leap-year`、`towers-of-hanoi` 原始分數 60.00%、83.87%、75.00%，TS 產物 0 causes。逐一指定相同的第一個參數給官方 rustc 編出的對照程式，30 次執行全數相符。另有[自建測試](tests/cli-tools.test.ts) 驗證空字串、emoji、不同入口名稱、失敗斷言不自動執行及一般函式的錯誤不會被忽略。
+
+## 2026-12-31 · 巢狀函式與 Unicode 字元映射
+
+- **已解決**　[函式作用域](src/item-syntax.ts) 把區塊內的函式登記在該區塊，TS 保留巢狀宣告。LLVM 為函式配置獨立名稱，兩路都拒絕跨作用域存取及捕捉外層區域變數。範圍限於函式本體中直接宣告的普通函式。
+- [TS](src/text-program.ts) 和 [LLVM](src/file-program.ts) 以 Unicode 純量比較字元區間、開閉端點及 `|` 替代模式。`char as u8` 取碼位的低 8 位元。[UTF-8 走訪](src/file-chars-llvm.ts) 逐次前進目前字元的位元組數，`chars().map(f).collect()` 回傳字串時不必建立字元向量。Bun 側以 `for...of` 走訪字元。在 TS 測試函式內亦可用數字區間的 `map`、`all` 及完整字串切片。
+- [rot-13](https://github.com/rust-rosetta/rust-rosetta/blob/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks/rot-13/src/main.rs) 保留兩個測試函式，原始分數 66.50%，核心與產物均為 AOT 0 causes。兩版 CLI 的三種輸出相同，LLVM 驗證後印出 `Encoded: Qb lbh ybir nccyrf?`。一開始為驗證單一字元用 `Array.from` 建立陣列，整合版本出現大量 AOT 警告。改以碼位判斷 UTF-16 長度，釘住輸入陣列型別，警告歸零。
+- [自建案例](tests/char-tools.test.ts) 按官方 rustc 驗證第一個字母位移後仍保留組合記號。額外將命令列可傳入的 1,112,063 個非 NUL 純量分成 54 批，Bun、TS AOT、LLVM `-O0`、`-O2` 共 216 次比對無差異。

@@ -17,6 +17,7 @@ export function standardFilePath(path:string){
 export function textOperations(row:string[]){
   for(let i=0;i<row.length;i++){
     const t=row[i];
+    if(t==="chars"&&row[i-1]==="."&&row.includes("map"))return true;
     if(t==="#"&&row[i+1]==="["&&row[i+2]==="test"&&row[i+3]==="]")return true;
     if(t==="write"&&row[i+1]==="!"||t==="chunks"&&row[i-1]==="."||t==="extern"&&row[i+1]==="crate"&&row[i+2]==="alloc")return true;
     if(t==="Vec"&&(row[i+1]==="<"||row[i+1]==="::")||t==="vec"&&row[i+1]==="!")return true;

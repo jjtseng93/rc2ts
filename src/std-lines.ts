@@ -6,6 +6,11 @@ export type u8 = number;
 export type i32 = number;
 export type bool = boolean;
 export function char(byte:number){return String.fromCodePoint(byte);}
+export function u8(c:char){return c.codePointAt(0)!&255;}
+export function $inRange(c:char,lo:char,hi:char,inclusive=true){
+    const n=c.codePointAt(0)!;
+    return n>=lo.codePointAt(0)! && n<hi.codePointAt(0)!+Number(inclusive);
+}
 export type Vec<T> = T[];
 export const Vec = {
     new<T = str>(): Vec<T> { return []; },
@@ -66,6 +71,17 @@ class $Chars {
         return n;
     }
     take(n:number){return new $Chars(this.text,Math.min(n,this.limit));}
+    map(project:(c:char)=>char){
+        const text=this.text,limit=this.limit;
+        return {collect(){
+            let output="",n=0;
+            for(const c of text){
+                if(n++===limit)break;
+                output+=project(c);
+            }
+            return output;
+        }};
+    }
     at(index:number){
         let i=0;
         if(index<this.limit)for(const c of this.text){if(i++===index)return c;}

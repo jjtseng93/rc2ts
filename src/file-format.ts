@@ -28,3 +28,34 @@ export function byteString(token:string){
   if(/[^\x00-\x7f]/.test(raw[2]))throw SyntaxError("non-ASCII raw byte string");
   return raw[2];
 }
+
+export class CharRange{
+  constructor(readonly low:string,readonly high:string,readonly inclusive:boolean){}
+}
+// Rust orders chars by Unicode scalar value. JS string ordering would
+// compare UTF-16 code units and put astral characters before U+E000.
+function character(token:string){
+  if(!token?.startsWith("'")||!token.endsWith("'"))throw SyntaxError("expected character literal");
+  const c=decodeRustString(token.slice(1,-1));
+  if(c.length!==(c.codePointAt(0)!>0xffff?2:1))throw SyntaxError("expected one scalar");
+  return c;
+}
+export function charRanges(pattern:string[]){
+  if(!Array.isArray(pattern))throw TypeError("expected character pattern");
+  const ranges:CharRange[]=[];
+  for(let i=0;i<pattern.length;){
+    const low=character(pattern[i++]);
+    let high=low,inclusive=true;
+    if(pattern[i]===".."){
+      i++;
+      inclusive=pattern.at(i)==="=";
+      if(inclusive)i++;
+      high=character(pattern[i++]);
+      if(high.codePointAt(0)!<low.codePointAt(0)!+(inclusive?0:1))throw SyntaxError("E0030 empty character range");
+    }
+    ranges.push(new CharRange(low,high,inclusive));
+    if(i===pattern.length)break;
+    if(pattern[i++]!=="|"||i===pattern.length)throw SyntaxError("invalid character pattern");
+  }
+  return ranges;
+}

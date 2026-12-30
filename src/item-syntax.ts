@@ -164,6 +164,19 @@ export function parameter(row:Row){
   return {name:row[start],mutable:!!start,type:row.slice(start+2)};
 }
 
+// Rust function items in a block are visible throughout that block. They
+// have their own parameters and cannot close over the outer function's lets.
+// Only remove the declaration at the current depth, never nested groups.
+export function takeLocalFunctions(g:Groups,body:Row){
+  const items:Row=[];
+  for(let i=body.indexOf("fn");i>=0;i=body.indexOf("fn",i)){
+    const header=functionHeader(body,i,g);
+    if(!header||!body.at(header.body)?.startsWith("{"))throw SyntaxError("expected local function");
+    for(const token of body.splice(i,header.body-i+1))items.push(token);
+  }
+  return items;
+}
+
 // Skip balanced token trees while looking for a delimiter at the current level.
 export function outside(row:Row,stop:string,start=0){
   for(let i=start;i<row.length;){

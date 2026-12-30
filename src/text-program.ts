@@ -3,8 +3,9 @@ import {indent} from "./record-code";
 import {identifierToken} from "./rust";
 import {parts,ident,type Row,type Item} from "./source-items";
 import {firstPush,matchArms} from "./item-syntax";
+import {charRanges} from "./file-format";
 import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
-import {numeric,requireType,textItems,tsType,methodName,type TextItems,type Peer,type FunctionInfo} from "./text-items";
+import {numeric,requireType,textItems,tsType,methodName,localFunction,type TextItems,type Peer,type FunctionInfo} from "./text-items";
 import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude,readerPrelude} from "./argument-prelude";
 import {dequePrelude,debugPrelude,pathPrelude,strPrelude,ioPrelude,bytesPrelude,assertPrelude,allocPrelude} from "./argument-prelude";
 import type {ToolUnit} from "./tool-modules";
@@ -19,6 +20,9 @@ function effects(items:TextItems){
   for(const [name,fn] of items.signatures){
     if(name!==(fn.owner?fn.owner+"::"+methodName(fn.item):fn.item.name))continue;
     fns.push(fn);
+  }
+  for(const fn of fns){
+    if(fn.nested)for(const child of fn.nested.values())fns.push(child);
     const scan=(row:Row)=>{
       for(let i=0;i<row.length;i++){
         if(items.g.nodes.has(row[i])){scan(items.g.body(row[i]));continue;}
@@ -33,7 +37,7 @@ function effects(items:TextItems){
         const {path,at}=pathAt(row,i);
         i=at-1;
         if(!row[at]?.startsWith("("))continue;
-        const key=items.path(path),callee=items.signatures.get(key);
+        const key=items.path(path),callee=localFunction(fn,path.join("::"))??items.signatures.get(key);
         if(callee)fn.calls.add(callee);
         if(key==="std::fs::read_to_string"||key==="std::fs::read")fn.async=true;
       }
@@ -198,7 +202,7 @@ class TextFunction extends TextExpressions {
     }
     return {code:prefix?braces([prefix+code]):code,end};
   }
-  private match(locals:Locals,row:Row,i:number){
+  private match(locals:Locals,row:Row,i:number,result:Ref){
     const g=this.items.g,at=row.findIndex((t,k)=>k>i&&t.startsWith("{"));
     if(at<0)throw SyntaxError("expected match block");
     const input=this.expr(locals,row.slice(i+1,at));
@@ -218,6 +222,24 @@ class TextFunction extends TextExpressions {
       return {code:braces(out),end:at+1};
     }
     if(arms.at(-1)?.pattern.join("")!=="_")throw SyntaxError("expected fallback match arm");
+    if(input.type.name==="char"){
+      const returning=result.name!=="void"&&at+1===row.length;
+      const ch=identifierToken(input.code)?input.code:"$"+this.counter++;
+      if(ch!==input.code)out.push("const "+ch+" = "+input.code+";");
+      for(const arm of arms){
+        const fallback=arm.pattern[0]==="_";
+        if(fallback&&arm!==arms.at(-1))throw SyntaxError("expected final fallback");
+        const test=fallback?"":charRanges(arm.pattern).map(range=>{
+          const quote=(s:string)=>s==="'"||s.includes("\\")||s<" "?JSON.stringify(s):"'"+s+"'";
+          return range.low===range.high?ch+" === "+quote(range.low):
+            "$inRange("+ch+", "+quote(range.low)+", "+quote(range.high)+(range.inclusive?"":", false")+")";
+        }).join(" || ");
+        const body=this.block(new Map(locals),arm.body,returning?result:unit);
+        const branch=returning&&!arm.block?body.slice(1,-1).trim():body;
+        out.push((arm!==arms[0]&&!returning?"else ":"")+(test?"if ("+test+") ":"")+branch);
+      }
+      return {code:out.join("\n"),end:at+1,returning};
+    }
     if(arms.length===2&&arms[0].pattern[0]!=="_"){
       const pattern=this.expr(locals,arms[0].pattern);
       requireType(pattern.type,input.type);
@@ -242,7 +264,8 @@ class TextFunction extends TextExpressions {
       const head=row[i];
       if(head===";"){i++;continue;}
       if(head==="match"){
-        const branch=this.match(locals,row,i);
+        const branch=this.match(locals,row,i,result);
+        if(branch.returning)returns=true;
         i=branch.end;out.push(branch.code);continue;
       }
       if(head==="for"||head==="while"||head==="if"){
@@ -282,7 +305,7 @@ class TextFunction extends TextExpressions {
     if(!returns&&result.name!=="void")throw SyntaxError("missing return value");
     return braces(out);
   }
-  render(){
+  render():string{
     const {item,params,owner,async,result}=this.fn,locals:Locals=new Map();
     if(this.fn.receiver)locals.set("self",value(owner,"self",this.fn.receiver.mutable));
     const args=params.map(p=>this.bind(locals,p.name,p.type,p.mutable)+": "+tsType(p.type));
@@ -290,7 +313,9 @@ class TextFunction extends TextExpressions {
     const signature=(owner?this.fn.receiver?"":"static ":item.vis==="pub"?"export ":"")+(async?"async ":"")+
       (owner?methodName(item):"function "+item.name)+"("+args.join(", ")+")"+
       (result.name==="void"?"":": "+(async?"Promise<"+type+">":type));
-    return signature+" "+this.block(locals,item.body,result,this.fn.receiver?["const self = this;"]:[]);
+    const prefix=this.fn.receiver?["const self = this;"]:[];
+    if(this.fn.nested)for(const fn of this.fn.nested.values())prefix.push(new TextFunction(this.items,fn).render());
+    return signature+" "+this.block(locals,item.body,result,prefix);
   }
 }
 function render(items:TextItems,embedded=false){

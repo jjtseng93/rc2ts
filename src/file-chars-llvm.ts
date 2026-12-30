@@ -30,6 +30,36 @@ define internal i64 ${fn}char_count"(%slice %s) {
   ret i64 %n
 }
 
+; The caller advances by the byte length of the returned scalar. Looking
+; up the nth character from the beginning each time would be quadratic.
+define internal %slice ${fn}char_next"(%slice %s, i64 %pos) {
+  %base = extractvalue %slice %s, 0
+  %n = extractvalue %slice %s, 1
+  %step = call %io.step @io.decode(ptr %base, i64 %n, i64 %pos)
+  %end = extractvalue %io.step %step, 1
+  %r = call %slice @io.slice(ptr %base, i64 %pos, i64 %end)
+  ret %slice %r
+}
+
+define internal i64 ${fn}char_code"(%slice %s) {
+  %base = extractvalue %slice %s, 0
+  %n = extractvalue %slice %s, 1
+  %empty = icmp eq i64 %n, 0
+  br i1 %empty, label %bad, label %decode
+decode:
+  %step = call %io.step @io.decode(ptr %base, i64 %n, i64 0)
+  %end = extractvalue %io.step %step, 1
+  %single = icmp eq i64 %n, %end
+  br i1 %single, label %ok, label %bad
+bad:
+  call void @io.fail(%slice zeroinitializer, %slice { ptr @io.index, i64 44 })
+  unreachable
+ok:
+  %code = extractvalue %io.step %step, 0
+  %value = zext i32 %code to i64
+  ret i64 %value
+}
+
 define internal %slice ${fn}char_take"(%slice %s, i64 %limit) {
   %end = call i64 @io.advance(%slice %s, i64 %limit, i1 false)
   %r = insertvalue %slice %s, i64 %end, 1
@@ -37,7 +67,6 @@ define internal %slice ${fn}char_take"(%slice %s, i64 %limit) {
 }
 
 define internal %slice ${fn}char_at"(%slice %s, i64 %i) {
-  %base = extractvalue %slice %s, 0
   %n = extractvalue %slice %s, 1
   %pos = call i64 @io.advance(%slice %s, i64 %i, i1 false)
   %within = icmp ult i64 %pos, %n
@@ -46,9 +75,7 @@ missing:
   call void @io.fail(%slice zeroinitializer, %slice { ptr @io.index, i64 44 })
   unreachable
 get:
-  %step = call %io.step @io.decode(ptr %base, i64 %n, i64 %pos)
-  %end = extractvalue %io.step %step, 1
-  %r = call %slice @io.slice(ptr %base, i64 %pos, i64 %end)
+  %r = call %slice ${fn}char_next"(%slice %s, i64 %pos)
   ret %slice %r
 }
 
