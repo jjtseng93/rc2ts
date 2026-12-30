@@ -516,15 +516,29 @@ export class BodyCatalog{
     for(let i=0;i+2<end;i++)if(fn.row[i]==="Self"&&fn.row[i+1]==="::"&&fn.row[i+3]!=="<")
       names.add(identifierName(fn.row[i+2]));
     if(!names.size)return;
-    const selected=bodyDeclaration(impl,{signaturesOnly:true,member:d=>
-      d.row[d.start]==="type"&&names.has(identifierName(d.row[d.start+1]))});
-    if(selected.kind!=="impl")throw SyntaxError("invalid associated type owner");
-    for(const item of selected.items){
-      if(item.kind!=="type"||!item.target||item.params.length)continue;
-      const key="Self::"+item.name;
-      if(env.has(key))throw SyntaxError("duplicate associated type "+key);
-      env.set(key,{scope:owner,argument:argumentOf(this.substitute(item.target,source,owner))});
-    }
+    const pending=new Set<string>(),done=new Set<string>(),bindings=new Map(source);
+    const resolve=(name:string)=>{
+      if(done.has(name))return;
+      const key="Self::"+name;
+      if(pending.has(name))throw SyntaxError("recursive associated type "+key);
+      pending.add(name);
+      const selected=bodyDeclaration(impl,{signaturesOnly:true,member:d=>
+        d.row[d.start]==="type"&&identifierName(d.row[d.start+1])===name});
+      if(selected.kind!=="impl")throw SyntaxError("invalid associated type owner");
+      if(selected.items.length>1||env.has(key))throw SyntaxError("duplicate associated type "+key);
+      const item=selected.items[0];
+      if(item?.kind==="type"&&item.target&&!item.params.length){
+        const row=item.target.row;
+        for(let i=0;i+2<row.length;i++)if(row[i]==="Self"&&row[i+1]==="::"&&row[i+3]!=="<")
+          resolve(identifierName(row[i+2]));
+        const entry={scope:owner,argument:argumentOf(this.substitute(item.target,bindings,owner))};
+        bindings.set(key,entry);
+        env.set(key,entry);
+      }
+      pending.delete(name);
+      done.add(name);
+    };
+    for(const name of names)resolve(name);
   }
   private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:TraitSelector,decl?:TraitItem,traitArgs?:BodyArgument[]){
     const actuals=r.definition.params.map(p=>r.substitutions.get(keyOf(p))!);

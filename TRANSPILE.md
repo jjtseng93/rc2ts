@@ -8232,3 +8232,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * `char_indices` 正反走訪都傳回原始 UTF-8 位元組位置。`str` 的範圍、`get` 和 `split_at` 複用現有位元組邊界檢查。`while let Some((…))` 保留逐次取值、break、continue 和 peek。無後綴整數可由首次取用決定支援的整數寬度，讀取後不得重新解釋。
 * `tests/body-text-indices.test.ts` 透過真實模組投影執行上游 `split_args`，含匯入 61.38%。兩種 cfg 的 JIT、Native AOT、嚴格型別及相關 17 份共 68 項通過。另逐一驗證全部 1,112,064 個 Unicode 純量共 4,382,592 個位元組，包含 NUL、正向及反向偏移、交錯取值與耗盡。
+
+### 呼叫端的關聯型別
+
+* 定義和呼叫共用 trait 項目核對及關聯型別解析。依方法簽章需要遞迴讀取 `Self::Output = Self::Input` 等依賴，先核對宣告定義，再代入具體接收器。拒絕循環、重複定義、缺項及錯誤參數，無關的泛型關聯型別保持原限制。
+* `tests/body-trait-input.test.ts` 驗證兩個模組、借用輸出與寫入順序，相關 8 份共 47 項、嚴格型別和 AOT 通過。

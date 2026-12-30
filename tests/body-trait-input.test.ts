@@ -158,3 +158,55 @@ test("a trait declared by the caller remains local when an adjacent module suppl
     expect(ts).toContain('import type { Entry } from "./@run";');
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("associated input and output types belong to the selected trait implementation",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-associated-input-"));
+  const api=`pub trait Change: Sized {
+    type Output;
+    type Input;
+    fn set(&mut self, item:Self::Input);
+    fn get(&self)->&Self::Output;
+}
+pub struct Cell<T>{pub value:T}
+impl<T> Change for Cell<T>{
+    type Input=T;
+    fn get(&self)->&Self::Output { &self.value }
+    type Output=T;
+    fn set(&mut self, item:T){self.value=item;}
+}`;
+  const caller=`use crate::model::{Cell, Change as Put};
+pub fn swap(x:&mut Cell<u32>, new:u32)->u32{let old=*x.get(); x.set(new); old}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,out,file,provider,render,call}=await fixture(dir,arch,api,caller);
+      const code=render(),ts=call(code);
+      expect(ts).toContain('Pick<Put<u32, u32>, "get">');
+      expect(ts).toContain('Pick<Put<u32, u32>, "set">');
+      const modules=new Map([[file,ts],[provider,code]]);
+      for(const [f,s] of modules)await Bun.write(idx.target(f),s);
+      await idx.writePaths(modules);
+      const config=join(out,"tsconfig.json"),main=join(out,"src/main.ts");
+      await Bun.write(main,`import {Cell} from "./model";
+import {swap} from "./run";
+const c=new Cell({value:11});
+if(swap(c,42)!==11||c.get()!==42)throw Error("associated value");`);
+      for(const f of modules.keys())expect(auditProbe(dir,idx.target(f),config).causes).toBe(0);
+      const built=buildProbe(dir,main,config);
+      expect(built.causes,built.log).toBe(0);
+      for(const cmd of [[process.execPath,main],[built.probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+      }
+    }
+    const chained=api.replace("type Output=T;","type Output=Self::Input;");
+    const fixture2=await fixture(dir,"arm64",chained,caller);
+    expect(fixture2.call(fixture2.render())).toContain('Pick<Put<u32, u32>, "get">');
+    for(const bad of [
+      api.replace("type Output=T;",""),api.replace("type Input=T;","type Input=i16;"),
+      chained.replace("type Input=T;","type Input=Self::Output;"),
+      api.replace("type Output=T;","type Output=Self::Output;"),
+      api.replace("type Input=T;","type Input=T; type Input=T;"),
+    ])expect((await fixture(dir,"arm64",bad,caller)).call).toThrow(SyntaxError);
+    expect((await fixture(dir,"arm64",api,caller.replace("new:u32","new:i32"))).call).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

@@ -7,7 +7,7 @@ import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding} from "./record-index";
 import {sameBinding} from "./input-shapes";
 import {requiredMembers,sameRow} from "./body-obligations";
-import {traitContract,traitMember,matchTraitMethod,traitNeedsSelf} from "./body-traits";
+import {traitContract,traitParts,traitTargets,matchTraitMethod,traitNeedsSelf} from "./body-traits";
 import {ident,parameterId,plain,variables,type Term,type Variables} from "./body-values";
 import {ensure} from "./body-inputs";
 import {verifyMarkers} from "./body-marker-bounds";
@@ -45,7 +45,6 @@ export function traitGuard(space:StandardBindings,receiver:Term,method:InferredM
   const decl=space.infer.catalog.declaration(trait);
   ensure(decl.kind==="trait","expected trait "+trait.name);
   const api=traitContract(decl,trait.owner);
-  ensure(!api.associated.size,"unresolved associated type for "+trait.name);
   const impl=bodyDeclaration(method.impl,{signaturesOnly:true});
   ensure(impl.kind==="impl"&&impl.trait?.kind==="path"&&!impl.negative,"expected a trait impl");
   requiredMembers(trait,decl,impl);
@@ -62,16 +61,23 @@ export function traitGuard(space:StandardBindings,receiver:Term,method:InferredM
     params.set(parameterId(decl.params[i]),formal);
     return space.argument(a,method.vars,owner);
   });
-  ensure(impl.items.length===api.methods.size,"unexpected trait member in "+trait.name);
-  for(const fn of impl.items){
-    ensure(fn.kind==="fn","unsupported trait member "+fn.kind);
-    traitMember(fn,true);
+  const {items,methods}=traitParts(api,impl);
+  // Check the original generic signature first. Only the witness at the
+  // call uses the receiver's concrete associated types.
+  const concrete=new Map(method.vars),extra=traitNeedsSelf(api)?[plain(receiver)]:[];
+  traitTargets(items,env,t=>reader.resolve(t,env));
+  traitTargets(items,concrete,t=>space.resolve(t,concrete,owner));
+  for(const name of api.associated.keys()){
+    const key="Self::"+name;
+    params.set(key,env.get(key)!);
+    extra.push(concrete.get(key)!);
+  }
+  for(const fn of methods.values()){
     const expected=api.methods.get(fn.name);
     ensure(expected,"unexpected method "+fn.name);
     matchTraitMethod(reader,trait.owner,expected,params,fn,env);
   }
   const scope=space.ctx.scope,local=localName(space,trait);
-  const extra=traitNeedsSelf(api)?[plain(receiver)]:[];
   let head:string;
   if(trait.owner===scope){
     const own=space.local.get(local);

@@ -53,6 +53,22 @@ function contract(trait:TraitItem,owner:RecordScope){
   ensure(methods.size,"trait has no executable methods");
   return {trait,owner,associated,methods,markers};
 }
+export function traitParts(api:Contract,d:ImplItem){
+  const name=api.trait.name,items=new Map<string,TypeItem>(),methods=new Map<string,FnItem>();
+  for(const item of d.items){
+    ensure(item.kind==="type"||item.kind==="fn","unexpected trait member");
+    member(item,true);
+    if(item.kind==="type"){
+      ensure(api.associated.has(item.name)&&!items.has(item.name),"unexpected associated type "+item.name);
+      items.set(item.name,item);
+    }else{
+      ensure(api.methods.has(item.name)&&!methods.has(item.name),"unexpected trait method "+item.name);
+      methods.set(item.name,item);
+    }
+  }
+  ensure(items.size===api.associated.size&&methods.size===api.methods.size,"incomplete implementation of "+name);
+  return {items,methods};
+}
 function lifetime(name:string|undefined,vars:Variables){
   if(!name||name==="_")return;
   if(name==="static")return "$static";
@@ -84,7 +100,7 @@ function match(reader:BodyInference,from:RecordScope,expected:FnItem,trait:Varia
   for(const [i,a] of expected.args.entries())compare(a.type,actual.args[i].type);
   compare(expected.result,actual.result);
 }
-function targets(items:Map<string,TypeItem>,vars:Variables,resolve:(t:BodyType)=>Term){
+export function traitTargets(items:Map<string,TypeItem>,vars:Variables,resolve:(t:BodyType)=>Term){
   const stack=new Set<string>();
   function read(name:string){
     const key="Self::"+name,ty=items.get(name)?.target;
@@ -105,7 +121,7 @@ function needsSelf(c:Contract){
   return [...c.methods.values()].some(fn=>uses(fn.result)||fn.args.some(a=>uses(a.type)));
 }
 
-export {contract as traitContract,member as traitMember,match as matchTraitMethod,needsSelf as traitNeedsSelf};
+export {contract as traitContract,match as matchTraitMethod,needsSelf as traitNeedsSelf};
 
 export class BodyTraits{
   private readonly reader:BodyInference;
@@ -197,21 +213,9 @@ export class BodyTraits{
     ensure(!p.qualifier&&!p.call&&p.args.slice(0,-1).every(a=>!a.length)&&on.def?.kind==="struct",
       "unsupported trait receiver "+on.name);
     const {api,env,params}=this.indexed(b,d);
-    const items=new Map<string,TypeItem>(),methods=new Map<string,FnItem>();
-    for(const item of d.items){
-      ensure(item.kind==="type"||item.kind==="fn","unexpected trait member");
-      member(item,true);
-      if(item.kind==="type"){
-        ensure(api.associated.has(item.name)&&!items.has(item.name),"unexpected associated type "+item.name);
-        items.set(item.name,item);
-      }else{
-        ensure(api.methods.has(item.name)&&!methods.has(item.name),"unexpected trait method "+item.name);
-        methods.set(item.name,item);
-      }
-    }
-    ensure(items.size===api.associated.size&&methods.size===api.methods.size,"incomplete implementation of "+b.name);
-    targets(items,env,t=>this.reader.resolve(t,env));
-    targets(items,vars,t=>this.space.resolve(t,vars));
+    const {items,methods}=traitParts(api,d);
+    traitTargets(items,env,t=>this.reader.resolve(t,env));
+    traitTargets(items,vars,t=>this.space.resolve(t,vars));
     const associated=Array.from(api.associated.keys(),n=>{
       const key="Self::"+n;
       params.set(key,env.get(key)!);
