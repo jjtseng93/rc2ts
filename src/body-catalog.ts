@@ -501,6 +501,32 @@ export class BodyCatalog{
       env.set(key,{scope:owner,argument:argumentOf(this.substitute(item.target,source,owner))});
     }
   }
+  private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:RecordBinding,decl?:TraitItem,traitArgs?:BodyArgument[]){
+    const actuals=r.definition.params.map(p=>r.substitutions.get(keyOf(p))!);
+    for(const {owner,impl,self,tr} of this.implementations(r,key,trait)){
+      const matcher=new Matcher(owner,impl.params,this.origins,this.compare);
+      if(!matcher.args(this.pattern(r.definition,r.binding,self.args.at(-1)!,owner),actuals))continue;
+      const traitPattern=tr&&decl&&trait?
+        this.pattern(decl,trait,tr.args.at(-1)!,owner,r.substitutions.get("Self")):undefined;
+      if(traitPattern&&traitArgs&&!matcher.args(traitPattern,traitArgs.map(argument=>({scope:from,argument}))))continue;
+      matcher.env.set("Self",{scope:r.scope,argument:argumentOf(r.type)});
+      yield {owner,impl,traitPattern,matcher};
+    }
+  }
+  // A matching header is a candidate, not proof. The caller must check
+  // its parameter bounds and where clause under the returned substitution.
+  implementation(receiver:CatalogReceiver,trait:RecordBinding,args:BodyArgument[],from=this.scope){
+    const decl=indexedItem(trait,from,{signaturesOnly:true,member:()=>false});
+    if(decl.kind!=="trait"||decl.alias)throw SyntaxError("expected a declared trait "+trait.name);
+    for(const r of this.targets(receiver)){
+      const hits=Array.from(this.matches(r,"",from,trait,decl,args));
+      if(hits.length>1)throw SyntaxError("ambiguous trait implementation "+trait.name+" for "+r.binding.name);
+      if(hits.length){
+        const {owner,impl,matcher}=hits[0];
+        return {owner,impl,substitutions:matcher.env as BodySubstitutions};
+      }
+    }
+  }
   method(receiver:CatalogReceiver,key:string,options:BodyMethodOptions={}):CatalogMethod|undefined{
     const from=options.from??this.scope,trait=options.trait;
     const decl=trait&&indexedItem(trait,from,selected(key));
@@ -509,17 +535,10 @@ export class BodyCatalog{
     if(trait&&!inherited)return;
     const found:CatalogMethod[]=[];
     for(const r of this.targets(receiver)){
-      const actuals=r.definition.params.map(p=>r.substitutions.get(keyOf(p))!);
-      for(const {owner,impl,self,tr} of this.implementations(r,key,trait)){
-        const matcher=new Matcher(owner,impl.params,this.origins,this.compare);
-        if(!matcher.args(this.pattern(r.definition,r.binding,self.args.at(-1)!,owner),actuals))continue;
-        const traitPattern=tr&&decl?.kind==="trait"&&trait?
-          this.pattern(decl,trait,tr.args.at(-1)!,owner,r.substitutions.get("Self")):undefined;
-        if(traitPattern&&options.traitArgs&&!matcher.args(traitPattern,options.traitArgs.map(argument=>({scope:from,argument}))))continue;
+      for(const {owner,impl,matcher,traitPattern} of this.matches(r,key,from,trait,decl,options.traitArgs)){
         const entries=impl.items.filter((i):i is FnItem=>i.kind==="fn"&&i.name===key);
         if(entries.length>1)throw SyntaxError("duplicate impl method "+key);
         let fn:FnItem|undefined=entries[0],signatureOwner=owner;
-        matcher.env.set("Self",{scope:r.scope,argument:argumentOf(r.type)});
         let env=matcher.env;
         if(fn){
           if(!trait&&!from.accessible(owner,fn.vis))continue;

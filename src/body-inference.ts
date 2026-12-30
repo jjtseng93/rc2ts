@@ -203,7 +203,19 @@ export class BodyInference{
   }
   generic(t:Term):Term{
     check(t.def&&t.binding,"expected a declared receiver "+t.name);
-    return {...t,args:t.def.params.map(param)};
+    return {...dereferenced(t),args:t.def.params.map(param)};
+  }
+  implementation(t:Term,trait:RecordBinding,args:Term[],from=this.scope){
+    if(!t.binding||t.borrow)return;
+    const receiver=this.receiver(t,this.scope);
+    const hit=this.catalog.implementation(receiver,trait,args.map(v=>this.encode(v,from)),from);
+    if(!hit)return;
+    const vars:Variables=new Map();
+    collect(t,vars);
+    args.forEach(a=>collect(a,vars));
+    for(const [key,entry] of hit.substitutions)
+      vars.set(key,key==="Self"?t:this.argument(entry.argument,vars,entry.scope));
+    return {owner:hit.owner,impl:hit.impl,vars};
   }
   external(b:RecordBinding,args:Term[],from=this.scope):Term{
     const id=b.external?.replace(/^(?:std|core|alloc)::/,"");

@@ -199,13 +199,16 @@ export class BodyExpressions{
     const generics=new Set(fn.fn.params.map(parameterId));
     const infer=(t:Term):boolean=>!!(t.parameter&&generics.has(t.name)&&!concrete.has(t.name))||t.args.some(infer);
     if(want&&infer(fn.result))unify(concrete,fn.result,want);
+    const provided:Term[]=[];
     const values=args.map((v,i)=>{
       const expected=substitute(fn.args[i],concrete);
       const arg=this.expr(v,out,infer(expected)?undefined:expected);
       if(infer(expected))unify(concrete,expected,arg.type);
+      if(fn.verify)provided.push(arg.type);
       return arg.ts;
     });
     ensure(!infer(fn.result),"E0282 missing generic argument to "+fn.fn.name);
+    fn.verify?.(concrete,provided);
     return {args:"("+values.join(", ")+")",result:substitute(fn.result,concrete)};
   }
   protected call(p:Path,args:Expr[],out:Row,want?:Term):Value{

@@ -1,8 +1,9 @@
 // A projection describes values the caller receives, never a substitute
 // for an imported function or constructor. Resolve executable imports only
 // after every local body has succeeded, to keep failed probes independent.
-import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition} from "./body-values";
+import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition,type Signature} from "./body-values";
 import {BodyInference} from "./body-inference";
+import {BodyObligations} from "./body-obligations";
 import {ensure} from "./body-inputs";
 import type {Item,Import,Field,Case} from "./body-declarations";
 import {sameBinding} from "./input-shapes";
@@ -27,6 +28,7 @@ function alias(name:string,local:string){return name+(name===local?"":" as "+loc
 
 export class BodyBindings extends BodyValues{
   readonly infer:BodyInference;
+  private readonly obligations:BodyObligations;
   readonly sources=new Map<string,Use>();
   private globs:Use[]=[];
   private variants=new Set<Use>();
@@ -40,6 +42,7 @@ export class BodyBindings extends BodyValues{
   constructor(ctx:RecordIndex,items:Item[]){
     super(ctx,items);
     this.infer=new BodyInference(ctx.scope,(b,d)=>this.view(b,d).name);
+    this.obligations=new BodyObligations(this.infer);
   }
   register(d:Import){
     for(const u of d.uses){
@@ -170,20 +173,19 @@ export class BodyBindings extends BodyValues{
     v.used=true;
     return entry;
   }
-  override inputMethod(t:Term,key:string,mutable:boolean){
+  override inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined{
     if(!t.binding)return;
     const result=this.infer.method(t,key,{mutable});
     if(!result)return;
     const v=this.surface(t),generic=this.infer.generic(t);
     const method=this.infer.method(generic,key,{mutable});
     ensure(method&&method.owner===result.owner&&method.fn.receiver,"specialized method "+key);
-    ensure(!method.fn.predicates.length&&!method.impl.predicates.length&&
-      [...method.fn.params,...method.impl.params].every(p=>p.kind!=="const"&&!p.bounds.length),
-      "unverified method bounds "+key);
-    const args=method.args.map((a,i)=>"x"+i+": "+this.internal(a));
-    const text=key+types(method.fn.params.map(parameterId))+"("+args.join(", ")+"): "+this.internal(method.result)+";";
-    put(v.methods,key,text);
-    return result;
+    return {...result,verify:(concrete,provided)=>{
+      const signature=this.obligations.project(t,result,method,concrete,provided);
+      const args=signature.args.map((a,i)=>"x"+i+": "+this.internal(a));
+      const text=key+types(signature.params)+"("+args.join(", ")+"): "+this.internal(signature.result)+";";
+      put(v.methods,key,text);
+    }};
   }
   override inputFunction(path:Row){
     const [head]=path;

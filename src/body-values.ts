@@ -80,7 +80,8 @@ export function argumentsOf(t:Term){
   return vars;
 }
 
-export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables};
+export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;
+  verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
 export function id(binding:RecordBinding){
   return binding.owner.id+"::"+binding.name;
