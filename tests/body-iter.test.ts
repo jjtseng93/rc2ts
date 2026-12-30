@@ -5,7 +5,7 @@ import {join} from "node:path";
 import {bodyModule} from "../src/body-emitter";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
-import {Chars,Iter,utf8} from "../src/compat";
+import {Chars,Iter,utf8,Ok,Err} from "../src/compat";
 import {auditProbe,buildProbe} from "./native-audit";
 
 function fixture(dir:string,source:string,arch="arm64"){
@@ -315,6 +315,209 @@ test("whole collection bodies preserve values, effects and UTF-8 in JIT and nati
           "null 0 4 1 7","null false","true false 8 true false a/界",
           "6,4,10 3,2,5","-1 3,2,5","17 🦀界 240,159,166,128","6,4,2 1,5 13",
           "碼 alpha true true false true","8 null a-b界c a a||b\r","🦀 null 5 0 2 2","true true false false",""
+        ].join("\n"));
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120000);
+
+test("collect_result stops on Err and leaves the next value unread",()=>{
+  const xs=Iter.results([Ok(1),Err(7),Ok(3)]);
+  expect(xs.collect_result()).toEqual(Err(7));
+  expect(xs.len()).toBe(1);
+  expect(xs.next()).toEqual(Ok(3));
+  expect(xs.collect_result()).toEqual(Ok([]));
+  const ys=Iter.results([Ok(1),Err(7),Ok(3)]);
+  const seen:number[]=[];
+  const mapped=ys.map(v=>{seen.push(v.ok?v.value:-v.error);return v;});
+  expect(mapped.collect_result()).toEqual(Err(7));
+  expect(seen).toEqual([1,-7]);
+  expect(mapped.next()).toEqual(Ok(3));
+  expect(seen).toEqual([1,-7,3]);
+  const one=Iter.option(false);
+  expect(one.len()).toBe(1);
+  expect(one.rev().next()).toBeFalse();
+  expect(one.next_back()).toBeNull();
+  expect(one.len()).toBe(0);
+  expect(Iter.option<number>(null).collect()).toEqual([]);
+});
+
+test("nullable payloads, wrong residuals and incomplete iterator targets fail closed",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-result-invalid-"));
+  try{
+    for(const source of [
+      "fn bad(x:Option<()>)->bool{x.is_some()}",
+      "fn bad(x:Option<Option<i32>>)->bool{x.is_none()}",
+      "fn bad(x:Option<Option<i32>>)->Option<i32>{let v=x?;v}",
+      "fn bad(x:Result<(),i32>)->Option<()>{x.ok()}",
+      "fn bad(x:Result<i32,()>)->Option<()>{x.err()}",
+      "fn bad(x:Option<i32>)->Option<i32>{x.or_else(||Some(false))}",
+      "fn bad(x:Option<i32>)->Option<i32>{x.filter(|n|*n)}",
+      "fn bad(x:Option<i32>)->Result<i32,u8>{let n=x.ok_or(false)?;Ok(n)}",
+      "fn bad(x:Result<i32,bool>)->Result<i32,u8>{let n=x?;Ok(n)}",
+      "fn bad(x:Result<i32,bool>)->Result<i32,u8>{x.map_err(|_|false)}",
+      "fn bad(x:Result<i32,bool>)->Result<i32,bool>{x.and_then(|n|n+1)}",
+      "fn bad(x:Vec<i32>)->Vec<bool>{let y:Vec<_>=x.into_iter().collect();y}",
+      "fn bad(x:Vec<i32>)->Vec<i32>{let y:Vec<_>=x.into_iter().collect::<Vec<bool>>();y}",
+      "fn bad(x:Vec<i32>)->Result<Vec<i32>,bool>{x.into_iter().collect()}",
+      "fn bad(x:Vec<Result<i32,u8>>)->Result<Vec<i32>,bool>{x.into_iter().collect()}",
+      "fn bad(x:Vec<Result<i32,u8>>)->Result<Vec<bool>,u8>{x.into_iter().collect::<Result<Vec<_>,_>>()}",
+      "fn bad(x:Vec<Result<i32,u8>>){let x=x.into_iter().collect::<Result<_,_>>();}",
+      "fn bad(x:Vec<Result<i32,u8>>){let x=x.into_iter().collect::<Result<Vec<bool>,_>>();}",
+      "struct Result<T,E>(T,E);fn bad(x:Result<i32,bool>)->Result<i32,bool>{let v=x?;x}",
+      "struct Vec<T>(T);fn bad(x:&[i32]){let y=x.iter().copied().collect::<Vec<_>>();}",
+    ])expect(()=>fixture(dir,source),source).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+const results=`pub fn checked_pair(input:Option<i32>, bad:i32) -> Result<i32,i32> {
+    let value = input.ok_or(bad)?;
+    Ok(value + 1)
+}
+pub fn maybe_add(input:Option<i32>) -> Option<i32> {
+    let value=input?;
+    Some(value+1)
+}
+pub fn mark(log:&mut Vec<i32>, n:i32) -> i32 {
+    log.push(n);
+    n
+}
+pub fn order(input:Option<i32>, log:&mut Vec<i32>) -> i32 {
+    let x = input.ok_or(mark(log, 1)).unwrap_or_else(|n|mark(log,n+10));
+    let y = input.ok_or_else(||mark(log,2)).unwrap_or(mark(log,3));
+    x+y
+}
+pub fn accepted(input:Option<i32>) -> Option<i32> {
+    input.filter(|&n| n > 0).or_else(||Some(42))
+}
+pub fn fallback(input:Option<i32>, alt:Option<i32>) -> Option<i32> {
+    input.or(alt)
+}
+pub fn view(input:&Option<String>) -> Option<&str> {
+    input.as_deref()
+}
+pub fn maybe_values(input:Option<i32>) -> Vec<i32> {
+    input.into_iter().collect()
+}
+pub fn optional_first(input:&Option<i32>) -> i32 {
+    input.iter().next().copied().unwrap_or_default()
+}
+pub fn convert(input:Result<i32,i32>) -> Result<i32,i32> {
+    let value=input.map_err(|e| e+5)?;
+    Ok(value*3)
+}
+pub fn check(input:Result<i32,i32>) -> bool {
+    input.is_ok_and(|n|n>0) || input.is_err_and(|e|e<0)
+}
+pub fn chain(input:Result<i32,i32>) -> Result<i32,i32> {
+    input.map(|n|n+1).and_then(|n|Ok(n+1))
+}
+pub fn retry(input:Result<i32,i32>) -> Result<i32,bool> {
+    input.or_else(|e|Err(e==0))
+}
+pub fn gather(values:Vec<Result<i32,i32>>) -> Result<Vec<i32>,i32> {
+    let output=values.into_iter().collect::<Result<Vec<_>,_>>()?;
+    Ok(output)
+}
+pub fn direct(values:Vec<Result<i32,i32>>) -> Result<Vec<i32>,i32> {
+    values.into_iter().collect()
+}
+pub fn generic(values:Vec<Result<i32,i32>>) -> Result<Vec<i32>,i32> {
+    values.into_iter().collect::<Result<_,_>>()
+}
+pub fn audit(values:Vec<Result<i32,i32>>,log:&mut Vec<i32>) -> Result<Vec<i32>,i32> {
+    values.into_iter().map(|value| { log.push(1); value }).collect()
+}
+pub fn units(input:Result<(),i32>) -> Result<(),bool> {
+    input.map_err(|n| n==0)
+}
+pub fn partial(xs:Vec<Result<i32,u8>>) -> Result<Vec<i32>,u8>{
+    let data:Vec<_>=xs.into_iter().collect()?;
+    Ok(data)
+}
+pub fn annotated(xs:Vec<Result<i32,u8>>) -> Result<Vec<i32>,u8>{
+    let data:Vec<i32>=xs.into_iter().collect::<Result<_,_>>()?;
+    Ok(data)
+}
+pub fn nested(xs:Vec<Result<i32,u8>>) -> Result<Vec<i32>,u8>{
+    let data:Result<Vec<_>,_>=xs.into_iter().collect();
+    data
+}
+pub fn simple(xs:&[i32]) -> Vec<i32>{
+    let data:Vec<_>=xs.iter().copied().collect();
+    data
+}
+pub fn direct_error(v:Option<i32>) -> Result<i32,u8>{
+    let data = v.ok_or(27)?;
+    Ok(data)
+}
+pub fn map_error(v:Result<i32,bool>) -> Result<i32,u8>{
+    let data = v.map_err(|_|12)?;
+    Ok(data)
+}
+pub fn propagate_unit(v:Result<(),u8>) -> Result<(),u8>{
+    let _ = v?;
+    Ok(())
+}
+pub fn remember(mut v:Option<i32>) -> Option<i32>{
+    v.filter(|_| { v=Some(9); true })
+}
+pub fn zero_default(value:Result<i32,i32>) -> i32 {
+    value.unwrap_or_default()
+}
+pub fn inferred_chain(value:Result<i32,bool>) -> Result<i32,bool>{
+    let result=value.and_then(|n|Ok(n+1));
+    result
+}
+`;
+const resultsCaller=`import {checked_pair,maybe_add,order,accepted,fallback,view,maybe_values,optional_first,convert,check,chain,retry,gather,direct,generic,audit,units} from "./lib";
+import {Ok,Err} from "@rc2ts/compat";
+const log:number[]=[];
+console.log(JSON.stringify([checked_pair(0,6),checked_pair(null,7),maybe_add(2),maybe_add(null)]));
+console.log(order(10,log),log.join(","),order(null,log),log.join(","));
+console.log(accepted(3),accepted(-1),accepted(null),fallback(null,2),fallback(0,3),view("a"),view(null),maybe_values(0).length,maybe_values(null).length,optional_first(null),optional_first(3));
+console.log(JSON.stringify([convert(Ok(3)),convert(Err(1)),chain(Ok(3)),chain(Err(1)),retry(Err(0)),retry(Ok(3))]));
+console.log(check(Ok(4)),check(Err(-1)),check(Ok(0)),check(Err(1)));
+console.log(JSON.stringify([gather([Ok(1),Ok(2)]),direct([]),generic([Err(2),Err(3)]),audit([Ok(1),Err(1),Err(2)],log)]),log.join(","));
+console.log(units(Ok(undefined)).ok,units(Err(0)).ok);
+import {partial,annotated,nested,simple,direct_error,map_error,propagate_unit} from "./lib";
+console.log(JSON.stringify([partial([Ok(7)]),annotated([Err(2)]),nested([Ok(9)]),simple([1,2]),direct_error(null),map_error(Err(false))]));
+console.log(propagate_unit(Ok(undefined)).ok,propagate_unit(Err(2)).ok);
+import {remember,zero_default,inferred_chain} from "./lib";
+console.log(remember(3),remember(null),zero_default(Err(1)),zero_default(Ok(2)),JSON.stringify(inferred_chain(Err(true))));
+`;
+
+test("typed collections, residual inference and eager and lazy fallbacks work in JIT and native",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-result-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,ts,out,file,target}=fixture(dir,results,arch);
+      expect(ts).toContain(".collect_result()");
+      expect(ts).toContain("let data: Vec<i32>");
+      expect(ts).toContain("let data: Result<Vec<i32>, u8>");
+      expect(ts).not.toContain("Vec<_>");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const entry=join(out,"src/main.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(entry,resultsCaller);
+      const single=auditProbe(dir,target,config);
+      expect(single.causes,single.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe([
+          '[{"ok":true,"value":1},{"ok":false,"error":7},3,null]',
+          "20 1,3 14 1,3,1,11,2,3",
+          "3 42 42 2 0 a null 1 0 0 3",
+          '[{"ok":true,"value":9},{"ok":false,"error":6},{"ok":true,"value":5},{"ok":false,"error":1},{"ok":false,"error":true},{"ok":true,"value":3}]',
+          "true true false false",
+          '[{"ok":true,"value":[1,2]},{"ok":true,"value":[]},{"ok":false,"error":2},{"ok":false,"error":1}] 1,3,1,11,2,3,1,1',
+          "true false",
+          '[{"ok":true,"value":[7]},{"ok":false,"error":2},{"ok":true,"value":[9]},[1,2],{"ok":false,"error":27},{"ok":false,"error":12}]',
+          "true false",
+          '3 null 0 2 {"ok":false,"error":true}',""
         ].join("\n"));
       }
     }

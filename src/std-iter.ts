@@ -1,5 +1,17 @@
-import type {Chars} from "./compat";
+import type {Chars,Result} from "./compat";
 import {text} from "./host-text";
+// Keep the Some payload separate from the array returned by a successful
+// collect_result. Both are Rust Result objects with the same public fields.
+class Present<T extends {}>{
+  readonly ok=true;
+  constructor(readonly value:T){}
+}
+export function ok_or<T extends {},E>(value:T|null,error:E):Result<T,E>{
+  return value===null?{ok:false,error}:new Present(value);
+}
+export function ok_or_else<T extends {},E>(value:T|null,error:()=>E):Result<T,E>{
+  return value===null?{ok:false,error:error()}:new Present(value);
+}
 // Rust consumes a cursor one element at a time. The nullable representation
 // is valid only for non-null payloads, checked by the body translator.
 // The type of an inferred local may be needed before either arm assigns
@@ -28,6 +40,14 @@ abstract class Cursor<T extends {}> implements Iterable<T>{
     const out:T[]=[];
     for(let v=this.next();v!==null;v=this.next())out.push(v);
     return out;
+  }
+  collect_result<U,E>(this:Cursor<Result<U,E>>):Result<U[],E>{
+    const values:U[]=[];
+    for(let item=this.next();item!==null;item=this.next()){
+      if(!item.ok)return item;
+      values.push(item.value);
+    }
+    return {ok:true,value:values};
   }
   count(){
     let n=0;
@@ -79,7 +99,32 @@ abstract class Cursor<T extends {}> implements Iterable<T>{
   }
 }
 
-export class Iter<T extends {}> extends Cursor<T>{
+abstract class ArrayCursor<T extends {}> extends Cursor<T>{
+  abstract len():number;
+  abstract next_back():T|null;
+  rev(){return new Reverse(this);}
+}
+// Primitive scalars and tagged results have different storage and native
+// access patterns. A result source stops at the first error without
+// inspecting or consuming the remaining elements.
+class ResultItems<T extends {}> extends ArrayCursor<T>{
+  private lo=0;
+  private hi:number;
+  constructor(private readonly items:readonly T[]){super();this.hi=items.length;}
+  len(){return this.hi-this.lo;}
+  next():T|null{return this.lo<this.hi?this.items[this.lo++]:null;}
+  next_back():T|null{return this.lo<this.hi?this.items[--this.hi]:null;}
+  override collect_result<U,E>(this:ResultItems<Result<U,E>>):Result<U[],E>{
+    const values:U[]=[];
+    while(this.lo<this.hi){
+      const item=this.items.at(this.lo++)!;
+      if(!item.ok)return item;
+      values.push(item.value);
+    }
+    return {ok:true,value:values};
+  }
+}
+export class Iter<T extends {}> extends ArrayCursor<T>{
   // Slice collection only copies the unread range. Calling each concrete
   // collector directly keeps native Bun from merging unrelated next() calls.
   override collect(){
@@ -93,8 +138,9 @@ export class Iter<T extends {}> extends Cursor<T>{
   len(){return this.hi-this.lo;}
   next():T|null{return this.lo<this.hi?this.items[this.lo++]:null;}
   next_back():T|null{return this.lo<this.hi?this.items[--this.hi]:null;}
-  rev(){return new Reverse(this);}
+  static results<T,E>(values:readonly Result<T,E>[]){return new ResultItems(values);}
   static from(source:Chars):Cursor<string>{return new Forward(source);}
+  static option<T extends {}>(item:T|null){return new One(item);}
   static bytes(source:Chars){return new Bytes(source);}
   static windows<T>(items:readonly T[],size:number){return new Sections(items,size,false);}
   static chunks<T>(items:readonly T[],size:number){return new Sections(items,size,true);}
@@ -103,9 +149,24 @@ export class Iter<T extends {}> extends Cursor<T>{
     for(let v=source.next();v!==null;v=source.next())target.push(v);
   }
 }
+class One<T extends {}> extends Cursor<T>{
+  constructor(private item:T|null){super();}
+  len(){return this.item===null?0:1;}
+  next(){
+    const value=this.item;
+    this.item=null;
+    return value;
+  }
+  next_back(){return this.next();}
+  rev(){return this;}
+  override collect(){
+    const value=this.next();
+    return value===null?[]:[value];
+  }
+}
 class Reverse<T extends {}> extends Cursor<T>{
   override collect(){return this.source.collect().reverse();}
-  constructor(private readonly source:Iter<T>){super();}
+  constructor(private readonly source:ArrayCursor<T>){super();}
   len(){return this.source.len();}
   next(){return this.source.next_back();}
   next_back(){return this.source.next();}

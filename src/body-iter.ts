@@ -1,6 +1,7 @@
 // Lower methods only for resolved standard types. Receiver expressions and
 // closure bodies stay at their source evaluation sites, including on None.
 import {ensure} from "./body-inputs";
+import {parseBodyType,type BodyType} from "./body-type";
 import type {Expr} from "./body-syntax";
 import {big,bool,borrowed,compatible,integer,plain,primitive,str,term,unit,value,
   type BodyValues,type Term,type Value,type Variables} from "./body-values";
@@ -28,8 +29,16 @@ function exact(a:Term,b:Term){
   compatible(a,b);
   ensure(sameRefs(a,b),"incompatible argument references");
 }
-function expected(t:Term|undefined,kind:string){
-  return t&&builtIn(t)&&t.name===kind?t.args[0]:undefined;
+function expected(t:Term|undefined,kind:string,index=0){
+  const wanted=t&&builtIn(t)&&t.name===kind?t.args[index]:undefined;
+  return wanted?.name==="_"?undefined:wanted;
+}
+function defaultValue(item:Term){
+  ensure(builtIn(item)&&!item.borrow,"unresolved Default");
+  const n=item.name;
+  const d=n==="bool"?"false":n==="String"?'""':n==="char"?'"\\0"':n==="Vec"?"[]":big(n)?"0n":primitive(n)&&n!=="str"?"0":undefined;
+  ensure(d!==undefined,"unsupported Default on "+n);
+  return d;
 }
 class Call{
   constructor(readonly space:BodyValues,readonly input:Value,readonly name:string,readonly args:Expr[],
@@ -61,12 +70,18 @@ class Call{
     if(result)exact(output,result);
     return {ts:v.ts,output};
   }
+  // Conditional expressions evaluate only one arm, so the function value
+  // itself must be safe to construct inside that arm.
+  branch(i:number,inputs:Term[],result?:Term){
+    ensure(this.args[i].kind==="closure"||this.args[i].kind==="path","side-effectful callback constructor");
+    return this.callback(i,inputs,result);
+  }
   // A compound expression must run once, even when its value is both
   // inspected and returned. Bind it in the expression, never outside it.
-  once(t:Term,render:(name:string)=>string){
+  once(t:Term,render:(name:string)=>string,capture=false){
     const {ts,type}=this.input;
-    if(/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(ts))return value(t,"("+render(ts)+")");
-    return value(t,"(($v: "+this.space.spelling(type)+") => "+render("$v")+")("+ts+")");
+    if(!capture&&/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(ts))return value(t,"("+render(ts)+")");
+    return value(t,"(($input$: "+this.space.spelling(type)+") => "+render("$input$")+")("+ts+")");
   }
 }
 
@@ -224,13 +239,51 @@ function character(c:Call){
 }
 
 function optional(c:Call){
-  const {input:{type:t,ts},name,space,want}=c,item=t.args[0];
+  const {input:{type:t,ts},name,space,want}=c,item=payload(t.args[0]);
   const wrap=()=>space.helper("Option")+"("+ts+").";
   switch(name){
     case "is_some":case "is_none":
       c.arity(0);return value(bool,"("+ts+(name==="is_some"?" !==":" ===")+" null)");
     case "unwrap":c.arity(0);return value(payload(item),space.helper("unwrapOption")+"("+ts+")");
     case "as_ref":c.arity(0);return value(option(borrowed(item,"shared")),ts);
+    case "as_deref":{
+      c.arity(0);
+      const pointee=item.borrow?plain(item):builtIn(item)&&item.name==="Box"?item.args[0]:
+        builtIn(item)&&item.name==="String"?str:builtIn(item)&&item.name==="Vec"?term("slice",item.args[0]):undefined;
+      ensure(pointee,"unresolved Deref for "+item.name);
+      return value(option(borrowed(pointee,"shared")),ts);
+    }
+    case "iter":case "into_iter":{
+      c.arity(0);
+      return cursor(sourceItem(t,name),space.helper("Iter")+".option("+ts+")",true);
+    }
+    case "ok_or":case "ok_or_else":{
+      c.arity(1);
+      const error=expected(want,"Result",1);
+      if(name==="ok_or_else"){
+        const f=c.callback(0,[],error);
+        return value(term("Result",item,f.output),space.helper("ok_or_else")+"("+ts+", "+f.ts+")");
+      }
+      // The error expression is eager even when the receiver is Some.
+      const fallback=c.arg(0,error),target=term("Result",item,fallback.type);
+      return value(target,space.helper("ok_or")+"("+ts+", "+fallback.ts+")");
+    }
+    case "or":case "or_else":{
+      c.arity(1);
+      const target=option(item);
+      if(name==="or_else"){
+        const fn=c.branch(0,[],target);
+        return value(target,"("+ts+" ?? ("+fn.ts+")())");
+      }
+      const ty=space.spelling(target),fallback=c.arg(0,target);
+      return value(target,"(($a: "+ty+", $b: "+ty+") => $a ?? $b)("+ts+", "+fallback.ts+")");
+    }
+    case "filter":{
+      c.arity(1);
+      const test=c.branch(0,[borrowed(item,"shared")],bool);
+      // The predicate may reassign the original Copy local.
+      return c.once(option(item),v=>v+" !== null && ("+test.ts+")("+v+") ? "+v+" : null",true);
+    }
     case "copied":case "cloned":{
       c.arity(0);
       const target=plain(item);
@@ -248,17 +301,12 @@ function optional(c:Call){
       c.arity(1);return value(payload(item),wrap()+"unwrap_or("+c.arg(0,item).ts+")");
     case "unwrap_or_else":{
       c.arity(1);
-      ensure(c.args[0].kind==="closure"||c.args[0].kind==="path","side-effectful fallback constructor");
-      const f=c.callback(0,[],payload(item));
+      const f=c.branch(0,[],item);
       return value(item,"("+ts+" ?? ("+f.ts+")())");
     }
     case "unwrap_or_default":{
       c.arity(0);
-      ensure(builtIn(item)&&!item.borrow,"unresolved Default");
-      const n=item.name;
-      const d=n==="bool"?"false":n==="String"?'""':n==="char"?'"\\0"':n==="Vec"?"[]":big(n)?"0n":primitive(n)&&n!=="str"?"0":undefined;
-      ensure(d!==undefined,"unsupported Default on "+n);
-      return value(item,"("+ts+" ?? "+d+")");
+      return value(item,"("+ts+" ?? "+defaultValue(item)+")");
     }
     case "map":{
       c.arity(1);
@@ -280,7 +328,7 @@ function optional(c:Call){
   }
 }
 function result(c:Call){
-  const {input:{type:t,ts},name,space}=c;
+  const {input:{type:t,ts},name,space,want}=c,[item,error]=t.args;
   switch(name){
     case "is_ok":case "is_err":
       c.arity(0);return value(bool,(name==="is_err"?"!":"")+ts+".ok");
@@ -292,6 +340,46 @@ function result(c:Call){
     case "unwrap":
       c.arity(0);ensure(scalar(t.args[1]),"Result::unwrap needs Debug");
       return value(t.args[0],space.helper("unwrap")+"("+ts+")");
+    case "as_ref":
+      c.arity(0);
+      return value(term("Result",borrowed(item,"shared"),borrowed(error,"shared")),ts);
+    case "unwrap_or":{
+      c.arity(1);
+      const fallback=c.arg(0,item);
+      const args="$r: "+space.spelling(t)+", $other: "+space.spelling(item);
+      return value(item,"(("+args+") => $r.ok ? $r.value : $other)("+ts+", "+fallback.ts+")");
+    }
+    case "unwrap_or_default":
+      c.arity(0);
+      return c.once(item,v=>v+".ok ? "+v+".value : "+defaultValue(item));
+    case "unwrap_or_else":{
+      c.arity(1);
+      const f=c.branch(0,[error],item);
+      return c.once(item,v=>v+".ok ? "+v+".value : ("+f.ts+")("+v+".error)");
+    }
+    case "is_ok_and":case "is_err_and":{
+      c.arity(1);
+      const ok=name==="is_ok_and",f=c.branch(0,[ok?item:error],bool);
+      return c.once(bool,v=>(ok?"":"!")+v+".ok ? ("+f.ts+")("+v+(ok?".value":".error")+") : false");
+    }
+    case "map":case "map_err":case "and_then":case "or_else":{
+      c.arity(1);
+      const ok=name==="map"||name==="and_then",chain=name==="and_then"||name==="or_else";
+      const fn=c.branch(0,[ok?item:error],chain?want:expected(want,"Result",ok?0:1));
+      let target:Term;
+      if(chain){
+        target=fn.output;
+        ensure(builtIn(target)&&target.name==="Result"&&!target.borrow,"expected a Result callback");
+        const other=target.args[ok?1:0];
+        if(other.name!=="!")exact(other,ok?error:item);
+        target=ok?term("Result",target.args[0],error):term("Result",item,target.args[1]);
+      }else target=ok?term("Result",fn.output,error):term("Result",item,fn.output);
+      return c.once(target,v=>{
+        const invoke="("+fn.ts+")("+v+(ok?".value":".error")+")";
+        const arm=chain?invoke:space.helper(ok?"Ok":"Err")+"("+invoke+")";
+        return v+".ok ? "+(ok?arm+" : "+v:v+" : "+arm);
+      });
+    }
   }
 }
 
@@ -317,22 +405,46 @@ function fromArray(space:BodyValues,v:Value,name:string){
   // A by-value Copy array must retain the original elements even if
   // the caller subsequently mutates its own copy.
   const snapshot=name==="into_iter"&&v.type.name==="array"&&!v.type.borrow&&copy(item);
-  return cursor(item,"new "+space.helper("Iter")+"("+v.ts+(snapshot?".slice()":"")+")",true);
+  const cls=space.helper("Iter");
+  const ctor=builtIn(item)&&item.name==="Result"?cls+".results":"new "+cls;
+  return cursor(item,ctor+"("+v.ts+(snapshot?".slice()":"")+")",true);
+}
+// Resolve every concrete segment in its original scope, even when the
+// argument list contains holes. Never treat a user-defined Vec as std Vec.
+export function collectionHint(space:BodyValues,row:Row,vars:Variables){
+  function hint(type:BodyType):Term{
+    if(type.kind==="infer")return term("_");
+    if(type.kind==="group")return hint(type.inner);
+    if(type.kind==="tuple"&&type.items.length)return term("tuple",...type.items.map(hint));
+    if(type.kind==="path"&&!type.path.call&&!type.path.qualifier&&type.path.args.slice(0,-1).every(a=>!a.length)){
+      const args=(type.path.args.at(-1)??[]).map(a=>a.kind==="type"?hint(a.type):space.argument(a,vars));
+      return space.named(type.path.segments,args,vars);
+    }
+    return space.resolve(type,vars);
+  }
+  return hint(parseBodyType(row));
+}
+export function inferred(pattern:Term,found:Term):Term{
+  ensure(found.name!=="_","unresolved type placeholder");
+  if(pattern.name==="_")return found;
+  ensure(pattern.args.length===found.args.length,"mismatched collection arguments");
+  const args=pattern.args.map((a,i)=>inferred(a,found.args[i]));
+  exact(found,{...pattern,args});
+  return found;
 }
 function collected(c:Call,item:Term){
   c.arity(0,1);
   const row=c.typeArgs[0],{space,vars,input:{ts}}=c;
-  let target=c.want;
-  if(row&&row.join("")!=="_"){
-    if(row.join("")==="Vec<_>"){
-      ensure(!space.local.has("Vec")&&!vars.has("Vec")&&space.ctx.scope.prelude("Vec"),"shadowed Vec");
-      target=term("Vec",item);
-    }else target=space.annotation(row,vars);
-  }
+  const target=row&&row.join("")!=="_"?collectionHint(space,row,vars):c.want;
   ensure(target&&builtIn(target)&&!target.borrow,"unknown collect target");
-  if(target.name==="Vec"){
-    exact(item,target.args[0]);
-    return value(target,ts+".collect()");
+  if(target.name==="Vec")return value(inferred(target,term("Vec",item)),ts+".collect()");
+  if(target.name==="Result"){
+    ensure(builtIn(item)&&item.name==="Result"&&!item.borrow,"expected a Result iterator");
+    const [ok,err]=item.args,values=term("Vec",ok);
+    const inner=target.args[0].name==="_"?expected(c.want,"Result"):target.args[0];
+    ensure(inner&&builtIn(inner)&&inner.name==="Vec"&&!inner.borrow,"unknown Result collection");
+    inferred(inner,values);
+    return value(inferred(target,term("Result",values,err)),ts+".collect_result()");
   }
   ensure(target.name==="String"&&builtIn(item)&&(item.name==="char"||text(item)),"unresolved FromIterator");
   return value(target,ts+'.collect().join("")');

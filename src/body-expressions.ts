@@ -7,7 +7,7 @@ import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
-import {iteratorMethod} from "./body-iter";
+import {collectionHint,inferred,iteratorMethod} from "./body-iter";
 import {copy} from "./body-inference";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
   term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
@@ -665,7 +665,9 @@ export class BodyExpressions{
     return lines;
   }
   private let(s:Extract<Statement,{kind:"let"}>){
-    const out:Row=[],p=readPattern(s.pattern),want=s.annotation?this.space.annotation(s.annotation,this.vars):undefined;
+    const out:Row=[],p=readPattern(s.pattern);
+    const hint=s.annotation?.includes("_")?collectionHint(this.space,s.annotation,this.vars):undefined;
+    let want=s.annotation&&!hint?this.space.annotation(s.annotation,this.vars):undefined;
     ensure(s.value,"uninitialized local");
     if(!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned&&
         (s.value.kind==="if"||s.value.kind==="match"||s.value.kind==="block")){
@@ -675,17 +677,32 @@ export class BodyExpressions{
       const body=branch.control(s.value,true);
       const type=branch.tail.type;
       ensure(type&&type.name!=="()","expected value for "+p.name);
+      if(hint)inferred(hint,type);
       this.bind(p.name,value(type,name,p.mutable||type.borrow==="mut"));
       return ["let "+name+": "+this.space.spelling(type)+";",...(s.value.kind==="block"?[brace(body)]:body)];
     }
+    // Let a collector identify its target before filling the holes from
+    // the iterator's actual item. A '?' also supplies the residual type.
+    const init=(x:Expr,context?:Term)=>{
+      if(context&&x.kind==="call"&&x.callee.kind==="field"&&
+          ["collect","ok_or","ok_or_else","map_err"].includes(x.callee.key)){
+        const result=this.evaluate(x,out,context);
+        inferred(context,result.type);
+        return result;
+      }
+      return this.expr(x,out);
+    };
     let v:Value;
     if(s.value.kind==="try"){
       ensure(!this.inside.expression,"try across expression boundary");
-      const input=this.expr(s.value.value,out),t=input.type,ret=this.result;
-      ensure(t.name===ret.name&&(t.name==="Option"||t.name==="Result"&&same(ret.args[1],t.args[1])),"unsupported try coercion");
+      const ret=this.result,context=ret.name==="Result"?term("Result",hint??want??term("_"),ret.args[1]):undefined;
+      const input=init(s.value.value,context),t=input.type;
+      ensure(!t.def&&!t.binding&&!t.parameter&&!t.borrow&&!ret.def&&!ret.binding&&!ret.parameter&&!ret.borrow&&
+        t.name===ret.name&&(t.name==="Option"||t.name==="Result"&&same(ret.args[1],t.args[1])),"unsupported try coercion");
       const n=this.fresh();
       out.push("let "+n+" = "+input.ts+";");
       if(t.name==="Option"){
+        ensure(!["Option","()"].includes(t.args[0].name),"ambiguous nullable Option");
         out.push("if ("+n+" === null) return null;");
         v=value(t.args[0],n);
       }else{
@@ -693,7 +710,8 @@ export class BodyExpressions{
         v=value(t.args[0],n+".value");
       }
       checked(v,want);
-    }else v=this.expr(s.value,out,want);
+    }else v=hint?init(s.value,hint):this.expr(s.value,out,want);
+    if(hint)want=inferred(hint,v.type);
     if(!s.otherwise)return [...out,...this.pattern(p,v,want)];
     const failure=this.fork().control(s.otherwise,false);
     ensure(diverges(s.otherwise),"let-else must diverge");
