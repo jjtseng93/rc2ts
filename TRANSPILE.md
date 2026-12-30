@@ -8360,3 +8360,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 已解決。`I::Ty` 的宣告可能只寫 `Ty<Self>`，`kind` 卻來自另一層 `IntoKind<Kind=ty::TyKind<I>>`。沿著宣告處的父 trait 追溯型別參數與等式，再以呼叫端可見的 trait 篩選方法。分別支援具名、別名、`as _` 及原有的 glob。缺少提供方法的 trait、同名歧義、型別不合或接收者不可變時拒絕。
 - 投影保留 `ty.kind()`、`idx.row().get()` 等呼叫。只有巢狀約束引用外層實作者時才加入 `I extends Interner<I>`，讓方法回傳的泛型跟著呼叫端。多個方法可共用同一個經過核對的型別欄位。
 - 以 `rustc_type_ir` 的真實 `ParamLike`、`IntoKind`、`Interner` 宣告及獨立模型驗證，兩個目標生成的 TS 和混合入口通過嚴格檢查、JIT、Native AOT 與 0 causes。21 項關聯測試通過。僅驗證方法與宣告，未把 `fast_reject.rs` 的探針算作完整翻譯。
+
+### 泛型 Builder 的方法自動解參照
+
+- 已解決一層共享借用。只有接收者的 bound 指向真實 `std::ops::Deref<Target=Self::欄位>` 且目標 trait 的方法可見，才沿用呼叫位置產生 `bx.deref().const_bool(value)`。直接寫的 `bx.cx().const_bool(value)` 原樣保留，兩個接收者可有不同副作用。
+- `BuilderMethods` 的 `CodegenCx` 經 trait 別名與 `ConstCodegenMethods` 取得 `BackendTypes::Value`，必須與 `Bx::Value` 一致。真實宣告的雙架構測試核對結果與存取次數，並拒絕冒名 trait、錯誤目標、遺漏匯入、同名衝突、可變與消耗式接收者。29 項測試、嚴格檢查與 0 causes 通過。仍不從泛型共享借用推斷 `DerefMut`。

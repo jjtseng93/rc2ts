@@ -425,3 +425,67 @@ console.log(key,count(data));`,"查詢 7\n");
     expect(()=>render(base,file,join(dir,"bad"),"arm64",conflict)).toThrow(SyntaxError);
   }finally{rmSync(dir,{force:true,recursive:true});}
 },120000);
+
+test("a real CodegenCx resolves a supertrait method whose Value belongs to BackendTypes",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-codegen-projections-"));
+  try{
+    const base=resolve(import.meta.dir,"../compiler"),file=join(base,"rustc_codegen_ssa/src/mir/rvalue.rs");
+    const source=`use crate::traits::*;
+pub fn flag<'a,'tcx,Bx:BuilderMethods<'a,'tcx>>(bx:&Bx,value:bool)->Bx::Value {
+    bx.cx().const_bool(value)
+}
+pub fn implicit<'a,'tcx,Bx:BuilderMethods<'a,'tcx>>(bx:&Bx,value:bool)->Bx::Value {
+    bx.const_bool(value)
+}`;
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,source,`import {flag,implicit} from "./rustc_codegen_ssa/src/mir/rvalue";
+class Context {
+    declare readonly Value:string;
+    const_bool(v:boolean){return v ? "開" : "關";}
+}
+class Builder {
+    declare readonly Value:string;
+    declare readonly CodegenCx:Context;
+    calls=0;
+    deref(){this.calls++;return new Context();}
+    cx(){return new Context();}
+}
+const b=new Builder(),v:string=flag(b,true);
+console.log(v,implicit(b,false),b.calls);`,"開 關 1\n");
+      expect(ts).toContain("bx.cx().const_bool(value)");
+      expect(ts).toContain("bx.deref().const_bool(value)");
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
+test("generic autoderef needs the real standard trait, a visible method and shared access",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-parameter-deref-"));
+  const model=`use std::ops::Deref as Access;
+pub trait Read {fn value(&self)->i32;}
+pub trait Store:Access<Target=Self::Handle> {
+    type Handle:Read;
+    type Other;
+    fn cx(&self)->&Self::Handle;
+}`;
+  const input=`use crate::model::{Store,Read};
+pub fn get<S:Store>(s:&S)->i32 {s.value()}`;
+  try{
+    const base=join(dir,"sample"),file=join(base,"src/input.rs");
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"');
+    await Bun.write(join(base,"src/lib.rs"),"pub mod input; pub mod model;");
+    async function run(m=model,s=input){
+      await Bun.write(file,s);await Bun.write(join(base,"src/model.rs"),m);
+      return ()=>render(base,file,join(dir,"out"),"arm64",s);
+    }
+    expect((await run())().ts).toContain("s.deref().value()");
+    expect(await run(model,input.replace(",Read",""))).toThrow(SyntaxError);
+    for(const m of [
+      model.replace("use std::ops::Deref as Access;","pub trait Access {type Target;}"),
+      model.replace(":Access<Target=Self::Handle>",""),
+      model.replace("Target=Self::Handle","Target=Self::Other"),
+      model.replace("value(&self)","value(&mut self)"),
+      model.replace("value(&self)","value(self)"),
+      model.replace("fn cx","fn deref"),
+    ])expect(await run(m),m).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+});

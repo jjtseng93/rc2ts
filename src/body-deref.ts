@@ -15,7 +15,7 @@ type Hit={owner:RecordScope;impl:ImplItem;vars:Variables};
 type Projection={hit:Hit;keys:string[];target:Term};
 export type DerefStep={receiver:Term;target:Term;formal:Term;mutable:()=>void};
 function check(ok:unknown,message:string):asserts ok{if(!ok)throw SyntaxError(message);}
-function canonical(mutable:boolean){
+export function derefTrait(mutable:boolean){
   const name=mutable?"DerefMut":"Deref";
   return (b:RecordBinding)=>(b.kind==="external"||b.kind==="trait"&&!b.owner.local)&&
     /^(?:std|core)::ops::(?:deref::)?(Deref(?:Mut)?)$/.exec(b.external??"")?.[1]===name;
@@ -76,7 +76,7 @@ export class BodyDeref{
   }
   private accessor(receiver:Term,outer:Term[],base?:Projection):Projection|undefined{
     const mutable=!!base,name=mutable?"deref_mut":"deref";
-    const hit=this.reader.externalImplementation(receiver,canonical(mutable));
+    const hit=this.reader.externalImplementation(receiver,derefTrait(mutable));
     if(!hit)return;
     check(!this.reader.method(receiver,name,{strict:true,static:false})&&
       !this.reader.field(receiver,name,undefined,this.infer.scope,true),"ambiguous "+name+" member");

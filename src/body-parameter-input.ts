@@ -8,6 +8,7 @@ import {ParentMembers,type Qualified} from "./body-parameter-parents";
 import {sameProjectedType} from "./body-obligations";
 import {sameBinding} from "./input-shapes";
 import {localName} from "./body-trait-input";
+import {derefTrait} from "./body-deref";
 import {ensure} from "./body-inputs";
 import {metadataAttribute} from "./item-attributes";
 import {ident,parameterId,term,variables,type Signature,type Term,type Variables} from "./body-values";
@@ -92,9 +93,37 @@ export class ParameterInput{
     this.view.requires(p.field,entry.trait,params,bindings);
     return result;
   }
+  private autoderef(t:Term,name:string):Signature|undefined{
+    // Rust follows a Deref edge for method lookup. A similarly named
+    // inherent accessor, even one returning the same type, is not a proof.
+    if(!t.traitKey||name==="deref"||!this.space.ctx.scope.methodTraits?.(name).length)return;
+    const match=derefTrait(false);
+    let slot:string|undefined;
+    for(const b of this.def.bounds){
+      if(b.kind!=="trait"||b.optional||b.negative||b.constant||b.async||b.binders.length)continue;
+      const p=b.path;
+      if(p.call||p.qualifier||p.args.slice(0,-1).some(a=>a.length))continue;
+      const trait=this.trait.owner.find(p.segments);
+      if(!trait||!match(trait))continue;
+      const args=p.args.at(-1)!,a=args[0];
+      if(args.length!==1||a.kind!=="binding"||a.name!=="Target"||a.args.length)return;
+      const row=a.type.row;
+      if(row.length!==3||row[0]!=="Self"||row[1]!=="::")return;
+      ensure(!slot,"ambiguous generic Deref");
+      slot=row[2];
+    }
+    if(!slot)return;
+    const target=this.associated({...t,borrow:undefined},slot);
+    if(!target.projection||target.borrow)return;
+    const sig=this.projected({...target,borrow:"shared"},name);
+    if(!sig)return;
+    ensure(sig.fn.receiver?.kind==="shared"&&!this.members.find("deref"),"conflicting generic Deref");
+    this.view.deref(ident(slot));
+    return {...sig,path:".deref()"};
+  }
   method(t:Term,name:string):Signature|undefined{
     const found=this.members.find(name);
-    if(!found)return;
+    if(!found)return this.autoderef(t,name);
     const hits=found.def.items.filter(i=>"name" in i&&i.name===name),fn=hits[0];
     ensure(hits.length===1&&fn.kind==="fn","unknown or ambiguous method "+name);
     ensure(fn.receiver&&!fn.receiver.type&&!fn.vis&&!fn.modifiers.length&&!fn.variadic&&!fn.predicates.length&&

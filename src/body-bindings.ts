@@ -174,6 +174,7 @@ export class BodyBindings extends BodyValues{
       // No runtime field access is permitted for an associated type. Its
       // concrete type belongs to the implementor, never to the trait itself.
       associated:(slot:string)=>put(v.fields,slot,"readonly "+slot+": unknown;"),
+      deref:(slot:string)=>put(v.methods,"deref","deref(): this["+JSON.stringify(slot)+"];"),
       // The nested bound is part of this declaration. Publish the
       // definition's own formal parameters, never caller-specific types.
       requires:(slot:string,member:RecordBinding,params:Term[],targets:Map<string,Term>)=>{
