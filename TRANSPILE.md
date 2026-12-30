@@ -8018,3 +8018,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [原始宣告核實](src/body-index-source.ts) 解析 `Index`、`Deref` 與 `IntoSliceIdx` 的實際轉送。[索引操作](src/body-indexed.ts) 支援獨立的鍵型別、別名、`Idx` 參數、讀寫、轉切片以及取得鍵值的 push。沿用現有的索引提供者與受檢讀取，先求 RHS 再寫入，先檢查最大索引再擴大向量。不具 `orderable` 的索引僅支援相等性。
 - [測試](tests/body-indexed.test.ts) 以 22 個函式組合驗證兩套設定的模組和混合入口 0 causes，JIT 與 Native 執行均通過。與相關 11 個測試檔案共 33 項、780 次斷言，嚴格型別 5,274 檔及核心通過。先前 49 份索引相關輸出重驗無退步，個別方法不計整檔。
+
+## 2026-12-31 · 區塊內的列舉成員匯入
+
+- [區塊匯入](src/body-block-imports.ts) 解析 `use Enum::*`、`self::Enum::{Variant as Alias, ...}` 和跨模組具名成員。逐一查核宣告來源。明確名稱優先，同層衝突的 glob 在實際使用時報錯。值和建構式以具名解構保留別名，借用的承載資料列舉在 match 直接核對真實標籤與欄位。使用區域不能越過區塊，整體仍要求完整 match。
+- [區塊](tests/body-block-items.test.ts)與[外部列舉](tests/body-bindings.test.ts)包含前向引用、別名、巢狀函式、tuple／record 變體、錯誤來源與未覆蓋分支。雙目標的 JIT／Native 輸出相同且 0 causes。5 個測試檔共 27 項、490 次斷言，嚴格型別與核心通過。短列舉樣本含所有建構式的原始相似度只有 38.98%，僅作語意測試。

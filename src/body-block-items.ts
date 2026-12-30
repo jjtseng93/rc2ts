@@ -7,6 +7,7 @@ import {ensure} from "./body-inputs";
 import type {Row} from "./item-syntax";
 import type {Statement} from "./body-syntax";
 import {ident,type Signature,type Term} from "./body-values";
+import {BlockImports} from "./body-block-imports";
 
 type LocalItem=Extract<Statement,{kind:"item"}>;
 type LocalFunction={sig:Signature;local:string};
@@ -17,11 +18,14 @@ type RenderConstant=(item:LocalConstant,items:BlockItems)=>Row;
 export class BlockItems{
   readonly functions:Map<string,LocalFunction>;
   readonly constants:Map<string,LocalConstant>;
+  readonly imports:BlockImports;
+  private uses=new Set<LocalItem>();
   private readonly bodies=new Map<LocalItem,LocalFunction|LocalConstant>();
   constructor(private readonly declare:Declare,private readonly render:Render,
       private readonly constant:RenderConstant,parent?:BlockItems){
     this.functions=new Map(parent?.functions);
     this.constants=new Map(parent?.constants);
+    this.imports=new BlockImports(parent?.imports);
   }
   child(expr:BodyExpressions,list:Statement[]){
     if(!list.some(item=>item.kind==="item"))return this;
@@ -30,11 +34,17 @@ export class BlockItems{
       if(item.kind!=="item")continue;
       const rows=bodyDeclarations([...item.attrs.flatMap(a=>["#","[",...a,"]"]),...item.row]);
       const d=rows[0];
+      if(rows.length===1&&d.kind==="use"&&!d.vis){
+        env.imports.register(d,expr,declared);
+        env.uses.add(item);
+        continue;
+      }
       ensure(rows.length===1&&(d.kind==="fn"&&!d.receiver||d.kind==="const")&&!d.vis,"nested item "+item.row[0]);
       const name=ident(d.name);
       ensure(!declared.has(name)&&!expr.locals.has(d.name)&&!["None","Some","Err","Ok"].includes(d.name),
         "conflicting local item "+d.name);
       declared.add(name);
+      env.imports.shadow(d.name);
       const local=expr.local(d.name);
       expr.names.add(local);
       if(d.kind!=="fn"){
@@ -52,6 +62,7 @@ export class BlockItems{
     return env;
   }
   emit(item:LocalItem){
+    if(this.uses.has(item))return [];
     const fn=this.bodies.get(item);
     ensure(fn,"unregistered local item");
     if("sig" in fn)return this.render(fn,this);

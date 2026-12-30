@@ -104,3 +104,66 @@ test("local items have independent bindings and cannot escape or capture the enc
     ])expect(()=>fixture(dir,bad),bad).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+const variants=`
+pub enum Direction { East, West, North, South }
+pub fn turn(x:Direction)->Direction {
+    let back = match x { East => West, West => East, North=>South, South=>North };
+    use Direction::*;
+    back
+}
+pub fn to_angle(x:Direction)->i32 {
+    use self::Direction::{East as Sunrise, West as Sunset, North, South};
+    fn a(x: Direction)->i32 {
+        match x {Sunrise=>90,South=>180,Sunset=>270,North=>0}
+    }
+    a(x)
+}
+pub enum Reading { Idle, Level(i32), Range { lower:i32, upper:i32 } }
+pub fn new_reading(x:i32)->Reading {
+    use Reading::{Level as One,Range,Idle};
+    if x>0 { One(x) } else if x<0 { Range {lower:x,upper:0} } else {Idle}
+}
+pub fn measure(r:Reading)->i32 {
+    use Reading::*;
+    match r {Idle=>0,Level(x)=>x,Range{lower,upper}=>upper-lower}
+}
+`;
+test("block use resolves explicit, grouped and glob variants before calls and patterns",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-block-use-"));
+  try{
+    await Bun.write(join(dir,"root/lib.rs"),"");
+    for(const arch of ["arm64","x64"]){
+      const {ts,out,file,dest,index}=fixture(dir,variants,arch);
+      expect(ts).toContain("const { East: Sunrise, West: Sunset, North, South } = Direction;");
+      expect(ts).toContain("const { Level: One, Range, Idle } = Reading;");
+      expect(ts).toContain("case Sunrise:");
+      await Bun.write(dest,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const config=join(out,"tsconfig.json"),entry=join(out,"main.ts");
+      await Bun.write(entry,`import {turn, Direction, to_angle, new_reading, measure} from "./lib";
+console.log(to_angle(turn(Direction.North)), to_angle(turn(Direction.West)), measure(new_reading(-8)),
+  measure(new_reading(7)), measure(new_reading(0)));`);
+      const audit=auditProbe(dir,dest,config);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("180 90 8 7 0\n");
+      }
+    }
+    const prelude="pub enum A { Hi, Lo } pub enum B { Hi, Lo } ";
+    for(const bad of [
+      "fn f()->A {use B::Hi; Hi}",
+      "fn f()->A {use A::Missing; A::Lo}",
+      "fn f()->A {use A::*; use B::*; Hi}",
+      "fn f()->A {use A::Hi; use B::Hi; Hi}",
+      "fn f()->A {{use A::Hi;} Hi}",
+      "fn f(x:A)->A {use A::*; match x {Hi=>Lo}}",
+      "fn f(x:A)->A {use B::*; match x {Hi=>A::Lo, Lo=>A::Hi}}",
+      "fn f()->A {use A::Hi; Hi(4)}",
+    ])expect(()=>fixture(dir,prelude+bad),bad).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);

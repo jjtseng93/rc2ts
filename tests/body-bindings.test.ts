@@ -138,6 +138,13 @@ test("an imported variant retains its owner, field references and actual paramet
     for(const arch of ["arm64","x64"]){
       const {index,file,out,run}=await setup(dir,input,tagged,arch);
       const ts=run(undefined);
+      const local=input.replace("use crate::model::Event::Payload as Value;","")
+        .replace("match signal","use crate::model::Event::{Empty, Payload as Value, Point}; match signal")
+        .replace("Signal::Empty","Empty").replace("Signal::Point","Point");
+      const scoped=await setup(dir,local,tagged,arch);
+      expect(scoped.run(undefined)).toBe(ts);
+      const other=await setup(dir,local.replace("model::Event::{","model::Other::{"),tagged,arch);
+      expect(()=>other.run(undefined)).toThrow(SyntaxError);
       expect(ts).toContain("switch (signal.tag)");
       expect(ts).toContain("signal._0");
       expect(ts).toContain("return x + y");

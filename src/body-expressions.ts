@@ -143,6 +143,12 @@ export class BodyExpressions{
   private patternPath(p:Path,t:Term):MatchPath|undefined{
     const names=p.segments,name=names.at(-1)!;
     ensure(!p.qualifier&&p.args.every(a=>!a.length),"qualified pattern "+name);
+    const imported=this.items?.imports.resolve(p,this,t);
+    if(imported){
+      compatible(plain(t),imported.type);
+      return imported.numeric?{kind:"constant",ts:imported.read()}:
+        {kind:"variant",tag:JSON.stringify(imported.entry.name),fields:spelled(imported.entry)};
+    }
     if(t.binding&&t.def?.kind==="enum"){
       const v=this.space.inputVariant(t,names);
       if(v)return unitEnum(t)?{kind:"constant",ts:ident(t.name)+"."+v.name}:
@@ -186,7 +192,8 @@ export class BodyExpressions{
       literal:(word,negative,type)=>checked(rustLiteral(word,type,negative),type).ts,
       field:(t,k,path)=>{
         const name=path?.segments.at(-1);
-        const selected=path&&t.binding?this.space.inputVariant(t,path.segments):name?variant(t,name):undefined;
+        const imported=path&&this.items?.imports.resolve(path,this,t);
+        const selected=imported?.entry??(path&&t.binding?this.space.inputVariant(t,path.segments):name?variant(t,name):undefined);
         const field=name==="Some"&&t.name==="Option"||name==="Ok"&&t.name==="Result"?{type:t.args[0]}:
           name==="Err"&&t.name==="Result"?{type:t.args[1]}:
           this.space.field(t,String(k),selected?.fields);
@@ -242,6 +249,11 @@ export class BodyExpressions{
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
     const local=this.locals.get(identifierName(key));
     if(local)return local;
+    const imported=this.items?.imports.resolve(p,this,want);
+    if(imported){
+      ensure(imported.entry.form==="unit","payload required "+key);
+      return value(imported.type,imported.read());
+    }
     const item=this.items?.constants.get(key);
     if(item){
       ensure(item.ready,"forward reference to a block constant "+key);
@@ -339,6 +351,13 @@ export class BodyExpressions{
       }
       return value(type.args.at(-1)!,local.ts+"("+args.map((v,i)=>this.expr(v,out,type.args[i]).ts).join(", ")+")");
     }
+    const imported=this.items?.imports.resolve(p,this,want);
+    if(imported){
+      const {entry,type}=imported;
+      ensure(entry.form==="tuple"&&entry.fields.length===args.length,"tuple constructor "+key);
+      const list=args.map((v,i)=>this.expr(v,out,this.space.field(type,String(i),entry.fields).type).ts);
+      return value(type,imported.read()+"("+list.join(", ")+")");
+    }
     const block=this.items?.functions.get(key);
     const target=block?.sig??this.space.functions.get(key);
     ensure(!this.items?.constants.has(key),"block constant is not callable "+key);
@@ -426,10 +445,11 @@ export class BodyExpressions{
   private record(x:Extract<Expr,{kind:"struct"}>,out:Row,want?:Term){
     ensure(!x.defaults,"default record fields");
     const p=x.path,n=p.segments.at(-1)!;
-    const choice=p.segments.length>1&&(want?.def?.kind==="enum"&&this.space.ctx.scope.find(p.segments)?.kind!=="struct"||
+    const imported=this.items?.imports.resolve(p,this,want);
+    const choice=!!imported||p.segments.length>1&&(want?.def?.kind==="enum"&&this.space.ctx.scope.find(p.segments)?.kind!=="struct"||
       this.space.local.get(p.segments.slice(0,-1).join("::"))?.kind==="enum"||this.space.ctx.scope.variant(p.segments));
-    const t=this.findType(choice?{segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)}:p,want);
-    const selected=choice?(t.binding?this.space.inputVariant(t,p.segments):variant(t,n)):undefined;
+    const t=imported?.type??this.findType(choice?{segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)}:p,want);
+    const selected=imported?.entry??(choice?(t.binding?this.space.inputVariant(t,p.segments):variant(t,n)):undefined);
     const def=choice?selected:t.def?.kind==="struct"?t.def:undefined;
     ensure(def&&def.form==="struct","expected a record "+n);
     const assigned=new Set<string>();
@@ -451,6 +471,7 @@ export class BodyExpressions{
       fields.unshift("..."+rest.ts);
     }else ensure(assigned.size===def.fields.length,"incomplete "+n);
     const init="{ "+fields.join(", ")+" }";
+    if(imported)return value(t,imported.read()+"("+init+")");
     if(t.binding){
       if(x.base)for(const f of def.fields)this.space.field(t,f.name,def.fields);
       const ctor=this.space.inputConstructor(t,choice?p.segments.slice(0,-1):p.segments,selected);
@@ -760,7 +781,7 @@ export class BodyExpressions{
         if(guard)lines.push(...child.guarded(conditions(guard),a.body,tail,end));
         else{
           if(arm.condition==="true")complete=true;
-          for(const key of arm.cases?.values??[])required.delete(key);
+          for(const key of arm.cases?.values??[])required.delete(this.items?.imports.canonical(key)??key);
           lines.push(...child.control(a.body,tail));
           if(end)lines.push("break "+end+";");
         }
@@ -1013,8 +1034,11 @@ export class BodyExpressions{
     return [...out,...plan.setup,"if ("+(arm.failure??"!("+arm.condition+")")+") "+brace(failure),...this.install(arm)];
   }
   statements(list:Statement[],terminal:boolean){
+    const outer=this.items;
     this.items=this.items?.child(this,list);
     const lines:(string|(()=>Row))[]=[];
+    const block=this.items;
+    if(block&&block!==outer)lines.push(()=>block.imports.bindings());
     const last=list.at(-1);
     const returned=terminal&&last?.kind==="expr"&&!last.semi&&last.value.kind==="path"&&last.value.path.segments.length===1?
       last.value.path.segments[0]:undefined;

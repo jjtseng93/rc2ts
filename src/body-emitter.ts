@@ -137,6 +137,7 @@ export class BodyEmitter {
     if(items){
       for(const fn of items.functions.values())expr.names.add(fn.local);
       for(const entry of items.constants.values())expr.names.add(entry.local);
+      for(const local of items.imports.names())expr.names.add(local);
     }
     const named:Row=[],prologue:Row=[];
     let prefix="";
