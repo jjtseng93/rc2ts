@@ -23,6 +23,7 @@ export type Term={
   opaqueIterator?:true;iteration?:Term;
   defaultBound?:true;staticBound?:true;
   traitKey?:object;
+  projection?:{owner:string;field:string};
   qualifiedName?:string;
   callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;callbackRegions?:string[];
 };
@@ -73,6 +74,13 @@ export function unify(params:Variables,pattern:Term,v:Term,bind?:ReadonlySet<str
   pattern.args.forEach((p,i)=>unify(params,p,v.args[i],bind));
 }
 export function substitute(t:Term,params:Variables):Term{
+  if(t.projection){
+    const {owner,field}=t.projection,on=params.get(owner);
+    if(on){
+      ensure(on.parameter&&on.traitKey&&!on.borrow,"unverified associated type receiver "+owner);
+      return {...t,name:on.name+"["+JSON.stringify(field)+"]",projection:{owner:on.name,field}};
+    }
+  }
   if(t.parameter&&params.has(t.name)){
     const v=params.get(t.name)!;
     return t.borrow?{...v,borrow:t.borrow}:v;

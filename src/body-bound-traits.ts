@@ -9,6 +9,7 @@ import {BodyObligations,sameProjectedType} from "./body-obligations";
 import {ensure} from "./body-inputs";
 import {ident,parameterId,substitute,variables,type Signature,type Term,type Variables} from "./body-values";
 import {types} from "./receiver-types";
+import {ParameterInput} from "./body-parameter-input";
 
 type Bound={
   trait:RecordBinding;
@@ -19,7 +20,7 @@ type Bound={
 };
 
 export class ParameterTraits{
-  private readonly selected=new WeakMap<object,Bound>();
+  private readonly selected=new WeakMap<object,Bound|ParameterInput>();
   constructor(private readonly space:StandardBindings){}
   parameters(fn:FnItem,vars:Variables){
     const {space}=this,scope=space.ctx.scope;
@@ -36,11 +37,19 @@ export class ParameterTraits{
       ensure(!on.defaultBound&&!on.staticBound,"conflicting trait bound "+key);
       const def=space.infer.catalog.declaration(trait);
       ensure(def.kind==="trait","expected trait "+trait.name);
-      const api=traitContract(def,trait.owner);
       const provided=path.args.at(-1)!,parameters=provided.slice(0,def.params.length);
       ensure(parameters.length===def.params.length&&parameters.every((a,i)=>a.kind===def.params[i].kind),
         "incorrect bound arguments "+trait.name);
       const args=parameters.map(a=>space.argument(a,vars));
+      const local=trait.owner===scope;
+      let api:ReturnType<typeof traitContract>|undefined;
+      try{api=traitContract(def,trait.owner);}
+      catch(e){if(!(e instanceof SyntaxError)||local||provided.length!==args.length)throw e;}
+      if(!api||!local&&api.associated.size&&provided.length===args.length){
+        const input=new ParameterInput(space,trait,def,args,path.segments);
+        this.selected.set(on.traitKey={},input);
+        continue;
+      }
       const targets=new Map<string,Term>();
       for(const a of provided.slice(def.params.length)){
         ensure(a.kind==="binding"&&!a.args.length&&api.associated.has(a.name)&&!targets.has(a.name),
@@ -52,7 +61,6 @@ export class ParameterTraits{
       ensure(targets.size===api.associated.size,"unspecified associated type in "+trait.name);
       const associated=Array.from(api.associated.keys(),n=>targets.get(n)!);
       const extra=traitNeedsSelf(api)?[on,...associated]:associated;
-      const local=trait.owner===scope;
       ensure(!local||space.local.get(trait.name)?.kind==="trait"&&path.segments.length===1,
         "unverified local trait "+trait.name);
       const head=local?ident(trait.name)+types([...args,...extra].map(t=>space.spelling(t))):
@@ -62,7 +70,7 @@ export class ParameterTraits{
     return vars;
   }
   constrain(sig:Signature){
-    const bounds=new Map<string,Bound>();
+    const bounds=new Map<string,Bound|ParameterInput>();
     for(const p of sig.fn.params){
       const name=parameterId(p),key=sig.vars.get(name)?.traitKey;
       if(!key)continue;
@@ -78,17 +86,23 @@ export class ParameterTraits{
       for(const [name,b] of bounds){
         const actual=concrete.get(name);
         ensure(actual&&!actual.borrow,"missing trait receiver "+name);
-        const args=[...b.args,...b.associated].map(t=>substitute(t,concrete));
+        const args=[...b.args,...b instanceof ParameterInput?[]:b.associated].map(t=>substitute(t,concrete));
         const required=actual.traitKey&&this.selected.get(actual.traitKey);
         if(required){
-          const values=[...required.args,...required.associated];
+          ensure((b instanceof ParameterInput)===(required instanceof ParameterInput),"different bound "+name);
+          const values=[...required.args,...required instanceof ParameterInput?[]:required.associated];
           ensure(sameBinding(required.trait,b.trait)&&args.length===values.length&&
             values.every((t,i)=>sameProjectedType(t,args[i])),"different trait argument "+name);
-        }else if(actual.binding)this.external(actual,b,args);
+        }else if(b instanceof ParameterInput)throw SyntaxError("unverified concrete constraint "+b.trait.name);
+        else if(actual.binding)this.external(actual,b,args);
         else ensure(this.space.traits.implements(actual,b.trait,args),
           "unverified implementation of "+b.trait.name+" for "+actual.name);
       }
     };
+  }
+  associated(on:Term,name:string){
+    const bound=on.traitKey&&this.selected.get(on.traitKey);
+    if(bound instanceof ParameterInput)return bound.associated(on,name);
   }
   private external(on:Term,b:Bound,args:Term[]){
     const {space}=this;
@@ -114,6 +128,7 @@ export class ParameterTraits{
   method(t:Term,name:string):Signature|undefined{
     const b=t.traitKey&&this.selected.get(t.traitKey);
     if(!b)return;
+    if(b instanceof ParameterInput)return b.method(t,name);
     const fn=b.api.methods.get(name);
     if(!fn)return;
     ensure(!t.borrow||fn.receiver?.kind!=="owned","E0507 cannot consume a borrowed parameter");

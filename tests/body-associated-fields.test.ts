@@ -100,3 +100,60 @@ test("a same-named type or an incomplete trait implementation cannot supply a pa
     ])await expect(render(bad)).rejects.toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("generic Interner inputs keep the implementor's Ty and selected methods",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-interner-params-"));
+  const source=`use crate::Interner;
+pub fn read<I: Interner>(cx:I, input:I::Ty) -> I::Ty {
+    let _active=cx.next_trait_solver_globally();
+    input
+}
+pub fn again<J>(cx:J, input:J::Ty) -> J::Ty where J: Interner {
+    read(cx,input)
+}`;
+  try{
+    const base=resolve(import.meta.dir,"../compiler");
+    const file=join(base,"rustc_type_ir/src/generic_arg.rs");
+    for(const arch of ["arm64","x64"]){
+      const out=join(dir,arch),index=moduleIndex(base,out,hostCfg(arch,"linux"));
+      const target=index.target(file),r=index.resolver(file,target,()=>undefined,true);
+      const run=(s:string)=>bodyModule(rustTokens(s,true),r.recordIndex!(),r);
+      const ts=run(source);
+      expect(ts).toContain('read<I extends Interner>(cx: I, input: I["Ty"]): I["Ty"]');
+      expect(ts).toContain("cx.next_trait_solver_globally()");
+      expect(ts).toContain('again<J extends Interner>(cx: J, input: J["Ty"]): J["Ty"]');
+      for(const bad of [
+        source.replace("I::Ty","I::Missing"),
+        source.replace("-> I::Ty","-> I::DefId"),
+        source.replace("next_trait_solver_globally()","unknown()"),
+        source.replace("next_trait_solver_globally()","next_trait_solver_globally(true)"),
+        source.replace("input:J::Ty","input:J::DefId"),
+        source.replace("input:J::Ty","input:i32"),
+        source.replace("J: Interner","J: Unknown"),
+        source.replace("cx:I","cx:&I"),
+      ])expect(()=>run(bad),bad).toThrow(SyntaxError);
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const config=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {read,again} from "./rustc_type_ir/src/generic_arg";
+class Db {
+    declare readonly Ty: string;
+    calls=0;
+    next_trait_solver_globally(){this.calls++;return true;}
+}
+const db=new Db();
+const first:string=read(db,"🦀");
+const second:string=again(db,"台灣");
+console.log(first,second,db.calls);`);
+      const audit=auditProbe(dir,target,config);
+      expect(audit.causes,audit.log).toBe(0);
+      const {causes,log,probe}=buildProbe(dir,main,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const result=Bun.spawnSync(cmd,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toBe("🦀 台灣 2\n");
+      }
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},90000);

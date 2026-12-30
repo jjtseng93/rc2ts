@@ -155,6 +155,21 @@ export class BodyBindings extends BodyValues{
     v.traitParams=params;
     return this.spelling({...t,args:[...args,...associated]});
   }
+  parameterInput(b:RecordBinding,path:Row,args:Term[]){
+    const t=this.external(b,path,args),v=this.surface(t);
+    ensure(t.def?.kind==="trait"&&!v.trait&&!this.modules.has(path[0]),"invalid parameter input "+b.name);
+    const head=this.spelling(t);
+    return {head,
+      // No runtime field access is permitted for an associated type. Its
+      // concrete type belongs to the implementor, never to the trait itself.
+      associated:(slot:string)=>put(v.fields,slot,"readonly "+slot+": unknown;"),
+      method:(sig:Signature)=>{
+        const key=ident(sig.fn.name),params=types(sig.fn.params.map(parameterId));
+        const args=sig.args.map((a,i)=>"x"+i+": "+this.internal(a));
+        put(v.methods,key,key+params+"("+args.join(", ")+"): "+this.internal(sig.result)+";");
+      }
+    };
+  }
   private internal(t:Term):string{
     if(t.parameter)return t.name;
     if(t.region)return JSON.stringify(t.name.slice(1));

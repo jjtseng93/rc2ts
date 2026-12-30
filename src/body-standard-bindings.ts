@@ -163,6 +163,11 @@ export class StandardBindings extends BodyBindings{
   override named(path:Row,args:Term[],vars:Variables,scope=this.ctx.scope):Term{
     if(this.wide&&path.join("::")==="usize"&&!args.length&&!vars.has("usize")&&scope.primitive("usize"))return word;
     const id=path.join("::");
+    if(path.length===2&&!args.length&&!vars.has(id)){
+      const binder=vars.get(ident(path[0]));
+      const slot=binder?.traitKey&&this.parametersOf.associated(binder,path[1]);
+      if(slot)return slot;
+    }
     if(!vars.has(id)&&!(scope===this.ctx.scope&&this.local.has(id))){
       const b=scope.find(path),t=b&&this.infer.runtime?.external(b,args);
       if(t)return t;
