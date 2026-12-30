@@ -1,6 +1,7 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
 import {BodyBindings} from "./body-bindings";
+import {bindDefaults,standardBounds} from "./body-bound-default";
 import {BodyTracing} from "./body-tracing";
 import {BodyTraits} from "./body-traits";
 import {bindCallables,callType} from "./body-callables";
@@ -42,6 +43,7 @@ export class StandardBindings extends BodyBindings{
   readonly fmtImports=new Map<string,string>();
   readonly formatFns=new Map<FnItem,string>();
   readonly formatScopes=new WeakMap<Variables,string>();
+  readonly defaultInputs=new WeakMap<Variables,ReadonlySet<string>>();
   constructor(ctx:RecordIndex,items:Item[],readonly cfg:ReadonlySet<string>=new Set()){
     super(ctx,items);
     this.paths=new PathValues(this,cfg);
@@ -64,7 +66,7 @@ export class StandardBindings extends BodyBindings{
     return key;
   }
   protected override parameters(fn:FnItem,outer?:Variables){
-    return this.indices.parameters(fn,super.parameters(fn,outer));
+    return standardBounds(fn,this.indices.parameters(fn,super.parameters(fn,outer)),this.ctx.scope);
   }
   protected override inputType(t:BodyType,vars:Variables){
     if(t.kind==="impl"){
@@ -107,6 +109,8 @@ export class StandardBindings extends BodyBindings{
     };
     this.indices.constrain(sig);
     bindCallables(sig,this);
+    bindDefaults(sig,this);
+    if(sig.defaults?.size)this.defaultInputs.set(sig.vars,sig.defaults);
     return sig;
   }
   override register(d:Import){

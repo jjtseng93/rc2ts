@@ -214,6 +214,9 @@ class OperationCode{
 export function derivedCall(space:StandardBindings,op:Operation,t:Term,a:string,b=""){
   return new OperationCode(space,op).call(t,a,b);
 }
+export function defaultFor(space:StandardBindings,t:Term){
+  return new OperationCode(space,"default").field(t,"");
+}
 
 export function derivedMethods(space:StandardBindings,d:DataItem){
   const active=space.derives.get(d.name),code:Row=[];

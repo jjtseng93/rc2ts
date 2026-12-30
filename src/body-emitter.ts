@@ -6,6 +6,7 @@ import {BodyExpressions,brace} from "./body-expressions";
 import {BlockItems} from "./body-block-items";
 import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
+import {standardBounds} from "./body-bound-default";
 import {callableParameter} from "./body-callables";
 import {sharedOwner} from "./body-container-calls";
 import {BodyExtensions} from "./body-extensions";
@@ -34,11 +35,12 @@ function comments(item:Item,checked:(attr:Row)=>boolean){
   }
   return lines;
 }
-function constraints(g:Generics,sig?:Signature){
+function constraints(g:Generics,sig?:Signature,vars=sig?.vars){
   ensure(!g.predicates.length||sig?.verifiedWhere,"unresolved where clause");
   return g.params.map(p=>{
     const bound=sig?.constraints?.get(parameterId(p));
-    ensure(p.kind!=="const"&&(!p.bounds.length||bound)&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
+    const t=vars?.get(parameterId(p));
+    ensure(p.kind!=="const"&&(!p.bounds.length||bound||t?.defaultBound||t?.staticBound)&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
     return parameterId(p)+(bound?" extends "+bound:"");
   });
 }
@@ -76,9 +78,12 @@ export class BodyEmitter {
     ensure(!d.negative&&!d.vis,"negative or public impl");
     if(!d.trait&&!d.items.length)
       ensure(this.ctx.scope.source().implementations.some(i=>sameRow(i.row,d.row)),"unindexed empty impl");
-    const params=constraints(d),vars=variables(d);
+    const vars=variables(d);
+    if(!d.trait&&this.space instanceof StandardBindings)standardBounds(d,vars,this.ctx.scope);
+    const params=constraints(d,undefined,vars);
     const on=this.space.resolve(d.self,vars);
     if(on.binding){
+      ensure(![...vars.values()].some(t=>t.defaultBound||t.staticBound),"unchecked external impl bound");
       for(const item of d.items)this.validate(item);
       return this.extensions.collect(this.space,d,on,params,vars);
     }
@@ -182,6 +187,7 @@ export class BodyEmitter {
       }else if(p.kind==="wild")expr.names.add(key);
       else prologue.push(...expr.pattern(p,value(t,key,t.borrow==="mut")));
     }
+    for(const key of sig.defaults??[])named.push("$default"+key+": () => "+key);
     const ret=fn.result?": "+this.space.spelling(result):"";
     const span=this.space instanceof StandardBindings?this.space.tracing.open(sig,expr):undefined;
     const lines=expr.statements(fn.body,true);

@@ -317,6 +317,7 @@ export class BodyExpressions{
     ensure(ctor,"missing unit struct "+key);
     return value(type,ctor+"()");
   }
+  protected witnesses(_sig:Signature,_concrete:Variables):Row{return [];}
   protected arguments(fn:Signature,args:Expr[],out:Row,want?:Term,concrete:Variables=new Map()){
     ensure(fn.args.length===args.length,"E0061 argument count for "+fn.fn.name);
     const generics=new Set(fn.fn.params.map(parameterId));
@@ -343,8 +344,10 @@ export class BodyExpressions{
         const actual=callSignature(arg.type,this.vars);
         ensure(actual,"non-callable argument "+i+" to "+fn.fn.name);
         checkCallKind(actual,pattern);
-        if(infer(pattern))unify(concrete,pattern,actual);
-        compatible(actual,substitute(pattern,concrete));
+        if(infer(callable))unify(concrete,callable,actual);
+        // Reapply inference to the signature, never to its substituted
+        // form. An outer O can have the same name as the receiver's O.
+        compatible(actual,substitute(callable,concrete));
         if(fn.args[i].parameter)unify(concrete,fn.args[i],arg.type);
         if(fn.verify)provided.push(arg.type);
         return arg.ts;
@@ -359,6 +362,7 @@ export class BodyExpressions{
     });
     ensure(!infer(fn.result),"E0282 missing generic argument to "+fn.fn.name);
     fn.verify?.(concrete,provided);
+    values.push(...this.witnesses(fn,concrete));
     return {args:"("+values.join(", ")+")",result:substitute(fn.result,concrete)};
   }
   private invoke(callback:Value,args:Expr[],out:Row,name:string,local:boolean){
@@ -487,7 +491,20 @@ export class BodyExpressions{
     const imported=this.items?.imports.resolve(p,this,want);
     const choice=!!imported||p.segments.length>1&&(want?.def?.kind==="enum"&&this.space.ctx.scope.find(p.segments)?.kind!=="struct"||
       this.space.local.get(p.segments.slice(0,-1).join("::"))?.kind==="enum"||this.space.ctx.scope.variant(p.segments));
-    const t=imported?.type??this.findType(choice?{segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)}:p,want);
+    const local=!choice&&!p.qualifier&&p.segments.length===1&&!p.args[0].length&&want?.name!==n?
+      this.space.local.get(n):undefined;
+    // Resolve omitted local type arguments from the fields, preserving the
+    // order of evaluation. Distinct holes prevent e.g. an outer T being
+    // mistaken for the record's own T.
+    const slots:Variables=new Map(),holes=new Set<string>();
+    if(local?.kind==="struct"&&local.params.length){
+      ensure(local.params.every(p=>p.kind==="type"&&!p.default&&!p.bounds.length&&!p.attrs.length)&&!local.predicates.length,
+        "unresolved record arguments "+n);
+      for(const p of local.params)holes.add("$infer"+parameterId(p));
+    }
+    const open=(t:Term):boolean=>!!t.parameter&&holes.has(t.name)||t.args.some(open);
+    const t=holes.size?this.space.named([n],[...holes].map(k=>({...term(k),parameter:true})),this.vars):
+      imported?.type??this.findType(choice?{segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)}:p,want);
     const selected=imported?.entry??(choice?(t.binding?this.space.inputVariant(t,p.segments):variant(t,n)):undefined);
     const def=choice?selected:t.def?.kind==="struct"?t.def:undefined;
     ensure(def&&def.form==="struct","expected a record "+n);
@@ -495,12 +512,18 @@ export class BodyExpressions{
     const fields=x.fields.map(f=>{
       ensure(!assigned.has(f.name)&&!f.attrs.length,"duplicate or attributed field "+f.name);
       assigned.add(f.name);
-      const field=this.space.field(t,f.name,def.fields).type;
-      const v=f.value?this.expr(f.value,out,field):this.locals.get(f.name);
+      const pattern=this.space.field(t,f.name,def.fields).type;
+      const field=substitute(pattern,slots);
+      const v=f.value?this.expr(f.value,out,open(field)?undefined:field):this.locals.get(f.name);
       ensure(v,"unknown field value "+f.name);
-      compatible(v.type,field);
+      if(open(field))unify(slots,pattern,v.type);
+      compatible(v.type,substitute(pattern,slots));
       return v.ts===f.name?f.name:f.name+": "+v.ts;
     });
+    if(holes.size){
+      ensure([...holes].every(k=>slots.has(k)),"E0282 missing type argument to "+n);
+      t.args=t.args.map(a=>substitute(a,slots));
+    }
     if(x.base){
       // Rust evaluates named initializers first. A rest expression can
       // only be moved to the front for a read of a stable local.
@@ -778,7 +801,18 @@ export class BodyExpressions{
           const rhs=this.expr(x.rhs,out,borrowed(term("str"),"shared"));
           return value(assign?unit:left.type,group(x.lhs,left.ts)+" "+x.op+" "+group(x.rhs,rhs.ts));
         }
-        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||compare&&left.type.binding?.indexType?undefined:left.type);
+        const text=(t:Term)=>ownedString(t)||t.name==="str"&&!t.binding&&!t.def&&!t.parameter;
+        const strings=(x.op==="=="||x.op==="!=")&&text(left.type);
+        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||strings||compare&&left.type.binding?.indexType?undefined:left.type);
+        if(strings&&text(right.type)){
+          const a=left.type,b=right.type;
+          if(a.name!==b.name){
+            const s=a.name==="str"?a:b;
+            ensure(s.borrow==="shared"&&!s.pointee,"expected a shared str");
+          }
+          const read=(e:Expr,v:Value)=>group(e,v.ts)+(ownedString(v.type)&&v.type.borrow==="mut"?".text":"");
+          return underLease(left,value(bool,read(x.lhs,left)+" "+x.op+"= "+read(x.rhs,right)));
+        }
         const operand=(e:Expr,v:Value):Value=>{
           const item={...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts};
           return compare?this.space.comparison(item):item;

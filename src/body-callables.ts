@@ -89,7 +89,15 @@ export function bindCallables(sig:Signature,space:BodyValues){
     // It cannot also stand for a returned value of the caller's exact type.
     if(t.opaqueIterator&&t.name==="IntoIterator")
       ensure(!mentions(sig.result)&&sig.args.every(v=>v.parameter||!mentions(v)),"escaping IntoIterator parameter "+name);
-    if(t.opaqueIterator)vars.get(key)!.iteration=t;
+    if(t.opaqueIterator){
+      vars.get(key)!.iteration=t;
+      // References are copied when the signature is read, before the
+      // item's bounds have supplied the iterator's associated type.
+      for(const arg of sig.args)if(arg.parameter&&arg.name===key&&arg.borrow){
+        ensure(t.name==="Iterator","IntoIterator requires an owned value");
+        arg.iteration={...t,borrow:arg.borrow};
+      }
+    }
     else vars.get(key)!.callable=t;
     (sig.constraints??=new Map()).set(key,space.spelling(t));
     handled.set(key,t);

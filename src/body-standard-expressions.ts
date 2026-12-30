@@ -2,6 +2,8 @@ import {byteLiteral} from "./body-utf8";
 import {pathBound} from "./body-path";
 import {cowView} from "./body-cow";
 import {BodyExpressions,parseArg} from "./body-expressions";
+import {defaultArguments} from "./body-bound-default";
+import type {Signature} from "./body-values";
 import {standardMacro} from "./body-assertions";
 import {StandardBindings,word} from "./body-standard-bindings";
 import {canCopy,derivedCall} from "./body-derives";
@@ -22,6 +24,9 @@ const basic=(t:Term)=>native(t)&&(t.word||t.name==="String"||t.name==="str"||t.n
 const clean=(p:Path)=>!p.qualifier&&p.args.every(a=>!a.length);
 const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter;
 export class StandardExpressions extends BodyExpressions{
+  protected override witnesses(sig:Signature,concrete:Variables){
+    return defaultArguments(this.space,sig,concrete,this.vars);
+  }
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
@@ -91,6 +96,9 @@ export class StandardExpressions extends BodyExpressions{
       }
     }
     if(clean(p)&&name==="default"&&ns.length&&!args.length){
+      const generic=key==="Default"&&scope.prelude("Default")&&!scope.find(ns)?want:this.vars.get(key);
+      if(generic?.parameter&&generic.defaultBound&&this.space.defaultInputs.get(this.vars)?.has(generic.name))
+        return value(generic,"$default"+generic.name+"()");
       const type=key==="Self"?this.vars.get(key):key==="Default"&&scope.prelude("Default")&&!scope.find(ns)?
         want:want?.name===key?want:this.space.derives.has(key)?this.space.named(ns,[],this.vars):undefined;
       if(type&&!type.binding&&this.space.derives.get(type.name)?.has("Default"))

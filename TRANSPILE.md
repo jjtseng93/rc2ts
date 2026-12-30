@@ -8150,3 +8150,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * `rustc_mir_build/src/diagnostics.rs` 中 96 個派生診斷、2 個 Debug、4 條手寫方法通過，`rustc_pattern_analysis` 的 Uncovered 子診斷由來源模組另產生方法。保留 span、型別查詢、項目順序、建議與 i128、u128 極值，測試依相同來源的宣告合併型別身分。新增整數支援後，舊 i128 反例改成未支援的 f64。
 * 兩種 cfg 的整樹結果各 1,148 / 2,277，新檔相似度 66.76%。相關 `.api.ts`、`.derive.ts`、主檔和混合呼叫端皆 AOT 0 causes，`tests/diagnostic-patterns.test.ts` 的 64 個斷言、既有派生測試與嚴格型別檢查通過。無退步，額外方法不增加整檔數。
+
+### 泛型預設值與借用的泛型迭代器
+
+* 驗證 `Default` 的來源，透過對應的型別參數提供產生值的函式，衍生且不需要其他參數的建構器直接傳 `Data.default`。普通純量、借用限制、`'static` 及遺失的實作分開檢查。`&mut I` 的方法查找保留 `I: Iterator<Item = …>` 的能力；具名結構字面值從欄位依序推斷省略的泛型。保留 `String` 與 `&str` 的等值比較。
+* `tests/body-bound-default.test.ts` 混合純量和物件，直接使用建構器後消除 other-value。相關 9 份測試共 34 項及嚴格型別檢查、核心 AOT 均通過。
+* **待改善**：GCC 建置工具的 `cli.rs` 已能生成初稿，單獨 AOT 0 causes，但整檔僅 38.91%。將方法移回較接近原本 impl 的位置只能改善一部分，仍有 enum 建構器、match 和錯誤傳遞造成的差距。維持原門檻，不輸出也不計入完成數。

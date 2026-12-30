@@ -20,6 +20,7 @@ export type Term={
   word?:true;
   doubleEnded?:boolean;exactSize?:boolean;peek?:boolean;
   opaqueIterator?:true;iteration?:Term;
+  defaultBound?:true;staticBound?:true;
   qualifiedName?:string;
   callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;
 };
@@ -97,6 +98,7 @@ export function argumentsOf(t:Term){
 }
 
 export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:string;constraints?:Map<string,string>;
+  defaults?:ReadonlySet<string>;
   verifiedWhere?:boolean;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
