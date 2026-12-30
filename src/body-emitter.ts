@@ -335,10 +335,11 @@ export class StandardEmitter extends BodyEmitter {
   protected override generated(d:StructItem|EnumItem,methods:Row){return this.impls.generated(d,methods);}
   protected override ordered(){return this.impls.space.traits.ordered(this.impls.ordered());}
 }
-export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={}){
+export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={},original?:string){
   function compile(source:Row,index:RecordIndex,active:ReadonlySet<RecordScope>):string{
     const emitter=new StandardEmitter(bodyDeclarations(source),index,index===ctx?options:{cfg:options.cfg,
       visibilityLimit:vis=>ensure(index.scope.accessible(index.scope,vis),"invalid provider visibility")});
+    if(index===ctx)emitter.impls.space.bugs.source=original;
     emitter.space.projectFunction=functionProvider(index,active,compile);
     return emitter.run();
   }

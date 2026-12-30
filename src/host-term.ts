@@ -1,7 +1,8 @@
 import {type u8, type usize, Ok} from "./compat";
 import {AnsiColor as Color, Style} from "./host-style";
 export {Effects,Style} from "./host-style";
-export {type u8,type usize,Ok,Err,Some,None,type Option} from "./compat";
+export * from "./host-term-bytes";
+export {type u8,type usize,Ok,Err,Some,None,Option} from "./compat";
 
 export namespace io {export type Result=import("./compat").Result<void,Error>;}
 export class Cell {
@@ -105,3 +106,4 @@ class View {
   }
 }
 export function str(s:string){return new View(s);}
+export {TreeVec,iter} from "./host-term-vector";

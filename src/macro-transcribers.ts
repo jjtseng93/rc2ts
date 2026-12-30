@@ -6,6 +6,7 @@ import {metadataAttribute,attributeComment} from "./item-attributes";
 import {attributes,type RecordScope} from "./record-index";
 import {typeName} from "./record-fields";
 import {matchCaptures} from "./macro-imports";
+import {nestedTranscriber} from "./macro-nested";
 import {MethodSyntax} from "./method-syntax";
 import type {Row} from "./item-syntax";
 
@@ -65,12 +66,8 @@ function quote(source:string){
   return source.replace(/\\|`|\$\{/g,"\\$&").replaceAll("\r","\\r");
 }
 
-function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p:Pattern){
-  const used=new Set<string>();
-  const steps:string[]=[],remarks:string[]=[];
-  const declaration=p.args.map(a=>"$"+a.name+(a.many&&!a.kind?"s":""));
-  requireSyntax(new Set(declaration).size===declaration.length);
-  function literal(pos:number,end:number){
+function quoted(source:string,remarks:string[]){
+  return function literal(pos:number,end:number){
     // Line comments in a transcriber are not part of the resulting token
     // stream. Keep those on the JS code, and keep /// docs on the Rust item.
     const text=source.slice(pos,end),at:number[]=[];
@@ -85,6 +82,14 @@ function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p
     }
     return quote(out+text.slice(next));
   }
+}
+
+function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p:Pattern){
+  const used=new Set<string>();
+  const steps:string[]=[],remarks:string[]=[];
+  const declaration=p.args.map(a=>"$"+a.name+(a.many&&!a.kind?"s":""));
+  requireSyntax(new Set(declaration).size===declaration.length);
+  const literal=quoted(source,remarks);
   const repeat=p.args.find(a=>a.many);
   function span(start:number,end:number,inside=false):string{
     let pos=offsets[start-1]+t[start-1].length,text="";
@@ -225,6 +230,16 @@ function render(source:string,tokens:Row,index?:()=>RecordScope){
       if(derive){requireSyntax(t[i+1]==="("&&t[i+2]===")");i+=3;}
       requireSyntax(t[i]==="(");
       const arrow=groupEnd(t,i);
+      if(!decl&&!derive&&identifierToken(t[i+1])&&(t[i+2]==="{"||arrow===i+3)){
+        const remarks:string[]=[];
+        const code=nestedTranscriber(t,offsets,key,i,end,quoted(source,remarks));
+        lines.push(...remarks);
+        rules.set(key,lines.length);
+        lines.push(code,"");
+        i=end+1;
+        prev=offsets[end]+t[end].length;
+        continue;
+      }
       const p=matcher(t.slice(i+1,arrow-1),derive);
       requireSyntax(t[arrow]==="=>"&&t[arrow+1]==="{");
       const stop=groupEnd(t,arrow+1);

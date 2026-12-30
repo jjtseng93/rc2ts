@@ -642,7 +642,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
     const mixedMacros=macroFunctions(source,tokens,resolveUse.recordIndex,text=>
-      translateItems(text,compatPath,resolveUse,rustTokens(text,"docs"),declarations,concrete,virtuals));
+      translateItems(text,compatPath,resolveUse,rustTokens(text,"docs"),declarations,concrete,virtuals),resolveUse);
     if(mixedMacros)return mixedMacros;
     const aliases=collectionAliases(source,tokens,resolveUse.recordIndex,resolveUse.cfg??hostCfg());
     if(aliases)return aliases;

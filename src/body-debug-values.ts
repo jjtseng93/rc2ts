@@ -2,7 +2,9 @@
 // A debug-bound parameter needs both a checked TypeScript constraint and
 // a proof at each Rust call. Characters cannot share string Debug syntax.
 import {ensure} from "./body-inputs";
-import {integer,parameterId,type Term,type Signature,type Value} from "./body-values";
+import {term,integer,parameterId,type Term,type Signature,type Value} from "./body-values";
+import type {BodyType} from "./body-type";
+import type {RecordScope} from "./record-index";
 import type {StandardBindings} from "./body-standard-bindings";
 import {formatLayout} from "./std-format-str";
 import {interpolate} from "./body-template";
@@ -12,7 +14,11 @@ type Parameter=Term&{[bound]?:true};
 function native(t:Term){
   return !t.binding&&!t.def&&!t.container&&!t.region&&!t.parameter&&!t.pointee&&t.borrow!=="mut";
 }
+function object(t:Term){
+  return native(t)&&t.borrow==="shared"&&t.name==="std.fmt.Debug";
+}
 function scalar(t:Term){
+  if(object(t))return true;
   return t.parameter?!t.pointee&&t.borrow!=="mut"&&!!(t as Parameter)[bound]:native(t)&&(integer(t.name)||
     ["bool","str","String","std.io.Error","std.ffi.OsStr","std.ffi.OsString","std.path.Path","std.path.PathBuf"].includes(t.name));
 }
@@ -43,6 +49,15 @@ export class DebugValues{
     }
     return this.name;
   }
+  dynamic(t:Extract<BodyType,{kind:"reference"}>,scope:RecordScope):Term|undefined{
+    if(t.mutable||t.target.kind!=="dyn"||t.target.bounds.length!==1)return;
+    const b=t.target.bounds[0];
+    if(b.kind!=="trait"||b.negative||b.constant||b.optional||b.async||b.binders.length)return;
+    const p=b.path;
+    if(p.call||p.qualifier||p.args.some(a=>a.length)||this.space.runtime(p.segments,scope)!=="std::fmt::Debug")return;
+    return {...term("std.fmt.Debug"),borrow:"shared"};
+  }
+  spelling(t:Term){if(object(t))return this.use();}
   get imported(){return !!this.name;}
   publish(){
     if(!this.name)return;
@@ -77,6 +92,22 @@ export class DebugValues{
         ensure(t&&scalar(t),"unsupported native Debug argument "+name);
       }
     };
+  }
+  // Deferred messages keep the slot order in their format string. Supply
+  // every named capture once, even when the message repeats a placeholder.
+  captures(pattern:string,locals:ReadonlyMap<string,Value>){
+    const {slots,captures,specs,positional}=formatLayout(pattern);
+    ensure(!positional,"unexpected positional diagnostic arguments");
+    const args=captures.map(name=>{
+      const v=locals.get(name);
+      ensure(v&&/^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(name),"missing diagnostic argument "+name);
+      return v;
+    });
+    for(let i=0;i<slots.length;i++){
+      const t=args[slots[i]].type;
+      ensure(scalar(t)&&(specs[i]==="?"||!specs[i]&&display(t)),"unsupported diagnostic argument");
+    }
+    return args.map(v=>v.ts);
   }
   template(pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
     if(!pattern.includes(":?}"))return;

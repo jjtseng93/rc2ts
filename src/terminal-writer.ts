@@ -10,10 +10,14 @@ import {rustTokens,tsName} from "./rust";
 import {ensure} from "./sequence-expr";
 import {terminalArms} from "./terminal-arms";
 import {terminalInputs} from "./terminal-inputs";
+import {terminalParser} from "./terminal-parser";
+import {parserTests} from "./terminal-parser-tests";
 import {wrapColumns} from "./terminal-wrap";
 import type {ResolveUse} from "./use";
 
 export function terminalWriter(tokens:Row,resolver:ResolveUse){
+  const parsed=terminalParser(tokens,resolver);if(parsed)return parsed;
+  const tests=parserTests(tokens,resolver);if(tests)return tests;
   if(!resolver.recordIndex||!["thread_local","anstyle","write_all","char_indices"].every(t=>tokens.includes(t)))return;
   // Attach leading notes to their owner. Keep comments inside a rewritten
   // expression together immediately before the enclosing function.

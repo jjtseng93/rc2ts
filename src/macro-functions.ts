@@ -5,6 +5,7 @@ import {implementationItems,type Entry} from "./associated-impl-syntax";
 import {bind,read} from "./choice-head";
 import {distinct} from "./expansion-bridge";
 import type {Row} from "./item-syntax";
+import {bodyModule,type BodyOptions} from "./body-emitter";
 import {macroTranscribers} from "./macro-transcribers";
 import {typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
@@ -67,16 +68,16 @@ function outputFunctions(rows:Entry[],uses:Use[],ctx:RecordIndex,notes:(end:numb
 }
 
 export function macroFunctions(source:string,tokens:Row,get:(()=>RecordIndex)|undefined,
-                               ordinary:(source:string)=>string){
+                               ordinary:(source:string)=>string,options:BodyOptions={}){
   if(!tokens.includes("macro_rules")||!tokens.includes("fn"))return;
-  const group=implementationItems(tokens,["macro_rules","fn"],false);
+  const group=implementationItems(tokens,["macro_rules","use","fn"],false);
   if(!group||group.items[0]?.kind!=="macro_rules")return;
   const index=group.items.findIndex(e=>e.kind==="fn");
   if(index<1)return;
   const funcs=group.items.slice(index);
   if(funcs.some(e=>e.kind!=="fn"))return;
   const rules=group.items.slice(0,index),first=rules[0].at,last=rules.at(-1)!;
-  const names=rules.map(({d})=>d.row[d.start+2]);
+  const names=rules.filter(e=>e.kind==="macro_rules").map(({d})=>d.row[d.start+2]);
   if(funcs.some(({d})=>names.some(n=>d.row.includes(n))))return;
   const offsets:number[]=[],raw=rustTokens(source,false,offsets),active=tokens.filter(t=>!t.startsWith("//"));
   if(raw.length!==active.length||raw.some((x,i)=>x!==active[i]))return;
@@ -84,6 +85,16 @@ export function macroFunctions(source:string,tokens:Row,get:(()=>RecordIndex)|un
   const part=source.slice(offsets[first],offsets[end-1]+raw[end-1].length);
   const macros=macroTranscribers(part,raw.slice(first,end));
   if(!macros)return;
+  if(rules.some(e=>e.kind==="use")){
+    // macroTranscribers checked that the interleaved uses reexport only
+    // already declared local macros. Resolve all other imports and every
+    // function against the ordinary structured body checker.
+    if(!get||group.groups.flat().some(u=>names.includes(u.local)))return;
+    const remainder=source.slice(0,offsets[first])+source.slice(offsets[end-1]+raw[end-1].length);
+    const code=bodyModule(rustTokens(remainder,"docs"),get(),options,source);
+    const imports=/^(?:import [^\n]+;\n+)+/.exec(code)?.[0]??"";
+    return imports+macros+"\n"+code.slice(imports.length).trimStart();
+  }
   const before=group.notes(first+1);
   group.notes(end);
   if(!group.groups.length){

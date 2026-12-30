@@ -317,7 +317,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
       const active=configuredItems(input,resolveUse.cfg??hostCfg());
       if(active.inactive&&active.tokens.every(t=>t.startsWith("//")))throw error;
       const row=resolveUse.include?.(active.tokens)??active.tokens;
-      return comments+bodyModule(row,resolveUse.recordIndex(),resolveUse);
+      return comments+bodyModule(row,resolveUse.recordIndex(),resolveUse,source);
     }catch(reason){
       if(!(reason instanceof SyntaxError))throw reason;
       throw error;

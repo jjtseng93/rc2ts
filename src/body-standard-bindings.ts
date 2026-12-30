@@ -1,5 +1,6 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
+import {BugCalls} from "./body-bug";
 import {ReaderValues} from "./body-readers";
 import {DebugValues} from "./body-debug-values";
 import {BodyBindings} from "./body-bindings";
@@ -47,6 +48,7 @@ export class StandardBindings extends BodyBindings{
   readonly nonzero=new NonZeroValues(this);
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
+  readonly bugs=new BugCalls(this);
   readonly debugValues=new DebugValues(this);
   readonly debugging=new Set<string>();
   readonly displaying=new Set<string>();
@@ -134,7 +136,7 @@ export class StandardBindings extends BodyBindings{
     const scope=this.ctx.scope;
     super.register({...d,uses:d.uses.filter(u=>{
       if(u.vis||u.glob||u.extern)return true;
-      if(this.indices.register(u)||this.hashes.register(u)||this.nonzero.register(u)||this.readers.register(u))return false;
+      if(this.bugs.register(u)||this.indices.register(u)||this.hashes.register(u)||this.nonzero.register(u)||this.readers.register(u))return false;
       if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
       if(this.paths.register(u)||this.io.register(u)||this.cow.register(u)||this.utf8.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
@@ -195,10 +197,10 @@ export class StandardBindings extends BodyBindings{
   }
   override resolve(t:BodyType|undefined,vars:Variables,scope=this.ctx.scope):Term{
     if(t?.kind==="reference"&&t.target.kind==="dyn"){
-      const iter=iteratorObject(t,vars,scope,ty=>this.resolve(ty,vars,scope));
+      const iter=this.debugValues.dynamic(t,scope)??iteratorObject(t,vars,scope,ty=>this.resolve(ty,vars,scope));
       if(iter){
         ensure(!t.lifetime||t.lifetime==="static"||t.lifetime==="_"||vars.get("$"+t.lifetime)?.region,
-          "unknown iterator lifetime");
+          "unknown trait object lifetime");
         return iter;
       }
     }
@@ -220,6 +222,8 @@ export class StandardBindings extends BodyBindings{
     return this.io.field(input[0],input[1])??super.field(...input);
   }
   override spelling(t:Term):string{
+    const debug=this.debugValues.spelling(t);
+    if(debug)return debug;
     if(t.name==="slice"&&t.borrow==="shared"&&pathBound(t.args[0]))
       return "readonly "+this.spelling(t.args[0])+"[]";
     if(t.word)return this.useNative("usize");
@@ -247,6 +251,8 @@ export class StandardBindings extends BodyBindings{
     if(utf8)lines.unshift(utf8);
     const cow=this.cow.publish();
     if(cow)lines.unshift(cow);
+    const bugs=this.bugs.publish();
+    if(bugs)lines.unshift(bugs);
     const debug=this.debugValues.publish();
     if(debug)lines.unshift(debug);
     const files=this.readers.publish();

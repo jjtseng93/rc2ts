@@ -155,6 +155,9 @@
       "@rc2ts/bit_set": [
         "./../src/bit_set.ts"
       ],
+      "@rc2ts/bug": [
+        "./../src/host-bug.ts"
+      ],
       "@rc2ts/c": [
         "./../src/std-c.ts"
       ],
@@ -193,6 +196,9 @@
       ],
       "@rc2ts/debug-line": [
         "./../src/host-debug-lines.ts"
+      ],
+      "@rc2ts/debug-values": [
+        "./../src/std-debug-values.ts"
       ],
       "@rc2ts/derive/rustc_macros": [
         "./rustc_macros/src/lib.derive.d.ts"
@@ -2674,6 +2680,9 @@
       ],
       "rustc_errors/formatting": [
         "./rustc_errors/src/formatting.ts"
+      ],
+      "rustc_errors/markdown/@trees": [
+        "./rustc_errors/src/markdown/mod.trees.ts"
       ],
       "rustc_feature": [
         "./rustc_feature/src/lib.ts"
@@ -9672,7 +9681,13 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_errors/src/markdown/parse.ts": [
+        "type:rustc_errors::markdown::MdStream::@input"
+      ],
       "./rustc_errors/src/markdown/term.ts": [
+        "type:rustc_errors::markdown::MdStream::@input"
+      ],
+      "./rustc_errors/src/markdown/tests/parse.ts": [
         "type:rustc_errors::markdown::MdStream::@input"
       ],
       "./rustc_errors/src/timings.ts": [
@@ -38058,6 +38073,12 @@
       "./rustc_errors/src/formatting.ts": [
         "rustc_error_messages/@fluent"
       ],
+      "./rustc_errors/src/markdown/parse.ts": [
+        "rustc_errors/markdown/@trees"
+      ],
+      "./rustc_errors/src/markdown/tests/parse.ts": [
+        "rustc_errors/markdown/@trees"
+      ],
       "./rustc_feature/src/accepted.ts": [
         "rustc_feature/@Feature.to_nonzero"
       ],
@@ -42439,6 +42460,7 @@
       "./rustc_middle/src/ptrauth/discriminator.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",
       "./rustc_middle/src/query/arena_cached.ts",
+      "./rustc_middle/src/query/query_api.ts",
       "./rustc_middle/src/query/system.ts",
       "./rustc_middle/src/traits/cache.ts",
       "./rustc_middle/src/traits/query.ts",
@@ -43213,7 +43235,9 @@
       "./rustc_index/src/idx.ts"
     ],
     "termUsers": [
-      "./rustc_errors/src/markdown/term.ts"
+      "./rustc_errors/src/markdown/parse.ts",
+      "./rustc_errors/src/markdown/term.ts",
+      "./rustc_errors/src/markdown/tests/parse.ts"
     ],
     "argsUsers": [
       "./rustc_driver_impl/src/args.ts"
@@ -43460,6 +43484,12 @@
       "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_parse/src/diagnostics.ts",
       "./rustc_thread_pool/src/sleep/counters.ts"
+    ],
+    "bugRuntimeUsers": [
+      "./rustc_middle/src/query/query_api.ts"
+    ],
+    "debugValueRuntimeUsers": [
+      "./rustc_middle/src/query/query_api.ts"
     ],
     "hashRuntimeUsers": [
       "./rustc_data_structures/src/fx.ts"
