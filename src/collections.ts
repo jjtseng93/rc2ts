@@ -10,6 +10,19 @@ export type NamedCases<F> = import("./compat").Cases<F,{[K in keyof F]:K},"kind"
 declare const indexType:unique symbol;
 export type IndexVec<I,T> = T[] & {readonly [indexType]?:(index:I)=>I};
 export type SmallVec<A extends [unknown,number]> = A[0][];
+// The supported operations expose a growable sequence. The inline array
+// length remains part of the type. Capacity/layout queries need a different
+// representation and are rejected by the reader.
+export const SmallVec={
+  new<A extends [unknown,number]>():SmallVec<A>{return [];},
+  default<A extends [unknown,number]>():SmallVec<A>{return [];},
+  with_capacity<A extends [unknown,number]>(n:number):SmallVec<A>{
+    if(!Number.isInteger(n)||n<0||n>0xffffffff)throw RangeError("invalid SmallVec capacity");
+    return [];
+  },
+  from_vec<A extends [unknown,number]>(items:A[0][]):SmallVec<A>{return items;},
+  from_buf<A extends [unknown,number]>(items:A[0][]):SmallVec<A>{return items.slice();}
+};
 export type Vec<T> = T[];
 export {Pairs,type Metric,checked_partition_point} from "./collection-pairs";
 export {MetricFamily} from "./collection-metric";

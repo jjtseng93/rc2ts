@@ -17,7 +17,7 @@ import {coerceIterator,collectionHint,inferred,iteratorMethod,rangeCursor,textIn
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
-import {coerceContainer,containerCall,containerMethod,containerView,handleResult,leaseResult,
+import {coerceContainer,containerCall,containerMethod,containerVector,containerView,handleResult,leaseResult,
   pointerTarget,underLease,type ContainerContext} from "./body-container-calls";
 import {boxedSignature,callSignature,checkCallKind} from "./body-callables";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
@@ -484,6 +484,8 @@ export class BodyExpressions{
     const {type,ts}=input;
     if(type.container){
       ensure(!typeArgs.length,"generic container operation "+name);
+      const vector=containerVector(input,name);
+      if(vector)return this.method(vector,name,args,typeArgs,out,want);
       const direct=containerMethod(this.space,input,name,args,(x,t)=>this.expr(x,out,t),()=>this.fresh());
       if(direct)return direct;
       const mutable=["iter_mut","get_mut","first_mut","last_mut","reverse"].includes(name);

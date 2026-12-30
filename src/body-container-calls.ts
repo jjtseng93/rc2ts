@@ -47,9 +47,11 @@ export function handleResult(space:BodyValues,v:Value,place:boolean,context?:Con
 }
 export function containerCall(space:BodyValues,p:Path,args:Expr[],vars:Variables,want:Term|undefined,read:Read){
   const seg=p.segments,name=seg.at(-1)!;
-  if(seg.length<2||!["new","clone","ptr_eq"].includes(name)||vars.has(seg[0])||space.local.has(seg[0]))return;
+  const general=["new","clone","ptr_eq"].includes(name);
+  if(seg.length<2||!general&&!["with_capacity","default","from_vec","from_buf"].includes(name)||
+    vars.has(seg[0])||space.local.has(seg[0]))return;
   const path=seg.slice(0,-1),source=container(space.ctx.scope.find(path));
-  if(!source)return;
+  if(!source||!general&&source.kind!=="SmallVec")return;
   const c=space.containers.named(source,path);
   ensure(!p.qualifier&&!p.args.at(-1)?.length&&p.args.slice(0,-2).every(r=>!r.length),"invalid container path");
   const generic=p.args.at(-2)!;
@@ -59,6 +61,18 @@ export function containerCall(space:BodyValues,p:Path,args:Expr[],vars:Variables
   if(explicit&&expected)ensure(sameProjectedType(explicit,expected),"conflicting container arguments");
   const inner=explicit??expected;
   requireOperation(c,name);
+  if(c.kind==="SmallVec"){
+    const empty=name==="new"||name==="default";
+    ensure(args.length===(empty?0:1),"incorrect SmallVec constructor arity");
+    const buf=name==="from_buf"?exactArg(read,args[0],inner):undefined;
+    const storage=inner??buf?.type;
+    ensure(storage,"cannot infer SmallVec backing array");
+    const type=containerTerm(c,[storage]);
+    const arg=empty?undefined:buf??exactArg(read,args[0],name==="with_capacity"?term("usize"):term("Vec",storage.args[0]));
+    const local=space.containers.reference(c,true);
+    const fish=space.containers.argument(c,storage,t=>space.spelling(t));
+    return value(type,local+"."+name+fish+"("+(arg?.ts??"")+")");
+  }
   if(name==="new"){
     const empty=c.kind==="ThinVec";
     ensure(args.length===(empty?0:1),"incorrect constructor arity");
@@ -88,22 +102,34 @@ export function pointerTarget(input:Value):Value|undefined{
   const lease=input.lease??(input.handle==="scoped"||input.handle==="loan"?{name:input.ts,root:true}:undefined);
   return {...value(borrowed(item,"shared"),input.ts+".value",false),write:readOnly,lease};
 }
+// Verified SmallVec operations share the existing vector expression path.
+// Do not offer unrelated Vec methods such as capacity or split_off.
+export function containerVector(input:Value,name:string):Value|undefined{
+  const t=input.type,c=t.container;
+  if(c?.kind!=="SmallVec"||!["push","pop","len","is_empty","clear","insert","truncate","remove",
+    "swap_remove","as_slice","as_mut_slice"].includes(name))return;
+  requireOperation(c,name);
+  ensure(!t.pointee,"nested SmallVec receiver");
+  return {...input,type:{...t,...term("Vec",t.args[0].args[0]),container:undefined}};
+}
 export function containerView(input:Value,mutable:boolean){
   const t=input.type,c=t.container;
-  if(!c||c.kind!=="ThinVec")return;
+  if(!c||c.kind!=="ThinVec"&&c.kind!=="SmallVec")return;
   const op=mutable?"as_mut_slice":"as_slice";
-  if(mutable)ensure(input.mutable&&t.borrow!=="shared","E0596 immutable ThinVec");
+  if(mutable)ensure(input.mutable&&t.borrow!=="shared","E0596 immutable "+c.kind);
   requireOperation(c,"deref");
   if(mutable)requireOperation(c,"deref_mut");
-  requireOperation(c,op);
   const ts=mutable?input.write?.()??input.ts:input.ts;
+  if(c.kind==="SmallVec")
+    return {...value(borrowed(term("slice",t.args[0].args[0]),mutable?"mut":"shared"),ts,mutable),lease:input.lease};
+  requireOperation(c,op);
   return {...value(borrowed(term("slice",t.args[0]),mutable?"mut":"shared"),ts+"."+op+"()",mutable),
     lease:input.lease};
 }
 export function coerceContainer(input:Value,want:Term|undefined):Value{
   const t=input.type;
   if(!want?.borrow||!t.container||!t.borrow||t.pointee||sameContainer(t,want))return input;
-  if(want.name==="slice"&&t.container.kind==="ThinVec")
+  if(want.name==="slice"&&(t.container.kind==="ThinVec"||t.container.kind==="SmallVec"))
     return containerView(input,want.borrow==="mut")!;
   if(want.borrow==="shared"&&shared(t.container)){
     const projected=pointerTarget(input)!;
@@ -114,6 +140,12 @@ export function coerceContainer(input:Value,want:Term|undefined):Value{
 export function containerMethod(space:BodyValues,input:Value,name:string,args:Expr[],read:Read,fresh:()=>string){
   const {type:t,ts}=input,c=t.container,item=t.args[0];
   if(!c)return;
+  if(c.kind==="SmallVec"){
+    if(name!=="into_vec")return;
+    requireOperation(c,name);
+    ensure(!args.length&&!t.borrow&&!input.write&&!input.lease,"cannot move out of borrowed SmallVec");
+    return value(term("Vec",item.args[0]),ts);
+  }
   if(shared(c)&&name!=="clone"&&name!=="as_ref")return;
   if(c.kind==="ThinVec"&&!["push","pop","reserve","clear","as_slice","as_mut_slice","len","is_empty"].includes(name))return;
   requireOperation(c,name);

@@ -3,13 +3,14 @@
 // select the matching host implementation.
 import {bodyDeclaration,type FnItem,type ImplItem} from "./body-declarations";
 import type {Term} from "./body-values";
+import {arrayBacking,storageType} from "./body-smallvec";
 import {sameBinding} from "./input-shapes";
 import {recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
 import {identifierName,tsName} from "./rust-tokens";
 import type {Row} from "./item-syntax";
 import type {Use} from "./use";
 
-export type ContainerKind="Cell"|"RefCell"|"ThinVec"|"Arc"|"Rc";
+export type ContainerKind="Cell"|"RefCell"|"ThinVec"|"SmallVec"|"Arc"|"Rc";
 export type Container={kind:ContainerKind;source:RecordBinding;local?:string};
 const libraries=new Map<string,ContainerKind>([
   ["core::cell::Cell","Cell"],["core::cell::RefCell","RefCell"],
@@ -25,6 +26,7 @@ function declarations(scope:RecordScope){
   if(!existing){
     const row=scope.registry?scope.packageTokens?.():scope.libraryTokens?.();
     check(row,"missing configured library source "+scope.id);
+    if(scope.registry&&scope.id==="smallvec")check(arrayBacking(scope,row),"unverified SmallVec Array implementation");
     existing=recordDeclarations(row);
     sources.set(scope,existing);
   }
@@ -34,7 +36,8 @@ export function container(b:RecordBinding|undefined):Container|undefined{
   if(!b||b.owner.local||b.kind!=="struct")return;
   const owner=b.owner;
   const id=owner.id+"::"+b.name;
-  const kind=owner.registry?id==="thin_vec::ThinVec"&&/^thin-vec-\d/.test(owner.registry)?"ThinVec":undefined:
+  const kind=owner.registry?id==="thin_vec::ThinVec"&&/^thin-vec-\d/.test(owner.registry)?"ThinVec":
+    id==="smallvec::SmallVec"&&/^smallvec-\d/.test(owner.registry)?"SmallVec":undefined:
     b.external===id?libraries.get(id):undefined;
   if(!kind)return;
   let known=verified.get(owner);
@@ -45,7 +48,9 @@ export function container(b:RecordBinding|undefined):Container|undefined{
     check(entry?.vis==="pub"&&entry.row[entry.start]==="struct","undeclared library type "+id);
     const item=bodyDeclaration(entry,{signaturesOnly:true});
     check(item.kind==="struct"&&item.name===kind&&!item.predicates.length&&item.params[0]?.kind==="type"&&
-      !item.params[0].default&&item.params[0].bounds.every(p=>p.row.join("")==="?Sized")&&
+      !item.params[0].default&&(kind==="SmallVec"?item.params[0].bounds.length===1&&
+        item.params[0].bounds[0].row.join("")==="Array":
+        item.params[0].bounds.every(p=>p.row.join("")==="?Sized"))&&
       (item.params.length===1||(kind==="Arc"||kind==="Rc")&&item.params.length===2&&
         item.params[1].kind==="type"&&item.params[1].default?.row.join("")==="Global"&&
         item.params[1].bounds.map(p=>p.row.join("")).join("")==="Allocator"),
@@ -56,6 +61,11 @@ export function container(b:RecordBinding|undefined):Container|undefined{
 }
 export function containerTerm(c:Container,args:Term[]):Term{
   check(args.length===1&&!args[0].region&&!/^\d+$/.test(args[0].name),"invalid type argument to "+c.kind);
+  if(c.kind==="SmallVec"){
+    const a=args[0];
+    check(a.name==="array"&&!a.borrow&&!a.parameter&&!a.def&&!a.binding&&a.args.length===1&&
+      a.length!==undefined&&Number.isSafeInteger(a.length)&&a.length>=0,"unsupported SmallVec backing array");
+  }
   return {name:c.kind,args,container:c};
 }
 export function sameContainer(a:Term,b:Term){
@@ -85,6 +95,28 @@ function signature(hit:ImplItem,fn:FnItem){
 type Required={args:string;out:string;trait?:string;bound?:string;target?:string};
 function expected(kind:ContainerKind,name:string):Required|undefined{
   const shared=kind==="Rc"||kind==="Arc";
+  if(kind==="SmallVec"){
+    const bound="T:Array";
+    switch(name){
+      case "new":return {args:"",out:"SmallVec<T>",bound};
+      case "default":return {args:"",out:"SmallVec<T>",trait:"Default",bound};
+      case "with_capacity":return {args:"usize",out:"SmallVec<T>",bound};
+      case "from_buf":return {args:"T",out:"SmallVec<T>",bound};
+      case "from_vec":return {args:"Vec<T::Item>",out:"SmallVec<T>",bound};
+      case "into_vec":return {args:"owned",out:"Vec<T::Item>",bound};
+      case "insert":return {args:"mut,usize,T::Item",out:"()",bound};
+      case "remove":case "swap_remove":return {args:"mut,usize",out:"T::Item",bound};
+      case "truncate":return {args:"mut,usize",out:"()",bound};
+      case "len":case "is_empty":case "push":case "pop":case "clear":
+      case "as_slice":case "as_mut_slice":case "deref":case "deref_mut":{
+        const op=expected("ThinVec",name)!;
+        const expand=(s:string)=>s.replaceAll("T","T::Item");
+        return {bound,args:expand(op.args),out:expand(op.out),target:op.target&&expand(op.target),
+          trait:op.trait&&"ops::"+op.trait};
+      }
+    }
+    return;
+  }
   if(name==="new")return {args:kind==="ThinVec"?"":"T",out:kind+"<T>"};
   if(kind==="Cell"){
     if(name==="get")return {args:"shared",out:"T",bound:"T:Copy"};
@@ -117,6 +149,12 @@ function expected(kind:ContainerKind,name:string):Required|undefined{
 }
 function checkTrait(owner:RecordScope,name:string){
   if(name==="AsRef<T>")return owner.libraryItem?.("AsRef")==="core::convert::AsRef";
+  if(name==="Default")return owner.libraryItem?.(name)==="core::default::Default";
+  if(name==="ops::Deref"||name==="ops::DerefMut"){
+    const b=owner.find(name.split("::"));
+    return b?.kind==="trait"&&b.name===name.slice(5)&&
+      (b.external==="core::ops::deref::"+b.name||b.external==="core::ops::"+b.name);
+  }
   const id=owner.libraryItem?.(name);
   if(name==="Clone")return id==="core::clone::Clone";
   if(name==="Copy")return id==="core::marker::Copy";
@@ -129,6 +167,8 @@ export function requireOperation(c:Container,name:string){
   if(keys.has(name))return;
   const want=expected(kind,name);
   check(want,"unsupported "+kind+"."+name);
+  if(kind==="SmallVec"&&(name==="from_vec"||name==="into_vec"))
+    check(owner.find(["Vec"])?.external==="alloc::vec::Vec","unverified SmallVec vector representation");
   let matches=0;
   for(const entry of declarations(owner).implementations){
     const row=entry.row,end=row.indexOf("{",entry.start);
@@ -169,6 +209,9 @@ export class BodyContainers{
   private readonly projections=new Set<string>();
   constructor(private readonly scope:RecordScope,private readonly used:Set<string>){}
   has(name:string){return this.entries.has(name);}
+  argument(c:Container,inner:Term,render:(t:Term)=>string){
+    return "<"+(c.kind==="SmallVec"?storageType(inner,render):render(inner))+">";
+  }
   reserve(name:string){this.projections.add(name);}
   register(u:Use){
     const c=container(this.scope.find(u.path));

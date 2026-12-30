@@ -156,10 +156,10 @@ export class BodyBindings extends BodyValues{
     return this.spelling({...t,args:[...args,...associated]});
   }
   private internal(t:Term):string{
-    const args=t.args.map(a=>this.internal(a));
     if(t.parameter)return t.name;
     if(t.region)return JSON.stringify(t.name.slice(1));
-    if(t.container)return this.containers.internal(t.container)+types(args);
+    if(t.container)return this.containers.internal(t.container)+this.containers.argument(t.container,t.args[0],a=>this.internal(a));
+    const args=t.args.map(a=>this.internal(a));
     const runtime=this.infer.runtime?.projection(t,args);
     if(runtime)return runtime;
     if(t.binding)return this.surface(t).name+types(args);

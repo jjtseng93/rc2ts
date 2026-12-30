@@ -232,8 +232,8 @@ export abstract class BodyValues{
     const n=t.name;
     if(t.parameter)return n;
     if(t.region)return JSON.stringify(n.slice(1));
+    if(t.container)return this.containers.reference(t.container)+this.containers.argument(t.container,t.args[0],a=>this.spelling(a));
     const args=t.args.map(a=>this.spelling(a));
-    if(t.container)return this.containers.reference(t.container)+types(args);
     if(t.binding||t.def)return ident(n)+types(args);
     if(n==="core.cmp.Ordering")return "-1 | 0 | 1";
     if(n==="()")return "void";
