@@ -8317,3 +8317,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 已接上 `bug!` 的延後格式化、原始行列及診斷回呼。只接受可驗證的匯入、來源位置與格式參數。Bun worker 無法跨執行緒共享函式指標，讀取及置換主執行緒診斷回呼均明確報錯。
 - 已接上位元組切片、UTF-8 邊界、遞迴分派、換行正規化及 Markdown 樹。以宣告、簽章與呼叫關係核對角色，調換函式順序、改名後重跑 19 組上游解析案例。`mod.trees.ts` 僅承接已驗證的樹型別建構及衍生操作，本批未計入 `mod.rs`。
 - arm64 和 x64 全樹皆從 1,149 增至 1,152／2,277，既有通過者未減少。`rustc_middle/src/query/query_api.rs` 原始相似度 64.19%，`rustc_errors/src/markdown/parse.rs` 61.60%，`rustc_errors/src/markdown/tests/parse.rs` 63.09%。兩架構各 2,552 個型別檢查輸入通過，三個新增模組和樹的輔助程式各為 0 causes，JIT 與 Native AOT 皆驗證實際呼叫。
+
+### 泛型資料與多層父 trait 的關聯型別
+
+- 已解決具名 trait 的父項查找。每一層都在宣告端解析路徑及型別實參。多條繼承路徑若到達同一項，需核對實參與已指定的關聯型別。循環、同名多義、錯誤的限定 trait、未驗證的具體實作者仍拒絕。
+- `struct`、有資料的 `enum`、`impl` 方法、靜態建構子及衍生方法共用宣告的型別限制。每次使用都重新檢查引數。`where T: Reader<i32>` 對應 `T extends Reader<i32>`，`T::Value` 依該實作者保留為 `T["Value"]`。
+- `tests/body-supertraits.test.ts` 在真實的 `BuilderMethods`、`SolverDelegate` 作用域檢查 `Bx::Value`、`get_param` 與 `<D as SolverDelegate>::Interner`，也用帶中文與 emoji 的資料驗證讀值、預設建構和複製。兩架構的 JIT、Native AOT、嚴格型別檢查均通過，模組及呼叫端各 0 causes。這些作用域探針不計整檔。

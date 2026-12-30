@@ -135,7 +135,7 @@ export class BodyInference{
   // an input field and a generic argument sent back to the source catalog.
   runtime?:{
     external(b:RecordBinding,args:Term[]):Term|undefined;
-    associated?(on:Term,name:string):Term|undefined;
+    associated?(on:Term,name:string,qualified?:{trait:RecordBinding;args:Term[]}):Term|undefined;
     bound?(type:BodyType,vars:Variables,scope:RecordScope,resolve:(ty:BodyType)=>Term):Term|undefined;
     syntax(t:Term,from:RecordScope):BodyType|undefined;
     projection(t:Term,args:string[]):string|undefined;
@@ -331,10 +331,14 @@ export class BodyInference{
       }
       case "path":{
         const p=type.path;
-        if(p.qualifier&&!p.qualifier.trait&&!p.call&&p.segments.length===1&&!p.args[0].length&&this.runtime?.associated){
+        if(p.qualifier&&!p.call&&p.segments.length===1&&!p.args[0].length&&this.runtime?.associated){
           const on=this.resolve(p.qualifier.type,vars,scope);
           if(on.parameter&&on.traitKey&&!on.borrow){
-            const slot=this.runtime.associated(on,p.segments[0]);
+            const path=p.qualifier.trait,trait=path&&scope.find(path.segments);
+            check(!path||trait?.kind==="trait"&&!path.qualifier&&!path.call&&path.args.slice(0,-1).every(a=>!a.length),
+              "unknown associated type qualifier");
+            const slot=this.runtime.associated(on,p.segments[0],trait&&path&&{
+              trait,args:path.args.at(-1)!.map(a=>this.argument(a,vars,scope))});
             if(slot)return slot;
           }
         }
@@ -345,6 +349,13 @@ export class BodyInference{
         if(formal){
           check(!args.length,"applied type parameter "+name);
           return formal;
+        }
+        if(!args.length&&p.segments.length===2&&this.runtime?.associated){
+          const on=vars.get(p.segments[0])??vars.get(tsName(p.segments[0]));
+          if(on?.traitKey&&on.parameter&&!on.borrow){
+            const slot=this.runtime.associated(on,p.segments[1]);
+            if(slot)return slot;
+          }
         }
         if(primitive.test(name)&&!args.length&&scope.primitive(name))return value(name);
         const actuals=args.map(a=>this.argument(a,vars,scope));

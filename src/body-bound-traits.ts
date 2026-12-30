@@ -2,14 +2,16 @@
 // with coincidentally matching member names is not a Rust implementation.
 import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding} from "./record-index";
-import {bodyDeclaration,type Generics} from "./body-declarations";
+import {bodyDeclaration,type EnumItem,type Generics,type StructItem} from "./body-declarations";
+import {inlineBounds} from "./body-bound-default";
 import {traitContract,traitNeedsSelf,traitParts,traitTargets} from "./body-traits";
 import {sameBinding} from "./input-shapes";
 import {BodyObligations,sameProjectedType} from "./body-obligations";
 import {ensure} from "./body-inputs";
-import {ident,parameterId,substitute,variables,type Signature,type Term,type Variables} from "./body-values";
+import {argumentsOf,ident,parameterId,substitute,variables,type Signature,type Term,type Variables} from "./body-values";
 import {types} from "./receiver-types";
 import {ParameterInput} from "./body-parameter-input";
+import {equalArguments,type Qualified} from "./body-parameter-parents";
 
 type Bound={
   trait:RecordBinding;
@@ -18,9 +20,13 @@ type Bound={
   associated:Term[];
   head:string;
 };
+type Data=StructItem|EnumItem;
+type DataScope={vars:Variables;heads:Map<string,string>};
 
 export class ParameterTraits{
   private readonly selected=new WeakMap<object,Bound|ParameterInput>();
+  private readonly dataScopes=new WeakMap<Data,DataScope>();
+  private readonly pending=new Set<Data>();
   constructor(private readonly space:StandardBindings){}
   parameters(fn:Generics,vars:Variables){
     const {space}=this,scope=space.ctx.scope;
@@ -81,6 +87,45 @@ export class ParameterTraits{
     }
     return bounds;
   }
+  data(d:Data){
+    const cached=this.dataScopes.get(d);
+    if(cached)return cached;
+    ensure(!this.pending.has(d),"recursive data constraint "+d.name);
+    this.pending.add(d);
+    try{
+      const g=inlineBounds(d);
+      const vars=this.parameters(g,variables(g)),heads=this.extensionParams(g,vars);
+      const scope={vars,heads};
+      this.dataScopes.set(d,scope);
+      return scope;
+    }finally{this.pending.delete(d);}
+  }
+  application(t:Term){
+    const d=t.def;
+    if(!t.binding&&(d?.kind==="struct"||d?.kind==="enum")&&
+        (d.predicates.length||d.params.some(p=>p.kind==="type"&&p.bounds.length))){
+      const {vars,heads}=this.data(d),actual=argumentsOf(t);
+      for(const name of heads.keys()){
+        const bound=this.selected.get(vars.get(name)!.traitKey!)!;
+        this.verify(name,bound,actual);
+      }
+    }
+    return t;
+  }
+  private verify(name:string,b:Bound|ParameterInput,concrete:Variables){
+    const actual=concrete.get(name);
+    ensure(actual&&!actual.borrow,"missing trait receiver "+name);
+    const args=[...b.args,...b instanceof ParameterInput?[]:b.associated].map(t=>substitute(t,concrete));
+    const required=actual.traitKey&&this.selected.get(actual.traitKey);
+    if(required){
+      ensure((b instanceof ParameterInput)===(required instanceof ParameterInput),"different bound "+name);
+      const values=[...required.args,...required instanceof ParameterInput?[]:required.associated];
+      ensure(sameBinding(required.trait,b.trait)&&equalArguments(values,args),"different trait argument "+name);
+    }else if(b instanceof ParameterInput)throw SyntaxError("unverified concrete constraint "+b.trait.name);
+    else if(actual.binding)this.external(actual,b,args);
+    else ensure(this.space.traits.implements(actual,b.trait,args),
+      "unverified implementation of "+b.trait.name+" for "+actual.name);
+  }
   constrain(sig:Signature){
     const bounds=new Map<string,Bound|ParameterInput>();
     for(const p of sig.fn.params){
@@ -95,27 +140,15 @@ export class ParameterTraits{
     const prior=sig.verify;
     sig.verify=(concrete,provided)=>{
       prior?.(concrete,provided);
-      for(const [name,b] of bounds){
-        const actual=concrete.get(name);
-        ensure(actual&&!actual.borrow,"missing trait receiver "+name);
-        const args=[...b.args,...b instanceof ParameterInput?[]:b.associated].map(t=>substitute(t,concrete));
-        const required=actual.traitKey&&this.selected.get(actual.traitKey);
-        if(required){
-          ensure((b instanceof ParameterInput)===(required instanceof ParameterInput),"different bound "+name);
-          const values=[...required.args,...required instanceof ParameterInput?[]:required.associated];
-          ensure(sameBinding(required.trait,b.trait)&&args.length===values.length&&
-            values.every((t,i)=>sameProjectedType(t,args[i])),"different trait argument "+name);
-        }else if(b instanceof ParameterInput)throw SyntaxError("unverified concrete constraint "+b.trait.name);
-        else if(actual.binding)this.external(actual,b,args);
-        else ensure(this.space.traits.implements(actual,b.trait,args),
-          "unverified implementation of "+b.trait.name+" for "+actual.name);
-      }
+      for(const [name,b] of bounds)this.verify(name,b,concrete);
     };
   }
-  associated(on:Term,name:string){
+  associated(on:Term,name:string,qualified?:Qualified){
     const bound=on.traitKey&&this.selected.get(on.traitKey);
-    if(bound instanceof ParameterInput)return bound.associated(on,name);
+    if(bound instanceof ParameterInput)return bound.associated(on,name,qualified);
     if(bound){
+      if(qualified)ensure(sameBinding(qualified.trait,bound.trait)&&equalArguments(bound.args,qualified.args),
+        "incorrect qualified trait for "+name);
       const i=Array.from(bound.api.associated.keys()).indexOf(name);
       ensure(i>=0,"undeclared associated type "+name);
       return bound.associated[i];

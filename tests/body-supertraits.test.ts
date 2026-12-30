@@ -1,0 +1,201 @@
+import {expect,test} from "bun:test";
+import {mkdtempSync,rmSync} from "node:fs";
+import {join,resolve} from "node:path";
+import {tmpdir} from "node:os";
+import {bodyModule} from "../src/body-emitter";
+import {moduleIndex} from "../src/modules";
+import {hostCfg,rustTokens} from "../src/rust";
+import {auditProbe,buildProbe} from "./native-audit";
+
+const model=`pub trait Source<T> {
+    type Value;
+    fn read(&self, key:T)->Self::Value;
+}
+pub trait Left<T>: Source<T> {}
+pub trait Right<U>: Source<U> {}
+pub trait Reader<K>: Left<K> + Right<K> {}
+pub trait Other<T> { type Value; }
+pub trait Signed: Left<bool> + Source<bool,Value=i32> {}`;
+const input=`use crate::model::{Reader as Lookup,Signed};
+pub fn read<B:Lookup<i32>>(cx:&B,key:i32)->B::Value {cx.read(key)}
+pub fn again<T:Lookup<i32>>(cx:&T,key:i32)-><T>::Value {read(cx,key)}
+pub fn sign<T:Signed>(cx:&T)->i32 {cx.read(true)}`;
+
+function render(base:string,file:string,out:string,arch:string,source:string){
+  const index=moduleIndex(base,out,hostCfg(arch,"linux")),target=index.target(file);
+  const r=index.resolver(file,target,()=>undefined,true);
+  const ts=bodyModule(rustTokens(source,true),r.recordIndex!(),r);
+  return {index,target,ts};
+}
+
+async function execute(dir:string,base:string,file:string,arch:string,source:string,caller:string,expected:string){
+  const out=join(dir,"out",arch),{index,target,ts}=render(base,file,out,arch,source);
+  await Bun.write(target,ts);
+  await index.writePaths(new Map([[file,ts]]));
+  const config=join(out,"tsconfig.json"),main=join(out,"main.ts");
+  await Bun.write(main,caller);
+  const audit=auditProbe(dir,target,config);
+  expect(audit.causes,audit.log).toBe(0);
+  const {causes,log,probe}=buildProbe(dir,main,config);
+  expect(causes,log).toBe(0);
+  for(const cmd of [[process.execPath,main],[probe]]){
+    const result=Bun.spawnSync(cmd,{cwd:out});
+    expect(result.exitCode,result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toBe(expected);
+  }
+  return ts;
+}
+
+test("diamond inheritance substitutes declared supertrait arguments and associated bindings",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-inherit-"));
+  try{
+    const base=join(dir,"sample"),file=join(base,"src/input.rs");
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"');
+    await Bun.write(join(base,"src/lib.rs"),"pub mod input; pub mod model;");
+    await Bun.write(file,input);
+    const configure=(source:string)=>Bun.write(join(base,"src/model.rs"),source);
+    await configure(model);
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,input,`import {read,again,sign} from "./src/input";
+class Text {
+    declare readonly Value:string;
+    read(n:number){return "🦀"+n;}
+}
+class Num { read(bit:boolean){return bit?-1:0;} }
+const data=new Text();
+const a:string=read(data,7),b:string=again(data,9),c:number=sign(new Num());
+console.log(a,b,c);`,"🦀7 🦀9 -1\n");
+      expect(ts).toContain('B["Value"]');
+      expect(ts).toContain('T["Value"]');
+      expect(ts).toContain("cx.read(key)");
+    }
+    const run=(s=input)=>render(base,file,join(dir,"bad"),"arm64",s);
+    for(const wrong of [
+      input.replace("cx.read(key)","cx.read(true)"),
+      input.replace("cx.read(true)","cx.read(1)"),
+      input.replace("B::Value","B::Unknown"),
+      input.replace("B::Value","<B as Lookup<i32>>::Value"),
+      input.replace("cx.read(key)","cx.read()"),
+      input.replace("<T>::Value","<T as crate::model::Source<bool>>::Value"),
+    ])expect(()=>run(wrong),wrong).toThrow(SyntaxError);
+    for(const wrong of [
+      model.replace("Right<K>","Right<bool>"),
+      model.replace("Right<K>","Other<K>"),
+      model.replace("Left<bool> + Source<bool,Value=i32>","Source<bool,Value=bool> + Source<bool,Value=i32>"),
+      model.replace("Right<K>","Reader<K>"),
+      model.replace("type Value;","type Value<'a>;"),
+      model.replace("read(&self","read(&mut self"),
+      model.replace("Value=i32","Value=bool"),
+    ]){
+      await configure(wrong);
+      expect(()=>run(),wrong).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
+test("BuilderMethods inherits one BackendTypes::Value and an ABI method in the indexed compiler",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-builder-"));
+  try{
+    const base=resolve(import.meta.dir,"../compiler"),file=join(base,"rustc_codegen_ssa/src/mir/locals.rs");
+    const source=`use crate::traits::BuilderMethods;
+pub fn pass<'a,'tcx,Bx:BuilderMethods<'a,'tcx>>(v:Bx::Value)->Bx::Value {v}
+pub fn load<'a,'tcx,Bx:BuilderMethods<'a,'tcx>>(bx:&mut Bx,index:usize)->Bx::Value {
+    bx.get_param(index)
+}`;
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,source,`import {pass,load} from "./rustc_codegen_ssa/src/mir/locals";
+class Builder {
+    declare readonly Value:number;
+    get_param(n:number){return n+2;}
+}
+const b=new Builder(),v:number=load(b,5);
+console.log(pass<"a","tcx",Builder>(v));`,"7\n");
+      expect(ts).toContain('Bx["Value"]');
+      expect(ts).toContain("bx.get_param($index)");
+    }
+    for(const wrong of [source.replace("bx:&mut","bx:&"),source.replace("->Bx::Value {v}","->Bx::Type {v}"),
+      source.replace("get_param(index)","get_param(false)")]){
+      expect(()=>render(base,file,join(dir,"bad"),"arm64",wrong),wrong).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
+test("a qualified associated type must be declared directly by the named trait",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-qualified-"));
+  try{
+    const base=resolve(import.meta.dir,"../compiler"),file=join(base,"rustc_next_trait_solver/src/solve/search_graph.rs");
+    const source=`use crate::delegate::SolverDelegate;
+pub fn context<D:SolverDelegate>(d:&D)-><D as SolverDelegate>::Interner {d.cx()}`;
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,source,`import {context} from "./rustc_next_trait_solver/src/solve/search_graph";
+class Db {
+    declare readonly Interner:string;
+    cx(){return "查詢🔍";}
+}
+const result:string=context(new Db());
+console.log(result);`,"查詢🔍\n");
+      expect(ts).toContain('D["Interner"]');
+    }
+    for(const wrong of [source.replace("as SolverDelegate","as SolverDelegate<bool>"),
+      source.replace("as SolverDelegate","as Other"),source.replace("::Interner","::Infcx")]){
+      expect(()=>render(base,file,join(dir,"bad"),"arm64",wrong),wrong).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
+test("constraints follow data, impl receivers, static methods and the actual argument of each field",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-data-bound-"));
+  try{
+    const base=join(dir,"sample"),file=join(base,"src/input.rs");
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"');
+    await Bun.write(join(base,"src/lib.rs"),"pub mod input; pub mod model;");
+    await Bun.write(join(base,"src/model.rs"),model);
+    const src=`use crate::model::Reader;
+pub struct Pair<B> where B: Reader<i32> { pub db:B, pub cached:B::Value }
+impl<B:Reader<i32>> Pair<B> {
+    pub fn new(db:B, cached:B::Value)->Self {Self {db,cached}}
+    pub fn get(&self, key:i32)->B::Value {self.db.read(key)}
+    pub fn owned(self)->B::Value {self.cached}
+}
+pub enum State<T:Reader<i32>> { Ready(T, T::Value), Pending }
+#[derive(Clone,Default)]
+pub struct Env<T:Reader<i32>> { pub db:T }
+impl<T:Reader<i32>> AsRef<T> for Env<T> {
+    fn as_ref(&self)->&T {&self.db}
+}
+pub fn extract<T:Reader<i32>>(p:Pair<T>)->T::Value {p.owned()}
+pub fn direct<T:Reader<i32>>(p:Pair<T>)->T::Value {p.cached}`;
+    await Bun.write(file,src);
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,src,`import {Pair,State,Env,extract,direct} from "./src/input";
+class Lookup {
+    declare readonly Value:string;
+    read(key:number){return "查"+key;}
+}
+const db=new Lookup();
+const item=Pair.new(db,"快取🦀");
+const initial:State<Lookup>=State.Ready(db,"初");
+const text:string=item.get(3);
+const previous:string=extract(item);
+const e=Env.default(()=>db);
+const copy=e.clone(x=>x);
+console.log(text,previous,initial.tag,direct(Pair.new(db,"📖")),copy.as_ref()===db);`,"查3 快取🦀 Ready 📖 true\n");
+      expect(ts).toContain("class Pair<B extends Reader<i32>>");
+      expect(ts).toContain("static new<B extends Reader<i32>>");
+      expect(ts).toContain('cached: B["Value"]');
+      expect(ts).toContain("type State<T extends Reader<i32>>");
+      expect(ts).toContain("static default<T extends Reader<i32>>");
+      expect(ts).not.toContain("Pair<T extends ");
+    }
+    for(const wrong of [
+      src.replace("impl<B:Reader<i32>>","impl<B:Reader<bool>>"),
+      src.replace("impl<B:Reader<i32>>","impl<B>"),
+      src.replace("p:Pair<T>","p:Pair<bool>"),
+      src.replace("direct<T:Reader<i32>>","direct<T:Reader<bool>>"),
+      src.replace("direct<T:Reader<i32>>","direct<T>"),
+      src.replace("cached:B::Value","cached:B::Missing"),
+      src.replace("db.read(key)","db.read(true)"),
+      src.replace("where B: Reader<i32>",""),
+    ])expect(()=>render(base,file,join(dir,"bad"),"arm64",wrong),wrong).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);

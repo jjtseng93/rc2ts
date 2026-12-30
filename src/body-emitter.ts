@@ -79,13 +79,12 @@ export class BodyEmitter {
     if(!d.trait&&!d.items.length)
       ensure(this.ctx.scope.source().implementations.some(i=>sameRow(i.row,d.row)),"unindexed empty impl");
     const vars=variables(d);
-    const bounds=!d.trait&&this.space instanceof StandardBindings?inlineBounds(d):d;
-    if(!d.trait&&this.space instanceof StandardBindings)standardBounds(bounds,vars,this.ctx.scope);
+    const bounds=this.space instanceof StandardBindings?inlineBounds(d):d;
+    const {space}=this;
+    const outer=space instanceof StandardBindings?space.parametersOf.extensionParams(bounds,
+      space.parametersOf.parameters(bounds,d.trait?vars:standardBounds(bounds,vars,this.ctx.scope))):undefined;
     const on=this.space.resolve(d.self,vars);
     if(on.binding){
-      const {space}=this;
-      const outer=!d.trait&&space instanceof StandardBindings?space.parametersOf.extensionParams(bounds,
-        space.parametersOf.parameters(bounds,vars)):undefined;
       const params=constraints(bounds,undefined,vars);
       ensure(![...vars.values()].some(t=>t.defaultBound||t.staticBound),"unchecked external impl bound");
       for(const item of d.items)this.validate(item);
@@ -95,6 +94,10 @@ export class BodyEmitter {
     const params=constraints(bounds,undefined,vars);
     ensure((on.def?.kind==="struct"||on.def?.kind==="enum")&&!on.binding&&!on.borrow,"expected local receiver "+show(on));
     receiverParameters(d,on,params,vars);
+    if(outer?.size&&space instanceof StandardBindings){
+      const {heads}=space.parametersOf.data(on.def);
+      for(const name of outer.keys())ensure(heads.has(name),"specialized inherent trait bound "+name);
+    }
     vars.set("Self",on);
     const methods=this.space.methods.get(on.name)??{on,vars,items:new Map<string,Signature>()};
     this.space.methods.set(on.name,methods);
@@ -164,7 +167,12 @@ export class BodyEmitter {
       }else{
         prefix="static ";
         ensure(on.def,"associated function requires a type declaration");
-        generic.unshift(...on.def.params.map(parameterId));
+        const bounds=this.space instanceof StandardBindings&&(on.def.kind==="struct"||on.def.kind==="enum")?
+          this.space.parametersOf.data(on.def).heads:undefined;
+        generic.unshift(...on.def.params.map(p=>{
+          const key=parameterId(p),bound=bounds?.get(key);
+          return key+(bound?" extends "+bound:"");
+        }));
       }
     }else prefix=(exported(fn.vis)?"export ":"")+"function ";
     for(const [i,a] of fn.args.entries()){
@@ -199,7 +207,10 @@ export class BodyEmitter {
     return prefix+name+types(generic)+"("+named.join(", ")+")"+ret+" "+brace([...prologue,...span?span(lines):lines]);
   }
   private data(d:EnumItem|StructItem){
-    const vars=variables(d),params=types(constraints(d)),ms=this.space.methods.get(d.name);
+    const scope=this.space instanceof StandardBindings?this.space.parametersOf.data(d):undefined;
+    const vars=new Map(scope?.vars??variables(d)),ms=this.space.methods.get(d.name);
+    const names=constraints(inlineBounds(d),undefined,vars);
+    const params=types(names.map(n=>scope?.heads.has(n)?n+" extends "+scope.heads.get(n):n));
     // An unused Rust lifetime in a data declaration is E0392. Avoid
     // publishing an unconstrained TS type parameter as a verified layout.
     const fields=d.kind==="enum"?d.cases.flatMap(c=>c.fields):d.fields;
@@ -208,11 +219,11 @@ export class BodyEmitter {
         "unused lifetime in "+d.name+" '"+p.name);
     const traits=this.space instanceof StandardBindings?this.space.traits:undefined;
     const methods=ms?[...ms.items.values()].filter(sig=>!traits?.inherited.has(sig)).map(sig=>this.callable(sig,ms.on)):[];
-    const self=term(d.name,...vars.values());
+    const self=term(d.name,...names.map(n=>vars.get(n)!));
     self.def=d;
     vars.set("Self",self);
     if(d.kind==="enum"&&methods.length)ensure(!this.space.used.has("Object"),"shadowed Object");
-    return renderData(d,{exported:exported(d.vis),params,args:params,methods:this.generated(d,methods),
+    return renderData(d,{exported:exported(d.vis),params,args:types(names),methods:this.generated(d,methods),
       interfaces:traits?.bases(d),parent:traits?.parent(d),
       methodNotes:name=>{
         const fn=ms?.items.get(name)?.fn;

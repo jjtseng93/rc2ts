@@ -7,7 +7,7 @@ import type {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
 import {ensure} from "./body-inputs";
 import {formatter,written} from "./body-write";
-import {variables,same,term,type BodyValues,type Term,type Variables} from "./body-values";
+import {parameterId,same,term,type BodyValues,type Term,type Variables} from "./body-values";
 import {metadataAttribute} from "./item-attributes";
 import {derivedMethods,derivedTraits,type DataItem} from "./body-derives";
 import type {Row} from "./item-syntax";
@@ -95,7 +95,8 @@ export class StandardImpls{
     this.space.derives.set(d.name,traits);
     if(traits.has("Debug"))this.space.debugging.add(d.name);
     if(d.kind==="struct"&&!this.space.methods.has(d.name)){
-      const vars=variables(d),on=this.space.named([d.name],[...vars.values()],vars);
+      const vars=new Map(this.space.parametersOf.data(d).vars);
+      const on=this.space.named([d.name],d.params.map(p=>vars.get(parameterId(p))!),vars);
       this.space.methods.set(d.name,{on,vars:vars.set("Self",on),items:new Map()});
     }
     return true;

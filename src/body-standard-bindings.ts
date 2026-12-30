@@ -63,7 +63,7 @@ export class StandardBindings extends BodyBindings{
     this.readers=new ReaderValues(this,cfg);
     this.hashes=new HashValues(this,cfg);
     this.infer.runtime={
-      associated:(on,name)=>this.parametersOf.associated(on,name),
+      associated:(on,name,trait)=>this.parametersOf.associated(on,name,trait),
       external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args)??this.nonzero.external(b,args),
       projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args)??this.nonzero.projection(t,args),
       syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from)??this.cow.syntax(t,from)??this.utf8.syntax(t,from),
@@ -175,7 +175,7 @@ export class StandardBindings extends BodyBindings{
       const b=scope.find(path),t=b&&this.infer.runtime?.external(b,args);
       if(t)return t;
     }
-    return super.named(path,args,vars,scope);
+    return this.parametersOf.application(super.named(path,args,vars,scope));
   }
   override external(...input:Parameters<BodyBindings["external"]>):Term{
     const [b,,args]=input;
@@ -196,6 +196,17 @@ export class StandardBindings extends BodyBindings{
     return super.external(...input);
   }
   override resolve(t:BodyType|undefined,vars:Variables,scope=this.ctx.scope):Term{
+    if(t?.kind==="path"&&t.path.qualifier&&!t.path.call&&t.path.segments.length===1&&!t.path.args[0].length){
+      const q=t.path.qualifier,on=this.resolve(q.type,vars,scope);
+      if(on.parameter&&on.traitKey&&!on.borrow){
+        const path=q.trait,trait=path&&scope.find(path.segments);
+        ensure(!path||trait?.kind==="trait"&&!path.qualifier&&!path.call&&path.args.slice(0,-1).every(a=>!a.length),
+          "unknown associated type qualifier");
+        const slot=this.parametersOf.associated(on,t.path.segments[0],trait&&path&&{
+          trait,args:path.args.at(-1)!.map(a=>this.argument(a,vars,scope))});
+        if(slot)return slot;
+      }
+    }
     if(t?.kind==="reference"&&t.target.kind==="dyn"){
       const iter=this.debugValues.dynamic(t,scope)??iteratorObject(t,vars,scope,ty=>this.resolve(ty,vars,scope));
       if(iter){

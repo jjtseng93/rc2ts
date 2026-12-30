@@ -5,7 +5,7 @@
 import type {StructItem,EnumItem,Shape,Case} from "./body-declarations";
 import type {StandardBindings} from "./body-standard-bindings";
 import {ensure} from "./body-inputs";
-import {argumentsOf,big,id,ident,integer,numeric,parameterId,plain,show,variables,type Term} from "./body-values";
+import {argumentsOf,big,id,ident,integer,numeric,parameterId,plain,show,type Term} from "./body-values";
 import {parts,type Row} from "./item-syntax";
 import {metadataAttribute} from "./item-attributes";
 import {types} from "./receiver-types";
@@ -231,7 +231,9 @@ export function defaultFor(space:StandardBindings,t:Term){
 export function derivedMethods(space:StandardBindings,d:DataItem){
   const active=space.derives.get(d.name),code:Row=[];
   if(!active?.size)return code;
-  const vars=variables(d),name=ident(d.name),params=types(d.params.map(parameterId)),target=name+params;
+  const {vars,heads}=space.parametersOf.data(d),name=ident(d.name),names=d.params.map(parameterId);
+  const params=types(names),target=name+params;
+  const generic=types(names.map(k=>heads.has(k)?k+" extends "+heads.get(k):k));
   const numeric=numericEnum(d),mixed=d.kind==="enum"&&!numeric,formals=new Set(typeParams(d));
   const shapes:Shape[]=d.kind==="enum"?d.cases:[d];
   ensure(shapes.length,"cannot derive on an empty enum");
@@ -267,7 +269,7 @@ export function derivedMethods(space:StandardBindings,d:DataItem){
       if(numeric)args.unshift("value: "+target);
     }
     const method=op==="debug"?"fmt":op==="cmp"?"partial_cmp":op;
-    const header=(numeric||op==="default"?"static ":"")+method+(op==="default"?params:"")+"("+args.join(", ")+")";
+    const header=(numeric||op==="default"?"static ":"")+method+(op==="default"?generic:"")+"("+args.join(", ")+")";
     if(d.kind==="enum"&&op==="default"){
       const c=d.cases.find(c=>selected(c));
       ensure(c,"missing enum default");
