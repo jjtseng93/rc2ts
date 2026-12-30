@@ -1,0 +1,441 @@
+// Lower methods only for resolved standard types. Receiver expressions and
+// closure bodies stay at their source evaluation sites, including on None.
+import {ensure} from "./body-inputs";
+import type {Expr} from "./body-syntax";
+import {big,bool,borrowed,compatible,integer,plain,primitive,str,term,unit,value,
+  type BodyValues,type Term,type Value,type Variables} from "./body-values";
+import type {Row} from "./item-syntax";
+
+type Evaluate=(e:Expr,out:Row,want?:Term)=>Value;
+const usize=term("usize"),string=term("String"),refStr=borrowed(str,"shared");
+const builtIn=(t:Term)=>!t.def&&!t.binding&&!t.parameter&&!t.region;
+const sequence=(t:Term)=>builtIn(t)&&["Vec","array","slice"].includes(t.name);
+const text=(t:Term)=>builtIn(t)&&(t.name==="str"||t.name==="String");
+const scalar=(t:Term)=>builtIn(t)&&(primitive(t.name)||t.name==="String");
+const copy=(t:Term)=>t.borrow==="shared"||!t.borrow&&scalar(t)&&t.name!=="String"&&t.name!=="str";
+const clone=(t:Term)=>copy(t)||!t.borrow&&builtIn(t)&&t.name==="String";
+function payload(t:Term):Term{
+  ensure(!["Option","()","!"].includes(t.name)&&!t.parameter&&t.def?.kind!=="type","ambiguous nullable item "+t.name);
+  if(t.name==="Box")payload(t.args[0]);
+  return t;
+}
+const option=(t:Term)=>term("Option",payload(t));
+function sameRefs(a:Term,b:Term):boolean{
+  return a.borrow===b.borrow&&(!a.pointee&&!b.pointee||!!a.pointee&&!!b.pointee&&sameRefs(a.pointee,b.pointee))
+    &&a.args.length===b.args.length&&a.args.every((v,i)=>sameRefs(v,b.args[i]));
+}
+function exact(a:Term,b:Term){
+  compatible(a,b);
+  ensure(sameRefs(a,b),"incompatible argument references");
+}
+function expected(t:Term|undefined,kind:string){
+  return t&&builtIn(t)&&t.name===kind?t.args[0]:undefined;
+}
+class Call{
+  constructor(readonly space:BodyValues,readonly input:Value,readonly name:string,readonly args:Expr[],
+    readonly typeArgs:Row[],readonly out:Row,readonly want:Term|undefined,readonly expr:Evaluate,readonly vars:Variables){}
+  arity(count:number,generics=0){
+    ensure(this.args.length===count&&this.typeArgs.length<=generics,"invalid arguments for "+this.name);
+  }
+  mut(){
+    ensure(this.input.mutable&&this.input.type.borrow!=="shared","E0596 immutable receiver of "+this.name);
+  }
+  arg(i:number,t?:Term){
+    // A statement hoisted out of a later argument would run before the
+    // receiver and might even run on a short-circuited branch.
+    const pre:Row=[];
+    const v=this.expr(this.args[i],pre,t);
+    ensure(!pre.length,"argument setup in "+this.name);
+    if(t)exact(v.type,t);
+    return v;
+  }
+  callback(i:number,inputs:Term[],result?:Term){
+    const arg=this.args[i],expected=term("fn",...inputs,result??term("_"));
+    const pre:Row=[];
+    const v=this.expr(arg,pre,arg.kind==="closure"||result?expected:undefined);
+    const sig=v.type;
+    ensure(!pre.length&&builtIn(sig)&&sig.name==="fn"&&sig.args.length===inputs.length+1,"expected callback for "+this.name);
+    inputs.forEach((t,k)=>exact(sig.args[k],t));
+    const output=sig.args.at(-1)!;
+    if(result)exact(output,result);
+    return {ts:v.ts,output};
+  }
+  // A compound expression must run once, even when its value is both
+  // inspected and returned. Bind it in the expression, never outside it.
+  once(t:Term,render:(name:string)=>string){
+    const {ts,type}=this.input;
+    if(/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(ts))return value(t,"("+render(ts)+")");
+    return value(t,"(($v: "+this.space.spelling(type)+") => "+render("$v")+")("+ts+")");
+  }
+}
+
+function vector(c:Call){
+  const {name,input:{type:t,ts},space,want}=c,item=t.args[0];
+  switch(name){
+    case "iter":case "iter_mut":case "into_iter":
+      c.arity(0);
+      if(name==="iter_mut")c.mut();
+      return fromArray(space,c.input,name);
+    case "split":case "chunks":case "windows":{
+      c.arity(1);
+      const arg=name==="split"?c.callback(0,[borrowed(item,"shared")],bool).ts:c.arg(0,usize).ts;
+      const source=space.helper("Iter")+"."+name+"("+ts+", "+arg+")";
+      return cursor(borrowed(term("slice",item),"shared"),source,false,name!=="split");
+    }
+    case "len":case "is_empty":
+      c.arity(0);
+      return name==="len"?value(usize,ts+".length"):value(bool,"("+ts+".length === 0)");
+    case "get":case "first":case "last":case "get_mut":case "first_mut":case "last_mut":{
+      const mutable=name.endsWith("_mut"),get=name.startsWith("get");
+      c.arity(get?1:0);
+      if(mutable){
+        c.mut();
+        ensure(!scalar(item)&&!item.borrow,"mutable scalar alias");
+      }
+      const itemType=borrowed(item,mutable?"mut":"shared");
+      const access=get?"["+c.arg(0,usize).ts+"]":name.startsWith("last")?".at(-1)":"[0]";
+      return value(option(itemType),"("+ts+access+" ?? null)");
+    }
+    case "as_slice":case "as_mut_slice":case "as_ref":{
+      if(name==="as_ref"&&want?.name!=="slice")return;
+      ensure(t.name!=="slice"||name==="as_ref","expected array or Vec");
+      c.arity(0);
+      const mutable=name==="as_mut_slice";
+      if(mutable)c.mut();
+      return value(borrowed(term("slice",item),mutable?"mut":"shared"),ts,mutable);
+    }
+    case "to_vec":case "clone":
+      if(name==="clone"&&t.name==="slice")return;
+      c.arity(0);
+      ensure(clone(item),"unresolved Clone for "+item.name);
+      return value(name==="clone"&&t.name==="array"?plain(t):term("Vec",item),ts+".slice()");
+    case "contains":{
+      c.arity(1);
+      ensure(scalar(item),"unresolved PartialEq for "+item.name);
+      const v=c.arg(0,borrowed(item,"shared"));
+      // Rust float equality does not consider NaN equal to itself.
+      return value(bool,"("+ts+".indexOf("+v.ts+") !== -1)");
+    }
+    case "join":{
+      c.arity(1);
+      ensure(text(item),"non-string slice join");
+      return value(string,ts+".join("+c.arg(0,refStr).ts+")");
+    }
+    case "reverse":c.arity(0);c.mut();return value(unit,"void "+ts+".reverse()");
+  }
+  if(t.name!=="Vec")return;
+  switch(name){
+    case "push":c.arity(1);c.mut();return value(unit,"void "+ts+".push("+c.arg(0,item).ts+")");
+    case "pop":c.arity(0);c.mut();return value(option(item),"("+ts+".pop() ?? null)");
+    case "clear":c.arity(0);c.mut();return value(unit,"void ("+ts+".length = 0)");
+    case "extend":case "extend_from_slice":{
+      c.arity(1);c.mut();
+      const v=c.arg(0),rhs=v.type;
+      if(name==="extend"&&builtIn(rhs)&&rhs.name==="Iterator"){
+        exact(rhs.args[0],item);
+        return value(unit,space.helper("Iter")+".extend("+ts+", "+v.ts+")");
+      }
+      ensure(sequence(rhs)&&v.ts!==ts,"expected an independent sequence in "+name);
+      exact(rhs.args[0],item);
+      if(name==="extend_from_slice")ensure(rhs.borrow&&clone(item),"expected a Clone slice");
+      else if(rhs.borrow)ensure(copy(item),"borrowed extend needs Copy");
+      return value(unit,space.helper("Vec")+".extend_from_slice("+ts+", "+v.ts+")");
+    }
+  }
+}
+function strings(c:Call){
+  const {input:{type:t,ts},name,space}=c;
+  const utf8=()=>space.helper("utf8")+"("+ts+")."+name;
+  switch(name){
+    case "chars":case "bytes":{
+      c.arity(0);
+      const input=space.helper("str")+"("+ts+")",it=space.helper("Iter");
+      return name==="chars"?cursor(term("char"),it+".from("+input+".chars())"):
+        cursor(term("u8"),it+".bytes("+input+".chars())",false,true);
+    }
+    case "as_str":
+      if(t.name!=="String")return;
+      c.arity(0);return value(refStr,ts);
+    case "to_owned":case "to_string":c.arity(0);return value(string,ts);
+    case "len":case "is_empty":
+      c.arity(0);
+      return name==="len"?value(usize,space.helper("str")+"("+ts+").len()"):value(bool,"("+ts+".length === 0)");
+    case "as_bytes":
+      c.arity(0);return value(borrowed(term("slice",term("u8")),"shared"),"[..."+space.helper("str")+"("+ts+").as_bytes()]");
+    case "lines":c.arity(0);return cursor(refStr,utf8()+"()");
+    case "repeat":c.arity(1);return value(string,ts+".repeat("+c.arg(0,usize).ts+")");
+    case "split":case "rsplit":case "find":case "rfind":case "strip_suffix":
+    case "split_once":case "rsplit_once":case "trim_matches":
+    case "contains":case "starts_with":case "ends_with":case "strip_prefix":{
+      c.arity(1);
+      const v=c.arg(0);
+      const ch=v.type.name==="char"&&!v.type.borrow;
+      ensure(builtIn(v.type)&&(ch||text(v.type)&&v.type.borrow),"unsupported string pattern");
+      const call=()=>utf8()+"("+v.ts+")";
+      if(name==="trim_matches"){
+        ensure(ch,"trim_matches requires one scalar");
+        return value(refStr,call());
+      }
+      // A multi-character substring can overlap itself. Only a scalar
+      // separator exposes the same partition in both directions.
+      if(name==="split"||name==="rsplit")return cursor(refStr,call(),ch,false);
+      if(name==="split_once"||name==="rsplit_once")return value(option(term("tuple",refStr,refStr)),call());
+      if(name==="find"||name==="rfind")return value(option(usize),call());
+      if(name==="strip_suffix")return value(option(refStr),call());
+      if(name==="strip_prefix")return value(option(refStr),space.helper("str")+"("+ts+").strip_prefix("+v.ts+").value");
+      const op=name==="contains"?"includes":name==="starts_with"?"startsWith":"endsWith";
+      return value(bool,ts+"."+op+"("+v.ts+")");
+    }
+    case "trim":case "trim_start":case "trim_end":case "trim_ascii":case "trim_ascii_start":case "trim_ascii_end":{
+      c.arity(0);
+      // Unicode White_Space includes NEL and excludes BOM, unlike JS trim.
+      const ws=name.startsWith("trim_ascii")?"[\\t\\n\\f\\r ]":"\\p{White_Space}";
+      const begin="^"+ws+"+",end=ws+"+$";
+      const re=name.endsWith("_start")?begin:name.endsWith("_end")?end:begin+"|"+end;
+      return value(refStr,ts+".replace(/"+re+'/gu, "")');
+    }
+    case "is_ascii":c.arity(0);return value(bool,"/^[\\x00-\\x7f]*$/.test("+ts+")");
+  }
+}
+
+function character(c:Call){
+  const {name,input:{type,ts},space}=c;
+  const ch=type.name==="char";
+  if(ch&&name==="len_utf8"){c.arity(0);return value(usize,space.helper("str")+"("+ts+").len()");}
+  if(ch&&name==="len_utf16"){c.arity(0);return value(usize,ts+".length");}
+  if(ch&&name==="is_whitespace"){c.arity(0);return value(bool,"/^\\p{White_Space}$/u.test("+ts+")");}
+  if(name==="is_ascii"){
+    c.arity(0);
+    return value(bool,ch?"("+ts+".codePointAt(0)! < 128)":"("+ts+" < 128)");
+  }
+  const classes:Record<string,string>={
+    is_ascii_alphanumeric:"0-9A-Za-z",is_ascii_lowercase:"a-z",is_ascii_uppercase:"A-Z",
+    is_ascii_hexdigit:"0-9A-Fa-f",is_ascii_whitespace:"\\t\\n\\f\\r ",is_ascii_control:"\\x00-\\x1f\\x7f",
+    is_ascii_graphic:"\\x21-\\x7e",is_ascii_punctuation:"\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e",
+  };
+  const helper=name==="is_ascii_digit"||name==="is_ascii_alphabetic";
+  if(!helper&&!Object.hasOwn(classes,name))return;
+  c.arity(0);
+  ensure(ch||!space.used.has("String"),"shadowed String.fromCharCode");
+  const input=ch?ts:"String.fromCharCode("+ts+")";
+  return value(bool,helper?space.helper(name)+"("+input+")":"/^["+classes[name]+"]$/.test("+input+")");
+}
+
+function optional(c:Call){
+  const {input:{type:t,ts},name,space,want}=c,item=t.args[0];
+  const wrap=()=>space.helper("Option")+"("+ts+").";
+  switch(name){
+    case "is_some":case "is_none":
+      c.arity(0);return value(bool,"("+ts+(name==="is_some"?" !==":" ===")+" null)");
+    case "unwrap":c.arity(0);return value(payload(item),space.helper("unwrapOption")+"("+ts+")");
+    case "as_ref":c.arity(0);return value(option(borrowed(item,"shared")),ts);
+    case "copied":case "cloned":{
+      c.arity(0);
+      const target=plain(item);
+      ensure(item.borrow&&(name==="copied"?copy(target):clone(target)),"non-copyable optional reference");
+      return value(option(target),ts);
+    }
+    case "expect":
+      c.arity(1);return value(payload(item),wrap()+"expect("+c.arg(0,refStr).ts+")");
+    case "is_some_and":case "is_none_or":{
+      c.arity(1);
+      const fn=c.callback(0,[payload(item)],bool);
+      return value(bool,wrap()+name+"("+fn.ts+")");
+    }
+    case "unwrap_or":
+      c.arity(1);return value(payload(item),wrap()+"unwrap_or("+c.arg(0,item).ts+")");
+    case "unwrap_or_else":{
+      c.arity(1);
+      ensure(c.args[0].kind==="closure"||c.args[0].kind==="path","side-effectful fallback constructor");
+      const f=c.callback(0,[],payload(item));
+      return value(item,"("+ts+" ?? ("+f.ts+")())");
+    }
+    case "unwrap_or_default":{
+      c.arity(0);
+      ensure(builtIn(item)&&!item.borrow,"unresolved Default");
+      const n=item.name;
+      const d=n==="bool"?"false":n==="String"?'""':n==="char"?'"\\0"':n==="Vec"?"[]":big(n)?"0n":primitive(n)&&n!=="str"?"0":undefined;
+      ensure(d!==undefined,"unsupported Default on "+n);
+      return value(item,"("+ts+" ?? "+d+")");
+    }
+    case "map":{
+      c.arity(1);
+      const f=c.callback(0,[payload(item)],expected(want,"Option"));
+      return value(option(f.output),wrap()+"map("+f.ts+").value");
+    }
+    case "and_then":{
+      c.arity(1);
+      const f=c.callback(0,[payload(item)],want);
+      ensure(builtIn(f.output)&&f.output.name==="Option","expected an Option callback");
+      const r=option(f.output.args[0]);
+      return value(r,wrap()+"map_or<"+space.spelling(r)+">(null, "+f.ts+")");
+    }
+    case "map_or":{
+      c.arity(2);
+      const fallback=c.arg(0,want),f=c.callback(1,[payload(item)],fallback.type);
+      return value(f.output,wrap()+"map_or("+fallback.ts+", "+f.ts+")");
+    }
+  }
+}
+function result(c:Call){
+  const {input:{type:t,ts},name,space}=c;
+  switch(name){
+    case "is_ok":case "is_err":
+      c.arity(0);return value(bool,(name==="is_err"?"!":"")+ts+".ok");
+    case "ok":case "err":{
+      c.arity(0);
+      const ok=name==="ok";
+      return c.once(option(t.args[ok?0:1]),v=>v+".ok ? "+(ok?v+".value : null":"null : "+v+".error"));
+    }
+    case "unwrap":
+      c.arity(0);ensure(scalar(t.args[1]),"Result::unwrap needs Debug");
+      return value(t.args[0],space.helper("unwrap")+"("+ts+")");
+  }
+}
+
+// Only slices (and a reversed view of one) support all three operations
+// len, rev and next_back in this adapter. Filtering loses that guarantee.
+function cursor(item:Term,ts:string,doubleEnded=false,exactSize=doubleEnded){
+  const type:Term={...term("Iterator",payload(item)),doubleEnded,exactSize};
+  return value(type,ts,true);
+}
+function sourceItem(t:Term,name:string){
+  const item=t.args[0];
+  if(name==="iter")return borrowed(item,"shared");
+  if(name==="iter_mut"||t.borrow==="mut"){
+    ensure(!scalar(item)&&!item.borrow,"mutable scalar iterator");
+    return borrowed(item,"mut");
+  }
+  if(t.borrow)return borrowed(item,"shared");
+  ensure(t.name!=="slice","unborrowed slice");
+  return item;
+}
+function fromArray(space:BodyValues,v:Value,name:string){
+  const item=sourceItem(v.type,name);
+  // A by-value Copy array must retain the original elements even if
+  // the caller subsequently mutates its own copy.
+  const snapshot=name==="into_iter"&&v.type.name==="array"&&!v.type.borrow&&copy(item);
+  return cursor(item,"new "+space.helper("Iter")+"("+v.ts+(snapshot?".slice()":"")+")",true);
+}
+function collected(c:Call,item:Term){
+  c.arity(0,1);
+  const row=c.typeArgs[0],{space,vars,input:{ts}}=c;
+  let target=c.want;
+  if(row&&row.join("")!=="_"){
+    if(row.join("")==="Vec<_>"){
+      ensure(!space.local.has("Vec")&&!vars.has("Vec")&&space.ctx.scope.prelude("Vec"),"shadowed Vec");
+      target=term("Vec",item);
+    }else target=space.annotation(row,vars);
+  }
+  ensure(target&&builtIn(target)&&!target.borrow,"unknown collect target");
+  if(target.name==="Vec"){
+    exact(item,target.args[0]);
+    return value(target,ts+".collect()");
+  }
+  ensure(target.name==="String"&&builtIn(item)&&(item.name==="char"||text(item)),"unresolved FromIterator");
+  return value(target,ts+'.collect().join("")');
+}
+function iterator(c:Call){
+  const {input:{type,ts},name,space,want}=c;
+  const {doubleEnded,exactSize,peek,args:[item]}=type;
+  const call=(args="")=>ts+"."+name+"("+args+")";
+  switch(name){
+    case "into_iter":c.arity(0);return value(type,ts,true);
+    case "by_ref":c.arity(0);c.mut();return value(borrowed(type,"mut"),ts,true);
+    case "peekable":{
+      c.arity(0);
+      const t:Term={...term("Iterator",item),peek:true};
+      return value(t,call(),true);
+    }
+    case "peek":
+      c.arity(0);c.mut();ensure(peek,"expected a Peekable");
+      return value(option(borrowed(item,"shared")),call());
+    case "len":c.arity(0);ensure(exactSize,"unknown iterator length");return value(usize,call());
+    case "rev":case "next_back":
+      c.arity(0);
+      ensure(doubleEnded,"missing double-ended cursor");
+      if(name==="rev")return cursor(item,call(),true,exactSize);
+      c.mut();return value(option(item),call());
+    case "next":c.arity(0);c.mut();return value(option(item),call());
+    case "last":c.arity(0);return value(option(item),call());
+    case "nth":c.arity(1);c.mut();return value(option(item),call(c.arg(0,usize).ts));
+    case "count":c.arity(0);return value(usize,call());
+    case "collect":return collected(c,item);
+    case "cloned":case "copied":{
+      c.arity(0);
+      const t=plain(item);
+      ensure(item.borrow==="shared"&&(name==="copied"?copy(t):clone(t)),"non-copyable iterator reference");
+      // A scalar or shared handle already has the representation of its copy.
+      return cursor(t,ts,doubleEnded,exactSize);
+    }
+    case "map":case "filter_map":case "find_map":{
+      c.arity(1);
+      if(name==="find_map")c.mut();
+      const f=c.callback(0,[item],name==="find_map"?want:undefined);
+      if(name==="map")return cursor(f.output,call(f.ts));
+      ensure(builtIn(f.output)&&f.output.name==="Option","expected optional callback in "+name);
+      const t=payload(f.output.args[0]);
+      return name==="find_map"?value(option(t),call(f.ts)):cursor(t,call(f.ts));
+    }
+    case "flat_map":{
+      c.arity(1);
+      const f=c.callback(0,[item]);
+      ensure(sequence(f.output),"flat_map needs an array, vector or slice");
+      return cursor(sourceItem(f.output,"into_iter"),call(f.ts));
+    }
+    case "filter":case "take_while":case "find":{
+      c.arity(1);
+      if(name==="find")c.mut();
+      const f=c.callback(0,[borrowed(item,"shared")],bool);
+      return name==="find"?value(option(item),call(f.ts)):cursor(item,call(f.ts));
+    }
+    case "all":case "any":case "position":{
+      c.arity(1);c.mut();
+      const f=c.callback(0,[item],bool);
+      return value(name==="position"?option(usize):bool,call(f.ts));
+    }
+    case "skip":case "take":c.arity(1);return cursor(item,call(c.arg(0,usize).ts));
+    case "enumerate":c.arity(0);return cursor(term("tuple",usize,item),call());
+    case "for_each":c.arity(1);return value(unit,call(c.callback(0,[item],unit).ts));
+    case "fold":{
+      c.arity(2);
+      const initial=c.arg(0,want),f=c.callback(1,[initial.type,item],initial.type);
+      return value(initial.type,call(initial.ts+", "+f.ts));
+    }
+    case "chain":case "zip":{
+      c.arity(1);
+      const v=c.arg(0);
+      const other=sequence(v.type)?fromArray(space,v,"into_iter"):v;
+      ensure(builtIn(other.type)&&other.type.name==="Iterator","expected iterator in "+name);
+      const right=other.type.args[0];
+      if(name==="chain")exact(item,right);
+      return cursor(name==="chain"?item:term("tuple",item,right),call(other.ts));
+    }
+  }
+}
+export function iteratorMethod(space:BodyValues,input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,
+    want:Term|undefined,expr:Evaluate,vars:Variables=new Map()):Value|undefined{
+  const t=input.type;
+  if(!builtIn(t))return;
+  const c=new Call(space,input,name,args,typeArgs,out,want,expr,vars);
+  if(sequence(t))return vector(c);
+  if(text(t))return strings(c);
+  if(t.name==="Iterator")return iterator(c);
+  if(t.name==="Option")return optional(c);
+  if(t.name==="Result")return result(c);
+  if(t.name==="bool"&&(name==="then"||name==="then_some")){
+    c.arity(1);
+    const target=expected(want,"Option");
+    if(name==="then"){
+      const f=c.callback(0,[],target);
+      return value(option(f.output),space.helper("then_lazy")+"("+input.ts+", "+f.ts+")");
+    }
+    const arg=c.arg(0,target);
+    return value(option(arg.type),space.helper("then_some")+"("+input.ts+", "+arg.ts+")");
+  }
+  if(name==="to_string"&&(integer(t.name)||t.name==="char"||t.name==="bool")){
+    c.arity(0);return value(string,"("+input.ts+").toString()");
+  }
+  if(t.name==="char"||t.name==="u8")return character(c);
+  return;
+}

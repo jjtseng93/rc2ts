@@ -7,6 +7,7 @@ import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
+import {iteratorMethod} from "./body-iter";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
   term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
 import {identifierName} from "./rust-tokens";
@@ -270,21 +271,10 @@ export class BodyExpressions{
       const a=this.arguments(sig,args,out,want,type.binding?new Map():argumentsOf(type));
       return value(a.result,ts+"."+name+a.args);
     }
+    const iter=iteratorMethod(this.space,input,name,args,typeArgs,out,want,(x,o,t)=>this.expr(x,o,t),this.vars);
+    if(iter)return iter;
     ensure(!typeArgs.length,"method type arguments for "+name);
-    if(["Vec","array","slice","str","String"].includes(type.name)&&!args.length){
-      if(name==="len"||name==="is_empty"){
-        const text=type.name==="str"||type.name==="String";
-        const count=text&&name==="len"?"Buffer.byteLength("+ts+")":ts+".length";
-        return name==="len"?value(term("usize"),count):value(bool,"("+count+" === 0)");
-      }
-    }
-    if(type.name==="Option"&&!args.length){
-      if(name==="is_some"||name==="is_none")return value(bool,"("+ts+(name==="is_some"?" !== null)":" === null)"));
-      if(name==="unwrap")return value(type.args[0],this.space.helper("unwrapOption")+"("+ts+")");
-    }
-    if(type.name==="Result"&&!args.length&&(name==="is_ok"||name==="is_err"))
-      return value(bool,(name==="is_err"?"!":"")+ts+".ok");
-    if(name==="clone"&&!args.length&&scalar(type.name))return value(plain(type),ts);
+    if(name==="clone"&&!args.length&&!type.def&&!type.parameter&&!type.binding&&scalar(type.name))return value(plain(type),ts);
     throw SyntaxError("unresolved method "+show(type)+"."+name);
   }
   private record(x:Extract<Expr,{kind:"struct"}>,out:Row,want?:Term){

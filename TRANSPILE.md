@@ -7865,3 +7865,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [標準 trait](src/body-trait-impls.ts) 先核對來源、必要方法與簽章，再由原有函式本體翻譯器產生方法。保留方法文件、`Self::Target`、`impl Fn`、按次取值的關聯常數、可變區域副本及可證明的純量衍生實作。僅在有正確寬度及原子操作能力的目標與標準庫宣告下採用 64 位元原子字。一般 `usize` 的翻譯不受影響。
 - [原子操作](src/atomics.ts) 由 SharedArrayBuffer 和 Atomics 執行。保留失敗時觀察到的值、重試、溢位、無效排序和除錯斷言。格式化沿用 [Rust 字串轉義](src/host-numbers.ts)。[正反例](tests/body-standard.test.ts) 包含兩個共享同一記憶體的物件、一次可重現的交換失敗、回呼條件、中文及 emoji。單檔及整合呼叫端 0 causes，JIT 與 Native 一致。額外試驗將多個不同函式送到同一動態回呼位置仍可能觸發 `many-functions`，未宣稱任意外部呼叫端皆為零。
 - 雙架構各新增 [counters.rs](compiler/rustc_thread_pool/src/sleep/counters.rs) [整檔](output/rustc_thread_pool/src/sleep/counters.ts) 61.89%。1,143／2,277，原始分達標 1,142，既有人工核准 1，無流失。兩棵輸出各 2,522 檔通過嚴格型別檢查。已重新產生 `output/`，重測實際產物及編譯核心各 0 causes。
+
+## 2026-12-31 · 集合、短路與 Unicode 迭代
+
+- [方法解析](src/body-iter.ts) 只對確認的標準型別選用 [Bun 相容實作](src/std-iter.ts)。保留回呼執行時機、短路和游標前後方向。`peekable`、`windows`、`chunks`、切片、`Option`、`Result` 及 `collect` 依實際引數檢查可用操作。`bytes` 按需讀取，暫存多位元組碼點尚未消耗的部分。`find` 回傳 UTF‑8 位移，空模式不會切開代理對。
+- 函式本體與相容層測試 79 項、1,379 次斷言通過。另加入由分支選擇迭代器的型別與反例，[迭代器測試](tests/body-iter.test.ts) 共 7 項、244 次斷言通過，包含雙架構的 JIT、AOT 及 0 causes 檢查。混合呼叫測試用於功能驗證，未增加整檔數。
+- **尚待改善**　獨立擷取的上游 `valid_ui_error_pattern_test` 與 `is_libstdcxx_cxx11_abi_flag` 各達 79.90%、69.86%。很短的 `get_repo_name`、`trailing_zeros`、`is_number` 受具名匯入與字串包裝影響，分別為 41.94%、41.45%、38.01%。五段各自及呼叫端都為 0 causes。建議繼續在原檔處理共用匯入和型別，保留迭代呼叫及 UTF‑8 語意，這些探測均未算入整檔。

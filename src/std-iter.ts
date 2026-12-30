@@ -1,0 +1,388 @@
+import type {Chars} from "./compat";
+import {text} from "./host-text";
+// Rust consumes a cursor one element at a time. The nullable representation
+// is valid only for non-null payloads, checked by the body translator.
+// The type of an inferred local may be needed before either arm assigns
+// its concrete cursor. Preserve only the capabilities of that adapter.
+export type IterView<T extends {},D extends boolean,E extends boolean,P extends boolean>=Cursor<T>
+  & (D extends true?{next_back():T|null;rev():IterView<T,true,E,false>}:unknown)
+  & (E extends true?{len():number}:unknown)
+  & (P extends true?{peek():T|null}:unknown);
+abstract class Cursor<T extends {}> implements Iterable<T>{
+  abstract next():T|null;
+  *[Symbol.iterator](){
+    for(let v=this.next();v!==null;v=this.next())yield v;
+  }
+  map<U extends {}>(fn:(v:T)=>U):Cursor<U>{return new MapCursor(this,fn);}
+  filter(test:(v:T)=>boolean):Cursor<T>{return new FilterCursor(this,test);}
+  filter_map<U extends {}>(fn:(v:T)=>U|null):Cursor<U>{return new FilterMap(this,fn);}
+  flat_map<U extends {}>(fn:(v:T)=>readonly U[]):Cursor<U>{return new FlatMap(this,fn);}
+  enumerate():Cursor<[number,T]>{return new Enumerate(this);}
+  peekable(){return new Peekable(this);}
+  skip(n:number):Cursor<T>{return new Skip(this,n);}
+  take(n:number):Cursor<T>{return new Take(this,n);}
+  take_while(test:(v:T)=>boolean):Cursor<T>{return new TakeWhile(this,test);}
+  chain(rest:Cursor<T>):Cursor<T>{return new Chain(this,rest);}
+  zip<U extends {}>(other:Cursor<U>):Cursor<[T,U]>{return new Zip(this,other);}
+  collect(){
+    const out:T[]=[];
+    for(let v=this.next();v!==null;v=this.next())out.push(v);
+    return out;
+  }
+  count(){
+    let n=0;
+    while(this.next()!==null)n++;
+    return n;
+  }
+  last():T|null{
+    let last:T|null=null;
+    for(let v=this.next();v!==null;v=this.next())last=v;
+    return last;
+  }
+  nth(n:number){
+    for(let i=0;i<n;i++)if(this.next()===null)return null;
+    return this.next();
+  }
+  for_each(fn:(v:T)=>void){
+    for(let v=this.next();v!==null;v=this.next())fn(v);
+  }
+  fold<U>(init:U,fn:(acc:U,v:T)=>U){
+    let acc=init;
+    for(let v=this.next();v!==null;v=this.next())acc=fn(acc,v);
+    return acc;
+  }
+  any(test:(v:T)=>boolean){
+    for(let v=this.next();v!==null;v=this.next())if(test(v))return true;
+    return false;
+  }
+  all(test:(v:T)=>boolean){
+    for(let v=this.next();v!==null;v=this.next())if(!test(v))return false;
+    return true;
+  }
+  position(test:(v:T)=>boolean):number|null{
+    for(let i=0;;i++){
+      const v=this.next();
+      if(v===null)return null;
+      if(test(v))return i;
+    }
+  }
+  find(test:(v:T)=>boolean):T|null{
+    for(let v=this.next();v!==null;v=this.next())if(test(v))return v;
+    return null;
+  }
+  find_map<U extends {}>(fn:(v:T)=>U|null):U|null{
+    for(let v=this.next();v!==null;v=this.next()){
+      const result=fn(v);
+      if(result!==null)return result;
+    }
+    return null;
+  }
+}
+
+export class Iter<T extends {}> extends Cursor<T>{
+  // Slice collection only copies the unread range. Calling each concrete
+  // collector directly keeps native Bun from merging unrelated next() calls.
+  override collect(){
+    const out=this.items.slice(this.lo,this.hi);
+    this.lo=this.hi;
+    return out;
+  }
+  private lo=0;
+  private hi:number;
+  constructor(private readonly items:readonly T[]){super();this.hi=items.length;}
+  len(){return this.hi-this.lo;}
+  next():T|null{return this.lo<this.hi?this.items[this.lo++]:null;}
+  next_back():T|null{return this.lo<this.hi?this.items[--this.hi]:null;}
+  rev(){return new Reverse(this);}
+  static from(source:Chars):Cursor<string>{return new Forward(source);}
+  static bytes(source:Chars){return new Bytes(source);}
+  static windows<T>(items:readonly T[],size:number){return new Sections(items,size,false);}
+  static chunks<T>(items:readonly T[],size:number){return new Sections(items,size,true);}
+  static split<T>(items:readonly T[],test:(v:T)=>boolean){return new SplitSlice(items,test);}
+  static extend<T extends {}>(target:T[],source:Cursor<T>){
+    for(let v=source.next();v!==null;v=source.next())target.push(v);
+  }
+}
+class Reverse<T extends {}> extends Cursor<T>{
+  override collect(){return this.source.collect().reverse();}
+  constructor(private readonly source:Iter<T>){super();}
+  len(){return this.source.len();}
+  next(){return this.source.next_back();}
+  next_back(){return this.source.next();}
+  rev(){return this.source;}
+}
+class Forward extends Cursor<string>{
+  constructor(private readonly source:Chars){super();}
+  next(){return this.source.next();}
+}
+class Peekable<T extends {}> extends Cursor<T>{
+  private lookahead:T|null|undefined;
+  constructor(private readonly source:Cursor<T>){super();}
+  peek(){
+    if(this.lookahead===undefined)this.lookahead=this.source.next();
+    return this.lookahead;
+  }
+  next(){
+    if(this.lookahead===undefined)return this.source.next();
+    const v=this.lookahead;
+    this.lookahead=undefined;
+    return v;
+  }
+}
+// A partial read of str::bytes only decodes the scalars it touches. Keep
+// any remaining continuation bytes when a consumer stops mid-scalar.
+class Bytes extends Cursor<number>{
+  private scalar=0;
+  private pending=0;
+  constructor(private readonly source:Chars){super();}
+  len(){return this.source.len()+this.pending;}
+  override collect(){
+    const out:number[]=[];
+    for(let remaining=this.len();remaining>0;remaining--)out.push(this.next()!);
+    return out;
+  }
+  next(){
+    if(this.pending)return 0x80|((this.scalar>>>(6*--this.pending))&63);
+    const ch=this.source.next();
+    if(ch===null)return null;
+    const n=ch.codePointAt(0)!;
+    if(n<0x80)return n;
+    this.scalar=n;
+    this.pending=n<0x800?1:n<0x10000?2:3;
+    return (this.pending===1?0xc0:this.pending===2?0xe0:0xf0)|(n>>>(6*this.pending));
+  }
+}
+class MapCursor<T extends {},U extends {}> extends Cursor<U>{
+  constructor(private readonly source:Cursor<T>,private readonly fn:(v:T)=>U){super();}
+  next(){
+    const v=this.source.next();
+    return v===null?null:this.fn(v);
+  }
+}
+class FilterCursor<T extends {}> extends Cursor<T>{
+  constructor(private readonly source:Cursor<T>,private readonly test:(v:T)=>boolean){super();}
+  next(){return this.source.find(this.test);}
+}
+class FilterMap<T extends {},U extends {}> extends Cursor<U>{
+  override collect(){
+    const out:U[]=[];
+    for(let v=this.source.next();v!==null;v=this.source.next()){
+      const mapped=this.fn(v);
+      if(mapped!==null)out.push(mapped);
+    }
+    return out;
+  }
+  constructor(private readonly source:Cursor<T>,private readonly fn:(v:T)=>U|null){super();}
+  next(){return this.source.find_map(this.fn);}
+}
+class FlatMap<T extends {},U extends {}> extends Cursor<U>{
+  private current:readonly U[]=[];
+  private at=0;
+  constructor(private readonly source:Cursor<T>,private readonly fn:(v:T)=>readonly U[]){super();}
+  next(){
+    while(this.at===this.current.length){
+      const v=this.source.next();
+      if(v===null)return null;
+      this.current=this.fn(v);
+      this.at=0;
+    }
+    return this.current[this.at++];
+  }
+}
+class Enumerate<T extends {}> extends Cursor<[number,T]>{
+  private index=0;
+  constructor(private readonly source:Cursor<T>){super();}
+  next():[number,T]|null{
+    const v=this.source.next();
+    return v===null?null:[this.index++,v];
+  }
+}
+class Skip<T extends {}> extends Cursor<T>{
+  override take(n:number){return new Prefix(this,n);}
+  constructor(private readonly source:Cursor<T>,private remaining:number){super();}
+  next(){
+    while(this.remaining>0){
+      this.remaining--;
+      if(this.source.next()===null)return null;
+    }
+    return this.source.next();
+  }
+}
+class Take<T extends {}> extends Cursor<T>{
+  override collect(){
+    const out:T[]=[];
+    while(this.remaining){
+      const v=this.next();
+      if(v===null)break;
+      out.push(v);
+    }
+    return out;
+  }
+  constructor(private readonly source:Cursor<T>,private remaining:number){super();}
+  next(){
+    if(this.remaining===0)return null;
+    this.remaining--;
+    return this.source.next();
+  }
+}
+class TakeWhile<T extends {}> extends Cursor<T>{
+  private done=false;
+  constructor(private readonly source:Cursor<T>,private readonly test:(v:T)=>boolean){super();}
+  next(){
+    if(this.done)return null;
+    const v=this.source.next();
+    if(v===null||this.test(v))return v;
+    this.done=true;
+    return null;
+  }
+}
+class Chain<T extends {}> extends Cursor<T>{
+  private first=true;
+  constructor(private readonly left:Cursor<T>,private readonly right:Cursor<T>){super();}
+  next(){
+    if(this.first){
+      const v=this.left.next();
+      if(v!==null)return v;
+      this.first=false;
+    }
+    return this.right.next();
+  }
+}
+class Zip<T extends {},U extends {}> extends Cursor<[T,U]>{
+  constructor(private readonly left:Cursor<T>,private readonly right:Cursor<U>){super();}
+  next():[T,U]|null{
+    const a=this.left.next();
+    if(a===null)return null;
+    const b=this.right.next();
+    return b===null?null:[a,b];
+  }
+}
+
+// Keep skip().take() separate so its bounded read still delegates to the
+// original skip cursor. take(0) must never force even the skipped prefix.
+class Prefix<T extends {}> extends Cursor<T>{
+  constructor(private readonly source:Skip<T>,private remaining:number){super();}
+  next():T|null{
+    if(this.remaining===0)return null;
+    this.remaining--;
+    return this.source.next();
+  }
+}
+
+// An immutable split yields the empty slices around adjacent and trailing
+// delimiters. Evaluate the predicate once for each element that is reached.
+class SplitSlice<T> extends Cursor<readonly T[]>{
+  private at=0;
+  constructor(private readonly items:readonly T[],private readonly test:(v:T)=>boolean){super();}
+  next(){
+    const start=this.at;
+    if(start>this.items.length)return null;
+    while(this.at<this.items.length&&!this.test(this.items.at(this.at)!))this.at++;
+    return this.items.slice(start,this.at++);
+  }
+}
+class Sections<T> extends Cursor<readonly T[]>{
+  private at=0;
+  constructor(private readonly items:readonly T[],private readonly width:number,private readonly disjoint:boolean){
+    super();
+    if(!Number.isSafeInteger(width)||width<=0)throw RangeError("slice width must be positive");
+  }
+  len(){
+    const rest=this.items.length-this.at;
+    return this.disjoint?Math.ceil(rest/this.width):Math.max(0,rest-this.width+1);
+  }
+  next(){
+    if(!this.len())return null;
+    const start=this.at;
+    this.at=this.disjoint?Math.min(this.items.length,start+this.width):start+1;
+    return this.items.slice(start,start+this.width);
+  }
+}
+
+class Lines extends Cursor<string>{
+  private at=0;
+  constructor(private readonly input:string){super();}
+  override collect(){
+    const lines:string[]=[];
+    while(this.at<this.input.length)lines.push(this.next()!);
+    return lines;
+  }
+  next(){
+    const start=this.at;
+    if(start===this.input.length)return null;
+    const lf=this.input.indexOf("\n",start);
+    if(lf<0){
+      this.at=this.input.length;
+      return this.input.slice(start);
+    }
+    this.at=lf+1;
+    return this.input.slice(start,lf>start&&this.input[lf-1]==="\r"?lf-1:lf);
+  }
+}
+class Split extends Cursor<string>{
+  private lo=0;
+  private hi:number;
+  private first=true;
+  private done=false;
+  constructor(private readonly input:string,private readonly sep:string,private readonly reverse:boolean){
+    super();this.hi=input.length;
+  }
+  next(){return this.part(this.reverse);}
+  next_back(){return this.part(!this.reverse);}
+  rev(){return new ReverseSplit(this);}
+  private part(back:boolean):string|null{
+    if(this.done)return null;
+    const {lo,hi,input,sep}=this;
+    if(!sep.length){
+      // Rust's empty pattern splits at scalar boundaries, including both
+      // ends. A JS split("") would break astral characters in two.
+      if(this.first){this.first=false;return "";}
+      if(lo===hi){this.done=true;return "";}
+      if(back){
+        const last=input.charCodeAt(hi-1);
+        this.hi-=last>=0xdc00&&last<=0xdfff?2:1;
+        return input.slice(this.hi,hi);
+      }
+      this.lo+=input.codePointAt(lo)!>0xffff?2:1;
+      return input.slice(lo,this.lo);
+    }
+    const index=back?input.lastIndexOf(sep,hi-sep.length):input.indexOf(sep,lo);
+    if(index<lo||index+sep.length>hi){this.done=true;return input.slice(lo,hi);}
+    if(back){this.hi=index;return input.slice(index+sep.length,hi);}
+    this.lo=index+sep.length;
+    return input.slice(lo,index);
+  }
+}
+class ReverseSplit extends Cursor<string>{
+  constructor(private readonly source:Split){super();}
+  next(){return this.source.next_back();}
+  next_back(){return this.source.next();}
+  rev(){return this.source;}
+}
+class Utf8{
+  constructor(private readonly input:string){}
+  split(sep:string){return new Split(this.input,sep,false);}
+  rsplit(sep:string){return new Split(this.input,sep,true);}
+  lines(){return new Lines(this.input);}
+  split_once(sep:string){return text.split_once(this.input,sep);}
+  rsplit_once(sep:string):[string,string]|null{
+    const i=this.input.lastIndexOf(sep);
+    return i<0?null:[this.input.slice(0,i),this.input.slice(i+sep.length)];
+  }
+  strip_suffix(suffix:string){
+    return this.input.endsWith(suffix)?this.input.slice(0,this.input.length-suffix.length):null;
+  }
+  find(pattern:string){return this.offset(this.input.indexOf(pattern));}
+  rfind(pattern:string){return this.offset(this.input.lastIndexOf(pattern));}
+  private offset(index:number){
+    return index<0?null:Buffer.byteLength(this.input.slice(0,index));
+  }
+  trim_matches(ch:string){
+    if(!ch.length)throw RangeError("expected a character");
+    let begin=0,end=this.input.length;
+    while(begin<end&&this.input.startsWith(ch,begin))begin+=ch.length;
+    while(begin<end&&this.input.endsWith(ch,end))end-=ch.length;
+    return this.input.slice(begin,end);
+  }
+}
+export function utf8(input:string){return new Utf8(input);}

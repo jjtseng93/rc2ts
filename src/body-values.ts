@@ -15,6 +15,7 @@ export type Term={
   region?:boolean;parameter?:boolean;borrow?:"mut"|"shared";pointee?:Term;length?:number;
   // Exact machine word, distinct from both ordinary usize and explicit u64.
   word?:true;
+  doubleEnded?:boolean;exactSize?:boolean;peek?:boolean;
 };
 export type Value={type:Term;ts:string;mutable?:boolean};
 export type Variables=Map<string,Term>;
@@ -30,6 +31,7 @@ export const borrowed=(t:Term,borrow:"mut"|"shared"):Term=>t.borrow?{...t,borrow
 export function same(a:Term,b:Term):boolean{
   if(a===b)return true;
   if(a.word!==b.word)return false;
+  if(!!a.doubleEnded!==!!b.doubleEnded||!!a.exactSize!==!!b.exactSize||!!a.peek!==!!b.peek)return false;
   if(a.binding||b.binding){
     if(a.binding?.owner!==b.binding?.owner||a.binding?.name!==b.binding?.name)return false;
   }else if(a.name!==b.name||a.parameter!==b.parameter||a.length!==b.length)return false;
@@ -100,6 +102,7 @@ export abstract class BodyValues{
   readonly methods=new Map<string,MethodSet>();
   readonly constants=new Map<string,Term>();
   readonly helpers=new Set<string>();
+  readonly helperValues=new Set<string>();
   readonly used=new Set<string>();
   constructor(readonly ctx:RecordIndex,readonly items:Item[]){
     for(const d of items){
@@ -111,9 +114,10 @@ export abstract class BodyValues{
       if(d.kind==="use")for(const u of d.uses)if(u.local&&u.local!=="_")this.used.add(ident(u.local));
     }
   }
-  helper(name:string){
+  helper(name:string,runtime=true){
     ensure(!this.used.has(name),"shadowed library function "+name);
     this.helpers.add(name);
+    if(runtime)this.helperValues.add(name);
     return name;
   }
   runtime(path:Row,scope=this.ctx.scope){
@@ -203,9 +207,10 @@ export abstract class BodyValues{
     if(n==="fn")return "("+args.slice(0,-1).map((x,i)=>"a"+i+": "+x).join(", ")+") => "+args.at(-1);
     if(n==="slice"||n==="array")return (t.borrow==="shared"?"ReadonlyArray":"Array")+types(args);
     if(n==="String")return "string";
+    if(n==="Iterator")return this.helper("IterView",false)+types([...args,String(!!t.doubleEnded),String(!!t.exactSize),String(!!t.peek)]);
     if(n==="Box")return args[0];
     if(/^\d+$/.test(n))return n;
-    return this.helper(n)+types(args);
+    return this.helper(n,false)+types(args);
   }
   field(t:Term,key:string,fields?:Field[]):{type:Term;name?:string}{
     if(t.name==="tuple"){

@@ -34,7 +34,6 @@ function constraints(g:Generics){
     return parameterId(p);
   });
 }
-const typeOnly=(k:string)=>!["Some","None","Ok","Err","unwrapOption","index","assert","assert_eq"].includes(k);
 export type BodyOptions=Pick<ResolveUse,"visibilityLimit"|"binaryRoot"|"compatPath"|"cfg">;
 export class BodyEmitter {
   readonly space:BodyBindings;
@@ -210,7 +209,7 @@ export class BodyEmitter {
       ensure(entry&&!entry.args.length&&entry.result===unit&&!entry.fn.params.length,"missing binary main");
       output.push("main();");
     }
-    const names=[...this.space.helpers].map(k=>(typeOnly(k)?"type ":"")+k);
+    const names=[...this.space.helpers].map(k=>(this.space.helperValues.has(k)?"":"type ")+k);
     if(names.length)output.unshift("import { "+names.join(", ")+" } from "+JSON.stringify(this.opts.compatPath??"@rc2ts/compat")+";");
     const imports=this.space.publish();
     if(imports.length)output.unshift(imports.join("\n"));
