@@ -1,6 +1,7 @@
 import {ref,type Ref,typeText} from "./record-schema";
 import {stringToken} from "./record-code";
-import {recordInitializer} from "./record-syntax";
+import {recordInitializer,updateLiteral} from "./record-syntax";
+import {byteString,hexWrite} from "./file-format";
 import {ident,parts,close,type Row} from "./source-items";
 import {identifierName,identifierToken} from "./rust";
 import {integerDivision} from "./scalar-block";
@@ -8,12 +9,14 @@ import {numeric,requireType,stringType,TextItems,tsType,type FunctionInfo} from 
 import {binaryAt,binaryRank} from "./item-syntax";
 import {decodeRustString} from "./unescape";
 
-export type TextValue={code:string;type:Ref;mutable?:boolean;cell?:string;tuple?:TextValue[]};
+export type TextValue={code:string;type:Ref;mutable?:boolean;cell?:string;tuple?:TextValue[];owned?:string};
 export type Locals=Map<string,TextValue>;
 export function value(type:string|Ref,code:string,mutable=false):TextValue{
   return {type:typeof type==="string"?ref(type):type,code,mutable};
 }
 const str=ref("str"),unit=ref("void");
+const byteSlice=ref("[]",[ref("u8")]);
+function bytes(t:Ref){return t.name==="[]"&&t.args[0]?.name==="u8";}
 const result=(ok:Ref,error:Ref=str)=>ref("Result",[ok,error]);
 function arity(name:string,args:unknown[],count:number){
   if(args.length!==count)throw SyntaxError("E0061 "+name+" expects "+count+" arguments");
@@ -68,8 +71,14 @@ export abstract class TextExpressions {
   private call(locals:Locals,path:Row,group:string,hint?:Ref):TextValue{
     const module=this.items, name=module.path(path),code=module.qualified.get(name)??path.filter(Boolean).join(".");
     const args=parts(module.g.body(group),true).map(p=>this.expr(locals,p));
-    const call=code+"("+args.map(p=>p.code).join(", ")+")";
     const fn=module.signatures.get(name);
+    const call=code+"("+args.map((p,i)=>{
+      if(p.type.name==="Vec"&&fn?.params[i]&&bytes(fn.params[i].type)){
+        module.native.add("bytes");
+        return "$asBytes("+p.code+")";
+      }
+      return p.code;
+    }).join(", ")+")";
     if(fn){
       if(fn.receiver)throw SyntaxError("expected method receiver for "+name);
       checkArgs(name,args,fn.params.map(p=>p.type));
@@ -77,7 +86,7 @@ export abstract class TextExpressions {
     }
     if(name==="String::new"||name==="String::from"){
       checkArgs(name,args,name==="String::new"?[]:[str]);
-      return value("string","String("+(args[0]?.code??"")+")");
+      return {...value("string","String("+(args[0]?.code??"")+")"),owned:args[0]?.code};
     }
     if(name==="std::path::PathBuf::from"){
       module.native.add("path");
@@ -115,9 +124,9 @@ export abstract class TextExpressions {
     if(name==="std::env::args"){module.native.add("env");arity(name,args,0);return value("Args",call);}
     if(name==="std::process::exit"){checkArgs(name,args,[ref("i32")]);return value("never",call);}
     if(name==="std::env::var"){module.native.add("env");checkArgs(name,args,[str]);return value(result(ref("string")),call);}
-    if(name==="std::fs::read_to_string"){
+    if(name==="std::fs::read_to_string"||name==="std::fs::read"){
       checkArgs(name,args,[str]);
-      return value(result(ref("string")),"$io(await "+call+")");
+      return value(result(name.endsWith("::read")?byteSlice:ref("string")),"$io(await "+call+")");
     }
     throw SyntaxError("unresolved call "+name);
   }
@@ -174,6 +183,36 @@ export abstract class TextExpressions {
       return value(result(ref("usize")),"$parseSize("+code+")");
     }
     if(annotation)throw SyntaxError("unexpected method type arguments");
+    if(numeric(type)&&(name==="max"||name==="min")){
+      checkArgs(key,args,[type]);
+      return value(type,"Math."+name+"("+code+", "+args[0].code+")");
+    }
+    if(own==="Vec"&&type.args[0].name==="u8"&&name==="chunks"){
+      checkArgs(key,args,[ref("usize")]);
+      this.items.native.add("bytes");
+      return value(ref("Chunks",[byteSlice]),"$chunks($asBytes("+code+"), "+args[0].code+")");
+    }
+    if(bytes(type)){
+      if(name==="chunks"){
+        checkArgs(key,args,[ref("usize")]);
+        this.items.native.add("bytes");
+        return value(ref("Chunks",[type]),"$chunks("+code+", "+args[0].code+")");
+      }
+      if(name==="iter"||name==="into_iter"){
+        arity(key,args,0);
+        return value(ref("ByteIter",type.args),code);
+      }
+      if(name==="is_empty"||name==="len"){
+        arity(key,args,0);
+        const len="Number("+code+".length)";
+        return name==="len"?value("usize",len):value("bool",len+" === 0");
+      }
+    }
+    if((own==="ByteIter"||own==="Chunks")&&name==="enumerate"){
+      arity(key,args,0);
+      this.items.native.add("bytes");
+      return value(ref("Enumerated",type.args),own==="Chunks"?code+".enumerate()":"$entries("+code+")");
+    }
     if(own==="PathBuf"){
       if(name==="is_relative"||name==="is_file"||name==="canonicalize"){
         arity(key,args,0);
@@ -245,6 +284,13 @@ export abstract class TextExpressions {
   private primary(locals:Locals,row:Row,hint?:Ref):{input:TextValue;at:number}{
     const first=row[0],g=this.items.g,token=stringToken(first);
     if(token!==undefined)return {input:value(str,JSON.stringify(token)),at:1};
+    const literal=byteString(first);
+    if(literal!==undefined){
+      this.items.native.add("bytes");
+      const text=first.startsWith('b"')&&!/\\0\d|[\r\n]/.test(first)?first.slice(1):
+        JSON.stringify(literal).replace(/[\x7f-\xff]/g,c=>"\\x"+c.charCodeAt(0).toString(16));
+      return {input:value(byteSlice,"$b("+text+")"),at:1};
+    }
     if(first.startsWith("'")&&first.endsWith("'")){
       const c=decodeRustString(first.slice(1,-1));
       if([...c].length!==1)throw SyntaxError("expected a single character");
@@ -256,6 +302,23 @@ export abstract class TextExpressions {
     if(first.startsWith("(")){
       const body=g.body(first);
       if(!body.length)return {input:value(unit,"undefined"),at:1};
+      const range=body.indexOf("..");
+      if(range>0&&row[1]==="."&&row[3]?.startsWith("(")){
+        const inclusive=body[range+1]==="=";
+        const lo=this.expr(locals,body.slice(0,range)),hi=this.expr(locals,body.slice(range+(inclusive?2:1)));
+        if(!numeric(lo.type))throw SyntaxError("expected numeric range");
+        requireType(hi.type,lo.type);
+        if(row[2]==="contains"){
+          const needle=this.expr(locals,g.body(row[3]));
+          requireType(needle.type,lo.type);
+          this.items.native.add("bytes");
+          const kind=inclusive?"$rangeInclusive":"$rangeExclusive";
+          return {input:value("bool",kind+".contains("+lo.code+", "+hi.code+", "+needle.code+")"),at:4};
+        }
+        if(row[2]==="collect"&&!inclusive&&!g.body(row[3]).length){
+          return {input:value(ref("Vec",[lo.type]),"Array.from($range("+lo.code+", "+hi.code+"))"),at:4};
+        }
+      }
       if(body.includes(",")){
         const values=parts(body,true).map(p=>this.expr(locals,p));
         const tuple=value(ref("()",values.map(v=>v.type)),"["+values.map(v=>v.code).join(", ")+"]");
@@ -287,13 +350,21 @@ export abstract class TextExpressions {
     const ty=name==="Self"?this.fn.owner:name,fields=this.items.fields.get(ty);
     if(fields&&path.length===1&&row[at]?.startsWith("{")){
       const data=recordInitializer(g.body(row[at]),fields.keys());
-      if(data.base)throw SyntaxError("unsupported record update");
       const entries=data.fields.map(({key,value:p})=>{
         const field=this.expr(locals,p,fields.get(key));
         requireType(field.type,fields.get(key)!);
         return key===field.code?key:key+": "+field.code;
       });
-      return {input:value(ty,"Object.assign(new "+ty+"(), { "+entries.join(", ")+" })"),at:at+1};
+      let initial="{ "+entries.join(", ")+" }";
+      if(data.base){
+        const base=this.expr(locals,data.base);
+        requireType(base.type,ref(ty));
+        if(data.base.length===4&&data.base[2]==="default"&&data.fields.every(f=>f.value.length===1))
+          return {input:value(ty,"Object.assign("+base.code+", "+initial+")"),at:at+1};
+        initial=updateLiteral(ty,entries,base.code,data.base.length===1||data.fields.every(f=>f.value.length===1),
+          data.fields.map(f=>f.value));
+      }
+      return {input:value(ty,"Object.assign(new "+ty+"(), "+initial+")"),at:at+1};
     }
     const local=locals.get(name);
     if(path.length!==1||!local)throw SyntaxError("unresolved name "+path.join("::"));
@@ -302,6 +373,16 @@ export abstract class TextExpressions {
   expr(locals:Locals,row:Row,hint?:Ref):TextValue{
     if(!row.length)throw SyntaxError("expected an expression");
     const head=row[0],g=this.items.g;
+    if(head==="write"&&row[1]==="!"&&row.length===3){
+      const fmt=hexWrite(g,row[2]),dest=locals.get(fmt.dest),arg=this.expr(locals,fmt.arg);
+      if(!dest?.cell||!numeric(arg.type))throw SyntaxError("expected mutable String and hexadecimal number");
+      this.items.native.add("bytes");
+      const format=(fmt.width?"0"+fmt.width:"")+(fmt.upper?"X":"x");
+      const args=[dest.cell,arg.code,JSON.stringify(format)];
+      if(fmt.prefix||fmt.suffix)args.push(JSON.stringify(fmt.prefix));
+      if(fmt.suffix)args.push(JSON.stringify(fmt.suffix));
+      return value(unit,this.items.writeBinding+"("+args.join(", ")+")");
+    }
     if(row.at(-1)==="?"&&this.fn.item.name==="main"&&!this.fn.owner){
       const result=this.expr(locals,row.slice(0,-1));
       if(this.fn.result.name!=="Result"||result.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
@@ -338,6 +419,11 @@ export abstract class TextExpressions {
       requireType(n.type,ref("u8"));
       return value(str,"char("+n.code+")");
     }
+    if(head==="*"){
+      const item=this.expr(locals,row.slice(1));
+      if(!numeric(item.type))throw SyntaxError("unsupported dereference");
+      return item;
+    }
     if(head==="-"){
       const rhs=this.expr(locals,row.slice(1));
       requireType(rhs.type,ref("i32"));
@@ -364,9 +450,15 @@ export abstract class TextExpressions {
         if(range>=0){
           const start=range?index(sub.slice(0,range)):"0";
           const end=range+1<sub.length?", "+index(sub.slice(range+1)):"";
-          input=text?value(str,"new $str("+input.code+").slice("+start+end+")"):
+          if(bytes(input.type)){
+            this.items.native.add("bytes");
+            input=value(input.type,"$byteSlice("+input.code+", "+start+end+")");
+          }else input=text?value(str,"new $str("+input.code+").slice("+start+end+")"):
             value(ref("[]",input.type.args),"$slice("+input.code+", "+start+end+")");
-        }else input=value(input.type.args[0],"$at("+input.code+", "+index(sub)+")");
+        }else{
+          const element=input.type.args[0],read="$at("+input.code+", "+index(sub)+")";
+          input=value(element,element.name==="str"?"String("+read+")":read);
+        }
         continue;
       }
       if(row[at++]!==".")throw SyntaxError("unexpected token "+row[at-1]);

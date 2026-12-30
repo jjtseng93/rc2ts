@@ -7733,3 +7733,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 直接呼叫 Bun 的同步檔案函式曾讓 AOT 無法判斷呼叫目標。現在以只傳入一個路徑的同步回呼執行，每次操作獨立，不快取檔案狀態。可變 tuple 使用固定欄位，跨函式時回到一般 tuple。這些改動也讓 [rat](https://github.com/Voctl/rat/tree/7bf6d79d05efca6ba3bb242080462389312b076a) 和 [pintail](https://github.com/Luquor/pintail/tree/abd22db68becba533f4d51c2505d00ba403076b6) 原始分數提升到 63.66%、74.53%。
 - 未修改的 [wc-clone-rust](https://github.com/b14nk-dev/wc-clone-rust/tree/5bfa480ecc6dcea374f624c1b9626af853ab27e8) 五檔通過。`error`、`file`、`path`、`scanner`、`main` 原始分數依序為 79.92%、66.22%、62.78%、61.81%、69.00%，合併輸出為 63.96%。每檔和合併版均為 AOT 0 causes。26 組輸入分別比對兩種 TS 入口、各自的 AOT 執行檔和 LLVM 的 `-O0`、`-O2`，156 次的 stdout、stderr、結束碼皆與官方 rustc 編出的程式一致。另以 LLVM 驗證 x86-64 Linux IR 並產生物件檔。
 - [獨立測試](tests/tool-modules.test.ts) 涵蓋具名函式和結構別名、私有匯入、巢狀 `mod.rs`、可變 tuple、檔案類型、符號連結、無效 UTF-8 和跨緩衝區的 emoji。工具、串流、檔案和 minigrep 共 13 項 1,026 次斷言通過。
+
+## 2026-12-31 · alloc、core 與二進位十六進位輸出
+
+- **已解決**　[工具匯入解析](src/file-imports.ts) 接受只會影響 `no_std` 的 `cfg_attr`、`extern crate alloc` 和 `extern crate core`，解析 `String`、`Vec`、`fmt::Write`、具名別名和 `as _`。處理範圍是使用這些路徑的主機程式。仍需要 Bun 或目標端的系統函式庫，尚無裸機執行環境。其他未知屬性仍會報錯。
+- [Bun 位元組操作](src/std-bytes.ts) 用 `Uint8Array.subarray` 保留原始資料，切塊不用複製。[LLVM](src/file-bytes-llvm.ts) 也沿用檔案讀取及切片，`fs::read` 跳過文字解碼，`read_to_string` 照常驗證 UTF-8。[格式解析](src/file-format.ts) 由兩路共用，涵蓋補零、欄寬、大小寫十六進位、ASCII 判斷和寫入字串。另支援簡單的 `impl Default` 和同模組的測試函式。
+- 未修改的 [rune-hexdump](https://github.com/alexile/runes/tree/2f4dd839b1784697bd26ec04df729ca1989c5daf/crates/common/rune-hexdump) 函式庫原始相似度 66.78%，以 `env::args` 寫的預設入口 64.52%，合併 66.88%。每份 TS 均為 AOT 0 causes。函式庫內的 10 個測試通過。外部 CLI 依賴 clap，驗證時用兩個獨立入口分別呼叫 `hexdump_default` 和 `hexdump`。
+- 以官方 rustc 編譯相同入口，逐位元組比對單檔及目錄版的 Bun、兩個 TS AOT 執行檔和 LLVM `-O0`、`-O2`。預設格式 66 次、自訂格式 270 次，輸出及結束碼皆相符。含 0 到 255、無效 UTF-8、空檔、檔案錯誤、0/3/8/16/23 欄及側欄開關。JIT 與 AOT 編譯器輸出的 TS、MIR、IR 相同。
+- [獨立回歸測試](tests/byte-tools.test.ts) 和工具、檔案、串流及 minigrep 共 15 項、1,225 次斷言通過。測試資料在暫存目錄自建。

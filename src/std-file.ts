@@ -31,7 +31,7 @@ function $panic(message: string): never {
     console.error("thread 'main' panicked: " + message);
     return globalThis.process.exit(101);
 }
-export function $at<T>(items: readonly T[], i: number): T {
+export function $at<T>(items: ArrayLike<T>, i: number): T {
     if (!(i >= 0 && i < items.length)) return $panic("index out of bounds: the len is " + items.length + " but the index is " + i);
     return items[i];
 }
@@ -80,6 +80,11 @@ export const std = {
     },
     process: {exit(code: number): never { return globalThis.process.exit(code); }},
     fs: {
+        async read(path:string):Promise<$File<Uint8Array>>{
+            if(path.includes("\0"))return new $FileResult<Uint8Array,string>(undefined,"file name contained an unexpected NUL byte");
+            try{return new $FileResult<Uint8Array,string>(await $fileBytes(path),null);}
+            catch(error){return new $FileResult<Uint8Array,string>(undefined,$message(error));}
+        },
         async read_to_string(path: string): Promise<$File<string>> {
             if (path.includes("\0")) return new $FileResult<string, string>(undefined, "file name contained an unexpected NUL byte");
             let bytes: Uint8Array;

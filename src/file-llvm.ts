@@ -225,6 +225,14 @@ unopened:
 }
 
 define internal i64 ${fn}read_to_string"(%slice %path) {
+  %out = call i64 @io.read_file(%slice %path, i1 true)
+  ret i64 %out
+}
+define internal i64 ${fn}read"(%slice %path) {
+  %out = call i64 @io.read_file(%slice %path, i1 false)
+  ret i64 %out
+}
+define internal i64 @io.read_file(%slice %path, i1 %text) {
 entry:
   %errno = call ptr @${errno}()
   %opened = call i64 @io.open(%slice %path)
@@ -275,6 +283,8 @@ close:
   br i1 %success, label %validate, label %failed
 validate:
   %total = add i64 %used, %n
+  br i1 %text, label %utf8, label %done
+utf8:
   %valid = call i1 @io.valid(ptr %data, i64 %total)
   br i1 %valid, label %done, label %invalid
 done:

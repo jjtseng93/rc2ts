@@ -9,7 +9,7 @@ export function char(byte:number){return String.fromCodePoint(byte);}
 export type Vec<T> = T[];
 export const Vec = {
     new<T = str>(): Vec<T> { return []; },
-    is_empty<T>(items:readonly T[]){return items.length===0;}
+    is_empty<T>(items:ArrayLike<T>){return items.length===0;}
 };
 export function $iter<T>(items:readonly T[]){
     return {
@@ -96,6 +96,7 @@ export const str={
 export class $String {
     constructor(public text=""){}
     static new(){return new $String();}
+    static from(text:string){return new $String(text);}
     chars(){return str.chars(this.text);}
     push(c:string){this.text+=c;}
     push_str(s:string){this.text+=s;}

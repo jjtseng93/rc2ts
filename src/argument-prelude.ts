@@ -12,6 +12,9 @@ import readerSource from "./std-reader" with {type:"text"};
 import dequeSource from "./std-deque" with {type:"text"};
 import debugSource from "./std-debug" with {type:"text"};
 import pathSource from "./std-path" with {type:"text"};
+import bytesSource from "./std-bytes" with {type:"text"};
+import assertSource from "./std-assert" with {type:"text"};
+import allocSource from "./std-alloc" with {type:"text"};
 import whitespaceSource from "./std-whitespace" with {type:"text"};
 
 // Only the native library body is exempt from the caller similarity gate.
@@ -31,10 +34,14 @@ export const readerPrelude=embedded(readerSource).replace(/^import .* from "\.\/
 export const dequePrelude=embedded(dequeSource);
 export const debugPrelude=embedded(debugSource);
 export const pathPrelude=embedded(pathSource).replace(/^import .* from "\.\/std-[^"]+";\n/gm,"");
+export const bytesPrelude=embedded(bytesSource).replace(/^import .*\n/,"");
+export const assertPrelude=embedded(assertSource);
+export const allocPrelude=embedded(allocSource).replace(/^import .*\n/,"");
 export const whitespacePrelude=embedded(whitespaceSource);
 export function withoutNativeLibrary(ts:string){
   for(const body of [argumentPrelude,strPrelude,memPrelude,printPrelude,checkedPrelude,
-    writePrelude,filePrelude,ioPrelude,linesPrelude,resultPrelude,readerPrelude,whitespacePrelude,dequePrelude,debugPrelude,pathPrelude])ts=ts.replace(body,"");
+    writePrelude,filePrelude,ioPrelude,linesPrelude,resultPrelude,readerPrelude,whitespacePrelude,dequePrelude,debugPrelude,pathPrelude,
+    bytesPrelude,assertPrelude,allocPrelude])ts=ts.replace(body,"");
   return ts;
 }
 

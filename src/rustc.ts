@@ -5,6 +5,7 @@ import {parseSizeLLVM,debugLLVM} from "./file-debug-llvm";
 import {filePathLLVM} from "./file-path-llvm";
 import {fileCharsLLVM} from "./file-chars-llvm";
 import {fileBufferLLVM,readLineLLVM} from "./file-buffer-llvm";
+import {fileBytesLLVM} from "./file-bytes-llvm";
 import {fileReaderLLVM,fileTerminationLLVM,byteCharLLVM} from "./file-reader-llvm";
 import {fileUnicodeLLVM} from "./file-unicode-llvm";
 import type {LibraryLoader} from "./package-library";
@@ -142,6 +143,7 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
       fileValuesLLVM(files)+fileSlicesLLVM(files)+fileRecordsLLVM(files,dispatch.fileRecords);
     if(dispatch.fileLowercase)support+=fileUnicodeLLVM(files);
     const features=dispatch.fileFeatures;
+    support+=fileBytesLLVM(files,features,dispatch.byteLiterals);
     if(features.has("char_count")||features.has("char_take")||features.has("char_at")||features.has("char_vec")||features.has("slice"))
       support+=fileCharsLLVM(files);
     if(features.has("buffer")||features.has("format_number"))support+=fileBufferLLVM(files);

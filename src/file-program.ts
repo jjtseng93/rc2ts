@@ -2,7 +2,8 @@
 // macros and ordinary calls to rustc. Only the LLVM path projects String
 // and line iterators to the current %slice ABI.
 import {Groups,split} from "./source-groups";
-import {textOperations} from "./file-imports";
+import {textOperations,standardCall} from "./file-imports";
+import {byteString,hexWrite} from "./file-format";
 import {FileItems,FileFunction,need,abi,str,size,vector,deque,vectorOf,elementOf} from "./file-items";
 import {binaryAt,binaryRank,close,firstPush,matchArms,MatchArm} from "./item-syntax";
 import {identifierToken} from "./rust-tokens";
@@ -11,7 +12,7 @@ import {ProgramRuntime,FileCall} from "./program-args";
 type Row=string[];
 type Locals=Map<string,string>;
 class Operand{
-  constructor(readonly ty:string,readonly code:string){}
+  constructor(readonly ty:string,readonly code:string,readonly step=""){}
 }
 function compatible(actual:string,expected:string){
   return actual===expected||actual==="integer"&&(expected===size||expected==="i32"||expected==="u32"||expected==="u8")||
@@ -45,6 +46,17 @@ class FileProgram {
     this.native("vec_slice",[size,size,size],size);
     this.native("vec_join",[size,str],str);
     this.native("read_to_string",[str],size);
+    this.native("read",[str],size);
+    this.native("width",[size],size);
+    this.native("chunk",[str,size,size],str);
+    this.native("byte_get",[str,size],size);
+    this.native("vec_bytes",[size],str);
+    this.native("byte_slice",[str,size,size],str);
+    this.native("byte_from",[str,size],str);
+    this.native("min_size",[size,size],size);
+    this.native("max_size",[size,size],size);
+    this.native("in_range",[size,size,size,"bool"],"bool");
+    this.native("write_hex",[size,size,size,"bool"],"()");
     this.native("expect_text",[size,str],str);
     this.native("expect_value",[size,str],size);
     this.native("report",[size],"()");
@@ -122,6 +134,20 @@ class FileProgram {
       if(name==="is_relative"||name==="is_file")return this.call(name,[text]);
       if(name==="canonicalize")return new Operand("Result:PathBuf",this.call(name,[text]).code);
     }
+    if((type===size||type==="u8")&&(name==="max"||name==="min")&&args.length===1)
+      return new Operand(type,this.call(name+"_size",[text,expectType(args[0],type)]).code);
+    if(type==="Vec<u8>"&&name==="chunks"&&args.length===1)
+      return new Operand("Chunks",this.call("vec_bytes",[text]).code,expectType(args[0],size));
+    if(type==="Bytes"){
+      if(name==="chunks"&&args.length===1)return new Operand("Chunks",text,expectType(args[0],size));
+      if(!args.length){
+        if(name==="len")return this.call("len",[text]);
+        if(name==="is_empty")return new Operand("bool","("+this.call("len",[text]).code+" == 0usize)");
+        if(name==="iter"||name==="into_iter")return base;
+      }
+    }
+    if((type==="Bytes"||type==="Chunks")&&name==="enumerate"&&!args.length)
+      return new Operand("Enumerated:"+type,text,base.step);
     if(type==="BufReader"&&name==="read_line"&&args.length===1)
       return new Operand("Result:"+size,this.call("read_line",[text,expectType(args[0],"Buffer")]).code);
     if(type==="Buffer"){
@@ -208,6 +234,7 @@ class FileProgram {
     return new Operand(ty,code);
   }
   private invoke(path:string,args:Operand[],hint:string){
+    path=standardCall(path);
     if(path==="String::new"&&!args.length)return new Operand(str,'""');
     if(path==="String::from"&&args.length===1)return new Operand(str,expectType(args[0],str));
     if(path==="std::path::PathBuf::from"&&args.length===1)return new Operand("PathBuf",expectType(args[0],str));
@@ -217,6 +244,8 @@ class FileProgram {
       return new Operand("!",this.call("exit",[expectType(args[0],"i32")]).code);
     if(path==="std::fs::read_to_string"&&args.length===1)
       return new Operand("Result:"+str,this.call("read_to_string",[expectType(args[0],str)]).code);
+    if(path==="std::fs::read"&&args.length===1)
+      return new Operand("Result:Bytes",this.call("read",[expectType(args[0],str)]).code);
     if(path==="std::fs::File::open"&&args.length===1)
       return new Operand("Result:File",this.call("file_open",[args[0].ty==="PathBuf"?args[0].code:expectType(args[0],str)]).code);
     if(path==="std::io::BufReader::new"&&args.length===1)
@@ -238,7 +267,10 @@ class FileProgram {
     if(fn instanceof FileFunction){
       need(args.length===fn.params.size,"E0061 incorrect argument count for "+path);
       const params:Row=[];
-      for(const type of fn.params.values())params.push(expectType(args.at(params.length)!,type));
+      for(const type of fn.params.values()){
+        const arg=args.at(params.length)!;
+        params.push(type==="Bytes"&&arg.ty==="Vec<u8>"?this.call("vec_bytes",[arg.code]).code:expectType(arg,type));
+      }
       return new Operand(fn.result,fn.symbol+"("+params.join(", ")+")");
     }
     throw SyntaxError("unknown file call "+path);
@@ -248,8 +280,20 @@ class FileProgram {
     const def=this.items.defs.get(name),key=this.items.constructors.get(name);
     need(def&&key,"unresolved record "+name);
     const values:Row=[],slots=new Map<string,string>(),params:Row=[];
+    let update=false;
     for(const arg of split(body)){
       const field=arg[0];
+      need(!update,"expected ..base last");
+      if(field===".."){
+        need(body.at(-1)!==",","unexpected comma after ..base");
+        update=true;
+        // Evaluate the base once after the explicit fields. An adapter
+        // reads only missing fields and constructs an independent record.
+        const value=this.expr(arg.slice(1),locals,name);
+        params.push("base: usize");
+        values.push(expectType(value,name));
+        continue;
+      }
       need(!slots.has(field)&&(arg.length===1||arg[1]===":"),"invalid or duplicate field "+field);
       const ty=this.items.fieldType(name,field);
       const value=this.expr(arg.length===1?arg:arg.slice(2),locals,ty);
@@ -259,9 +303,13 @@ class FileProgram {
       values.push(expectType(value,ty));
     }
     const order:Row=[];
-    let same=true;
+    let same=!update;
     for(const field of def.fields.keys()){
-      const id=slots.get(field);
+      let id=slots.get(field);
+      if(!id&&update){
+        this.items.fieldType(name,field);
+        id=this.call(this.items.fieldName(name,field),["base"]).code;
+      }
       need(id,"missing field "+field);
       if(id!=="p"+order.length)same=false;
       order.push(id);
@@ -327,9 +375,20 @@ class FileProgram {
       const byte=this.expr(row.slice(0,-2),locals);
       return this.call("byte_char",[expectType(byte,"u8")]);
     }
+    if(first==="*"){
+      const item=this.expr(row.slice(1),locals);
+      need(item.ty==="u8"||item.ty===size,"unsupported dereference");
+      return item;
+    }
     if(first==="!")return new Operand("bool","!"+expectType(this.expr(row.slice(1),locals),"bool"));
     if(first==="-")return new Operand("i32","-"+expectType(this.expr(row.slice(1),locals),"i32"));
-    if(first.startsWith('"')||/^r#*"/.test(first))base=new Operand(str,first);
+    const literal=byteString(first);
+    if(literal!==undefined){
+      const key="bytes_"+this.runtime.byteLiterals.length;
+      this.runtime.byteLiterals.push(literal);
+      this.native(key,[],str);
+      base=new Operand("Bytes",this.call(key,[]).code);
+    }else if(first.startsWith('"')||/^r#*"/.test(first))base=new Operand(str,first);
     else if(first.startsWith("'")&&first.endsWith("'"))base=new Operand(str,'"'+(first==="'\"'"?'\\"':first.slice(1,-1))+'"');
     else if(/^\d/.test(first)){
       const ty=first.endsWith(size)?size:first.endsWith("u32")?"u32":first.endsWith("i32")?"i32":first.endsWith("u8")?"u8":"integer";
@@ -343,7 +402,15 @@ class FileProgram {
     else if(first.startsWith("(")){
       if(!this.g.body(first).length&&row.length===1)return new Operand("()","()");
       const body=this.g.body(first);
-      if(body.includes(","))base=this.tuple(body,locals,hint);
+      const range=body.indexOf("..");
+      if(range>0&&row[1]==="."&&row[2]==="contains"&&row[3]?.startsWith("(")){
+        const inclusive=body[range+1]==="=";
+        const lo=this.expr(body.slice(0,range),locals),hi=this.expr(body.slice(range+(inclusive?2:1)),locals);
+        const needle=this.expr(this.g.body(row[3]),locals);
+        need(needle.ty==="u8"||needle.ty===size,"expected an unsigned range");
+        base=this.call("in_range",[expectType(lo,needle.ty),expectType(hi,needle.ty),needle.code,String(inclusive)]);
+        i=4;
+      }else if(body.includes(","))base=this.tuple(body,locals,hint);
       else{
         const inner=this.expr(body,locals,hint);
         base=new Operand(inner.ty,"("+inner.code+")");
@@ -356,7 +423,7 @@ class FileProgram {
         i=end+1;
       }
       while(row[i]==="::"&&row[i+1]!=="<"){path+="::"+row[i+1];i+=2;}
-      if(row[i]?.startsWith("{"))base=this.record(path,this.g.body(row[i++]),locals);
+      if(row[i]?.startsWith("{"))base=this.record(i===1&&this.items.defs.has(first)?first:path,this.g.body(row[i++]),locals);
       else if(row[i]?.startsWith("("))base=this.invoke(path,this.args(row[i++],locals),hint);
       else{
         const ty=locals.get(first);
@@ -369,6 +436,16 @@ class FileProgram {
       if(token.startsWith("[")){
         const element=elementOf(base.ty);
         const sub=this.g.body(token),range=sub.indexOf("..");
+        if(base.ty==="Bytes"){
+          if(range<0)base=new Operand("u8",this.call("byte_get",[base.code,expectType(this.expr(sub,locals),size)]).code);
+          else{
+            const lo=range?expectType(this.expr(sub.slice(0,range),locals),size):"0usize";
+            const args=[base.code,lo];
+            if(range+1<sub.length)args.push(expectType(this.expr(sub.slice(range+1),locals),size));
+            base=new Operand("Bytes",this.call(args.length===2?"byte_from":"byte_slice",args).code);
+          }
+          continue;
+        }
         if(base.ty==="CharList"&&range<0){
           base=this.call("char_at",[base.code,expectType(this.expr(sub,locals),size)]);
           continue;
@@ -444,9 +521,11 @@ class FileProgram {
         "if "+slot+" == 0usize { break; } "+(name==="_"?"":"let "+name+" = "+slot+"; ")+
         this.block(body,nested)+" } "+this.call("close_reader",[source]).code+"; ";
     }
-    const element=elementOf(enumerate?iter.ty.slice(11):iter.ty);
+    const kind=enumerate?iter.ty.slice(11):iter.ty;
+    const binary=kind==="Bytes"||kind==="Chunks";
+    const element=elementOf(kind);
     const list=iter.ty===deque||element;
-    need(enumerate||iter.ty==="Lines"||list,"expected a line or vector iterator");
+    need(binary||enumerate||iter.ty==="Lines"||list,"expected a line or vector iterator");
     const names=enumerate?this.g.body(row[0]):row;
     need(!enumerate||names.length===3&&names[1]===",","expected (index, line)");
     const name=names[enumerate?2:0];
@@ -456,6 +535,24 @@ class FileProgram {
     nested.set(name,element||str);
     if(enumerate)nested.set(names[0],size);
     let code="let "+source+" = "+iter.code+"; let mut "+pos+" = 0usize; ";
+    if(binary){
+      const chunks=kind==="Chunks",step=this.fresh(),part=this.fresh();
+      nested.set(name,chunks?"Bytes":"u8");
+      if(chunks)code+="let "+step+" = "+this.call("width",[iter.step]).code+"; ";
+      if(enumerate&&chunks)code+="let mut "+index+" = 0usize; ";
+      code+="let "+end+" = "+this.call("len",[source]).code+"; while "+pos+" < "+end+" { ";
+      if(enumerate&&names[0]!=="_")code+="let "+names[0]+" = "+(chunks?index:pos)+"; ";
+      if(enumerate&&chunks)code+=index+" += 1usize; ";
+      if(chunks){
+        code+="let "+part+" = "+this.call("chunk",[source,pos,step]).code+"; ";
+        if(name!=="_")code+="let "+name+" = "+part+"; ";
+        code+=pos+" += "+this.call("len",[part]).code+"; ";
+      }else{
+        if(name!=="_")code+="let "+name+" = "+this.call("byte_get",[source,pos]).code+"; ";
+        code+=pos+" += 1usize; ";
+      }
+      return code+this.block(body,nested)+" } ";
+    }
     if(list){
       code+="while "+pos+" < "+this.call("vec_len",[source]).code+" { ";
       if(enumerate&&names[0]!=="_")code+="let "+names[0]+" = "+pos+"; ";
@@ -502,7 +599,7 @@ class FileProgram {
       out.push(this.block(body.slice(0,end-last.length),nested),exit.code+"; ");
     }
     out.push("} ");
-    return new Operand(payload,this.call(payload===str?"text_value":"value",[tmp]).code);
+    return new Operand(payload,this.project(tmp,payload));
   }
   private resultBranch(arg:Row,body:Row,locals:Locals){
     need(arg[1]==="Err"&&arg[2]?.startsWith("(")&&arg[3]==="=","expected if let Err");
@@ -566,7 +663,7 @@ class FileProgram {
   }
   private unpack(name:string,rhs:Operand,locals:Locals){
     const bindings=split(this.g.body(name)),fields=this.items.tuples.get(rhs.ty);
-    need(fields&&fields.length===bindings.length,"E0308 tuple pattern mismatch");
+    if(!Array.isArray(fields)||fields.length!==bindings.length)throw SyntaxError("E0308 tuple pattern mismatch");
     const tmp=this.fresh(),code=["let "+tmp+" = "+rhs.code];
     for(let i=0;i<fields.length;i++){
       const pattern=bindings[i],mutable=pattern[0]==="mut",binding=pattern[mutable?1:0];
@@ -613,6 +710,17 @@ class FileProgram {
   private statement(stmt:Row,locals:Locals,body:Row,end:number){
     const discard=end>=0;
     const head=stmt[0];
+    const macro=head==="let"&&stmt[1]==="_"&&stmt[2]==="="?3:0;
+    if(stmt[macro]==="write"&&stmt[macro+1]==="!"&&stmt.length===macro+3){
+      const fmt=hexWrite(this.g,stmt[macro+2]);
+      const arg=this.expr(fmt.arg,locals);
+      need(locals.get(fmt.dest)==="Buffer"&&[size,"u8","integer"].includes(arg.ty),"expected mutable String and unsigned number");
+      const parts:Row=[];
+      if(fmt.prefix)parts.push(this.call("buffer_add",[fmt.dest,JSON.stringify(fmt.prefix)]).code);
+      parts.push(this.call("write_hex",[fmt.dest,arg.code,fmt.width+"usize",String(fmt.upper)]).code);
+      if(fmt.suffix)parts.push(this.call("buffer_add",[fmt.dest,JSON.stringify(fmt.suffix)]).code);
+      return parts.join("; ")+(discard?"":";");
+    }
     if(head==="let"){
       if(!stmt.includes("=")&&stmt.includes(">="))stmt.splice(stmt.indexOf(">="),1,">","=");
       const eq=stmt.indexOf("="),at=stmt[1]==="mut"?2:1,name=stmt[at];
@@ -625,16 +733,18 @@ class FileProgram {
       if(pushed&&(!identifierToken(pushed[0])||locals.has(pushed[0])||pushed[0]==="true"||pushed[0]==="false"))
         hint=vectorOf(this.expr(pushed,locals).ty);
       const rhs=this.initializer(init,locals,before,hint);
+      if(hint==="Vec<u8>"&&rhs.ty==="Bytes")hint="Bytes";
       if(hint)expectType(rhs,hint);
       if(name.startsWith("("))return before.join("")+this.unpack(name,rhs,locals);
       if(at===2)locals.set("mut "+name,"true");
       else locals.delete("mut "+name);
-      if(at===2&&rhs.ty===str&&(hint===str||init[0]==="String")){
+      if(at===2&&rhs.ty===str&&(hint===str||init[0]==="String"||this.items.imports.get(init[0])==="String"||
+         init[1]==="::"&&standardCall(init.slice(0,-1).join("")).startsWith("String::"))){
         locals.set(name,"Buffer");
         return before.join("")+"let "+name+" = "+this.call("buffer",[rhs.code]).code;
       }
       const type=hint||rhs.ty,ann=hint&&(hint===size||hint==="u32"||hint==="i32")?": "+hint:"";
-      need(this.items.defs.has(type)||this.items.tuples.has(type)||elementOf(type)||type===deque||type.startsWith("Option:")||type.startsWith("Result:")||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32"||type==="File"||type==="PathBuf"||type==="BufReader"||type==="u8","unsupported binding "+type);
+      need(this.items.defs.has(type)||this.items.tuples.has(type)||elementOf(type)||type===deque||type.startsWith("Option:")||type.startsWith("Result:")||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32"||type==="File"||type==="PathBuf"||type==="BufReader"||type==="u8"||type==="Bytes","unsupported binding "+type);
       locals.set(name,type);
       return before.join("")+"let "+(at===2?"mut ":"")+name+ann+" = "+rhs.code;
     }

@@ -89,6 +89,7 @@ export class ProgramRuntime extends Dispatch {
   readers=new Map<string,ArgumentReader>();
   readonly fileCalls=new Map<string,FileCall>();
   readonly fileFeatures=new Set<string>();
+  readonly byteLiterals:string[]=[];
   filePrefix="";
   readonly fileRecords=new Map<string,string[]>();
   readonly fileDependencies:string[]=[];

@@ -6,7 +6,7 @@ import {firstPush,matchArms} from "./item-syntax";
 import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
 import {numeric,requireType,textItems,tsType,methodName,type TextItems,type Peer,type FunctionInfo} from "./text-items";
 import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude,readerPrelude} from "./argument-prelude";
-import {dequePrelude,debugPrelude,pathPrelude,strPrelude,ioPrelude} from "./argument-prelude";
+import {dequePrelude,debugPrelude,pathPrelude,strPrelude,ioPrelude,bytesPrelude,assertPrelude,allocPrelude} from "./argument-prelude";
 import type {ToolUnit} from "./tool-modules";
 
 const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
@@ -35,7 +35,7 @@ function effects(items:TextItems){
         if(!row[at]?.startsWith("("))continue;
         const key=items.path(path),callee=items.signatures.get(key);
         if(callee)fn.calls.add(callee);
-        if(key==="std::fs::read_to_string")fn.async=true;
+        if(key==="std::fs::read_to_string"||key==="std::fs::read")fn.async=true;
       }
     };
     scan(fn.item.body);
@@ -70,9 +70,13 @@ class TextFunction extends TextExpressions {
     if(!row.includes("=")&&row.includes(">="))row.splice(row.indexOf(">="),1,">","=");
     const eq=row.indexOf("="),mut=row[1]==="mut",at=mut?2:1;
     if(eq<=at||eq!==at+1&&row[at+1]!==":")throw SyntaxError("expected let binding");
-    const declared=eq===at+1?undefined:this.items.readType(row.slice(at+2,eq),this.fn.owner);
+    let declared=eq===at+1?undefined:this.items.readType(row.slice(at+2,eq),this.fn.owner);
     const propagate=row.at(-1)==="?";
     const rhs=row.slice(eq+1,propagate?-1:undefined);
+    if(row[at]==="_"&&rhs[0]==="write"&&rhs[1]==="!"&&rhs.length===3&&!declared&&!propagate){
+      out.push(this.expr(locals,rhs).code+";");
+      return;
+    }
     const pushed=declared?undefined:firstPush(this.items.g,rhs,row[at],body,end);
     const hint=pushed&&(!identifierToken(pushed[0])||locals.has(pushed[0])||pushed[0]==="true"||pushed[0]==="false")?
       ref("Vec",[this.expr(locals,pushed).type]):declared;
@@ -88,6 +92,10 @@ class TextFunction extends TextExpressions {
         init=value(init.type.args[0],key+".unwrap()");
       }
     }
+    // An immutable Vec<u8> read from a file can keep Bun's byte storage.
+    // Subsequent borrows therefore stay zero-copy.
+    if(declared?.name==="Vec"&&declared.args[0].name==="u8"&&init.type.name==="[]"&&init.type.args[0].name==="u8")
+      declared=init.type;
     if(declared)requireType(init.type,declared);
     if(row[at].startsWith("(")){
       const names=parts(this.items.g.body(row[at]));
@@ -110,7 +118,8 @@ class TextFunction extends TextExpressions {
     }
     if(mut&&(declared??init.type).name==="string"){
       locals.set(row[at],{...value("string",name+".text",true),cell:name});
-      out.push("let "+name+" = "+(init.code==="String()"?"$String.new()":"new $String("+init.code+")")+";");
+      const binding=this.items.stringBinding;
+      out.push("let "+name+" = "+binding+(init.code==="String()" ? ".new()" : ".from("+(init.owned??init.code)+")")+";");
       return;
     }
     out.push("let "+name+(declared?": "+tsType(declared):"")+" = "+init.code+";");
@@ -138,11 +147,13 @@ class TextFunction extends TextExpressions {
         variable="["+this.bind(inner,tuple[0],ref("usize"))+", "+this.bind(inner,tuple[2],iter.type.args[0]??ref("str"))+"]";
       }else{
         const element=iter.type.name==="Lines"?ref("str"):iter.type.name==="Args"?ref("string"):
-          ["Vec","[]","Iter","VecDeque"].includes(iter.type.name)?iter.type.args[0]:undefined;
+          ["Vec","[]","Iter","VecDeque","Chunks","ByteIter"].includes(iter.type.name)?iter.type.args[0]:undefined;
         if(!element)throw SyntaxError("unsupported for iterator");
         variable=this.bind(inner,arg[0],element);
       }
-      const iterable=iter.type.name==="Args"?iter.code+".collect()":iter.code;
+      const bytes=(iter.type.name==="[]"||iter.type.name==="ByteIter")&&iter.type.args[0]?.name==="u8";
+      if(bytes)this.items.native.add("bytes");
+      const iterable=iter.type.name==="Args"?iter.code+".collect()":bytes?"$bytes("+iter.code+")":iter.code;
       return {code:"for (const "+variable+" of "+iterable+") "+this.block(inner,body,unit),end:at+1};
     }
     let condition:string,prefix="";
@@ -246,11 +257,12 @@ class TextFunction extends TextExpressions {
         const rhs=this.expr(locals,stmt.slice(op+1),local.type);
         requireType(rhs.type,local.type);
         out.push(local.code+" "+stmt[op]+" "+rhs.code+";");
-      }else if(head==="assert_eq"&&stmt[1]==="!"&&stmt.length===3){
+      }else if((head==="assert_eq"||head==="assert")&&stmt[1]==="!"&&stmt.length===3){
         const args=parts(this.items.g.body(stmt[2]),true).map(p=>this.expr(locals,p));
-        if(args.length!==2)throw SyntaxError("expected two assertion operands");
-        requireType(args[0].type,args[1].type);
-        out.push("if (!Bun.deepEquals("+args[0].code+", "+args[1].code+")) throw Error(\"assert_eq!\");");
+        if(args.length!==(head==="assert"?1:2))throw SyntaxError("wrong assertion arity");
+        requireType(args[0].type,head==="assert"?ref("bool"):args[1].type);
+        this.items.native.add("assert");
+        out.push(head+"("+args.map(a=>a.code).join(", ")+");");
       }else if((head==="break"||head==="continue")&&stmt.length===1)out.push(head+";");
       else if(head==="return"&&stmt.length===1){
         requireType(unit,this.fn.result);
@@ -293,8 +305,7 @@ function render(items:TextItems,embedded=false){
   }
   for(const group of items.tests){
     const fns=group.items.map(item=>new TextFunction(items,{item,params:[],owner:"",result:unit,async:false,calls:new Set()}).render());
-    output.push("function "+group.name+"() "+braces([...fns,...group.items.map(t=>t.name+"();")]));
-    if(!embedded)output.push("if (import.meta.main) "+group.name+"();");
+    output.push((embedded?"function "+group.name+"()":"if (import.meta.main)")+" "+braces([...fns,...group.items.map(t=>t.name+"();")]));
   }
   const entry=items.signatures.get("main");
   if(entry){
@@ -306,7 +317,8 @@ function render(items:TextItems,embedded=false){
 }
 function prelude(native:Set<string>){
   return [native.has("env")?filePrelude:native.has("file")||native.has("result")||native.has("reader")?ioPrelude:"",linesPrelude,
-    native.has("reader")?readerPrelude:"",
+    native.has("alloc")?allocPrelude:"",native.has("reader")?readerPrelude:"",
+    native.has("bytes")?bytesPrelude:"",native.has("assert")?assertPrelude:"",
     native.has("path")?pathPrelude:"",native.has("slice")?strPrelude:"",
     native.has("deque")?dequePrelude:"",native.has("debug")?debugPrelude:"",
     native.has("result")?resultPrelude:"",native.has("print")?printPrelude:"",
@@ -340,7 +352,7 @@ export function textModules(units:ToolUnit[],cfg:ReadonlySet<string>,specifier?:
 export function textProgram(source:string,cfg:ReadonlySet<string>,library?:(name:string)=>LibrarySource|undefined){
   const items=textItems(source,cfg);
   let peer:Peer|undefined;
-  const foreign=items.uses.find(u=>u.path[0]!=="std"&&u.path[0]!=="");
+  const foreign=items.uses.find(u=>!["std","","alloc","core"].includes(u.path[0]));
   if(foreign&&library){
     const sibling=library(foreign.path[0]);
     if(sibling){

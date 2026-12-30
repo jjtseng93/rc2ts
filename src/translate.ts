@@ -250,6 +250,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     }
   }
   if(tokens.includes("fn")&&(tokens.includes("read_to_string")||tokens.includes("lines")&&tokens.includes("Vec")||
+      tokens.includes("alloc")&&(tokens.includes("extern")||tokens.includes("no_std")||tokens.includes("write"))||
       tokens.includes("main")&&textOperations(tokens))){
     try{return textProgram(source,resolveUse?.cfg??hostCfg(),resolveUse?.siblingLibrary);}
     catch(error){

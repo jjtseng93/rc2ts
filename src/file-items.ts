@@ -3,7 +3,7 @@
 import {Groups,RecordDef,addField,fieldIndex} from "./source-groups";
 import {identifierToken} from "./rust-tokens";
 import {functionHeader,parameter,receiver,parts,type Row} from "./item-syntax";
-import {standardFilePath,fileImports} from "./file-imports";
+import {standardFilePath,fileImports,fileType,standardType} from "./file-imports";
 import {FileCall,ProgramRuntime} from "./program-args";
 
 export const str="&str",size="usize",vector="Vec<&str>",deque="VecDeque<&str>";
@@ -20,7 +20,7 @@ export function need(ok:unknown,message:string):asserts ok{
   if(!ok)throw SyntaxError(message);
 }
 export function abi(ty:string){
-  if(ty==="PathBuf")return str;
+  if(ty==="PathBuf"||ty==="Bytes")return str;
   return ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty==="()"?ty:size;
 }
 export class FileFunction {
@@ -86,6 +86,7 @@ export class FileItems {
     if(!Array.isArray(row))throw SyntaxError("invalid type tokens");
     if(!row.length)return "()";
     if(row[0]==="&")row=row.slice(row[1]?.startsWith("'")?2:1);
+    row=fileType(row,this.imports);
     const head=row[0];
     if(row.length===1){
       if(head==="Self"&&owner)return owner;
@@ -102,7 +103,10 @@ export class FileItems {
         for(const field of parts(inner))types.push(this.type(field,owner));
         return this.tuple(types);
       }
-      if(head.startsWith("["))return vectorOf(this.type(this.g.body(head)));
+      if(head.startsWith("[")){
+        const element=this.type(this.g.body(head));
+        return element==="u8"?"Bytes":vectorOf(element);
+      }
     }
     if(row[1]==="<"&&row.at(-1)===">"){
       const params=parts(row.slice(2,-1));
@@ -194,6 +198,7 @@ export class FileItems {
     }
   }
   private bind(module:FileItems,key:string,path:string,local:string){
+    if(!(module instanceof FileItems))throw TypeError("expected file module");
     const fn=module.functions.get(key);
     // A tuple crosses a module boundary with the layout chosen by the
     // owner. Register it before projecting fields in the caller.
@@ -207,7 +212,7 @@ export class FileItems {
       return;
     }
     const fields=module.exported.get(key),def=module.defs.get(key);
-    need(def&&fields,"E0603 private or unknown import "+path);
+    need(def&&fields,"E0603 private or unresolved import "+path);
     const types=new Map<string,string>();
     for(const name of fields)types.set(name,module.fieldType(key,name));
     this.externalFields.set(local,types);
@@ -239,10 +244,12 @@ export class FileItems {
     let sibling:FileItems|undefined;
     let crate="";
     for(const use of uses){
-      const local=use.local,path=use.path.join("::").replace(/^::/,"");
+      const local=use.local,original=use.path.join("::").replace(/^::/,"");
+      const path=standardType(original)||original;
+      if(path==="Write"&&!use.vis&&!use.glob)continue;
       need(!use.glob&&!this.imports.has(local)&&local!=="std"&&!this.functions.has(local)&&!this.defs.has(local),
         "conflicting file import "+local);
-      if(!standardFilePath(path)&&path!=="std::error::Error"&&path!=="std::io::Error"){
+      if(!standardFilePath(path)&&path!=="std::error::Error"&&path!=="std::io::Error"&&path!=="String"&&path!=="Vec"){
         const segments=path.split("::");
         const parent=bindings?.get(local);
         if(parent&&modules){
@@ -261,9 +268,8 @@ export class FileItems {
           sibling=new FileItems(new Groups(lib.source),this.runtime,"lib_");
           sibling.load("");
         }
-        const fn=sibling.functions.get(segments[1]);
-        need(crate===segments[0]&&fn?.visible&&!fn.owner,"unresolved library function "+path);
-        this.functions.set(path,fn);
+        need(crate===segments[0],"unresolved library "+path);
+        this.bind(sibling,segments[1],path,local);
       }
       this.imports.set(local,path);
     }

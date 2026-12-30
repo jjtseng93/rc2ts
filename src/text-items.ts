@@ -6,7 +6,7 @@ import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {parameter,receiver} from "./item-syntax";
 import {configuredItems} from "./rust";
 import type {Use} from "./use";
-import {fileImports,standardFilePath,readerPath} from "./file-imports";
+import {fileImports,standardFilePath,readerPath,fileType,standardCall,standardType} from "./file-imports";
 import {ref,type Ref,sameType,typeText} from "./record-schema";
 
 export type FunctionInfo={
@@ -31,11 +31,12 @@ export function compatible(a:Ref,b:Ref):boolean{
 export function requireType(actual:Ref,expected:Ref){
   if(!compatible(expected,actual))throw SyntaxError("E0308 expected "+typeText(expected)+", got "+typeText(actual));
 }
-export function tsType(t:Ref):string {
+type TextRef=Ref&{spelling?:string};
+export function tsType(t:TextRef):string {
   if(t.name==="()")return "["+t.args.map(tsType).join(", ")+"]";
   if(t.name==="VecDeque")return "$Deque<"+tsType(t.args[0])+">";
-  if(t.name==="[]")return tsType(t.args[0])+"[]";
-  return t.name+(t.args.length?"<"+t.args.map(tsType).join(", ")+">":"");
+  if(t.name==="[]")return t.args[0].name==="u8"?"Uint8Array":tsType(t.args[0])+"[]";
+  return (t.spelling??t.name)+(t.args.length?"<"+t.args.map(tsType).join(", ")+">":"");
 }
 
 function testModule(g:Groups,body:Row){
@@ -90,9 +91,11 @@ export class TextItems extends SourceItems {
   readonly fields=new Map<string,Map<string,Ref>>();
   readonly native=new Set<string>();
   readonly importedTypes=new Map<string,string>();
+  stringBinding="$String";
+  writeBinding="$writeHex";
   path(parts:Row){
     if(parts[0]==="")return parts.slice(1).join("::");
-    return [this.aliases.get(parts[0])??parts[0],...parts.slice(1)].join("::");
+    return standardCall([this.aliases.get(parts[0])??parts[0],...parts.slice(1)].join("::"));
   }
   link(peer?:Peer,bindings?:Map<string,Peer>){
     const local=new Set([...this.records.keys(),...this.functions.keys()]);
@@ -123,10 +126,23 @@ export class TextItems extends SourceItems {
       group=undefined;
     };
     for(const use of this.uses){
-      const name=ident(use.local),path=this.path(use.path);
-      if(use.glob||use.vis||use.extern||local.has(name)||this.aliases.has(name)||primitives.has(name))
+      const name=ident(use.local),source=this.path(use.path),builtin=standardType(source),path=builtin||source;
+      if(use.glob||use.vis||use.extern||local.has(name)||this.aliases.has(name)||primitives.has(name)&&builtin!==name)
         throw SyntaxError("unsupported or conflicting import "+name);
       this.aliases.set(name,path);
+      if(builtin){
+        flush();
+        if(builtin!=="Write")this.native.add("alloc");
+        if(builtin==="String"){
+          this.stringBinding=name==="String"?"$Str":name;
+          this.imports.push("const { String: "+this.stringBinding+" } = alloc.string;");
+        }else if(builtin==="Write"){
+          this.native.add("bytes");
+          this.writeBinding="write";
+          this.imports.push("const { write } = core.fmt.Write;");
+        }else if(builtin==="Vec"&&name!=="Vec")this.imports.push("const { Vec: "+name+" } = alloc.vec;");
+        continue;
+      }
       if(path==="std::env"||path.startsWith("std::env::"))this.native.add("env");
       if(path==="std::process"&&!use.renamed){
         // Bun supplies the same global process.exit. Preserve the use site
@@ -216,10 +232,17 @@ export class TextItems extends SourceItems {
     });
     this.signatures.set(key,{item,owner,params,result:this.readType(item.result,owner),async:false,calls:new Set(),receiver:recv});
   }
-  readType(row:Row,owner=""):Ref{
+  readType(row:Row,owner=""):TextRef{
     if(!row.length)return ref("void");
     if(row[0]==="&")row=row.slice(row[1]?.startsWith("'")?2:1);
     if(row[0]==="dyn")row=row.slice(1);
+    if(row[0]==="alloc"&&row[1]==="::"&&row[3]==="::"&&
+       (row[2]==="string"&&row[4]==="String"||row[2]==="vec"&&row[4]==="Vec")){
+      const type=this.readType(row.slice(4),owner);
+      this.native.add("alloc");
+      return {...type,spelling:row.slice(0,5).join("").replaceAll("::",".")};
+    }
+    row=fileType(row,this.aliases);
     if(row.join("")==="std::error::Error")return ref("std.error.Error");
     if(row.join("")==="std::io::Error")return ref("string");
     if(row.length===1){
