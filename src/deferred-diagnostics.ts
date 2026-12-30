@@ -3,12 +3,15 @@
 import {implementationItems} from "./associated-impl-syntax";
 import {diagnosticState} from "./diagnostic-state";
 import {binding} from "./flow-bindings";
+import {sameBinding} from "./input-shapes";
 import type {Row} from "./item-syntax";
 import {api} from "./linked-schema";
 import {signature} from "./lint-handler";
-import {members} from "./receiver-types";
+import {decl,members} from "./receiver-types";
+import {typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
 import {metadata,requireShape,shape,type Capture} from "./record-repetitions";
+import {rustTokens} from "./rust";
 import {need} from "./traversal-model";
 import {substitute} from "./visitor-walker";
 
@@ -114,7 +117,84 @@ function debug(row:Row,id:string,fields:Row,method:boolean){
   return lines.map(l=>(method?"    ":"")+l).join("\n");
 }
 
+// A session wrapper consumes the boxed one-shot value that the diagnostic
+// buffer produced. The higher-ranked callback and its thread markers use
+// the buffer's actual ABI, including its interpretation of &dyn Any.
+function sessionCallback(tokens:Row,index:()=>RecordIndex){
+  const plan=implementationItems(tokens,["struct","impl"]);
+  if(!plan||plan.items.map(e=>e.kind).join()!=="struct,impl")return;
+  const [d,m]=plan.items,a:Capture=Object.create(null);
+  if(!shape(d.d.row,`pub struct @record<'@sess>{
+    pub @cb:Box<dyn for<'@b> FnOnce(DiagCtxtHandle<'@b>,Level,&dyn Any)->Diag<'@b>+DynSend+'static,>,
+    pub @field:&'@sess Session,
+  }`,a))return;
+  requireShape(m.d.row,`impl<'@life> Diagnostic<'@life> for @record<'_>{
+    fn into_diag(self,@cx:DiagCtxtHandle<'@life>,@level:Level)->Diag<'@life>{
+      (self.@cb)(@cx,@level,self.@field)
+    }
+  }`,a);
+  const groups=plan.groups,imports=groups.flat();
+  const expected=["std::any::Any","rustc_data_structures::sync::DynSend",
+    ...["Diag","DiagCtxtHandle","Diagnostic","Level"].map(n=>"rustc_errors::"+n),"rustc_session::Session"];
+  need(imports.length===expected.length&&imports.every((u,i)=>!u.glob&&u.local===u.path.at(-1)&&
+    u.path.join("::")===expected[i]),"unverified session callback imports");
+  for(const name of [a.record,a.cb,a.field,a.cx,a.level])typeName(name);
+  need(a.cx!==a.level&&a.level!=="self"&&a.cx!=="self"&&a.cb!==a.field&&a.sess!==a.b&&
+    !["Box","FnOnce","impl",...imports.map(u=>u.local)].includes(a.record),"shadowed session callback binding");
+  const ctx=index(),s=ctx.scope,w=s.find(["rustc_errors","DecorateDiagCompat"]);
+  need(w?.owner.local&&w.kind==="struct"&&w.owner.id==="rustc_errors::decorate_diag","missing diagnostic buffer");
+  const carrier=decl(w);
+  need(carrier.vis==="pub"&&metadata(carrier.attrs),"inaccessible callback");
+  requireShape(carrier.row.slice(carrier.start),"struct DecorateDiagCompat(pub Box<dyn "+sig+",&dyn Any"+tail+",>,);",a);
+  checkMarkers(a);
+  for(const from of [s,w.owner]){
+    need(from.find(["Any"])?.external==="core::any::Any"&&from.prelude("Box")&&from.prelude("FnOnce"),
+      "shadowed callback ABI");
+  }
+  for(const id of ["Diag","DiagCtxtHandle","Diagnostic","Level","DynSend"])
+    need(sameBinding(w.owner.find([id]),binding(s,id)),"incompatible buffer type "+id);
+  signature(binding(s,"DynSend","trait").owner,"pub unsafe auto trait DynSend {}");
+  const owner=binding(s,"Diagnostic","trait").owner;
+  need(owner===binding(s,"Diag","struct").owner&&binding(s,"Session","struct").owner.id==="rustc_session::session",
+    "unverified session and diagnostic");
+  signature(owner,"pub trait Diagnostic<'a>{#[must_use] #[track_caller] fn into_diag(self,dcx:DiagCtxtHandle<'a>,level:Level)->Diag<'a>;}");
+  const code=ctx.load(w.owner);
+  need(code&&ctx.recordExport?.(w.owner,w.name,"export class "+w.name+" {"),"missing translated callback carrier");
+  const body=rustTokens(code),prefix=rustTokens("export class "+w.name+"{ readonly callback; constructor(callback:FnSlot<Box<("+
+    fun+",s:Any"+result+")&"+a.first+"&"+a.second+">>){ this.callback=FnOnce(callback); }");
+  need(body.some((t,i)=>t==="export"&&prefix.every((p,j)=>body[i+j]===p)),"invalid callback constructor");
+  const abi=ctx.relative(w.owner,"imports"),buffer=ctx.link(w.owner);
+  const session=ctx.typeImport(s,["rustc_session","Session"],true);
+  const keys=imports.map(({path,local})=>path[0]==="rustc_errors"?local:path.join("$"));
+  const api=ctx.inputs(s,[
+    'import type {Diag, DiagCtxtHandle, Level} from '+q(abi)+';',
+    'export type {Diag, DiagCtxtHandle, Level, Box, FnOnce, DynSend as '+keys[1]+'} from '+q(abi)+';',
+    'import type {DecorateDiagCompat} from '+q(buffer)+';',
+    'import type {ref} from "@rc2ts/compat";',
+    'import type {Session} from '+q(session)+';',
+    'export type '+keys[0]+' = Parameters<DecorateDiagCompat["callback"]>[2];',
+    'export type '+keys.at(-1)+'<L> = ref<Session,L>;',
+    'export interface Diagnostic<L,Self> { into_diag(self: Self, dcx: DiagCtxtHandle<L>, level: Level): Diag<L>; }',""
+  ].join("\n"));
+  const names=imports.map(({local},i)=>keys[i]===local?local:keys[i]+" as "+local);
+  return [...plan.notes(d.at),'import { '+names.join(", ")+', Box, FnOnce } from '+q(api)+';', "",
+    ...plan.notes(m.at),substitute(`export type @record<$@sess> = {
+    @cb: Box<FnOnce<(<$@b>(d: DiagCtxtHandle<$@b>, l: Level, s: Any) => Diag<$@b>) & DynSend>>,
+    @field: Session<$@sess>
+}
+
+export const impl = <$@life, $_>(): Diagnostic<$@life, @record<$_>> => ({
+    into_diag(self, @cx: DiagCtxtHandle<$@life>, @level: Level): Diag<$@life> {
+        return (self.@cb)(@cx, @level, self.@field)
+    }
+})`,a),...plan.notes(Infinity),""].join("\n");
+}
+
 export function deferredDiagnostics(tokens:Row,index:()=>RecordIndex){
+  if(["FnOnce","Session","DynSend","into_diag","Any"].every(t=>tokens.includes(t))){
+    const callback=sessionCallback(tokens,index);
+    if(callback)return callback;
+  }
   if(!["FnOnce","debug_struct","DynSync","DynSend","Diag"].every(t=>tokens.includes(t)))return;
   const plan=implementationItems(tokens,["type","struct","impl"]);
   if(!plan)return;

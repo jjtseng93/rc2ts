@@ -2651,6 +2651,9 @@
       "rustc_errors::timings::TimingSectionHandler": [
         "./rustc_errors/src/timings.ts"
       ],
+      "rustc_errors/decorate_diag": [
+        "./rustc_errors/src/decorate_diag.ts"
+      ],
       "rustc_errors/decorate_diag/@imports": [
         "./rustc_errors/src/decorate_diag.imports.ts"
       ],
@@ -7076,6 +7079,9 @@
       "type:rustc_lint_defs::ToolOptions": [
         "./rustc_lint_defs/src/lib.types.d.ts"
       ],
+      "type:rustc_lint::early::diagnostics::@inputs": [
+        "./rustc_lint/src/early/@diagnostics.d.ts"
+      ],
       "type:rustc_lint::enum_intrinsics_non_enums::@inputs": [
         "./rustc_lint/src/@enum_intrinsics_non_enums.d.ts"
       ],
@@ -9747,6 +9753,10 @@
       ],
       "./rustc_lint/src/drop_forget_useless.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
+      "./rustc_lint/src/early/diagnostics.ts": [
+        "type:rustc_lint::early::diagnostics::@inputs",
+        "type:rustc_session::session::Session"
       ],
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
@@ -20111,6 +20121,15 @@
           "source": "type:rustc_ast::attr::version::RustcVersion::@input",
           "name": "RustcVersion",
           "local": "RustcVersion"
+        }
+      ],
+      "./rustc_lint/src/early/diagnostics.ts": [
+        {
+          "module": "types/rustc_session",
+          "pkg": "compiler",
+          "source": "type:rustc_session::session::Session",
+          "name": "Session",
+          "local": "Session"
         }
       ],
       "./rustc_lint/src/enum_intrinsics_non_enums.ts": [
@@ -41977,6 +41996,7 @@
       "./rustc_lint/src/c_void_returns.ts",
       "./rustc_lint/src/disallowed_pass_by_ref.ts",
       "./rustc_lint/src/drop_forget_useless.ts",
+      "./rustc_lint/src/early/diagnostics.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",
       "./rustc_lint/src/expect.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
