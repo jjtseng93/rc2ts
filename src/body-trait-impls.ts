@@ -1,14 +1,15 @@
 // Lower a trait method only after checking the trait's identity, receiver,
 // argument and result types. Bodies still go through the ordinary expression
 // emitter. Associated types are local to the selected impl, just like Self.
-import type {FnItem,ImplItem,Item,StructItem} from "./body-declarations";
+import type {FnItem,ImplItem,Item} from "./body-declarations";
 import type {Expr} from "./body-syntax";
 import type {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
 import {ensure} from "./body-inputs";
-import {ident,variables,integer,same,term,type BodyValues,type Term,type Variables} from "./body-values";
+import {variables,same,term,type BodyValues,type Term,type Variables} from "./body-values";
 import {metadataAttribute} from "./item-attributes";
-import {parts,type Row} from "./item-syntax";
+import {derivedMethods,derivedTraits,type DataItem} from "./body-derives";
+import type {Row} from "./item-syntax";
 import type {RecordScope} from "./record-index";
 
 function resolved(scope:RecordScope,path:Row){
@@ -83,71 +84,18 @@ export function traitMethods(space:BodyValues,d:ImplItem,on:Term,vars:Variables)
   return methods;
 }
 
-export function derivedTraits(scope:RecordScope,d:StructItem){
-  const traits=new Set<string>();
-  for(const a of d.attrs){
-    if(a[0]!=="derive")continue;
-    ensure(a[1]==="("&&a.at(-1)===")","invalid derive attribute");
-    const paths=parts(a.slice(2,-1));
-    ensure(paths.length,"empty derive");
-    for(const path of paths){
-      const name=path[0];
-      ensure(path.length===1&&["Copy","Clone","Debug","PartialEq","PartialOrd"].includes(name)&&
-        !traits.has(name)&&scope.prelude(name)&&!scope.macro(path)&&!scope.find(path),"unsupported derive "+name);
-      traits.add(name);
-    }
-  }
-  ensure((!traits.has("Copy")||traits.has("Clone"))&&(!traits.has("PartialOrd")||traits.has("PartialEq")),"missing derived prerequisite");
-  return traits;
-}
-
-export function derivedMethods(space:StandardBindings,d:StructItem){
-  const traits=space.derives.get(d.name),code:Row=[];
-  if(!traits?.size)return code;
-  const name=ident(d.name),vars=variables(d);
-  ensure(!d.params.length,"derived methods require a concrete receiver");
-  const fields=d.fields.map((f,i)=>{
-    const t=space.resolve(f.type,vars);
-    ensure(!t.borrow&&!t.binding&&!t.def&&(integer(t.name)||t.name==="bool"),"expected a scalar field for derive");
-    return d.form==="tuple"?"_"+i:f.name;
-  });
-  if(traits.has("Clone")){
-    const args=d.form==="struct"?"{ "+fields.map(f=>f+": this."+f).join(", ")+" }":fields.map(f=>"this."+f).join(", ");
-    code.push("clone() { return new "+name+"("+args+"); }");
-  }
-  if(traits.has("Debug")){
-    const fmt=space.useNative("std")+".fmt";
-    const tuple=d.form==="tuple";
-    ensure(d.form!=="unit"&&fields.length,"unsupported empty Debug derive");
-    const builder=tuple?"debug_tuple":"debug_struct";
-    const args=fields.map(f=>".field("+(tuple?"":JSON.stringify(f)+", ")+"this."+f+")").join("");
-    code.push("fmt(f: "+fmt+".Formatter) { return f."+builder+"("+JSON.stringify(d.name)+")"+args+".finish(); }");
-  }
-  if(traits.has("PartialEq")){
-    const expr=fields.map(f=>"this."+f+" === other."+f).join(" && ")||"true";
-    code.push("eq(other: "+name+") { return "+expr+"; }");
-  }
-  if(traits.has("PartialOrd")){
-    const cmp=space.useNative("Ord")+".cmp";
-    const expr=fields.map(f=>cmp+"(this."+f+", other."+f+")").join(" || ")||"0";
-    code.push("partial_cmp(other: "+name+") { return "+expr+"; }");
-  }
-  return code;
-}
-
 export class StandardImpls{
   private associated=new Map<string,Row>();
   private first=new Map<string,ImplItem>();
   constructor(readonly space:StandardBindings){}
   attribute(d:Item,a:Row){
-    if(d.kind!=="struct"||a[0]!=="derive")return metadataAttribute(a);
+    if((d.kind!=="struct"&&d.kind!=="enum")||a[0]!=="derive")return metadataAttribute(a);
     const traits=derivedTraits(this.space.ctx.scope,d);
-    ensure(!d.params.length,"generic derive needs field bounds");
     this.space.derives.set(d.name,traits);
     if(traits.has("Debug"))this.space.debugging.add(d.name);
-    if(!this.space.methods.has(d.name)){
-      const on=this.space.named([d.name],[],new Map());
-      this.space.methods.set(d.name,{on,vars:new Map([["Self",on]]),items:new Map()});
+    if(d.kind==="struct"&&!this.space.methods.has(d.name)){
+      const vars=variables(d),on=this.space.named([d.name],[...vars.values()],vars);
+      this.space.methods.set(d.name,{on,vars:vars.set("Self",on),items:new Map()});
     }
     return true;
   }
@@ -179,7 +127,7 @@ export class StandardImpls{
       return false;
     });
   }
-  generated(d:StructItem,methods:Row){
+  generated(d:DataItem,methods:Row){
     return [...this.associated.get(d.name)??[],...methods,...derivedMethods(this.space,d)];
   }
   ordered(){

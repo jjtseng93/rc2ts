@@ -61,7 +61,7 @@ export class BodyEmitter {
     ensure(!d.trait,"trait implementation required "+d.trait?.row.join(""));
     return d.items;
   }
-  protected generated(d:StructItem,methods:Row){return methods;}
+  protected generated(d:StructItem|EnumItem,methods:Row){return methods;}
   protected ordered(){return this.items;}
   private methodSet(d:ImplItem){
     ensure(!d.negative&&!d.vis,"negative or public impl");
@@ -156,7 +156,7 @@ export class BodyEmitter {
     self.def=d;
     vars.set("Self",self);
     if(d.kind==="enum"&&methods.length)ensure(!this.space.used.has("Object"),"shadowed Object");
-    return renderData(d,{exported:exported(d.vis),params,args:params,methods:d.kind==="struct"?this.generated(d,methods):methods,
+    return renderData(d,{exported:exported(d.vis),params,args:params,methods:this.generated(d,methods),
       methodNotes:name=>{
         const fn=ms?.items.get(name)?.fn;
         return fn?this.docs.get(fn)??[]:[];
@@ -245,7 +245,7 @@ export class StandardEmitter extends BodyEmitter {
   protected override expressions(vars:Variables,result:Term){return new StandardExpressions(this.impls.space,vars,result);}
   protected override attribute(d:Item,a:Row){return this.impls.attribute(d,a);}
   protected override members(d:ImplItem,on:Term,vars:Variables){return this.impls.members(d,on,vars);}
-  protected override generated(d:StructItem,methods:Row){return this.impls.generated(d,methods);}
+  protected override generated(d:StructItem|EnumItem,methods:Row){return this.impls.generated(d,methods);}
   protected override ordered(){return this.impls.ordered();}
 }
 export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={}){

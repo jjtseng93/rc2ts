@@ -1,5 +1,6 @@
 import {BodyExpressions,parseArg} from "./body-expressions";
 import {StandardBindings,word} from "./body-standard-bindings";
+import {canCopy,derivedCall} from "./body-derives";
 import {ensure} from "./body-inputs";
 import {rustLiteral} from "./body-operators";
 import {term,value,unit,bool,str,plain,ident,same,type Value,type Term,type Variables} from "./body-values";
@@ -17,14 +18,14 @@ export class StandardExpressions extends BodyExpressions{
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
-    return super.available(id)&&!["usize","std","Ord","format","debug_assert_failed"].includes(id);
+    return super.available(id)&&!["usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
   }
   override pattern(p:Pattern,init:Value,annotation?:Term){
     // A new Copy binding owns its own scalar fields, even if the source
     // is a field projection that will outlive the new local.
-    if(p.kind==="binding"&&!p.byRef&&!init.type.borrow&&!init.type.binding&&this.space.derives.get(init.type.name)?.has("Copy")&&
+    if(p.kind==="binding"&&!p.byRef&&!init.type.borrow&&!init.type.binding&&this.space.derives.get(init.type.name)?.has("Copy")&&canCopy(this.space,init.type)&&
       (p.mutable||[...this.locals.values()].some(v=>v.ts===init.ts||init.ts.startsWith(v.ts+"."))&&!init.ts.endsWith(")"))){
-      init={...init,ts:init.ts+".clone()"};
+      init={...init,ts:derivedCall(this.space,"clone",init.type,init.ts)};
     }
     return super.pattern(p,init,annotation);
   }
@@ -46,6 +47,12 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!,key=ns.join("::"),scope=this.space.ctx.scope;
+    if(clean(p)&&name==="default"&&ns.length&&!args.length){
+      const type=key==="Self"?this.vars.get(key):key==="Default"&&scope.prelude("Default")&&!scope.find(ns)?
+        want:want?.name===key?want:this.space.derives.has(key)?this.space.named(ns,[],this.vars):undefined;
+      if(type&&!type.binding&&this.space.derives.get(type.name)?.has("Default"))
+        return value(type,derivedCall(this.space,"default",type,""));
+    }
     if(this.space.wide&&clean(p)&&ns.length){
       if(name==="new"&&this.space.runtime(ns)==="std::sync::atomic::AtomicUsize"){
         ensure(args.length===1,"expected atomic value");
@@ -75,7 +82,13 @@ export class StandardExpressions extends BodyExpressions{
         ensure(args.length===1,"invalid wrapping operation");
         return value(word,this.space.useNative("usize")+"."+name+"("+ts+", "+this.expr(args[0],out,word).ts+")");
       }
-      if(name==="clone"&&!args.length&&this.space.derives.get(t.name)?.has("Clone"))return call(plain(t));
+      const traits=t.def&&!t.binding?this.space.derives.get(t.name):undefined;
+      if(name==="clone"&&!args.length&&traits?.has("Clone"))return value(plain(t),derivedCall(this.space,"clone",plain(t),ts));
+      if((name==="eq"||name==="ne")&&args.length===1&&traits?.has("PartialEq")){
+        const other=this.expr(args[0],out,plain(t));
+        const eq=derivedCall(this.space,"eq",plain(t),ts,other.ts);
+        return value(bool,name==="eq"?eq:"!("+eq+")");
+      }
       if(same(t,formatter)&&name==="debug_struct"){
         ensure(t.borrow==="mut","mutable formatter required");
         return call(builder,str);
@@ -109,7 +122,9 @@ export class StandardExpressions extends BodyExpressions{
     for(const [i,a] of items.entries()){
       const v=this.expr(a,setup),hole=holes[i];
       ensure(hole==="{}"?basic(v.type):hole==="{:?}"?this.space.debugging.has(v.type.name):v.type.word,"incorrect formatting type");
-      args.push(v.ts);
+      if(hole==="{:?}"&&!v.type.binding&&this.space.derives.get(v.type.name)?.has("Debug")){
+        args.push(derivedCall(this.space,"debug",v.type,v.ts));
+      }else args.push(v.ts);
     }
     ensure(!setup.length,"nonlocal formatting argument");
     const list="("+args.join(", ")+")";

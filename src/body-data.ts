@@ -152,7 +152,8 @@ export function renderData(d:StructItem|EnumItem,opts:DataOptions):string{
   const names=new Set(methods.filter(m=>m.associated).map(m=>m.name));
   for(const c of d.cases){
     ensure(!names.has(c.name)&&c.name!=="__proto__","duplicate or reserved variant "+c.name);
-    ensure(c.attrs.every(a=>metadataAttribute(a,"member")),"unsupported variant attribute "+c.name);
+    ensure(c.attrs.every(a=>metadataAttribute(a,"member")||a.length===1&&a[0]==="default"&&methods.some(m=>m.associated&&m.name==="default")&&
+      d.attrs.some(attr=>attr[0]==="derive"&&attr.includes("Default"))),"unsupported variant attribute "+c.name);
     names.add(c.name);
   }
   if(!d.cases.length){

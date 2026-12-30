@@ -2,28 +2,39 @@
 // operations in the same bigint domain as the SharedArrayBuffer cell.
 export {usize} from "./host-words";
 import {quoted} from "./host-numbers";
+import {cmp_str} from "./std-utf8";
 import type {fmt} from "./compat";
 export {AtomicU64 as AtomicUsize,Ordering} from "./atomics";
 type Scalar=bigint|number|boolean|string;
 export const Ord={
+  text:cmp_str,
   min(a:bigint,b:bigint){return a<b?a:b;},
   max(a:bigint,b:bigint){return a>b?a:b;},
-  cmp(a:Scalar,b:Scalar){return a<b?-1:a>b?1:0;}
+  bool(a:boolean,b:boolean){return a===b?0:a?1:-1;},
+  integer(a:number,b:number){return a<b?-1:a>b?1:0;},
+  cmp(a:bigint,b:bigint){return a<b?-1:a>b?1:0;}
 };
 
 type Written=fmt.Result;
+class DebugText {
+  constructor(readonly text:string){}
+  toString(){return this.text;}
+}
+type DebugField=Scalar|DebugText;
 export namespace std {
   export namespace fmt {
     export type Result=Written;
+    export type Field=DebugField;
     export interface DebugStruct {
-      field(key:string,value:Scalar):DebugStruct;
+      field(key:string,value:DebugField):DebugStruct;
       finish():Result;
     }
     export interface DebugTuple {
-      field(value:Scalar):DebugTuple;
+      field(value:DebugField):DebugTuple;
       finish():Result;
     }
     export interface Formatter {
+      write_str(value:string):Result;
       debug_struct(name:string):DebugStruct;
       debug_tuple(name:string):DebugTuple;
     }
@@ -31,13 +42,13 @@ export namespace std {
   }
 }
 
-function scalar(value:Scalar){
+function scalar(value:DebugField){
   return typeof value==="string"?quoted(value):String(value);
 }
 class StructFields implements std.fmt.DebugStruct {
   private fields:string[]=[];
   constructor(private out:FormatBuffer,private name:string){}
-  field(key:string,value:Scalar){
+  field(key:string,value:DebugField){
     this.fields.push(String(key)+": "+scalar(value));
     return this;
   }
@@ -49,7 +60,7 @@ class StructFields implements std.fmt.DebugStruct {
 class TupleFields implements std.fmt.DebugTuple {
   private fields:string[]=[];
   constructor(private out:FormatBuffer,private name:string){}
-  field(value:Scalar){
+  field(value:DebugField){
     this.fields.push(scalar(value));
     return this;
   }
@@ -60,10 +71,32 @@ class TupleFields implements std.fmt.DebugTuple {
 }
 export class FormatBuffer implements std.fmt.Formatter {
   text="";
+  complete(result:Written){
+    if(!result.ok)throw result.error;
+    return new DebugText(this.text);
+  }
+  write_str(value:string):Written{this.text+=value;return {ok:true,value:undefined};}
   debug_struct(name:string){return new StructFields(this,name);}
   debug_tuple(name:string){return new TupleFields(this,name);}
 }
-type Argument=Scalar|std.fmt.Debug;
+// Pre-render nested values once. A DebugText is distinct from a Rust
+// string field, which still has to be quoted and escaped.
+export const Debug={
+  unit(name:string){return new DebugText(name);},
+  buffer(){return new FormatBuffer();},
+  tuple(name:string,fields:DebugField[]){
+    const text=fields.map(scalar).join(", ");
+    return new DebugText(name+"("+text+(!name&&fields.length===1?",":"")+")");
+  },
+  record(name:string,fields:[string,DebugField][]){
+    const out=new FormatBuffer(),builder=out.debug_struct(name);
+    for(const [k,v] of fields)builder.field(k,v);
+    builder.finish();
+    return new DebugText(out.text);
+  },
+  list(fields:DebugField[]){return new DebugText("["+fields.map(scalar).join(", ")+"]");}
+};
+type Argument=DebugField|std.fmt.Debug;
 function debug(arg:std.fmt.Debug){
   const out=new FormatBuffer();
   const result=arg.fmt(out);
@@ -80,7 +113,7 @@ function render(pattern:string,args:Argument[]){
     const hole=pattern.slice(open,end+1),arg=args[i++];
     text+=pattern.slice(start,open);
     if(hole==="{}"&&typeof arg!=="object")text+=String(arg);
-    else if(hole==="{:?}"&&typeof arg==="object")text+=debug(arg);
+    else if(hole==="{:?}"&&typeof arg==="object")text+=arg instanceof DebugText?String(arg):debug(arg);
     else if(/^\{:0[1-9][0-9]?x\}$/.test(hole)&&typeof arg==="bigint")
       text+=arg.toString(16).padStart(Number(hole.slice(3,-2)),"0");
     else throw TypeError("invalid format argument "+hole);

@@ -30,8 +30,8 @@ export class JobsEventCounter {
         return !this.is_sleepy();
     }
     clone() { return new JobsEventCounter(this._0); }
-    fmt(f: std.fmt.Formatter) { return f.debug_tuple("JobsEventCounter").field(this._0).finish(); }
     eq(other: JobsEventCounter) { return this._0 === other._0; }
+    fmt(f: std.fmt.Formatter) { return f.debug_tuple("JobsEventCounter").field(this._0).finish(); }
     partial_cmp(other: JobsEventCounter) { return Ord.cmp(this._0, other._0); }
 }
 
