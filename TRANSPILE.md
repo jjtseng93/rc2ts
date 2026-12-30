@@ -8176,3 +8176,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * 診斷 derive 只需要解析 Fluent 語法。原本共用的模組也匯出巨集引述工具，間接載入還沒生成的 `rustc_abi`，使乾淨環境無法啟動。分離語法讀取與執行期匯出，保留既有生成碼的 API。
 * `tests/lexer-bootstrap.test.ts` 僅複製 src 及所需兩個 Rust crate 後可建立 lexer。連同 Fluent 與診斷共 9 項測試、嚴格型別檢查和核心 AOT 通過。
+
+### 巨集展開產生的結構方法
+
+* 宣告和 `impl` 可分別來自模組本文與 `macro_rules!`。透過結構的實際 owner 索引已展開的區塊，同一個展開若包含兩者只讀一次。保留 cfg、可見性、重名歧義和可變借用檢查。
+* `Features` 與 `LanguageItems` 的 84 處呼叫中，79 處不再卡在此步，新增 8 個可翻譯函式。`tests/body-expanded-impl.test.ts` 等 4 份測試共 15 項、嚴格型別檢查及核心 AOT 通過。

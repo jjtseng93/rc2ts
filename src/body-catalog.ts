@@ -461,8 +461,12 @@ export class BodyCatalog{
     for(const owner of scopes){
       if(!owner.local)continue;
       const ds=owner.source().implementations;
-      const entries=owner===b.owner&&b.kind!=="enum"?[...ds,...expanded(b)?.implementations??[]]:
-        b.kind==="enum"?[...ds,...owner.expandedImpls()]:ds;
+      // A declarative macro can implement a struct declared separately.
+      // If the receiver itself came from an expansion, its own indexed
+      // tokens already include those impls. Do not select them twice.
+      const source=owner===b.owner&&b.kind!=="enum"?expanded(b):undefined;
+      const entries=source?[...ds,...source.implementations]:
+        b.kind==="enum"||b.kind==="struct"?[...ds,...owner.expandedImpls()]:ds;
       for(const d of entries){
         if(!trait&&!d.row.includes(key)&&!d.row.includes("r#"+key))continue;
         const at=d.row.indexOf("impl",d.start),open=d.row.indexOf("{",at);
