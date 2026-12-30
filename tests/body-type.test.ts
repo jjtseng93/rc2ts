@@ -9,6 +9,14 @@ import {
 const read=(s:string)=>parseBodyType(rustTokens(s));
 const render=(s:string,view?:BodyTypeView)=>renderBodyType(read(s),view);
 
+test("generated paths retain the macro's defining crate and lock scope",()=>{
+  const t=parseBodyType(["$crate:some-lib-1.0@2","::","Inner"]);
+  expect(t).toMatchObject({kind:"path",path:{segments:["$crate:some-lib-1.0@2","Inner"]}});
+  expect(()=>renderBodyType(t)).toThrow(SyntaxError);
+  expect(renderBodyType(t,{path:p=>p.segments[0]==="$crate:some-lib-1.0@2"?"Lib2.Inner":undefined})).toBe("Lib2.Inner");
+  expect(()=>parseBodyType(["lib","::","$crate:some-lib-1.0@2"])).toThrow(SyntaxError);
+});
+
 test("references, pointers, slices, arrays and tuples keep their distinct shapes",()=>{
   const text="&'x mut [Option<(u64, &'x str)>]";
   expect(read(text)).toMatchObject({

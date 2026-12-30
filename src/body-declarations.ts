@@ -11,6 +11,10 @@ import {parseBodyType,parseBodyBounds,parseBodyParam,parseBodyPredicate,
   type BodyType,type BodyParam,type BodyBound,type BodyPredicate} from "./body-type";
 
 type Base=Declaration & {notes:Row;modifiers:Row};
+export type BodyDeclarationOptions={
+  signaturesOnly?:boolean;
+  member?:(d:Declaration)=>boolean;
+};
 export type Generics={params:BodyParam[];predicates:BodyPredicate[]};
 export type Field={attrs:Row[];name:string;vis:Visibility;type:BodyType;default?:Expr};
 export type Shape={form:"unit"|"tuple"|"struct";fields:Field[]};
@@ -79,7 +83,7 @@ function receiver(row:Row):Receiver|undefined{
   }
   return {kind:borrow?mutable?"mut":"shared":"owned",lifetime,mutable};
 }
-function signature(base:Base,at:number):FnItem{
+function signature(base:Base,at:number,options:BodyDeclarationOptions):FnItem{
   const {row}=base,fn=functionHeader(row,at);
   requireGrammar(fn,"invalid function header "+row.slice(at,at+4).join(" "));
   const first=fn.params.length?receiver(fn.params[0]):undefined;
@@ -90,7 +94,7 @@ function signature(base:Base,at:number):FnItem{
     return {attrs:p.attrs??[],pattern:p.pattern,type:parseBodyType(p.annotation)};
   });
   const result=fn.result.length?parseBodyType(fn.result):undefined;
-  const body=row[fn.body]===";"?undefined:new BodyReader(row.slice(fn.body+1,-1)).read();
+  const body=options.signaturesOnly||row[fn.body]===";"?undefined:new BodyReader(row.slice(fn.body+1,-1)).read();
   return {...base,kind:"fn",name:nameAt(row,at+1),receiver:first,args,result,variadic,body,
     params:fn.generics.map(parseBodyParam),predicates:fn.predicates.map(parseBodyPredicate)};
 }
@@ -125,17 +129,17 @@ function indexInBody(row:Row,start:number){
   requireGrammar(row[i]==="{"&&groupEnd(row,i)===row.length,"expected item body");
   return i;
 }
-function implementation(base:Base,at:number):ImplItem{
+function implementation(base:Base,at:number,options:BodyDeclarationOptions):ImplItem{
   const {row}=base,{params,end}=generics(row,at+1);
   const body=indexInBody(row,end),w=stop(row,end,["where","{"]);
   const k=stop(row,end,["for","where","{"]),negative=row[end]==="!";
   const trait=k<w?parseBodyType(row.slice(end+Number(negative),k)):undefined;
   requireGrammar(!negative||trait,"negative inherent impl");
   const self=parseBodyType(row.slice(trait?k+1:end,w));
-  return {...base,kind:"impl",params,predicates:predicates(row.slice(w,body)),trait,self,negative,items:bodyDeclarations(row.slice(body+1,-1))};
+  return {...base,kind:"impl",params,predicates:predicates(row.slice(w,body)),trait,self,negative,items:readItems(row.slice(body+1,-1),options,true)};
 }
 
-function definition(base:Base,at:number):Item{
+function definition(base:Base,at:number,options:BodyDeclarationOptions):Item{
   const {row}=base,kind=row[at],name=nameAt(row,at+1),{params,end}=generics(row,at+2);
   if(kind==="struct"||kind==="union"){
     if(row.at(-1)===";"){
@@ -164,10 +168,10 @@ function definition(base:Base,at:number):Item{
   requireGrammar(kind==="trait","expected trait definition");
   const w=stop(row,end,["where","{"]);
   return {...base,kind,name,params,bounds:bounds(row.slice(end,w)),predicates:predicates(row.slice(w,body)),
-    items:bodyDeclarations(row.slice(body+1,-1))};
+    items:readItems(row.slice(body+1,-1),options,true)};
 }
 
-function readItem(d:Declaration,notes:Row):Item{
+function readItem(d:Declaration,notes:Row,options:BodyDeclarationOptions):Item{
   const {row,start}=d;
   let i=start;
   while(["unsafe","safe","async","default","auto","final"].includes(row[i])&&!["!",":"].includes(row[i+1])||
@@ -175,7 +179,7 @@ function readItem(d:Declaration,notes:Row):Item{
   if(row[i]==="extern"&&row[i+1]!=="crate"){
     let at=i+1;
     const abi=row[at]?.startsWith('"')?row[at++]:undefined;
-    if(row[at]==="{")return {...d,notes,modifiers:row.slice(start,i),kind:"extern",abi,items:bodyDeclarations(row.slice(at+1,-1))};
+    if(row[at]==="{")return {...d,notes,modifiers:row.slice(start,i),kind:"extern",abi,items:readItems(row.slice(at+1,-1),options,true)};
     i=at;
   }
   const base={...d,notes,modifiers:row.slice(start,i)};
@@ -190,21 +194,29 @@ function readItem(d:Declaration,notes:Row):Item{
     requireGrammar(row[i+2]===";"||row[i+2]==="{","invalid module declaration");
     return {...base,kind,name:nameAt(row,i+1),body:row[i+2]===";"?undefined:row.slice(i+3,-1)};
   }
-  if(kind==="fn")return signature(base,i);
-  if(kind==="impl")return implementation(base,i);
-  if(["struct","type","enum","union","trait"].includes(kind))return definition(base,i);
+  if(kind==="fn")return signature(base,i,options);
+  if(kind==="impl")return implementation(base,i,options);
+  if(["struct","type","enum","union","trait"].includes(kind))return definition(base,i,options);
   if(kind==="const"||kind==="static"){
     const mutable=kind==="static"&&row[i+1]==="mut",name=nameAt(row,i+1+Number(mutable));
     const k=i+2+Number(mutable);
     requireGrammar(row[k]===":"&&row.at(-1)===";","expected typed constant "+name);
     const eq=stop(row,k+1,["=",";"]);
-    return {...base,kind,name,type:parseBodyType(row.slice(k+1,eq)),mutable,init:row[eq]==="="?initializer(row.slice(eq+1,-1)):undefined};
+    return {...base,kind,name,type:parseBodyType(row.slice(k+1,eq)),mutable,init:!options.signaturesOnly&&row[eq]==="="?initializer(row.slice(eq+1,-1)):undefined};
   }
   const bang=row.indexOf("!",i);
   if(kind==="macro"||bang>i)return {...base,kind:"macro",name:kind==="macro"?nameAt(row,i+1):row.slice(i,bang).join("")};
   throw SyntaxError("unknown body item "+row.slice(i,i+3).join(" "));
 }
-export function bodyDeclarations(input:Row){
+// The original row always includes the body. In signature-only mode a
+// caller can inspect its presence without parsing the implementation.
+export function bodyDeclaration(d:Declaration,options:BodyDeclarationOptions={}):Item{
+  return readItem(d,[],options);
+}
+export function bodyDeclarations(input:Row,options:BodyDeclarationOptions={}){
+  return readItems(input,options,false);
+}
+function readItems(input:Row,options:BodyDeclarationOptions,nested:boolean){
   const tokens:Row=[],notes=new Map<number,Row>();
   for(const word of input){
     if(word.startsWith("//")){
@@ -221,7 +233,8 @@ export function bodyDeclarations(input:Row){
     requireGrammar(end>start,"missing item");
     const docs:Row=[];
     for(let k=i;k<end;k++)if(notes.has(k))docs.push(...notes.get(k)!);
-    items.push(readItem(declaration(tokens.slice(i,end)),docs));
+    const item=declaration(tokens.slice(i,end));
+    if(!nested||!options.member||options.member(item))items.push(readItem(item,docs,options));
     i=end;
   }
   return items;

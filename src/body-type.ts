@@ -160,7 +160,10 @@ class TypeReader{
       segments.push("");args.push([]);
     }
     do{
-      const name=this.name();
+      // A macro's hygienic crate token is a path root, never a local
+      // identifier. Its spelling carries the exact package and lock scope.
+      const hygienic=this.pos===at&&this.peek()?.startsWith("$crate:")&&this.peek(1)==="::";
+      const name=hygienic?this.tokens[this.pos++]:this.name();
       if(name==="_")this.fail("expected type path segment");
       segments.push(name);
       if(this.peek()==="::"&&this.peek(1)==="<")this.pos++;
@@ -388,6 +391,7 @@ function renderer(view:BodyTypeView){
     const args=p.args.map(group=>group.map(argument));
     const mapped=view.path?.(p,args,type);
     if(mapped!==undefined)return mapped;
+    if(p.segments[0]?.startsWith("$crate:"))throw SyntaxError("hygienic path requires resolution "+p.segments[0]);
     let text="",associated=false;
     if(p.qualifier){
       const self=type(p.qualifier.type);

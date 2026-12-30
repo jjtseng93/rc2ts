@@ -77,6 +77,10 @@ export function querySignature(tokens:string[],cfg:ReadonlySet<string>,name:stri
 }
 
 export function inherentSignature(tokens:string[],receiver:string,method:string) {
+  return inherentMethod(tokens,receiver,method)?.signature;
+}
+
+export function inherentMethod(tokens:string[],receiver:string,method:string) {
   for (let i=0;i<tokens.length;i++) {
     if (["(","[","{"].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
     if (tokens[i]!=="impl" || tokens[i+5]!==receiver || tokens[i+10]!=="{" ||
@@ -86,7 +90,7 @@ export function inherentSignature(tokens:string[],receiver:string,method:string)
       if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
       if (tokens[j]!=="pub" || tokens[j+1]!=="fn" || tokens[j+2]!==method || tokens[j+3]!=="(") continue;
       const open=tokens.indexOf("{",j+3);
-      if (open>0 && open<stop) return tokens.slice(j+3,open).join(" ");
+      if (open>0 && open<stop) return {signature:tokens.slice(j+3,open).join(" "),start:i,end:stop};
     }
     i=stop-1;
   }

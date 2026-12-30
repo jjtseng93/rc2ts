@@ -21,7 +21,7 @@ import {declaration,recordDeclarations,testProviderTokens,type Declaration,type 
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
-import {querySignature,inherentSignature,providerContext,localQuery,localKeyType,hasKeyConversion} from "./query-provider";
+import {querySignature,inherentMethod,inherentSignature,providerContext,localQuery,localKeyType,hasKeyConversion} from "./query-provider";
 import { appliedAlias, compactShape, namedFields, contextFields, sharedFields, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
@@ -214,6 +214,7 @@ type Scope = Directives & {
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
   inherentFunctions?:InherentFunctions;
+  implReceivers?:Set<string>;
   expandedImpls?:Declaration[];
   factoryImpl?:ReturnType<typeof factoryModule>;
   derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
@@ -304,6 +305,7 @@ type SymbolDef = {
   expandedEnum?:string[];
   expandedDeclaration?:Declaration;
   expandedRecord?:Declaration;
+  configuredExpansion?:string[];
   expandedPartialEq?:boolean;
   cowAlias?:string;
   sliceElement?:"char"|"str";
@@ -378,6 +380,15 @@ function recordFlags(scope:Scope,path:string[],args:string[],source:string) {
 }
 
 function indexImpl(scope:Scope,tokens:string[],start:number,end:number,expanded=false) {
+  // The callable index deliberately excludes some impls (for example a
+  // repeated parameter in Pair<T,T>). Keep only their nominal paths for
+  // consumers that check the full receiver and bounds independently.
+  const open=tokens.indexOf("{",start);
+  const receiver=open>=0&&open<end&&selfType(tokens.slice(start,open));
+  if(receiver&&!scope.implReceivers?.has(receiver.join("::"))){
+    (scope.implReceivers??=new Set()).add(receiver.join("::"));
+    scope.crate.implIndex=undefined;
+  }
   // A macro may add impls after the first lookup in this crate.
   const impl=namedTraitImpl(tokens,start);
   if (impl) {
@@ -681,6 +692,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const earlier = scope.names.get(name);
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
+      // Local macro_rules invocations have already been configured in
+      // their calling module. Reuse this token array for lazy signatures.
+      if(depth&&!foreign&&["struct","union","enum","type","trait","fn"].includes(kind))
+        def.configuredExpansion=tokens;
       const origin=includedModules.get(tokens)?.get(end);
       if(origin&&!foreign&&!depth)includedOrigins.set(def,origin);
       if(foreignHeader&&kind==="fn")
@@ -3225,6 +3240,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const recordScopes=new Map<Scope,RecordScope>();
   const originals=new Map<RecordScope,Scope>();
   const recordImpls=new WeakMap<NonNullable<Crate["implIndex"]>,Map<SymbolDef,Set<RecordScope>>>();
+  const nominalImpls=new WeakMap<NonNullable<Crate["implIndex"]>,Map<SymbolDef,Set<RecordScope>>>();
   // A macro may implement methods on a receiver originally defined in
   // another module. Inspect the expansion in the defining crate, retaining
   // the invocation scope for resolving its argument and return types.
@@ -3235,7 +3251,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     let cache=generatedMethods.get(symbol);
     if(!cache)generatedMethods.set(symbol,cache=new Map());
     if(cache.has(name))return cache.get(name);
-    const results:{scope:RecordScope;signature:string[]}[]=[],seen=new Set<string[]>();
+    const results:NonNullable<ReturnType<RecordScope["generatedMethod"]>>[]=[],seen=new Set<string[]>();
     visitTarget(owner.crate,candidate=>{
       if(candidate.inline.length)return;
       if(candidate.calls.some(call=>call.args.includes(name)))expandDeclarations(candidate,new Set());
@@ -3244,11 +3260,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(!tokens||seen.has(tokens))continue;
         seen.add(tokens);
         if(!tokens.includes(name)||!tokens.includes(receiver))continue;
-        const signature=inherentSignature(tokens,receiver,name);
-        if(!signature)continue;
+        const method=inherentMethod(tokens,receiver,name);
+        if(!method)continue;
         const local=receiverType(candidate,[receiver]);
         if(local?.def===symbol&&!local.variant&&visible(local,candidate)){
-          results.push({scope:recordScope(candidate),signature:signature.split(" ")});
+          results.push({scope:recordScope(candidate),signature:method.signature.split(" "),
+            implementation:()=>declaration(tokens.slice(method.start,method.end))});
         }
       }
     });
@@ -3256,33 +3273,36 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     cache.set(name,results[0]);
     return results[0];
   }
-  function recordImplScopes(owner:Scope,name:string){
+  function recordImplScopes(owner:Scope,name:string,includeSpecializedIn?:Scope){
     const symbol=owner.names.get(name);
     if(!symbol||owner.crate.sourceRoot!==root)return [];
-    const index=implIndex(owner.crate);
-    let byType=recordImpls.get(index);
+    const crate=includeSpecializedIn?.crate??owner.crate;
+    const index=implIndex(crate),cache=includeSpecializedIn?nominalImpls:recordImpls;
+    let byType=cache.get(index);
     if(!byType){
       byType=new Map();
       // Several methods share one receiver path. Resolve it once, in
       // the impl's scope, comparing nominal types rather than spelling.
-      const scopes=new Set([...index.methods.values()].flat());
+      const scopes=new Set<Scope>();
+      if(includeSpecializedIn)visitTarget(crate,candidate=>{if(candidate.implReceivers)scopes.add(candidate);});
+      else for(const list of index.methods.values())for(const s of list)scopes.add(s);
       for(const candidate of scopes){
         if(candidate.inline.length)continue;
-        const seen=new Set<string>();
-        for(const entries of candidate.inherentFunctions?.values()??[])for(const entry of entries){
-          const path=entry.path.join("::");
-          if(entry.pattern||seen.has(path))continue;
-          seen.add(path);
+        const paths=includeSpecializedIn?candidate.implReceivers!:new Set<string>();
+        if(!includeSpecializedIn)
+          for(const entries of candidate.inherentFunctions?.values()??[])for(const entry of entries)
+            if(!entry.pattern)paths.add(entry.path.join("::"));
+        for(const path of paths){
           let receiver;
-          try{receiver=receiverType(candidate,entry.path);}
+          try{receiver=receiverType(candidate,path.split("::"));}
           catch(e){if(e instanceof SyntaxError)continue;throw e;}
-          if(!receiver||receiver.variant||receiver.def.owner.crate!==owner.crate||!visible(receiver,candidate))continue;
+          if(!receiver||receiver.variant||!includeSpecializedIn&&receiver.def.owner.crate!==crate||!visible(receiver,candidate))continue;
           let set=byType.get(receiver.def);
           if(!set)byType.set(receiver.def,set=new Set());
           set.add(recordScope(candidate));
         }
       }
-      recordImpls.set(index,byType);
+      cache.set(index,byType);
     }
     return byType.get(symbol)??[];
   }
@@ -3322,6 +3342,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const cached=recordScopes.get(scope);
     if(cached)return cached;
     let source:ReturnType<typeof recordDeclarations>|undefined;
+    const configuredExpansions=new WeakMap<string[],string[]>();
     function definition(path:string[]){
       // The local macro translator handles position-dependent definitions
       // in this file. Qualified invocations only use the path namespace.
@@ -3386,6 +3407,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return source;
       },
       implementations(name){return recordImplScopes(scope,name);},
+      expansion(name){
+        const def=scope.names.get(name),tokens=def?.expansion?.tokens;
+        if(!view.local||def?.owner!==scope)return;
+        if(def.configuredExpansion)return def.configuredExpansion;
+        if(!tokens)return;
+        let configured=configuredExpansions.get(tokens);
+        if(!configured){
+          configured=configure(tokens,scope.crate.cfg,true);
+          configuredExpansions.set(tokens,configured);
+        }
+        return configured;
+      },
+      // These scopes are only candidates. A signature consumer must still
+      // resolve the complete receiver and trait in each declaring scope.
+      implScopes(receiver){
+        const owner=originals.get(receiver.owner);
+        return owner&&view.local?recordImplScopes(owner,receiver.name,scope):[];
+      },
       generatedMethod:(receiver,name)=>generatedMethod(scope,receiver,name),
       derivedBounds(name){
         const bounds:string[][]=[];
