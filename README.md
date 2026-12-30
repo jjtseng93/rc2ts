@@ -233,7 +233,7 @@ bun ./rustc.ts "$p" --emit=ts --out-dir build/book
 bun build/book/src/main.ts nobody "$p/poem.txt"
 ```
 
-目前只涵蓋這類[同套件的公開函式](DEVELOPMENT.md#文字工具與同套件函式庫)，還不能建置任意 Cargo 專案。要從管線取得單檔搜尋工具，請用 `--demo-grep`。
+除[同套件的公開函式](DEVELOPMENT.md#文字工具與同套件函式庫)外，現在也能處理部分以 `mod` 宣告的子模組。仍無法建置任意 Cargo 專案。要從管線取得單檔搜尋工具，請用 `--demo-grep`。
 
 ### 樹、切片與釋放順序
 
@@ -380,9 +380,11 @@ clang hello.ll -o hello
 - `print!`、`println!`、`eprint!`、`eprintln!` 的基本字串格式，包含 `{}`、`{0}` 和 `{name}`。
 - 局部 struct、tuple、固定陣列、可靜態判定的 enum 變體、常值切片和正常離開作用域的 Drop。TS 保留物件與方法，LLVM 對區域物件採純量替換。尚無完整借用檢查或通用記憶體模型。詳見[實作範圍](DEVELOPMENT.md#資料結構與記憶體)。
 - 單檔泛型函式、局部泛型資料、`const N: usize`、受限的 trait 與關聯型別、非逃逸 closure、單一 i32 欄位的動態分派。缺少必要實作時回報 `E0277`。詳見[泛型的實作範圍](DEVELOPMENT.md#泛型與單態化)。
-- 文字工具可用 `env::args().collect()`、`fs::read_to_string`、`lines`、`enumerate`、`contains`、`to_lowercase`、`trim`、`trim_start`、`starts_with` 和 `split_whitespace().count()`。兩條路徑都讀取整份檔案，嚴格檢查 UTF-8，字串長度以位元組計算。
+- 命令列工具可用 `env::args()`、`nth`、參數向量的索引與切片、`process::exit`，以及回傳 `Result<(), Box<dyn Error>>` 的入口和部分 `?` 傳遞。支援同套件的函式庫與 `mod` 子模組。
+- `fs::read_to_string` 和 `fs::read` 讀取整份檔案。`File::open` 搭配 `BufReader` 可逐行或逐位元組讀取。文字讀取嚴格檢查 UTF-8，字串長度以位元組計算。另有 `Path`、`fs::metadata`、`Vec` 和 `VecDeque` 的常用操作。
+- 文字處理包含 `lines`、`enumerate`、`contains`、`to_lowercase`、`trim`、`trim_start`、`starts_with`、`split_whitespace().count()` 和 `chars().map(f).collect()`。數值工具可用受限的 `f64` 解析與小數格式、單一 `Ord` 整數泛型及可變切片的 `swap`。詳見[命令列工具的驗收範圍](DEVELOPMENT.md#命令列工具的驗收範圍)。
 
-**部分支援**　目前只有 TS 路徑可使用 `.pow()`、`.powi()`、`.powf()`。位元運算、寬整數、數字進位、固定寬度和精度則以 LLVM 路徑為主。這些功能尚未通過四象限驗收。詳見[兩條路徑的差異](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
+**部分支援**　目前只有 TS 路徑可使用 `.pow()`、`.powi()`、`.powf()`。位元運算、寬整數和完整格式指令仍有兩路差異，尚未全面通過四象限驗收。詳見[兩條路徑的差異](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
 
 在上述語法範圍內，編譯器支援一般註解 `//`、`/* … */`、外層文件註解 `///`、`/** … */`，以及內層文件註解 `//!`、`/*! … */`。區塊可巢狀，字串中的註解符號會原樣保留。文件註解會成為 AST 屬性，尚未提供 rustdoc 或完整 lint。`--emit=ts` 翻譯 Hello World 時會略過註解。詳見[註解與 UTF-8 測試](DEVELOPMENT.md#註解與-utf-8)。
 

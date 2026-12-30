@@ -646,6 +646,39 @@ bun test tests/minigrep.test.ts tests/file-tools.test.ts tests/integer-division.
 
 嵌入 [TS rustc](src/rustc.ts) 時，可將 `packageLibrary` 作為 `compileRust(path, packageLibrary)` 或 `buildMir(path, packageLibrary)` 的第二個引數。省略時不會自動尋找其他 crate。[AOT 測試入口](tests/file-library-aot.ts) 示範如何改由呼叫端提供 `crate=library.rs`。兩種載入方式使用相同的編譯邏輯。
 
+### 命令列工具的驗收範圍
+
+2026-12-31 的補漏從 `b761396a`（0.3.0）開始。下表按提交列出主要實作及驗收，行數是各提交的 `src/` 和 `tests/` 增刪量。查詢任一批的逐檔行數可用 `git show --numstat 5a0bf1f4 -- src tests`，將提交編號換成該列編號即可。全部合計淨差異為 61 個檔案，新增 5,747 行，刪除 394 行。
+
+| 項目 | 主要實作和驗收 | 提交 | 新增／刪除 |
+|---|---|---|---|
+| P0 1–3 | [參數](src/program-args.ts)、[同步輸出](src/std-write.ts)、[切片](src/file-slices-llvm.ts)。[測試](tests/cli-tools.test.ts)涵蓋三種 echo、保留檔案結尾的 cat、有限次數的 yes、結束碼 0 和 1 | `5a0bf1f4` | 427／35 |
+| P1 5–6 | [Result](src/std-result.ts)、[緩衝讀取](src/std-reader.ts)、[LLVM](src/file-reader-llvm.ts)。[rat](https://github.com/Voctl/rat/tree/7bf6d79d05efca6ba3bb242080462389312b076a) 原始分 64.18% | `f6d02080` | 598／30 |
+| P1 7 | [VecDeque](src/std-deque.ts)、[LLVM](src/file-queue-llvm.ts)、[測試](tests/stream-tools.test.ts)。[pintail](https://github.com/Luquor/pintail/tree/abd22db68becba533f4d51c2505d00ba403076b6) 74.71% | `24cdc909` | 726／49 |
+| P1 8 | [向量及型別判斷](src/file-items.ts)、[運算式](src/text-expressions.ts)、[函式](src/file-program.ts)。支援純量元素及無回傳值的函式 | `0b5431dc` | 248／65 |
+| P1 4 | [套件模組](src/tool-modules.ts)、[TS](src/text-program.ts)、[LLVM](src/file-path-llvm.ts)、[測試](tests/tool-modules.test.ts)。[wc-clone-rust](https://github.com/b14nk-dev/wc-clone-rust/tree/5bfa480ecc6dcea374f624c1b9626af853ab27e8) 五檔 61.19% 至 79.92%，合併 64.07% | `35d01441` | 1,402／112 |
+| P2 9–12 | [匯入](src/file-imports.ts)、[alloc](src/std-alloc.ts)、[位元組](src/file-bytes-llvm.ts)、[測試](tests/byte-tools.test.ts)。[rune-hexdump](https://github.com/alexile/runes/tree/2f4dd839b1784697bd26ec04df729ca1989c5daf/crates/common/rune-hexdump) 原函式庫 66.78%，兩個獨立入口 64.52% 和 64.78% | `79ba289a` | 811／68 |
+| P3 13、15 | [測試項目](src/text-items.ts)、[參數](src/std-file.ts)。[Rust Rosetta](https://github.com/rust-rosetta/rust-rosetta/tree/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks) 的 command-line-arguments 60.00%、leap-year 83.87%、towers-of-hanoi 75.00% | `d9916c1b` | 96／21 |
+| P3 13 | [內層函式](src/item-syntax.ts)、[字元](src/file-chars-llvm.ts)、[測試](tests/char-tools.test.ts)。rot-13 66.50% | `92f07fea` | 319／32 |
+| P3 17 | [列舉](src/source-groups.ts)、[模式](src/source-program.ts)、[測試](tests/enum-tools.test.ts)。[octet](https://github.com/oddurs/octet/blob/04ef02b09247de6382554565b8b36979cd18f161/src/main.rs#L819-L830) 的 InputKind 宣告 82.00%，加上測試入口 64.56% | `8de56290` | 231／34 |
+| P3 16 | [Path](src/std-path.ts)、[LLVM](src/file-path-llvm.ts)、[測試](tests/path-tools.test.ts)。check-that-file-exists 73.00% | `4a2f85ec` | 272／59 |
+| P1 5 | [浮點解析](src/std-parse-float.ts)、[LLVM](src/file-float-llvm.ts)、[測試](tests/float-tools.test.ts)。temperature-conversion 69.59% | `4fef7265` | 342／106 |
+| P3 14 | [整數 Ord](src/ordered-slices.ts)、[切片](src/text-slices.ts)、[測試](tests/sort-tools.test.ts)。[bubble_sort](https://github.com/TheAlgorithms/Rust/blob/976f1cdcdab3fab85301c38b28c28e6c5c503e9a/src/sorting/bubble_sort.rs) 原函式庫 66.02%，測試入口 75.69% | `cdaac09c` | 565／73 |
+
+以下測試使用專案內自寫案例及現有的 minigrep。無需下載表中的上游專案。
+
+```sh
+bun test --timeout 240000 tests/{cli,stream,byte,char,enum,path,float,sort,file}-tools.test.ts \
+  tests/tool-modules.test.ts tests/minigrep.test.ts tests/integer-division.test.ts
+bun rustc.ts --demo-check
+```
+
+實測 12 檔 25 項通過、1,946 次斷言。額外驗收直接讀取上述固定版本的上游來源，函式庫另加入口，octet 僅取原始列舉。JIT、Native AOT 編譯器產生的 TS、MIR 和 LLVM IR 逐位元組一致。LLVM 經 `opt` 驗證，以 Clang `-O0` 及 `-O2` 執行。TS 另建置 Native AOT，所有驗收入口均為 0 causes。13 組程式與官方 rustc 比對 887 次，stdout、stderr、結束碼一致。驗證第一個命令列參數時，參照程式採用相同的程式路徑。另在兩個 Android 容器各執行這 13 組的 TS 與 LLVM 產物，分別使用離線套件及獨立編譯器。
+
+`BufReader` 在 Bun 使用同步檔案描述符及 8 KiB 初始緩衝區，長行按需擴充。`fs::read` 和 `read_to_string` 重用 `Bun.file`。`use std::process;` 產生 `void std.process;`，呼叫沿用全域 `process`。若有 `as` 則建立對應的別名。測試函式不會隨一般入口執行。`Ord` 限單一參數及 `i32`、`u32`、`u8`、`usize`，TS 整數需在安全範圍內。
+
+`alloc` 和 `core` 的支援只涵蓋測過的字串、向量、格式化等 API，執行環境仍需 Bun 或主機 C 函式庫。沒有建置裸機 sysroot、clap、getopts、structopt 或完整的 octet、ripgrep、uutils。這些工具案例不計入 `compiler/` 的整檔統計。補漏前後 ARM64、x64 均產生 1,140／2,277 份完整翻譯。
+
 ### 在 Android 容器驗證
 
 在原生 Termux 安裝 Bun、npm、Clang 和 LLD，從專案根目錄執行[發佈驗收腳本](tests/release-android.sh)。預設使用 `$HOME/bunproot/proot`，可用 `BUNPROOT` 指定其他位置。腳本只在本機打包及離線安裝，不會發佈。
