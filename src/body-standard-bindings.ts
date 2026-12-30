@@ -176,7 +176,7 @@ export class StandardBindings extends BodyBindings{
       if(natives.has(t.name))return this.useNative(t.name);
       if(t.name.startsWith("std.fmt."))return this.useNative("std")+t.name.slice(3);
     }
-    return this.paths.spelling(t)??this.io.spelling(t)??this.cow.spelling(t)??this.utf8.spelling(t)??this.indices.spelling(t)??super.spelling(t);
+    return this.paths.spelling(t)??this.io.spelling(t)??this.cow.spelling(t)??this.utf8.spelling(t)??this.indices.spelling(t)??super.spelling(this.indices.nominal(t));
   }
   override publish(){
     const lines=[...this.tracing.publish(),...super.publish()];

@@ -47,10 +47,16 @@ export class BodyNamespaces{
   private check(u:Use,path:Row,b:RecordBinding){
     const local=this.scope.find([u.local]);
     const direct=this.scope.find(u.path);
+    let ownRoot=false;
+    if(u.path.length===1&&u.path[0]==="crate"){
+      let root=this.scope;
+      for(let parent=root.parent?.();parent;parent=root.parent?.())root=parent;
+      ownRoot=local?.owner===root&&local.name===root.id;
+    }
     // A crate from the extern prelude may only resolve as the leading
     // segment of a path. Validate its resolved child through both paths.
     ensure(path.length>=2&&path[0]===u.local&&local?.kind==="mod"&&
-      (direct?sameBinding(direct,local):u.path.length===1&&u.path[0]===local.name&&local.owner.id===local.name)&&
+      (direct?sameBinding(direct,local):ownRoot||u.path.length===1&&u.path[0]===local.name&&local.owner.id===local.name)&&
       sameBinding(this.scope.find([...u.path,...path.slice(1)]),b),
       "unverified module import "+path.join("::"));
     return local;

@@ -7,7 +7,8 @@ import {selfType} from "./associated-functions";
 import {indexBrand} from "./index-type";
 import {indexKind,verifiedIndex} from "./body-index-source";
 import {borrowed,compatible,id,ident,parameterId,same,term,value,
-  type BodyValues,type Signature,type Term,type Value,type Variables} from "./body-values";
+  type Signature,type Term,type Value,type Variables} from "./body-values";
+import type {BodyBindings} from "./body-bindings";
 import type {FnItem} from "./body-declarations";
 import type {RecordBinding,RecordScope} from "./record-index";
 import type {Use} from "./use";
@@ -40,17 +41,17 @@ function namedKey(b:RecordBinding){
 // A generated key may have ordinary Rust methods in addition to the
 // newtype expansion. Such inputs retain their nominal method surface.
 const custom=new WeakMap<RecordScope,Map<string,boolean>>();
-function hasMethods(b:RecordBinding,local:boolean){
+function hasMethods(b:RecordBinding){
   let cache=custom.get(b.owner);
   if(!cache)custom.set(b.owner,cache=new Map());
-  const key=(local?"local:":"input:")+b.name;
+  const key=b.name;
   const known=cache.get(key);
   if(known!==undefined)return known;
   const scopes=new Set([b.owner,...b.owner.implScopes?.(b)??b.owner.implementations(b.name)]);
   for(const owner of scopes)if(owner.local){
     for(const d of owner.source().implementations){
       const end=d.row.indexOf("{",d.start),head=d.row.slice(d.start,end);
-      if(end<0||!local&&head.includes("for")||!d.row.includes("fn"))continue;
+      if(end<0||head.includes("for")||!d.row.includes("fn"))continue;
       const path=selfType(head);
       if(!path||!sameBinding(owner.find(path),b))continue;
       cache.set(key,true);
@@ -65,9 +66,11 @@ export class IndexValues{
   private readonly names=new Map<string,string>();
   private readonly keys=new Map<string,{binding:RecordBinding;local:string;value:boolean}>();
   private trait=false;
-  constructor(readonly space:BodyValues){}
+  private readonly projected=new Set<string>();
+  private readonly storage=new Set<string>();
+  constructor(readonly space:BodyBindings){}
   private numeric(b:RecordBinding){
-    return namedKey(b)&&!hasMethods(b,b.owner===this.space.ctx.scope);
+    return namedKey(b)&&!hasMethods(b);
   }
   ordinal(v:Value){
     if(validKey(v.type))return v.ts;
@@ -80,6 +83,7 @@ export class IndexValues{
     return v.ts+".index()";
   }
   private local(key:string){
+    this.storage.add(key);
     const known=this.names.get(key);
     if(known)return known;
     ensure(!this.space.used.has(key),"shadowed index runtime "+key);
@@ -133,7 +137,11 @@ export class IndexValues{
     }
     if(!this.numeric(b))return;
     ensure(!args.length,"unexpected index key parameters");
-    return {...term(b.name),binding:b,indexed:"Idx"};
+    // A non-receiver associated function still needs the declaring type
+    // and its parameters, even when operations use the ordinal directly.
+    const d=b.owner===this.space.ctx.scope?this.space.infer.catalog.declaration(b):undefined;
+    ensure(!d||d.kind==="struct"&&!d.params.length,"invalid index declaration");
+    return {...term(b.name),binding:b,indexed:"Idx",def:d};
   }
   parameters(fn:FnItem,vars:Variables){
     for(const p of fn.params){
@@ -163,6 +171,14 @@ export class IndexValues{
       }
     };
   }
+  nominal(t:Term){
+    const kind=t.binding&&!t.indexed&&indexKind(t.binding);
+    if(kind==="IndexVec"||kind==="IndexSlice"){
+      this.projected.add(kind);
+      return {...t,name:"$"+t.name};
+    }
+    return t;
+  }
   spelling(t:Term):string|undefined{
     if(t.indexed==="Idx"&&t.binding)return this.key(t.binding);
     if(table(t))return types(this.local(t.indexed!),t.args.map(a=>this.space.spelling(a)),t.borrow);
@@ -173,8 +189,9 @@ export class IndexValues{
   }
   publish(){
     const lines:Row=[];
-    if(this.names.size){
-      const list=Array.from(this.names,([key,local])=>{
+    const names=[...this.names].filter(([key])=>!this.projected.has(key)||this.storage.has(key));
+    if(names.length){
+      const list=Array.from(names,([key,local])=>{
         const name=key==="IndexSlice"?"IndexVec":key;
         return (["U32","Usize"].includes(name)?"":"type ")+name+(local===name?"":" as "+local);
       });
@@ -198,7 +215,16 @@ export class IndexValues{
     if(!ns.length||p.qualifier||p.args.some(a=>a.length)||vars.has(ns.join("::"))||
        !["ZERO","MAX","MAX_AS_U32"].includes(name))return;
     const b=this.space.ctx.scope.find(ns);
-    if(!b||!this.numeric(b))return;
+    if(!b||!namedKey(b))return;
+    if(!this.numeric(b)){
+      // A provider constant is already an ordinal. It cannot be used
+      // as an object with user-defined methods. Comparisons normalize
+      // the other operand through its verified index() projection.
+      let alias="$"+ident(b.name);
+      while(this.space.used.has(alias))alias="$"+alias;
+      const local=this.key(b,true,this.keys.has(id(b))?undefined:alias);
+      return value(name==="MAX_AS_U32"?u32:{...term(b.name),binding:b,indexed:"Idx"},local+"."+name);
+    }
     return value(name==="MAX_AS_U32"?u32:this.external(b,[])!,this.key(b,true)+"."+name);
   }
   call(p:Path,vars:Variables,args:Expr[],out:Row,want:Term|undefined,emit:Evaluate){

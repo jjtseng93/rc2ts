@@ -739,7 +739,7 @@ export class BodyExpressions{
           const rhs=this.expr(x.rhs,out,borrowed(term("str"),"shared"));
           return value(assign?unit:left.type,group(x.lhs,left.ts)+" "+x.op+" "+group(x.rhs,rhs.ts));
         }
-        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"?undefined:left.type);
+        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||compare&&left.type.binding?.indexType?undefined:left.type);
         const operand=(e:Expr,v:Value):Value=>{
           const item={...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts};
           return compare?this.space.comparison(item):item;
