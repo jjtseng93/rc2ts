@@ -14,7 +14,10 @@ export function $resultType() {
             if(this.error!==null)throw String(this.error);
             return this.value!;
         }
-        unwrap(): T { return this.expect("called Result::unwrap() on an Err value"); }
+        unwrap(): T {
+            if(!(this instanceof Result))throw TypeError("expected Result");
+            return this.expect("called Result::unwrap() on an Err value");
+        }
         expect(message: string): T {
             if (this.error !== null) return $panic(message + ": " + String(this.error));
             return this.value!;
@@ -52,6 +55,14 @@ export function $message(error: unknown) {
     if (code === "ENOTDIR") return "Not a directory (os error 20)";
     if (code === "EACCES") return "Permission denied (os error 13)";
     return String(error);
+}
+// Bun recognizes Map.getOrInsertComputed as a synchronous, one-argument
+// native callback boundary. The path is the only argument, unlike map()
+// which supplies index and array as extra options to node:fs. Use one slot
+// per request. A later syscall must see renames and changes in file kind.
+export function $pathCall<T>(path:string,fn:(path:string)=>T):T{
+    const request=new Map<string,T>();
+    return request.getOrInsertComputed(path,fn);
 }
 export const std = {
     env: {

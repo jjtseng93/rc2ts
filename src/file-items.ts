@@ -2,7 +2,7 @@
 // Function headers, field definitions and imports share the source grammar.
 import {Groups,RecordDef,addField,fieldIndex} from "./source-groups";
 import {identifierToken} from "./rust-tokens";
-import {functionHeader,parameter,parts,type Row} from "./item-syntax";
+import {functionHeader,parameter,receiver,parts,type Row} from "./item-syntax";
 import {standardFilePath,fileImports} from "./file-imports";
 import {FileCall,ProgramRuntime} from "./program-args";
 
@@ -20,6 +20,7 @@ export function need(ok:unknown,message:string):asserts ok{
   if(!ok)throw SyntaxError(message);
 }
 export function abi(ty:string){
+  if(ty==="PathBuf")return str;
   return ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty==="()"?ty:size;
 }
 export class FileFunction {
@@ -31,6 +32,8 @@ export class FileFunction {
 }
 export class FileItems {
   readonly defs=new Map<string,RecordDef>();
+  private readonly exported=new Map<string,Set<string>>();
+  private readonly externalFields=new Map<string,Map<string,string>>();
   readonly imports=new Map<string,string>();
   readonly functions=new Map<string,FileFunction>();
   readonly local:FileFunction[]=[];
@@ -52,7 +55,12 @@ export class FileItems {
       if(!owner&&row[i]==="struct"&&identifierToken(name)&&body?.startsWith("{")){
         need(!this.defs.has(name),"duplicate struct "+name);
         const def=new RecordDef(name);
-        for(const field of parts(this.g.body(body)))addField(def,field,body);
+        const visible=new Set<string>();
+        for(const field of parts(this.g.body(body))){
+          if(field[0]==="pub")visible.add(field[1]);
+          addField(def,field,body);
+        }
+        if(pub)this.exported.set(name,visible);
         this.defs.set(name,def);
         this.constructors.set(name,this.tag+"record"+this.constructors.size);
         i+=3;
@@ -82,6 +90,7 @@ export class FileItems {
     if(row.length===1){
       if(head==="Self"&&owner)return owner;
       if(this.imports.get(head)==="std::fs::File")return "File";
+      if(this.imports.get(head)==="std::path::PathBuf")return "PathBuf";
       if(head==="u8")return "u8";
       if(head==="String"||head==="str"||head==="char")return str;
       if(head==="usize"||head==="i32"||head==="u32"||head==="bool"||this.defs.has(head))return head;
@@ -128,6 +137,7 @@ export class FileItems {
       need(type!=="()","unsupported unit field");
       const ty=abi(type),field=prefix+"_"+slots.length;
       this.runtime.fileCalls.set(field,new FileCall([size],ty));
+      this.runtime.fileCalls.set(field+"_set",new FileCall([size,ty],"()"));
       slots.push(ty);
     }
     this.runtime.fileRecords.set(key,slots);
@@ -138,6 +148,12 @@ export class FileItems {
     if(tuple){
       need(/^(0|[1-9][0-9]*)$/.test(name)&&Number(name)<tuple.length,"E0609 invalid tuple index "+name);
       return tuple.at(Number(name))!;
+    }
+    const foreign=this.externalFields.get(record);
+    if(foreign instanceof Map){
+      const ty=foreign.get(name);
+      need(ty,"E0616 private or unknown field "+record+"."+name);
+      return ty;
     }
     const row=this.defs.get(record)?.fields.get(name);
     need(row,"E0609 unknown field "+record+"."+name);
@@ -154,6 +170,7 @@ export class FileItems {
   }
   private signatures(){
     for(const [name,def] of this.defs){
+      if(this.externalFields.has(name))continue;
       const key=this.constructors.get(name)!;
       const types:Row=[];
       for(const row of def.fields.values())types.push(this.type(row));
@@ -162,6 +179,12 @@ export class FileItems {
     for(const fn of this.local){
       need(!fn.owner||this.defs.has(fn.owner),"unknown impl target "+fn.owner);
       for(const row of fn.argumentsList){
+        const recv=fn.owner&&!fn.params.size?receiver(row):undefined;
+        if(recv){
+          fn.params.set("self",fn.owner);
+          if(recv.mutable)fn.mutable.add("self");
+          continue;
+        }
         const arg=parameter(row);
         need(arg&&!fn.params.has(arg.name),"invalid parameter in "+fn.name);
         fn.params.set(arg.name,this.type(arg.type,fn.owner));
@@ -170,9 +193,49 @@ export class FileItems {
       fn.result=this.type(fn.output,fn.owner);
     }
   }
-  load(input:string){
+  private bind(module:FileItems,key:string,path:string,local:string){
+    const fn=module.functions.get(key);
+    // A tuple crosses a module boundary with the layout chosen by the
+    // owner. Register it before projecting fields in the caller.
+    for(const [name,slots] of module.tuples){
+      if(this.tuples.has(name))continue;
+      this.tuples.set(name,slots);
+      this.constructors.set(name,module.constructors.get(name)!);
+    }
+    if(fn?.visible&&!fn.owner){
+      this.functions.set(path,fn);
+      return;
+    }
+    const fields=module.exported.get(key),def=module.defs.get(key);
+    need(def&&fields,"E0603 private or unknown import "+path);
+    const types=new Map<string,string>();
+    for(const name of fields)types.set(name,module.fieldType(key,name));
+    this.externalFields.set(local,types);
+    this.defs.set(local,def);
+    this.constructors.set(local,module.constructors.get(key)!);
+    for(const method of module.local){
+      if(method.owner!==key||!method.visible)continue;
+      const suffix=method.name.slice(key.length);
+      let imported=method;
+      if(key!==local){
+        imported=new FileFunction(local+suffix,method.symbol,local,true,method.body,method.argumentsList,method.output);
+        for(const [name,ty] of method.params)imported.params.set(name,ty===key?local:ty);
+        for(const name of method.mutable)imported.mutable.add(name);
+        imported.result=method.result===key?local:method.result;
+      }
+      this.functions.set(path+suffix,imported);
+      this.functions.set(local+suffix,imported);
+    }
+  }
+  load(input:string,modules?:Map<string,FileItems>,bindings?:Map<string,string>){
     const uses=fileImports(this.g);
     this.declarations(this.g.root,"");
+    if(bindings&&modules)for(const [path,id] of bindings){
+      if(!path.includes("::"))continue;
+      const module=modules.get(id),key=path.split("::").at(-1)!;
+      need(module&&module.functions.has(key),"E0425 unknown function "+path);
+      this.bind(module,key,path,key);
+    }
     let sibling:FileItems|undefined;
     let crate="";
     for(const use of uses){
@@ -181,6 +244,14 @@ export class FileItems {
         "conflicting file import "+local);
       if(!standardFilePath(path)&&path!=="std::error::Error"&&path!=="std::io::Error"){
         const segments=path.split("::");
+        const parent=bindings?.get(local);
+        if(parent&&modules){
+          const module=modules.get(parent);
+          need(module,"unresolved module "+parent);
+          this.bind(module,segments[segments.length-1],path,local);
+          this.imports.set(local,path);
+          continue;
+        }
         need(!this.tag&&segments.length===2&&segments[0]!=="std","unresolved file import "+path);
         if(!sibling){
           const lib=this.runtime.loadLibrary?.(input,segments[0]);

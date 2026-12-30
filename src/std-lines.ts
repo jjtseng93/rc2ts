@@ -1,7 +1,16 @@
 export type str = string;
+export type char = string;
+export type usize = number;
+export type u32 = number;
+export type u8 = number;
+export type i32 = number;
+export type bool = boolean;
 export function char(byte:number){return String.fromCodePoint(byte);}
 export type Vec<T> = T[];
-export const Vec = {new<T = str>(): Vec<T> { return []; }};
+export const Vec = {
+    new<T = str>(): Vec<T> { return []; },
+    is_empty<T>(items:readonly T[]){return items.length===0;}
+};
 export function $iter<T>(items:readonly T[]){
     return {
         *[Symbol.iterator](){ for(const item of items)yield item; },
@@ -46,3 +55,49 @@ class $Lines {
     collect() { return Array.from(this); }
 }
 export function $lines(text: str) { return new $Lines(text); }
+
+// A str length is in UTF-8 bytes. A Chars iterator advances by Unicode
+// scalar, even when JS stores a scalar as a surrogate pair.
+class $Chars {
+    constructor(private readonly text:string,private readonly limit=Number.MAX_SAFE_INTEGER){}
+    count(){
+        let n=0;
+        for(const _ of this.text){if(n>=this.limit)break;n++;}
+        return n;
+    }
+    take(n:number){return new $Chars(this.text,Math.min(n,this.limit));}
+    at(index:number){
+        let i=0;
+        if(index<this.limit)for(const c of this.text){if(i++===index)return c;}
+        console.error("thread 'main' panicked: index out of bounds");
+        return globalThis.process.exit(101);
+    }
+    collect(){
+        if(this.limit>=this.text.length)return Array.from(this.text);
+        const result:string[]=[];
+        for(const c of this.text){if(result.length>=this.limit)break;result.push(c);}
+        return result;
+    }
+    string(){
+        if(this.limit>=this.text.length)return this.text;
+        let end=0,n=0;
+        for(const c of this.text){if(n++===this.limit)break;end+=c.length;}
+        return this.text.slice(0,end);
+    }
+}
+export const str={
+    len(s:string){return Number(Buffer.byteLength(s));},
+    is_empty(s:string){return s.length===0;},
+    chars(s:string){return new $Chars(s);}
+};
+
+// &mut String has stable identity across read_line, push and clear.
+// The payload remains an ordinary JS string for the native text methods.
+export class $String {
+    constructor(public text=""){}
+    static new(){return new $String();}
+    chars(){return str.chars(this.text);}
+    push(c:string){this.text+=c;}
+    push_str(s:string){this.text+=s;}
+    clear(){this.text="";}
+}

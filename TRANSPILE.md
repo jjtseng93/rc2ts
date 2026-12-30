@@ -7725,3 +7725,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [宣告及運算式](src/text-expressions.ts) 讀取 `Vec<T>`、`Vec::<T>::new()`、`vec![...]`，空向量亦可從同一作用域第一次 push 的簡單運算元取得元素型別。未指定回傳型別的函式會保留完整主體。[共用解析](src/item-syntax.ts) 會跳過 turbofish，避免把型別引數當成比較式。
 - [LLVM](src/file-slices-llvm.ts) 讓整數與布林向量共用既有向量的容量、索引檢查和切片，依元素寬度載入與儲存。此階段支援文字、字元、布林、i32、u32、usize 和部分 u8 操作。任意巢狀容器、型別參數的完整統一及借用檢查仍待實作。
 - [CLI 測試](tests/cli-tools.test.ts) 包含泛型向量、推導負整數、切片、迴圈、函式參數和型別不符。連同檔案、串流及 minigrep 共 11 項 840 次斷言通過，編譯器核心和產物均為 AOT 0 causes。
+
+## 2026-12-31 · 多檔工具、路徑及可重用的文字緩衝區
+
+- **已解決**　[共同模組讀取器](src/tool-modules.ts) 從二進位入口載入 `mod x;`，辨認 `x.rs` 和 `x/mod.rs`，處理巢狀檔案、`crate`、`self`、`super`、具名別名和直接函式路徑。單檔 TS 內嵌相依項目，目錄輸出保留檔案樹。LLVM 使用同一份相依圖，將讀到的檔案列入 `dep-info`。遇到找不到檔案、重複來源、私有項目或越界符號連結時回報錯誤。尚未涵蓋循環匯入、跨套件重匯出和任意模組可見性。
+- [Bun 讀取器](src/std-reader.ts) 和 [LLVM 緩衝區](src/file-buffer-llvm.ts) 支援 `while let Ok(n) = reader.read_line(&mut buf) && n > 0`，保留原始換行，以位元組計數。`chars()` 則逐個 Unicode 純量計數，單次索引可省去暫存向量。`PathBuf` 在跨模組邊界保留路徑文字，LLVM 的 `stat` 以目標架構選擇欄位偏移。
+- 直接呼叫 Bun 的同步檔案函式曾讓 AOT 無法判斷呼叫目標。現在以只傳入一個路徑的同步回呼執行，每次操作獨立，不快取檔案狀態。可變 tuple 使用固定欄位，跨函式時回到一般 tuple。這些改動也讓 [rat](https://github.com/Voctl/rat/tree/7bf6d79d05efca6ba3bb242080462389312b076a) 和 [pintail](https://github.com/Luquor/pintail/tree/abd22db68becba533f4d51c2505d00ba403076b6) 原始分數提升到 63.66%、74.53%。
+- 未修改的 [wc-clone-rust](https://github.com/b14nk-dev/wc-clone-rust/tree/5bfa480ecc6dcea374f624c1b9626af853ab27e8) 五檔通過。`error`、`file`、`path`、`scanner`、`main` 原始分數依序為 79.92%、66.22%、62.78%、61.81%、69.00%，合併輸出為 63.96%。每檔和合併版均為 AOT 0 causes。26 組輸入分別比對兩種 TS 入口、各自的 AOT 執行檔和 LLVM 的 `-O0`、`-O2`，156 次的 stdout、stderr、結束碼皆與官方 rustc 編出的程式一致。另以 LLVM 驗證 x86-64 Linux IR 並產生物件檔。
+- [獨立測試](tests/tool-modules.test.ts) 涵蓋具名函式和結構別名、私有匯入、巢狀 `mod.rs`、可變 tuple、檔案類型、符號連結、無效 UTF-8 和跨緩衝區的 emoji。工具、串流、檔案和 minigrep 共 13 項 1,026 次斷言通過。

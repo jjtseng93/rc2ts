@@ -2,11 +2,12 @@ import {ref,type Ref} from "./record-schema";
 import {indent} from "./record-code";
 import {identifierToken} from "./rust";
 import {parts,ident,type Row,type Item} from "./source-items";
-import {firstPush} from "./item-syntax";
+import {firstPush,matchArms} from "./item-syntax";
 import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
-import {numeric,requireType,textItems,tsType,type TextItems,type Peer,type FunctionInfo} from "./text-items";
+import {numeric,requireType,textItems,tsType,methodName,type TextItems,type Peer,type FunctionInfo} from "./text-items";
 import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude,readerPrelude} from "./argument-prelude";
-import {dequePrelude,debugPrelude} from "./argument-prelude";
+import {dequePrelude,debugPrelude,pathPrelude,strPrelude,ioPrelude} from "./argument-prelude";
+import type {ToolUnit} from "./tool-modules";
 
 const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
 const unit=ref("void");
@@ -16,18 +17,25 @@ const unit=ref("void");
 function effects(items:TextItems){
   const fns:FunctionInfo[]=[];
   for(const [name,fn] of items.signatures){
-    if(name!==(fn.owner?fn.owner+"::":"")+fn.item.name)continue;
+    if(name!==(fn.owner?fn.owner+"::"+methodName(fn.item):fn.item.name))continue;
     fns.push(fn);
     const scan=(row:Row)=>{
       for(let i=0;i<row.length;i++){
         if(items.g.nodes.has(row[i])){scan(items.g.body(row[i]));continue;}
-        if(!identifierToken(row[i])||row[i-1]===".")continue;
+        if(!identifierToken(row[i]))continue;
+        if(row[i-1]==="."){
+          if(row[i+1]?.startsWith("(")){
+            for(const [key,method] of items.signatures)
+              if(method.receiver&&key.endsWith("::"+row[i]))fn.calls.add(method);
+          }
+          continue;
+        }
         const {path,at}=pathAt(row,i);
         i=at-1;
         if(!row[at]?.startsWith("("))continue;
         const key=items.path(path),callee=items.signatures.get(key);
         if(callee)fn.calls.add(callee);
-        if(key==="std::fs::read_to_string"||key==="std::fs::File::open")fn.async=true;
+        if(key==="std::fs::read_to_string")fn.async=true;
       }
     };
     scan(fn.item.body);
@@ -92,6 +100,19 @@ class TextFunction extends TextExpressions {
       return;
     }
     const name=this.bind(locals,row[at],declared??init.type,mut);
+    if(mut&&init.tuple){
+      // Fixed fields keep arithmetic on tuple slots monomorphic in AOT.
+      const tuple=ref("$Tuple",(declared??init.type).args);
+      const fields=init.tuple.map((field,i)=>"_"+i+": "+field.code);
+      locals.set(row[at],value(tuple,name,true));
+      out.push("let "+name+" = { "+fields.join(", ")+" };");
+      return;
+    }
+    if(mut&&(declared??init.type).name==="string"){
+      locals.set(row[at],{...value("string",name+".text",true),cell:name});
+      out.push("let "+name+" = "+(init.code==="String()"?"$String.new()":"new $String("+init.code+")")+";");
+      return;
+    }
     out.push("let "+name+(declared?": "+tsType(declared):"")+" = "+init.code+";");
   }
   private branch(locals:Locals,row:Row,i:number):{code:string;end:number}{
@@ -126,6 +147,19 @@ class TextFunction extends TextExpressions {
     }
     let condition:string,prefix="";
     if(arg[0]==="let"){
+      if(row[i]==="while"&&arg[1]==="Ok"&&arg[2]?.startsWith("(")&&arg[3]==="="){
+        const and=arg.indexOf("&&",4),name=g.body(arg[2]);
+        const input=this.expr(locals,arg.slice(4,and<0?undefined:and));
+        if(name.length!==1||input.type.name!=="Result")throw SyntaxError("expected one Result binding");
+        const id=this.bind(inner,name[0],input.type.args[0]);
+        let condition="("+id+" = "+input.code+".value) !== undefined";
+        if(and>=0){
+          const guard=this.expr(inner,arg.slice(and+1));
+          requireType(guard.type,ref("bool"));
+          condition+=" && ("+guard.code+")";
+        }
+        return {code:braces(["let "+id+";","while ("+condition+") "+this.block(inner,body,unit)]),end:at+1};
+      }
       if(row[i]!=="if"||arg[1]!=="Err"||!arg[2]?.startsWith("(")||g.body(arg[2]).length!==1||arg[3]!=="=")
         throw SyntaxError("expected if let Err");
       const input=this.expr(locals,arg.slice(4));
@@ -152,24 +186,66 @@ class TextFunction extends TextExpressions {
     }
     return {code:prefix?braces([prefix+code]):code,end};
   }
-  block(locals:Locals,row:Row,result:Ref):string{
-    const out:Row=[];
+  private match(locals:Locals,row:Row,i:number){
+    const g=this.items.g,at=row.findIndex((t,k)=>k>i&&t.startsWith("{"));
+    if(at<0)throw SyntaxError("expected match block");
+    const input=this.expr(locals,row.slice(i+1,at));
+    const arms=matchArms(g,g.body(row[at])),out:Row=[];
+    if(input.type.name==="Result"){
+      if(arms.length!==2||arms[0].pattern[0]===arms[1].pattern[0])throw SyntaxError("expected Ok and Err arms");
+      const tmp="$"+this.counter++;
+      out.push("const "+tmp+" = "+input.code+";");
+      for(const arm of arms){
+        const [variant,pattern]=arm.pattern;
+        if((variant!=="Ok"&&variant!=="Err")||arm.pattern.length!==2||g.body(pattern).length!==1)throw SyntaxError("expected Result pattern");
+        const success=variant==="Ok",child=new Map(locals),name=this.bind(child,g.body(pattern)[0],input.type.args[success?0:1]);
+        const branch=arm===arms[0]?"if ("+tmp+(success?".is_ok()":".is_err()")+")":"else";
+        const binding="let "+name+" = "+tmp+(success?".value!;":".error!;");
+        out.push(branch+" "+this.block(child,arm.body,unit,[binding]));
+      }
+      return {code:braces(out),end:at+1};
+    }
+    if(arms.at(-1)?.pattern.join("")!=="_")throw SyntaxError("expected fallback match arm");
+    if(arms.length===2&&arms[0].pattern[0]!=="_"){
+      const pattern=this.expr(locals,arms[0].pattern);
+      requireType(pattern.type,input.type);
+      const yes=this.block(new Map(locals),arms[0].body,unit),no=this.block(new Map(locals),arms[1].body,unit);
+      return {code:"if ("+input.code+" === "+pattern.code+") "+yes+" else "+no,end:at+1};
+    }
+    for(const arm of arms){
+      let label="default";
+      if(arm.pattern[0]!=="_"){
+        const literal=this.expr(locals,arm.pattern);
+        requireType(literal.type,input.type);
+        label="case "+literal.code;
+      }
+      const code=this.block(new Map(locals),arm.body,unit);
+      out.push(label+": "+(arm.block||arm.body.includes(";")?code:code.slice(1,-1).trim())+" break;");
+    }
+    return {code:"switch ("+input.code+") "+braces(out),end:at+1};
+  }
+  block(locals:Locals,row:Row,result:Ref,out:Row=[]):string{
     let returns=false;
     for(let i=0;i<row.length;){
       const head=row[i];
       if(head===";"){i++;continue;}
+      if(head==="match"){
+        const branch=this.match(locals,row,i);
+        i=branch.end;out.push(branch.code);continue;
+      }
       if(head==="for"||head==="while"||head==="if"){
         const branch=this.branch(locals,row,i);
         i=branch.end;out.push(branch.code);continue;
       }
       const end=row.indexOf(";",i),stmt=row.slice(i,end<0?undefined:end);
       if(head==="let")this.letStatement(locals,stmt,out,row,end);
-      else if(["+=","-=","="].includes(stmt[1])){
-        const local=locals.get(head);
-        if(!local?.mutable||!numeric(local.type))throw SyntaxError("E0384 expected mutable counter");
-        const rhs=this.expr(locals,stmt.slice(2));
+      else if(["+=","-=","="].includes(stmt[1])||stmt[1]==="."&&["+=","-=","="].includes(stmt[3])){
+        const op=stmt[1]==="."?3:1;
+        const local=this.expr(locals,stmt.slice(0,op));
+        if(!local.mutable||stmt[op]!=="="&&!numeric(local.type))throw SyntaxError("E0384 expected mutable binding");
+        const rhs=this.expr(locals,stmt.slice(op+1),local.type);
         requireType(rhs.type,local.type);
-        out.push(local.code+" "+stmt[1]+" "+rhs.code+";");
+        out.push(local.code+" "+stmt[op]+" "+rhs.code+";");
       }else if(head==="assert_eq"&&stmt[1]==="!"&&stmt.length===3){
         const args=parts(this.items.g.body(stmt[2]),true).map(p=>this.expr(locals,p));
         if(args.length!==2)throw SyntaxError("expected two assertion operands");
@@ -195,12 +271,13 @@ class TextFunction extends TextExpressions {
   }
   render(){
     const {item,params,owner,async,result}=this.fn,locals:Locals=new Map();
+    if(this.fn.receiver)locals.set("self",value(owner,"self",this.fn.receiver.mutable));
     const args=params.map(p=>this.bind(locals,p.name,p.type,p.mutable)+": "+tsType(p.type));
     const type=tsType(result);
-    const signature=(owner?"static ":item.vis==="pub"?"export ":"")+(async?"async ":"")+
-      (owner?"":"function ")+item.name+"("+args.join(", ")+")"+
+    const signature=(owner?this.fn.receiver?"":"static ":item.vis==="pub"?"export ":"")+(async?"async ":"")+
+      (owner?methodName(item):"function "+item.name)+"("+args.join(", ")+")"+
       (result.name==="void"?"":": "+(async?"Promise<"+type+">":type));
-    return signature+" "+this.block(locals,item.body,result);
+    return signature+" "+this.block(locals,item.body,result,this.fn.receiver?["const self = this;"]:[]);
   }
 }
 function render(items:TextItems,embedded=false){
@@ -210,7 +287,7 @@ function render(items:TextItems,embedded=false){
     if(item.kind==="fn")output.push(new TextFunction(items,items.signatures.get(item.name)!).render());
     else if(item.kind==="struct"){
       const fields=[...items.fields.get(item.name)!].map(([k,t])=>k+"!: "+tsType(t)+";");
-      const methods=item.methods.map(m=>new TextFunction(items,items.signatures.get(item.name+"::"+m.name)!).render());
+      const methods=item.methods.map(m=>new TextFunction(items,items.signatures.get(item.name+"::"+methodName(m))!).render());
       output.push((item.vis==="pub"?"export ":"")+"class "+item.name+" "+braces([...fields,...methods]));
     }
   }
@@ -228,8 +305,9 @@ function render(items:TextItems,embedded=false){
   return output.join("\n\n")+"\n";
 }
 function prelude(native:Set<string>){
-  return [native.has("file")||native.has("result")||native.has("reader")?filePrelude:"",linesPrelude,
+  return [native.has("env")?filePrelude:native.has("file")||native.has("result")||native.has("reader")?ioPrelude:"",linesPrelude,
     native.has("reader")?readerPrelude:"",
+    native.has("path")?pathPrelude:"",native.has("slice")?strPrelude:"",
     native.has("deque")?dequePrelude:"",native.has("debug")?debugPrelude:"",
     native.has("result")?resultPrelude:"",native.has("print")?printPrelude:"",
     native.has("write")?writePrelude:"",
@@ -237,6 +315,28 @@ function prelude(native:Set<string>){
 }
 
 export type LibrarySource={name:string;source:string;spec?:string};
+export function textModules(units:ToolUnit[],cfg:ReadonlySet<string>,specifier?:(file:string,dep:string)=>string){
+  const output=new Map<string,string>(),peers=new Map<string,Peer&{file:string}>();
+  const shared=new Set<string>(),blocks:Row=[];
+  for(const unit of units){
+    const items=textItems(unit.source,cfg),bindings=new Map<string,Peer>();
+    for(const [name,id] of unit.imports){
+      const peer=peers.get(id);
+      if(!peer)throw SyntaxError("unresolved module "+id);
+      bindings.set(name,{...peer,spec:specifier?.(unit.file,peer.file)});
+    }
+    items.link(undefined,bindings);
+    const entry=unit.id==="crate",body=render(items,!entry),name="$module"+peers.size;
+    peers.set(unit.id,{name,items,file:unit.file});
+    if(specifier)output.set(unit.file,prelude(items.native)+body);
+    else{
+      for(const feature of items.native)shared.add(feature);
+      if(!entry)blocks.push("namespace "+name+" {\n"+indent(body.trimEnd())+"\n}\n\n");
+      else output.set(unit.file,prelude(shared)+blocks.join("")+body);
+    }
+  }
+  return output;
+}
 export function textProgram(source:string,cfg:ReadonlySet<string>,library?:(name:string)=>LibrarySource|undefined){
   const items=textItems(source,cfg);
   let peer:Peer|undefined;

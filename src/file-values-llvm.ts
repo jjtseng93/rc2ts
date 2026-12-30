@@ -215,6 +215,10 @@ export function fileRecordsLLVM(prefix:string,records:Map<string,string[]>){
         "  %p = inttoptr i64 %handle to ptr\n"+
         "  %slot = getelementptr "+layout+", ptr %p, i32 0, i32 "+i+"\n"+
         "  %value = load "+fields[i]+", ptr %slot\n  ret "+fields[i]+" %value\n}\n";
+      out+="define internal void "+fn+"_"+i+'_set"(i64 %handle, '+fields[i]+" %value) {\n"+
+        "  %p = inttoptr i64 %handle to ptr\n"+
+        "  %slot = getelementptr "+layout+", ptr %p, i32 0, i32 "+i+"\n"+
+        "  store "+fields[i]+" %value, ptr %slot\n  ret void\n}\n";
     }
   }
   return out;

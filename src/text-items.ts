@@ -3,7 +3,7 @@
 // type must never accidentally acquire access to the host file system.
 import {Groups} from "./source-groups";
 import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
-import {parameter} from "./item-syntax";
+import {parameter,receiver} from "./item-syntax";
 import {configuredItems} from "./rust";
 import type {Use} from "./use";
 import {fileImports,standardFilePath,readerPath} from "./file-imports";
@@ -11,13 +11,14 @@ import {ref,type Ref,sameType,typeText} from "./record-schema";
 
 export type FunctionInfo={
   item:Item;owner:string;params:{name:string;type:Ref;mutable:boolean}[];
-  result:Ref;async:boolean;calls:Set<FunctionInfo>;
+  result:Ref;async:boolean;calls:Set<FunctionInfo>;receiver?:{mutable:boolean;borrow:boolean};
 };
+export function methodName(item:Item){return item.name.replace(/^\$/,"");}
 export type TestGroup={name:string;items:Item[]};
 export type Peer={name:string;items:TextItems;spec?:string};
 const primitives=new Set(["str","bool","String","Vec","Ok","Err","Result","Box","usize","i32","u32","std"]);
 
-export const stringType=(t:Ref)=>t.name==="str"||t.name==="string";
+export const stringType=(t:Ref)=>t.name==="str"||t.name==="string"||t.name==="char";
 export const numeric=(t:Ref)=>["usize","i32","u32","u8","number"].includes(t.name);
 export function compatible(a:Ref,b:Ref):boolean{
   if(sameType(a,b)||b.name==="never"||stringType(a)&&stringType(b))return true;
@@ -33,8 +34,6 @@ export function requireType(actual:Ref,expected:Ref){
 export function tsType(t:Ref):string {
   if(t.name==="()")return "["+t.args.map(tsType).join(", ")+"]";
   if(t.name==="VecDeque")return "$Deque<"+tsType(t.args[0])+">";
-  if(t.name==="bool")return "boolean";
-  if(numeric(t))return "number";
   if(t.name==="[]")return tsType(t.args[0])+"[]";
   return t.name+(t.args.length?"<"+t.args.map(tsType).join(", ")+">":"");
 }
@@ -86,6 +85,7 @@ export class TextItems extends SourceItems {
   readonly tests:TestGroup[]=[];
   readonly imports:Row=[];
   readonly aliases=new Map<string,string>();
+  readonly qualified=new Map<string,string>();
   readonly signatures=new Map<string,FunctionInfo>();
   readonly fields=new Map<string,Map<string,Ref>>();
   readonly native=new Set<string>();
@@ -94,16 +94,31 @@ export class TextItems extends SourceItems {
     if(parts[0]==="")return parts.slice(1).join("::");
     return [this.aliases.get(parts[0])??parts[0],...parts.slice(1)].join("::");
   }
-  link(peer?:Peer){
+  link(peer?:Peer,bindings?:Map<string,Peer>){
     const local=new Set([...this.records.keys(),...this.functions.keys()]);
     for(const name of local)if(primitives.has(name)||this.records.has(name)&&this.functions.has(name))
       throw SyntaxError("ambiguous binding "+name);
-    let group:{parent:string;names:Row}|undefined;
+    const modules=new Set<string>();
+    if(bindings)for(const [path,dep] of bindings){
+      if(!path.includes("::"))continue;
+      const pieces=path.split("::"),key=pieces.pop()!,fn=dep.items.signatures.get(key);
+      if(fn?.item.vis!=="pub")throw SyntaxError("E0603 private or unknown function "+path);
+      const alias=pieces.length===1&&!["crate","self","super"].includes(pieces[0])?pieces[0]:dep.name;
+      if(!modules.has(alias)){
+        if(local.has(alias))throw SyntaxError("conflicting module "+alias);
+        modules.add(alias);
+        if(dep.spec)this.imports.push("import * as "+alias+" from "+JSON.stringify(dep.spec)+";");
+        else if(alias!==dep.name)this.imports.push("const "+alias+" = "+dep.name+";");
+      }
+      this.signatures.set(path,fn);
+      this.qualified.set(path,alias+"."+key);
+    }
+    let group:{parent:string;names:Row;spec?:string}|undefined;
     const flush=()=>{
       if(!group)return;
-      const {parent,names}=group;
+      const {parent,names,spec}=group;
       const bindings="{ "+names.join(", ")+" }";
-      this.imports.push(peer?.spec&&parent===peer.name?"import "+bindings+" from "+JSON.stringify(peer.spec)+";":
+      this.imports.push(spec?"import "+bindings+" from "+JSON.stringify(spec)+";":
         "const "+bindings+" = "+parent.replaceAll("::",".")+";");
       group=undefined;
     };
@@ -112,6 +127,7 @@ export class TextItems extends SourceItems {
       if(use.glob||use.vis||use.extern||local.has(name)||this.aliases.has(name)||primitives.has(name))
         throw SyntaxError("unsupported or conflicting import "+name);
       this.aliases.set(name,path);
+      if(path==="std::env"||path.startsWith("std::env::"))this.native.add("env");
       if(path==="std::process"&&!use.renamed){
         // Bun supplies the same global process.exit. Preserve the use site
         // without shadowing it. Renamed imports still need a local binding.
@@ -127,6 +143,14 @@ export class TextItems extends SourceItems {
         continue;
       }
       const key=path.split("::").at(-1)!,parent=path.slice(0,-key.length-2);
+      if(path==="std::path::PathBuf"){
+        flush();
+        this.native.add("path");
+        this.native.add("file");
+        this.importedTypes.set(name,"PathBuf");
+        this.imports.push("const "+name+" = $PathBuf;");
+        continue;
+      }
       if(path==="std::collections::VecDeque"){
         this.native.add("deque");
         flush();
@@ -142,13 +166,31 @@ export class TextItems extends SourceItems {
         group.names.push(name===key?key:key+": "+name);
         continue;
       }
-      const fn=peer&&parent===peer.name?peer.items.signatures.get(key):undefined;
-      if(fn?.item.vis==="pub")this.signatures.set(path,fn);
-      else if(!standardFilePath(path))throw SyntaxError("unresolved text program import "+path);
+      const dependency=bindings?.get(name)??(peer&&parent===peer.name?peer:undefined);
+      const from=dependency?.name??parent;
+      if(dependency){
+        const source=dependency.items,fn=source.signatures.get(key),record=source.records.get(key);
+        if(fn?.item.vis==="pub")this.signatures.set(path,fn);
+        else if(record?.vis==="pub"){
+          const fields=new Map<string,Ref>();
+          for(const field of parts(record.body)){
+            if(field[0]==="pub")fields.set(field[1],source.fields.get(key)!.get(field[1])!);
+          }
+          this.fields.set(name,fields);
+          this.importedTypes.set(name,name);
+          for(const method of record.methods){
+            if(method.vis!=="pub")continue;
+            const methodKey=methodName(method);
+            const def=source.signatures.get(key+"::"+methodKey)!;
+            const signature=def.result.name===key&&key!==name?{...def,result:ref(name)}:def;
+            this.signatures.set(path+"::"+methodKey,signature);
+          }
+          if(!dependency.spec)this.imports.push("type "+name+" = "+from+"."+key+";");
+        }else throw SyntaxError("unresolved or private item "+path);
+      }else if(!standardFilePath(path))throw SyntaxError("unresolved text program import "+path);
       else this.native.add("file");
-      if(group?.parent!==parent){flush();group={parent,names:[]};}
-      const imported=peer?.spec&&parent===peer.name;
-      group.names.push(name===key?key:key+(imported?" as ":": ")+name);
+      if(group?.parent!==from){flush();group={parent:from,names:[],spec:dependency?.spec};}
+      group.names.push(name===key?key:key+(dependency?.spec?" as ":": ")+name);
     }
     flush();
     for(const item of this.items){
@@ -164,14 +206,15 @@ export class TextItems extends SourceItems {
     }
   }
   private declareFn(item:Item,owner:string){
-    const key=owner?owner+"::"+item.name:item.name;
+    const key=owner?owner+"::"+methodName(item):item.name;
     if(this.signatures.has(key)||item.generics.length)throw SyntaxError("unsupported function declaration "+key);
-    const params=item.params.map(p=>{
+    const recv=owner&&item.params.length?receiver(item.params[0]):undefined;
+    const params=item.params.slice(recv?1:0).map(p=>{
       const arg=parameter(p);
       if(!arg)throw SyntaxError("unsupported parameter "+p.join(" "));
       return {...arg,name:ident(arg.name),type:this.readType(arg.type,owner)};
     });
-    this.signatures.set(key,{item,owner,params,result:this.readType(item.result,owner),async:false,calls:new Set()});
+    this.signatures.set(key,{item,owner,params,result:this.readType(item.result,owner),async:false,calls:new Set(),receiver:recv});
   }
   readType(row:Row,owner=""):Ref{
     if(!row.length)return ref("void");
@@ -186,7 +229,7 @@ export class TextItems extends SourceItems {
       if(name.startsWith("["))return ref("[]",[this.readType(this.g.body(name))]);
       if(name==="Self"&&owner)return ref(owner);
       if(name==="String")return ref("string");
-      if(name==="char")return ref("str");
+      if(name==="char")return ref("char");
       const imported=this.importedTypes.get(name);
       if(imported&&imported!=="Error")return ref(imported);
       if(name==="str"||name==="bool"||numeric(ref(name))||this.records.has(name)||this.importedTypes.has(name))return ref(name);

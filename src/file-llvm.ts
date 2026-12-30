@@ -164,10 +164,10 @@ define internal i64 ${fn}expect_value"(i64 %result, %slice %message) {
   ret i64 %payload
 }
 
-; Shared open/errno boundary for whole-file reads and buffered readers.
-define internal i64 @io.open(%slice %path) {
+; Share validation with canonicalize and metadata. The returned pointer
+; is NUL terminated, owned by the caller and freed after the libc call.
+define internal i64 @io.c_path(%slice %path) {
 entry:
-  %errno = call ptr @${errno}()
   %base = extractvalue %slice %path, 0
   %len = extractvalue %slice %path, 1
   %empty = icmp eq i64 %len, 0
@@ -191,6 +191,25 @@ open:
   call ptr @memcpy(ptr %name, ptr %base, i64 %len)
   %tail = getelementptr i8, ptr %name, i64 %len
   store i8 0, ptr %tail
+  %raw = ptrtoint ptr %name to i64
+  %result = call i64 ${fn}ok"(i64 %raw)
+  ret i64 %result
+alloc_error:
+  call void @io.fail(%slice zeroinitializer, %slice { ptr @io.oom, i64 18 })
+  unreachable
+}
+
+; Shared open/errno boundary for whole-file reads and buffered readers.
+define internal i64 @io.open(%slice %path) {
+  %c_path = call i64 @io.c_path(%slice %path)
+  %ok = call i1 ${fn}is_ok"(i64 %c_path)
+  br i1 %ok, label %open, label %invalid
+invalid:
+  ret i64 %c_path
+open:
+  %raw = call i64 ${fn}value"(i64 %c_path)
+  %name = inttoptr i64 %raw to ptr
+  %errno = call ptr @${errno}()
   %file = call ptr @fopen(ptr %name, ptr @io.mode)
   %open_code = load i32, ptr %errno
   call void @free(ptr %name)
@@ -203,9 +222,6 @@ done:
 unopened:
   %open_error = call i64 @io.os_error(i32 %open_code)
   ret i64 %open_error
-alloc_error:
-  call void @io.fail(%slice zeroinitializer, %slice { ptr @io.oom, i64 18 })
-  unreachable
 }
 
 define internal i64 ${fn}read_to_string"(%slice %path) {

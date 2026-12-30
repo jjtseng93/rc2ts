@@ -8,7 +8,7 @@ import {numeric,requireType,stringType,TextItems,tsType,type FunctionInfo} from 
 import {binaryAt,binaryRank} from "./item-syntax";
 import {decodeRustString} from "./unescape";
 
-export type TextValue={code:string;type:Ref;mutable?:boolean};
+export type TextValue={code:string;type:Ref;mutable?:boolean;cell?:string;tuple?:TextValue[]};
 export type Locals=Map<string,TextValue>;
 export function value(type:string|Ref,code:string,mutable=false):TextValue{
   return {type:typeof type==="string"?ref(type):type,code,mutable};
@@ -61,17 +61,29 @@ export abstract class TextExpressions {
     });
     if(index!==params.length)throw SyntaxError("unused format argument");
     this.items.native.add("print");
+    if(name==="format")return value("string","$format("+JSON.stringify(fmt)+", ["+args.join(", ")+"])");
     if(!name.endsWith("ln"))this.items.native.add("write");
     return value(unit,name+"("+[JSON.stringify(fmt),...args].join(", ")+")");
   }
   private call(locals:Locals,path:Row,group:string,hint?:Ref):TextValue{
-    const module=this.items, name=module.path(path),code=path.filter(Boolean).join(".");
+    const module=this.items, name=module.path(path),code=module.qualified.get(name)??path.filter(Boolean).join(".");
     const args=parts(module.g.body(group),true).map(p=>this.expr(locals,p));
     const call=code+"("+args.map(p=>p.code).join(", ")+")";
     const fn=module.signatures.get(name);
     if(fn){
+      if(fn.receiver)throw SyntaxError("expected method receiver for "+name);
       checkArgs(name,args,fn.params.map(p=>p.type));
       return value(fn.result,fn.async?"(await "+call+")":call);
+    }
+    if(name==="String::new"||name==="String::from"){
+      checkArgs(name,args,name==="String::new"?[]:[str]);
+      return value("string","String("+(args[0]?.code??"")+")");
+    }
+    if(name==="std::path::PathBuf::from"){
+      module.native.add("path");
+      module.native.add("file");
+      checkArgs(name,args,[str]);
+      return value("PathBuf",(path.length===2?code:"$PathBuf.from")+"("+args[0].code+")");
     }
     if(name==="Vec::new"){
       arity(name,args,0);
@@ -94,14 +106,15 @@ export abstract class TextExpressions {
     if(name==="std::fs::File::open"||name==="std::io::BufReader::new"){
       module.native.add("reader");
       const open=name==="std::fs::File::open";
-      checkArgs(name,args,[open?str:ref("$InputFile")]);
+      const pathBuf=open&&args[0]?.type.name==="PathBuf";
+      checkArgs(name,args,[open?pathBuf?ref("PathBuf"):str:ref("$InputFile")]);
       const op=path.length===2?code:open?"$fs.File.open":"$Buffered.new";
       const invoke=op+"("+args[0].code+")";
-      return open?value(result(ref("$InputFile")),"$fd(await "+invoke+")"):value("$Buffered",invoke);
+      return open?value(result(ref("$InputFile")),"$fd("+invoke+")"):value("$Buffered",invoke);
     }
-    if(name==="std::env::args"){arity(name,args,0);return value("Args",call);}
+    if(name==="std::env::args"){module.native.add("env");arity(name,args,0);return value("Args",call);}
     if(name==="std::process::exit"){checkArgs(name,args,[ref("i32")]);return value("never",call);}
-    if(name==="std::env::var"){checkArgs(name,args,[str]);return value(result(ref("string")),call);}
+    if(name==="std::env::var"){module.native.add("env");checkArgs(name,args,[str]);return value(result(ref("string")),call);}
     if(name==="std::fs::read_to_string"){
       checkArgs(name,args,[str]);
       return value(result(ref("string")),"$io(await "+call+")");
@@ -117,11 +130,37 @@ export abstract class TextExpressions {
       return value(type.args[0],code+".unwrap_or_else("+fn+")");
     }
     const args=raw.map(arg=>this.expr(locals,arg));
+    const method=this.items.signatures.get(this.items.path([own,name]));
+    if(method?.receiver){
+      if(method.receiver.mutable&&!owner.mutable)throw SyntaxError("E0596 expected mutable receiver");
+      checkArgs(key,args,method.params.map(p=>p.type));
+      const invoke=code+"."+name+"("+args.map(a=>a.code).join(", ")+")";
+      return value(method.result,method.async?"(await "+invoke+")":invoke);
+    }
+    if(own==="$Buffered"&&name==="read_line"){
+      checkArgs(key,args,[str]);
+      if(!args[0].cell||!owner.mutable||raw[0][0]!=="&"||raw[0][1]!=="mut")throw SyntaxError("expected mutable String buffer");
+      return value(result(ref("usize")),code+".read_line("+args[0].cell+")");
+    }
+    if(stringType(type)&&owner.cell&&name==="chars"){
+      arity(key,args,0);
+      return value("Chars",owner.cell+".chars()");
+    }
+    if(stringType(type)&&owner.cell&&(name==="clear"||name==="push"||name==="push_str")){
+      checkArgs(key,args,name==="clear"?[]:[str]);
+      return value(unit,owner.cell+"."+name+"("+(args[0]?.code??"")+")");
+    }
     const call=(ret:string|Ref,types:Ref[]=[],method=name)=>{
       checkArgs(key,args,types);
       return value(ret,code+"."+method+"("+args.map(a=>a.code).join(", ")+")");
     };
     if(name==="collect"){
+      if(own==="Chars"){
+        if(annotation&&stringType(annotation))return call("string",[],"string");
+        const chars=ref("Vec",[ref("char")]);
+        if(annotation)requireType(chars,annotation);
+        return call(chars);
+      }
       const collected=own==="Args"?ref("string"):own==="Lines"?str:undefined;
       if(collected){
         const vector=ref("Vec",[collected]);
@@ -135,6 +174,16 @@ export abstract class TextExpressions {
       return value(result(ref("usize")),"$parseSize("+code+")");
     }
     if(annotation)throw SyntaxError("unexpected method type arguments");
+    if(own==="PathBuf"){
+      if(name==="is_relative"||name==="is_file"||name==="canonicalize"){
+        arity(key,args,0);
+        return value(name==="canonicalize"?result(type):"bool","Path("+code+")."+name+"()");
+      }
+    }
+    if(own==="Chars"){
+      if(name==="count")return call("usize");
+      if(name==="take")return call(type,[ref("usize")]);
+    }
     if(own==="VecDeque"){
       if(name==="len"||name==="is_empty")return call(name==="len"?"usize":"bool");
       if(!owner.mutable)throw SyntaxError("E0596 mutation through immutable binding");
@@ -174,15 +223,17 @@ export abstract class TextExpressions {
     }
     if((stringType(type)||own==="Vec"||own==="[]")&&(name==="is_empty"||name==="len")){
       arity(key,args,0);
-      if(name==="is_empty")return value("bool","("+code+".length === 0)");
-      return value("usize",stringType(type)?"Buffer.byteLength("+code+")":code+".length");
+      if(name==="is_empty")return value("bool",(stringType(type)?"str":"Vec")+".is_empty("+code+")");
+      return value("usize",stringType(type)?"str.len("+code+")":code+".length");
     }
     if(stringType(type)){
+      if(name==="chars"){arity(key,args,0);return value("Chars","str.chars("+code+")");}
       if(name==="contains"||name==="starts_with"||name==="ends_with")
         return call("bool",[str],name==="contains"?"includes":name==="starts_with"?"startsWith":"endsWith");
       if(name==="to_lowercase"||name==="to_uppercase")return call("string",[],name==="to_lowercase"?"toLowerCase":"toUpperCase");
       arity(key,args,0);
-      if(name==="clone"||name==="as_str"||name==="to_string"||name==="to_owned")return value(name==="as_str"?str:type,code);
+      if(name==="to_string")return value("string",code+".toString()");
+      if(name==="clone"||name==="as_str"||name==="to_owned")return value(name==="as_str"?str:type,code);
       if(name==="lines")return value("Lines","$lines("+code+")");
       if(name==="trim"||name==="trim_start"||name==="split_whitespace"){
         this.items.native.add("whitespace");
@@ -197,7 +248,7 @@ export abstract class TextExpressions {
     if(first.startsWith("'")&&first.endsWith("'")){
       const c=decodeRustString(first.slice(1,-1));
       if([...c].length!==1)throw SyntaxError("expected a single character");
-      return {input:value(str,JSON.stringify(c)),at:1};
+      return {input:value("char",first.includes("\\")?JSON.stringify(c):first),at:1};
     }
     if(first==="true"||first==="false")return {input:value("bool",first),at:1};
     const integer=/^(\d[\d_]*)(i32|u32|usize|u8)?$/.exec(first);
@@ -207,7 +258,9 @@ export abstract class TextExpressions {
       if(!body.length)return {input:value(unit,"undefined"),at:1};
       if(body.includes(",")){
         const values=parts(body,true).map(p=>this.expr(locals,p));
-        return {input:value(ref("()",values.map(v=>v.type)),"["+values.map(v=>v.code).join(", ")+"]"),at:1};
+        const tuple=value(ref("()",values.map(v=>v.type)),"["+values.map(v=>v.code).join(", ")+"]");
+        tuple.tuple=values;
+        return {input:tuple,at:1};
       }
       const inner=this.expr(locals,body);
       return {input:value(inner.type,"("+inner.code+")"),at:1};
@@ -255,7 +308,7 @@ export abstract class TextExpressions {
       requireType(result.type.args[1],this.fn.result.args[1]);
       return value(result.type.args[0],result.code+".try()");
     }
-    if(row[1]==="!"&&row.length===3&&["print","eprint","println","eprintln"].includes(head))return this.print(locals,head,row[2]);
+    if(row[1]==="!"&&row.length===3&&["print","eprint","println","eprintln","format"].includes(head))return this.print(locals,head,row[2]);
     if(head==="if"){
       const at=row.findIndex(t=>t.startsWith("{"));
       if(at<2||row[at+1]!=="else"||at+3!==row.length)throw SyntaxError("expected if expression with else");
@@ -298,35 +351,64 @@ export abstract class TextExpressions {
     let {input,at}=this.primary(locals,row,hint);
     while(at<row.length){
       if(row[at].startsWith("[")){
-        if(!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");
+        const text=stringType(input.type);
+        if(!text&&!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");
         const sub=g.body(row[at++]),range=sub.indexOf("..");
         const index=(part:Row)=>{
           const v=this.expr(locals,part);
           requireType(v.type,ref("usize"));
           return v.code;
         };
-        this.items.native.add("file");
+        if(text&&range<0)throw SyntaxError("Rust str requires a range");
+        this.items.native.add(text?"slice":"file");
         if(range>=0){
           const start=range?index(sub.slice(0,range)):"0";
           const end=range+1<sub.length?", "+index(sub.slice(range+1)):"";
-          input=value(ref("[]",input.type.args),"$slice("+input.code+", "+start+end+")");
+          input=text?value(str,"new $str("+input.code+").slice("+start+end+")"):
+            value(ref("[]",input.type.args),"$slice("+input.code+", "+start+end+")");
         }else input=value(input.type.args[0],"$at("+input.code+", "+index(sub)+")");
         continue;
       }
       if(row[at++]!==".")throw SyntaxError("unexpected token "+row[at-1]);
-      const key=ident(row[at++]);
+      const part=row[at++];
+      if(input.type.name==="()"&&/^(0|[1-9]\d*)$/.test(part)){
+        const field=input.type.args[Number(part)];
+        if(!field)throw SyntaxError("unknown tuple field "+part);
+        input=value(field,input.code+"["+part+"]",input.mutable);
+        continue;
+      }
+      if(input.type.name==="$Tuple"&&/^(0|[1-9]\d*)$/.test(part)){
+        const field=input.type.args[Number(part)];
+        if(!field)throw SyntaxError("unknown tuple field "+part);
+        input=value(field,input.code+"._"+part,input.mutable);
+        continue;
+      }
+      const key=identifierName(part);
       let annotation:Ref|undefined;
       if(row[at]==="::"&&row[at+1]==="<"){
         const end=close(row,at+1);
         annotation=this.items.readType(row.slice(at+2,end));
         at=end+1;
       }
-      if(row[at]?.startsWith("("))input=this.method(locals,input,key,row[at++],annotation);
+      if(input.type.name==="Chars"&&key==="collect"&&annotation?.name==="Vec"&&annotation.args[0].name==="char"&&
+        row[at]?.startsWith("(")&&!g.body(row[at]).length&&row[at+1]?.startsWith("[")&&!g.body(row[at+1]).includes("..")){
+        // A single indexed character needs no materialized Vec<char>.
+        const index=this.expr(locals,g.body(row[at+1]));
+        requireType(index.type,ref("usize"));
+        input=value("char",input.code+".at("+index.code+")");
+        at+=2;
+      }else if(row[at]?.startsWith("("))input=this.method(locals,input,key,row[at++],annotation);
       else{
         const field=this.items.fields.get(input.type.name)?.get(key);
         if(!field||annotation)throw SyntaxError("unknown field "+key);
-        input=value(field,input.code+"."+key);
+        input=value(field,input.code+"."+key,input.mutable);
       }
+    }
+    // Only mutable local storage uses named slots. Passing or returning
+    // the whole value uses the same tuple shape as a tuple literal.
+    if(input.type.name==="$Tuple"){
+      const fields=input.type.args.map((_,i)=>input.code+"._"+i);
+      return value(ref("()",input.type.args),"["+fields.join(", ")+"]");
     }
     return input;
   }

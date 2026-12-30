@@ -172,3 +172,41 @@ export function outside(row:Row,stop:string,start=0){
   }
   return row.length;
 }
+
+export function receiver(row:Row){
+  if(row.at(-1)!=="self")return;
+  let i=0;
+  const borrow=row[i]==="&";
+  if(borrow)i++;
+  if(borrow&&row[i]?.startsWith("'"))i++;
+  const mutable=row[i]==="mut";
+  if(mutable)i++;
+  if(i===row.length-1)return {mutable,borrow};
+}
+
+export class MatchArm{
+  constructor(readonly pattern:Row,readonly body:Row,readonly block:boolean){}
+}
+// Commas after block arms are optional. Consume only the expression of
+// the current arm so a following pattern cannot be swallowed into it.
+export function matchArms(g:Groups,row:Row){
+  const result:MatchArm[]=[];
+  for(let i=0;i<row.length;){
+    const arrow=row.indexOf("=>",i);
+    if(arrow<=i||arrow+1===row.length)throw SyntaxError("expected match arm");
+    const pattern=row.slice(i,arrow);
+    i=arrow+1;
+    const block=row[i].startsWith("{");
+    let body:Row;
+    if(block)body=g.body(row[i++]);
+    else{
+      const comma=row.indexOf(",",i);
+      body=row.slice(i,comma<0?undefined:comma);
+      i=comma<0?row.length:comma;
+    }
+    if(row.at(i)===",")i++;
+    result.push(new MatchArm(pattern,body,block));
+  }
+  if(!result.length)throw SyntaxError("expected match arms");
+  return result;
+}

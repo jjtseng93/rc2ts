@@ -2,9 +2,13 @@ import {fileValuesLLVM,fileRecordsLLVM} from "./file-values-llvm";
 import {fileSlicesLLVM,scalarVectorsLLVM} from "./file-slices-llvm";
 import {fileQueueLLVM} from "./file-queue-llvm";
 import {parseSizeLLVM,debugLLVM} from "./file-debug-llvm";
+import {filePathLLVM} from "./file-path-llvm";
+import {fileCharsLLVM} from "./file-chars-llvm";
+import {fileBufferLLVM,readLineLLVM} from "./file-buffer-llvm";
 import {fileReaderLLVM,fileTerminationLLVM,byteCharLLVM} from "./file-reader-llvm";
 import {fileUnicodeLLVM} from "./file-unicode-llvm";
 import type {LibraryLoader} from "./package-library";
+import type {ModuleLoader} from "./tool-modules";
 import {ProgramRuntime} from "./program-args";
 import {fileLLVM} from "./file-llvm";
 import {Signature} from "./scalar";
@@ -138,12 +142,18 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
       fileValuesLLVM(files)+fileSlicesLLVM(files)+fileRecordsLLVM(files,dispatch.fileRecords);
     if(dispatch.fileLowercase)support+=fileUnicodeLLVM(files);
     const features=dispatch.fileFeatures;
+    if(features.has("char_count")||features.has("char_take")||features.has("char_at")||features.has("char_vec")||features.has("slice"))
+      support+=fileCharsLLVM(files);
+    if(features.has("buffer")||features.has("format_number"))support+=fileBufferLLVM(files);
+    if(features.has("canonicalize")||features.has("is_relative")||features.has("is_file")||features.has("metadata"))
+      support+=filePathLLVM(files,dispatch.targetOS,dispatch.targetArch);
     support+=scalarVectorsLLVM(files,features);
     if(features.has("queue_new"))support+=fileQueueLLVM(files);
     if(features.has("parse_size"))support+=parseSizeLLVM(files);
     if(features.has("vec_debug")||features.has("quoted"))support+=debugLLVM(files);
     support+=features.has("file_open")?fileReaderLLVM(files,dispatch.targetOS):
       "define internal void @io.close_readers() { ret void }\n";
+    if(features.has("read_line"))support+=readLineLLVM(files);
     if(features.has("report"))support+=fileTerminationLLVM(files);
     if(features.has("byte_char"))support+=byteCharLLVM(files);
   }
@@ -179,20 +189,21 @@ export class CompilerQueries {
   }
 }
 
-async function queries(input:string,loadLibrary?:LibraryLoader){
+async function queries(input:string,loadLibrary?:LibraryLoader,loadModules?:ModuleLoader){
   const sess=new Session({input:CompilerInput.File(input)});
   sess.files.dispatch.loadLibrary=loadLibrary;
+  sess.files.dispatch.loadModules=loadModules;
   const krate=await parse(sess);
   if(!(krate instanceof Crate))throw Error("crate");
   return new CompilerQueries(sess,krate);
 }
-export async function buildMir(input:string,loadLibrary?:LibraryLoader){
-  const tcx=await queries(input,loadLibrary);
+export async function buildMir(input:string,loadLibrary?:LibraryLoader,loadModules?:ModuleLoader){
+  const tcx=await queries(input,loadLibrary,loadModules);
   if(!(tcx instanceof CompilerQueries))throw Error("queries");
   return tcx.mir_built();
 }
-export async function compileRust(input:string,loadLibrary?:LibraryLoader){
-  const tcx=await queries(input,loadLibrary);
+export async function compileRust(input:string,loadLibrary?:LibraryLoader,loadModules?:ModuleLoader){
+  const tcx=await queries(input,loadLibrary,loadModules);
   if(!(tcx instanceof CompilerQueries))throw Error("queries");
   return tcx.codegen();
 }

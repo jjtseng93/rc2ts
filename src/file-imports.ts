@@ -7,7 +7,7 @@ export function readerPath(path:string){
   return path==="std::fs::File"||path==="std::io::BufReader"||path==="std::io::BufRead"||path==="std::io::Read";
 }
 export function standardFilePath(path:string){
-  return modules.has(path)||functions.has(path)||readerPath(path)||path==="std::collections::VecDeque";
+  return modules.has(path)||functions.has(path)||readerPath(path)||path==="std::collections::VecDeque"||path==="std::path::PathBuf";
 }
 
 // Match tokens, not substrings of comments or string literals. Keep the

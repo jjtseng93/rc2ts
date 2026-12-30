@@ -2,7 +2,7 @@ import {expect} from "bun:test";
 import {join} from "node:path";
 import {readFileSync} from "node:fs";
 import {fileSimilarity} from "../src/similarity-review";
-import {buildProbe} from "./native-audit";
+import {buildProbe,auditProbe} from "./native-audit";
 
 const root=join(import.meta.dir,"..");
 const cli=join(root,"rustc.ts");
@@ -57,5 +57,44 @@ export async function checkTool(dir:string,native:string,name:string,source:stri
   const {probe,causes,log}=buildProbe(dir,ts,null);
   expect(causes,log).toBe(0);
   commands.push([probe]);
+  checkRuns(dir,commands,runs);
+}
+
+// Tree mode grades each caller independently. A self-contained product
+// embeds the same sources in dependency order, so audit their concatenation.
+export function checkPackage(dir:string,native:string,src:string,order:string[],runs:Run[]){
+  const main=join(src,"main.rs"),commands:string[][]=[];
+  for(const mode of ["jit","aot"]){
+    const cmd=mode==="jit"?[process.execPath,cli]:[native];
+    ok(dir,[...cmd,main,"--emit=ts,mir,llvm-ir,dep-info","--out-dir",mode]);
+    ok(dir,[...cmd,src,"--emit=ts","--out-dir",mode+"/tree"]);
+    const base=join(dir,mode,"main");
+    const dep=readFileSync(base+".d","utf8");
+    for(const name of order)expect(dep).toContain(join(src,name+".rs").replaceAll(" ","\\ "));
+    commands.push([process.execPath,base+".ts"],[process.execPath,join(dir,mode,"tree/main.ts")]);
+    if(clang){
+      ok(dir,[clang,"-Wno-override-module",mode==="jit"?"-O0":"-O2",base+".ll","-lm","-o",base]);
+      commands.push([base]);
+    }
+  }
+  for(const file of ["main.ts","main.mir","main.ll",...order.map(name=>"tree/"+name+".ts")]){
+    expect(readFileSync(join(dir,"jit",file)),file).toEqual(readFileSync(join(dir,"aot",file)));
+  }
+  const original=order.map(name=>readFileSync(join(src,name+".rs"),"utf8"));
+  for(const [i,name] of order.entries()){
+    const file=join(dir,"jit/tree",name+".ts");
+    expect(fileSimilarity(file,original[i],readFileSync(file,"utf8")).rawScore,name).toBeGreaterThanOrEqual(.60);
+    if(name!=="main"){
+      const {causes,log}=auditProbe(dir,file,null);
+      expect(causes,log).toBe(0);
+    }
+  }
+  const bundle=join(dir,"jit/main.ts");
+  expect(fileSimilarity(bundle,original.join("\n"),readFileSync(bundle,"utf8")).rawScore).toBeGreaterThanOrEqual(.60);
+  for(const file of [bundle,join(dir,"jit/tree/main.ts")]){
+    const {probe,causes,log}=buildProbe(dir,file,null);
+    expect(causes,log).toBe(0);
+    checkRuns(dir,[[probe]],runs);
+  }
   checkRuns(dir,commands,runs);
 }

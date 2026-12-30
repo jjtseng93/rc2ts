@@ -259,8 +259,15 @@ async function cli(argv:string[]){
   const {invoke,Invocation}=await import("./src/driver-interface");
   const {depInfo,emitMir}=await import("./src/rustc-output");
   const request=new Invocation(emit,input,v.edition,v["crate-name"],v.o,dir);
-  if(input&&input!=="-")request.loadLibrary=packageLibrary;
-  if(v.target)request.targetOS=v.target.includes("apple")?"darwin":"linux";
+  if(input&&input!=="-"&&!tsOnly){
+    request.loadLibrary=packageLibrary;
+    const {toolModules}=await import("./src/tool-modules");
+    request.loadModules=(file,source)=>toolModules(file,source,hostCfg(target.split("-")[0],target.includes("apple")?"macos":"linux"));
+  }
+  if(v.target){
+    request.targetOS=v.target.includes("apple")?"darwin":"linux";
+    request.targetArch=v.target.startsWith("x86_64")?"x64":"arm64";
+  }
   for(const token of tokens){
     if(token.kind!=="option")continue;
     if(token.name==="O")request.opt_positions("O").push(token.index);

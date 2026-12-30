@@ -1,13 +1,15 @@
 import {openSync as $openSync, readSync as $readSync, closeSync as $closeSync} from "node:fs";
-import {$message, $resultType} from "./std-file";
+import {$message, $resultType, $pathCall} from "./std-file";
 import {$decodeUTF8} from "./std-file-bytes";
+import {$String} from "./std-lines";
 
 // Keep std::fs::File::open synchronous. BufReader works on a bounded
 // read buffer; only a line that crosses the buffer needs a larger allocation.
-const $openFile:(path:string,mode:string)=>number=$openSync;
+// openSync defaults to read-only when passed just the filename.
+const $openFile=$openSync as (path:string)=>number;
 const $readFile:(fd:number,bytes:Uint8Array,at:number,count:number,position:null)=>number=$readSync;
 const $closeFile:(fd:number)=>void=$closeSync;
-const $Opened=$resultType(),$LineRead=$resultType(),$ByteRead=$resultType();
+const $Opened=$resultType(),$LineRead=$resultType(),$ByteRead=$resultType(),$LineSize=$resultType();
 export function $fd(result:InstanceType<typeof $Opened<$InputFile,string>>){
     if(!(result instanceof $Opened))throw TypeError("expected File result");
     return result;
@@ -81,6 +83,17 @@ class $Buffered {
         try{return new $LineRead<string,string>($decodeUTF8(bytes),null);}
         catch{return new $LineRead<string,string>(undefined,"stream did not contain valid UTF-8");}
     }
+    read_line(buffer:$String){
+        if(!(buffer instanceof $String))throw TypeError("expected String");
+        try{
+            const line=this.nextLine(false);
+            if(!line)return new $LineSize<number,string>(0,null);
+            if(line.error!==null)return new $LineSize<number,string>(undefined,line.error);
+            const text=line.value!;
+            buffer.text+=text;
+            return new $LineSize<number,string>(Number(Buffer.byteLength(text)),null);
+        }catch(error){return new $LineSize<number,string>(undefined,$message(error));}
+    }
     *lines(){
         try{
             for(;;){
@@ -93,10 +106,10 @@ class $Buffered {
     }
 }
 export const $fs={File:{
-    async open(path:string){
+    open(path:string){
         try{
             if(path.includes("\0"))return new $Opened<$InputFile,string>(undefined,"file name contained an unexpected NUL byte");
-            const fd=Number(await Promise.try($openFile,path,"r"));
+            const fd=Number($pathCall(path,$openFile));
             return new $Opened<$InputFile,string>(new $InputFile(fd),null);
         }catch(error){return new $Opened<$InputFile,string>(undefined,$message(error));}
     }

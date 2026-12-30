@@ -8,6 +8,8 @@ import { hostCfg } from "./rust";
 import { bootstrapUse, moduleIndex, modulePath } from "./modules";
 import type {ResolveUse} from "./use";
 import { translate } from "./translate";
+import {toolModules} from "./tool-modules";
+import {textModules} from "./text-program";
 import { checkScore, SimilarityError } from "./similarity";
 
 const compiler = resolve(import.meta.dir, "../compiler");
@@ -47,7 +49,8 @@ export async function translateFile(input: string, target?: string, roots = {sou
     return existsSync(path) ? readFileSync(path, "utf8") : undefined;
   }, mirrored) ?? Object.assign(bootstrapUse.bind(null),{cfg});
   if(!inTree)resolveUse.siblingLibrary=name=>siblingLibrary(input,name);
-  const result = translate(source, dest, resolveUse);
+  const units=inTree?undefined:toolModules(input,source,cfg);
+  const result = units?textModules(units,cfg).get(resolve(input))!:translate(source, dest, resolveUse);
   if (inTree) {
     const grade=fileSimilarity(relative(roots.source,input),source,result);
     (stdout?console.error:console.log)(checkScore(input,grade.score,grade)+reviewReport(grade));
@@ -77,7 +80,10 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   const partial = !!sources?.targets.crateRoots?.length;
 
   // Resolve dependencies on demand, including those visited later in the tree.
-  const modules = translationIndex(source,dest,hostCfg(arch,sources?.targets.targetOS),sources);
+  const cfg=hostCfg(arch,sources?.targets.targetOS);
+  const modules = translationIndex(source,dest,cfg,sources);
+  const binaries=new Map<string,string>();
+  const binaryErrors=new Map<string,SyntaxError>();
   const cache = new Map<string, {code:string;grade:FileScore} | SyntaxError | SimilarityError>();
   const rejected = (error:unknown):error is SyntaxError | SimilarityError =>
     error instanceof SyntaxError || (keepGoing && error instanceof SimilarityError);
@@ -115,12 +121,15 @@ export async function translateTree(source: string, dest: string, arch?:string,s
         dependencies.get(file)!.add(dep);
         return modulePath(target,modules.target(dep));
       });
-      const result = translate(rs,target,resolver);
+      const result = binaries.get(file)??translate(rs,target,resolver);
       const unit=relative(source,file),grade=fileSimilarity(unit,rs,result);
       checkScore(unit,grade.score,grade);
       cache.set(file,{code:result,grade});
       return result;
     } catch (error) {
+      // If both the general item resolver and the executable module
+      // loader failed, keep the diagnostic for the actual crate graph.
+      if(error instanceof SyntaxError)error=binaryErrors.get(file)??error;
       if (rejected(error)) cache.set(file, error);
       throw error;
     } finally {
@@ -152,7 +161,31 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   async function visit(dir: string) {
     dirs.add(dir);
     mkdirSync(join(dest, dir), { recursive: true });
-    for (const entry of readdirSync(join(source, dir), { withFileTypes: true })) {
+    const entries=readdirSync(join(source, dir), { withFileTypes: true });
+    // Resolve binary roots before visiting their siblings. A module may
+    // sort before its importing crate root in directory traversal.
+    if(entries.some(e=>e.isFile()&&e.name==="main.rs")){
+      const input=resolve(source,dir,"main.rs");
+      if(modules.includesFile(input)){
+        try{
+          const units=toolModules(input,decodeSource(await Bun.file(input).bytes()),cfg);
+          if(units&&units.every(u=>modules.includesFile(u.file))){
+            const outputs=textModules(units,cfg,(file,dep)=>modulePath(modules.target(file),modules.target(dep)));
+            const paths=new Map(units.map(unit=>[unit.id,unit.file]));
+            for(const unit of units){
+              binaries.set(unit.file,outputs.get(unit.file)!);
+              dependencies.set(unit.file,new Set([...unit.imports.values()].map(id=>paths.get(id)!)));
+            }
+          }
+        }catch(error){
+          // Other crate kinds continue through the existing module index.
+          if(!(error instanceof SyntaxError))throw error;
+          if(/^E(0583|0761|0603|0432) |^source module outside crate:/.test(error.message))cache.set(input,error);
+          else binaryErrors.set(input,error);
+        }
+      }
+    }
+    for (const entry of entries) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
         await visit(path);

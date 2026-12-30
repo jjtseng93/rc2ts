@@ -11,6 +11,7 @@ import resultSource from "./std-result" with {type:"text"};
 import readerSource from "./std-reader" with {type:"text"};
 import dequeSource from "./std-deque" with {type:"text"};
 import debugSource from "./std-debug" with {type:"text"};
+import pathSource from "./std-path" with {type:"text"};
 import whitespaceSource from "./std-whitespace" with {type:"text"};
 
 // Only the native library body is exempt from the caller similarity gate.
@@ -20,15 +21,20 @@ export const argumentPrelude=String(argsSource).replace("export default $std;","
 export const strPrelude=String(strSource).replace("export default $str;","").trim();
 const embedded=(text:string)=>String(text).replace(/^export /gm,"").trim();
 export const filePrelude=embedded(utf8Source)+"\n"+embedded(fileSource).replace(/^import .*\n/,"");
+// A module using only slices, local files or process exit needs no second
+// env.args closure. The full CLI prelude and this subset are both exact
+// extracts of the native library, with no changes to user imports.
+export const ioPrelude=filePrelude.replace(/    env: \{[\s\S]*?    process: \{exit/,"    process: {exit");
 export const linesPrelude=embedded(linesSource);
 export const resultPrelude=embedded(resultSource).replace(/^import .*\n/,"");
 export const readerPrelude=embedded(readerSource).replace(/^import .* from "\.\/std-[^"]+";\n/gm,"");
 export const dequePrelude=embedded(dequeSource);
 export const debugPrelude=embedded(debugSource);
+export const pathPrelude=embedded(pathSource).replace(/^import .* from "\.\/std-[^"]+";\n/gm,"");
 export const whitespacePrelude=embedded(whitespaceSource);
 export function withoutNativeLibrary(ts:string){
   for(const body of [argumentPrelude,strPrelude,memPrelude,printPrelude,checkedPrelude,
-    writePrelude,filePrelude,linesPrelude,resultPrelude,readerPrelude,whitespacePrelude,dequePrelude,debugPrelude])ts=ts.replace(body,"");
+    writePrelude,filePrelude,ioPrelude,linesPrelude,resultPrelude,readerPrelude,whitespacePrelude,dequePrelude,debugPrelude,pathPrelude])ts=ts.replace(body,"");
   return ts;
 }
 
