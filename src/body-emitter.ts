@@ -9,6 +9,7 @@ import {BodyBindings} from "./body-bindings";
 import {callableParameter} from "./body-callables";
 import {sharedOwner} from "./body-container-calls";
 import {BodyExtensions} from "./body-extensions";
+import {sameRow} from "./body-obligations";
 import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
 import {StandardImpls} from "./body-trait-impls";
@@ -72,6 +73,8 @@ export class BodyEmitter {
   protected ordered(){return this.items;}
   private methodSet(d:ImplItem){
     ensure(!d.negative&&!d.vis,"negative or public impl");
+    if(!d.trait&&!d.items.length)
+      ensure(this.ctx.scope.source().implementations.some(i=>sameRow(i.row,d.row)),"unindexed empty impl");
     const params=constraints(d),vars=variables(d);
     const on=this.space.resolve(d.self,vars);
     if(on.binding){
@@ -186,6 +189,12 @@ export class BodyEmitter {
   }
   private data(d:EnumItem|StructItem){
     const vars=variables(d),params=types(constraints(d)),ms=this.space.methods.get(d.name);
+    // An unused Rust lifetime in a data declaration is E0392. Avoid
+    // publishing an unconstrained TS type parameter as a verified layout.
+    const fields=d.kind==="enum"?d.cases.flatMap(c=>c.fields):d.fields;
+    for(const p of d.params)if(p.kind==="lifetime")
+      ensure(fields.some(f=>f.type.row.some((t,i)=>t==="'"&&f.type.row[i+1]===p.name)),
+        "unused lifetime in "+d.name+" '"+p.name);
     const methods=ms?[...ms.items.values()].map(sig=>this.callable(sig,ms.on)):[];
     const self=term(d.name,...vars.values());
     self.def=d;

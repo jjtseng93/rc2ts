@@ -3452,7 +3452,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const binding=uses.find(u=>!u.glob && u.local==="str");
     if (localTypes.has("str") || tsName(name)!==name ||
         !(resolveUse.primitiveStr?.(nested,binding) ?? !bindings.has("str")))
-      throw new SyntaxError("無法確認字串宣告 "+name);
+      throw new BindingConflict("無法確認字串宣告 "+name);
     pos=end-2;
     const text=stringLiteral();
     expect(";");

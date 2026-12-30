@@ -324,6 +324,9 @@ export class BodyExpressions{
         return arg.ts;
       }
       const arg=infer(expected)?coerceSlice(this.expr(v,out),expected):this.expr(v,out,expected);
+      // Only a method receiver gets an implicit mutable borrow. A normal
+      // function argument must already be &mut, even for a writable place.
+      ensure(expected.borrow!=="mut"||arg.type.borrow==="mut","E0308 expected mutable reference for "+fn.fn.name);
       if(infer(expected))unify(concrete,expected,arg.type);
       if(fn.verify)provided.push(arg.type);
       return arg.ts;

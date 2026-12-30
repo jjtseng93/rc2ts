@@ -7144,7 +7144,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         for (const {module,method,header} of signatures) {
           const ts=outputs.get(module)!;
           if (!hasRuntimeExport(ts,method) || !recordHeader(ts,header))
-            throw new SyntaxError("缺少子模組函式或簽名不符 "+module+"::"+method);
+            throw new BindingConflict("缺少子模組函式或簽名不符 "+module+"::"+method);
         }
         const key=rustPath(provider,input.name);
         let spec=key;
@@ -7360,7 +7360,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (impl===emitting) continue;
         const code=load(impl.file);
         if (code!==plan.code && code!=="// "+marker+"\n"+plan.code)
-          throw new SyntaxError("關聯函式模組尚未翻譯或與來源不符 "+def.name);
+          throw new BindingConflict("關聯函式模組尚未翻譯或與來源不符 "+def.name);
       }
       return group;
     }

@@ -101,6 +101,8 @@ test("local items have independent bindings and cannot escape or capture the enc
       "fn f(){ const K:i32=K; }",
       "fn f(){ let k=K; const K:i32=1; }",
       "fn f()->i32 { { const K:i32=1; } K }",
+      "pub struct Unbound<'a> { value: u32 }",
+      "struct Cell { value:u32 } fn bump(x:&mut Cell){x.value+=1;} fn f(mut x:Cell){ bump(x); }",
     ])expect(()=>fixture(dir,bad),bad).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
