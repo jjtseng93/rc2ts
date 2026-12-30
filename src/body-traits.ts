@@ -1,12 +1,12 @@
 // Keep the trait's lexical scope for its signature and the impl's scope
 // for the chosen arguments, associated types and executable methods.
-import type {FnItem,Generics,ImplItem,TraitItem,TypeItem} from "./body-declarations";
+import type {FnItem,Generics,ImplItem,Item,TraitItem,TypeItem} from "./body-declarations";
 import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding,RecordScope} from "./record-index";
 import type {BodyType} from "./body-type";
 import type {Row} from "./item-syntax";
 import {BodyInference,type InferredTerm} from "./body-inference";
-import {ident,parameterId,term,variables,type Definition,type Term,type Variables} from "./body-values";
+import {ident,parameterId,term,variables,type Definition,type Signature,type Term,type Variables} from "./body-values";
 import {sameProjectedType,sameRow} from "./body-obligations";
 import {metadataAttribute} from "./item-attributes";
 import {types} from "./receiver-types";
@@ -18,6 +18,7 @@ import {markerBounds,verifyMarkers} from "./body-marker-bounds";
 type Contract={trait:TraitItem;owner:RecordScope;associated:Map<string,TypeItem>;methods:Map<string,FnItem>;
   markers:ReturnType<typeof markerBounds>};
 type Print=(t:Term)=>string;
+type Emit=(sig:Signature,on:Term)=>string;
 function parameters(d:Generics){
   ensure(!d.predicates.length&&d.params.every(p=>p.kind!=="const"&&!p.attrs.length&&!p.bounds.length&&
     (p.kind==="lifetime"||!p.default)),"unsupported trait bounds");
@@ -29,7 +30,7 @@ function member(item:TypeItem|FnItem,body:boolean){
     ensure(!parameters(item).length&&!item.bounds.length&&!!item.target===body,"invalid associated type "+item.name);
     return;
   }
-  ensure(item.receiver&&!item.receiver.type&&!item.variadic&&item.row.at(-1)===(body?"}":";")&&
+  ensure(item.receiver&&!item.receiver.type&&!item.variadic&&(item.row.at(-1)==="}"||!body&&item.row.at(-1)===";")&&
     item.args.every(a=>a.attrs.every(attr=>metadataAttribute(attr,"member"))),"unsupported trait method "+item.name);
   parameters(item);
 }
@@ -66,8 +67,9 @@ export function traitParts(api:Contract,d:ImplItem){
       methods.set(item.name,item);
     }
   }
-  ensure(items.size===api.associated.size&&methods.size===api.methods.size,"incomplete implementation of "+name);
-  return {items,methods};
+  const defaults=[...api.methods.values()].filter(fn=>!methods.has(fn.name));
+  ensure(items.size===api.associated.size&&defaults.every(fn=>fn.row.at(-1)==="}"),"incomplete implementation of "+name);
+  return {items,methods,defaults};
 }
 function lifetime(name:string|undefined,vars:Variables){
   if(!name||name==="_")return;
@@ -126,11 +128,25 @@ export {contract as traitContract,match as matchTraitMethod,needsSelf as traitNe
 export class BodyTraits{
   private readonly reader:BodyInference;
   private readonly applied=new Map<Definition,string[]>();
+  private readonly parents=new Map<Definition,{trait:TraitItem;head:string}>();
+  readonly inherited=new WeakSet<Signature>();
   private readonly methods=new WeakMap<FnItem,{binding:RecordBinding;visible:boolean}>();
   constructor(private readonly space:StandardBindings){
     this.reader=new BodyInference(space.ctx.scope);
   }
   bases(d:Definition){return this.applied.get(d);}
+  parent(d:Definition){return this.parents.get(d)?.head;}
+  ordered(items:Item[]){
+    if(!this.parents.size)return items;
+    // A base class must be initialized before the first concrete receiver.
+    const out=new Set<Item>();
+    for(const d of items){
+      const base=d.kind==="struct"&&this.parents.get(d);
+      if(base)out.add(base.trait);
+      out.add(d);
+    }
+    return [...out];
+  }
   extension(d:ImplItem,on:Term,vars:Variables){
     const entry=this.verified(d,on,vars);
     ensure(entry,"unverified out-of-line trait for "+on.name);
@@ -144,7 +160,7 @@ export class BodyTraits{
     ensure(selected.visible,"trait not in scope "+selected.binding.name);
     ensure(method.receiver?.kind!=="owned"||!receiver.borrow,"E0507 borrowed trait receiver "+name);
   }
-  render(c:Contract,name:string,print:Print){
+  render(c:Contract,name:string,print:Print,emit?:Emit){
     const {trait,owner}=c,params=parameters(trait),vars=variables(trait);
     const inner=new Set(Array.from(c.methods.values()).flatMap(parameters));
     if(needsSelf(c)){
@@ -159,8 +175,25 @@ export class BodyTraits{
       params.push(key);
       vars.set("Self::"+id,binder(key));
     }
-    const methods:Row=[];
+    // Type-only consumers project the interface. A definition with default
+    // bodies owns a real base class, so the body is checked and emitted once.
+    const base=emit&&Array.from(c.methods.values()).some(fn=>fn.row.at(-1)==="}");
+    const methods:Row=[],signatures=new Map<string,Signature>();
+    const on:Term={...term(trait.name,...vars.values()),def:trait};
+    if(base){
+      ensure(!needsSelf(c)&&!this.space.methods.has(trait.name),"unsupported Self in default methods "+name);
+      vars.set("Self",on);
+      for(const fn of c.methods.values()){
+        ensure(ident(fn.name)===fn.name&&fn.name!=="constructor","reserved trait method "+fn.name);
+        signatures.set(fn.name,this.space.signature(fn,vars));
+      }
+      this.space.methods.set(trait.name,{on,vars,items:signatures});
+    }
     for(const fn of c.methods.values()){
+      if(base&&fn.row.at(-1)==="}"){
+        methods.push(...fn.notes,emit!(signatures.get(fn.name)!,on));
+        continue;
+      }
       const names=new Set<string>(),env=variables(fn,vars);
       const ty=(t?:BodyType)=>print(this.space.resolve(t,env,owner));
       lifetime(fn.receiver?.lifetime,env);
@@ -172,16 +205,19 @@ export class BodyTraits{
         names.add(id);
         return id+": "+ty(a.type);
       });
-      methods.push(...fn.notes,ident(fn.name)+types(parameters(fn))+"("+args.join(", ")+"): "+ty(fn.result)+";");
+      methods.push(...fn.notes,(base?"abstract ":"")+ident(fn.name)+types(parameters(fn))+"("+args.join(", ")+"): "+ty(fn.result)+";");
     }
-    return "interface "+name+types(params)+" {\n"+indent(methods.join("\n"))+"\n}";
+    if(base)this.space.methods.delete(trait.name);
+    const code=(base?"abstract class ":"interface ")+name+types(params)+" {\n"+indent(methods.join("\n"))+"\n}";
+    return {code,params};
   }
-  declaration(d:TraitItem){
+  declaration(d:TraitItem,emit?:Emit){
     const scope=this.space.ctx.scope;
     const b=scope.find([d.name]);
     ensure(b?.owner===scope&&b.kind==="trait"&&sameRow(this.reader.catalog.declaration(b).row,d.row),
       "unverified trait "+d.name);
-    return this.render(contract(d,scope),ident(d.name),t=>this.space.spelling(t));
+    ensure(emit||d.items.every(fn=>fn.kind!=="fn"||fn.row.at(-1)!=="}"),"missing default method emitter");
+    return this.render(contract(d,scope),ident(d.name),t=>this.space.spelling(t),emit).code;
   }
   private indexed(binding:RecordBinding,d:ImplItem){
     const item=this.reader.catalog.declaration(binding);
@@ -213,7 +249,7 @@ export class BodyTraits{
     ensure(!p.qualifier&&!p.call&&p.args.slice(0,-1).every(a=>!a.length)&&on.def?.kind==="struct",
       "unsupported trait receiver "+on.name);
     const {api,env,params}=this.indexed(b,d);
-    const {items,methods}=traitParts(api,d);
+    const {items,methods,defaults}=traitParts(api,d);
     traitTargets(items,env,t=>this.reader.resolve(t,env));
     traitTargets(items,vars,t=>this.space.resolve(t,vars));
     const associated=Array.from(api.associated.keys(),n=>{
@@ -230,7 +266,23 @@ export class BodyTraits{
     const args=p.args.at(-1)!.map(a=>this.space.argument(a,vars));
     const head=b.owner===scope?ident(b.name)+types([...args,...associated].map(t=>this.space.spelling(t))):
       this.space.inputTrait(b,p.segments,args,associated,(name,print)=>this.render(api,name,print));
-    if(!on.binding){
+    if(defaults.length){
+      const local=this.space.local.get(b.name);
+      ensure(!on.binding&&b.owner===scope&&local?.kind==="trait"&&sameRow(local.row,api.trait.row)&&
+        !this.parents.has(on.def)&&!needsSelf(api),"unavailable trait default implementation "+head);
+      this.parents.set(on.def,{head,trait:local});
+      const concrete:Variables=new Map([["Self",on]]);
+      api.trait.params.forEach((p,i)=>concrete.set(parameterId(p),args[i]));
+      for(const n of api.associated.keys())concrete.set("Self::"+n,vars.get("Self::"+n)!);
+      const table=this.space.methods.get(on.name)!.items;
+      for(const fn of defaults){
+        ensure(!table.has(fn.name)&&!on.def.fields.some(f=>f.name===fn.name),"conflicting default method "+fn.name);
+        const sig=this.space.signature(fn,concrete);
+        table.set(fn.name,sig);
+        this.inherited.add(sig);
+        this.methods.set(fn,{binding:b,visible});
+      }
+    }else if(!on.binding){
       const bases=this.applied.get(on.def)??[];
       ensure(!bases.includes(head),"duplicate trait implementation "+b.name);
       this.applied.set(on.def,[...bases,head]);

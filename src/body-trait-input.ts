@@ -41,13 +41,18 @@ function localName(space:StandardBindings,b:RecordBinding){
 
 export function traitGuard(space:StandardBindings,receiver:Term,method:InferredMethod){
   const {trait,owner}=method;
-  ensure(trait&&method.signatureOwner===owner,"unsupported inherited trait method");
+  ensure(trait,"missing trait");
   const decl=space.infer.catalog.declaration(trait);
   ensure(decl.kind==="trait","expected trait "+trait.name);
   const api=traitContract(decl,trait.owner);
   const impl=bodyDeclaration(method.impl,{signaturesOnly:true});
   ensure(impl.kind==="impl"&&impl.trait?.kind==="path"&&!impl.negative,"expected a trait impl");
   requiredMembers(trait,decl,impl);
+  const {items,methods,defaults}=traitParts(api,impl);
+  const inherited=defaults.find(fn=>fn.name===method.fn.name);
+  const member=inherited??methods.get(method.fn.name);
+  ensure(member&&sameRow(member.row,method.fn.row)&&method.signatureOwner===(inherited?trait.owner:owner),
+    "unverified method "+method.fn.name);
   const provided=impl.trait.path.args.at(-1)!;
   ensure(provided.length===decl.params.length&&provided.every((a,i)=>a.kind===decl.params[i].kind),
     "incorrect generic arguments to "+trait.name);
@@ -59,12 +64,20 @@ export function traitGuard(space:StandardBindings,receiver:Term,method:InferredM
   const args=provided.map((a,i)=>{
     const formal=a.kind==="type"?reader.resolve(a.type,env):space.argument(a,env,owner);
     params.set(parameterId(decl.params[i]),formal);
+    if(inherited){
+      const arg=method.vars.get(parameterId(decl.params[i]));
+      ensure(arg,"missing inherited trait parameter");
+      return arg;
+    }
     return space.argument(a,method.vars,owner);
   });
-  const {items,methods}=traitParts(api,impl);
+  // A default signature binds the trait's parameters, not the impl's.
+  // Recover the impl substitution before resolving its associated types.
+  const hit=inherited&&space.infer.implementation(plain(receiver),trait,args);
+  ensure(!inherited||hit?.owner===owner&&sameRow(hit.impl.row,impl.row),"unverified default method "+method.fn.name);
   // Check the original generic signature first. Only the witness at the
   // call uses the receiver's concrete associated types.
-  const concrete=new Map(method.vars),extra=traitNeedsSelf(api)?[plain(receiver)]:[];
+  const concrete=new Map(hit?.vars??method.vars),extra=traitNeedsSelf(api)?[plain(receiver)]:[];
   traitTargets(items,env,t=>reader.resolve(t,env));
   traitTargets(items,concrete,t=>space.resolve(t,concrete,owner));
   for(const name of api.associated.keys()){

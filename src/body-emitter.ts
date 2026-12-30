@@ -202,13 +202,14 @@ export class BodyEmitter {
     for(const p of d.params)if(p.kind==="lifetime")
       ensure(fields.some(f=>f.type.row.some((t,i)=>t==="'"&&f.type.row[i+1]===p.name)),
         "unused lifetime in "+d.name+" '"+p.name);
-    const methods=ms?[...ms.items.values()].map(sig=>this.callable(sig,ms.on)):[];
+    const traits=this.space instanceof StandardBindings?this.space.traits:undefined;
+    const methods=ms?[...ms.items.values()].filter(sig=>!traits?.inherited.has(sig)).map(sig=>this.callable(sig,ms.on)):[];
     const self=term(d.name,...vars.values());
     self.def=d;
     vars.set("Self",self);
     if(d.kind==="enum"&&methods.length)ensure(!this.space.used.has("Object"),"shadowed Object");
     return renderData(d,{exported:exported(d.vis),params,args:params,methods:this.generated(d,methods),
-      interfaces:this.space instanceof StandardBindings?this.space.traits.bases(d):undefined,
+      interfaces:traits?.bases(d),parent:traits?.parent(d),
       methodNotes:name=>{
         const fn=ms?.items.get(name)?.fn;
         return fn?this.docs.get(fn)??[]:[];
@@ -246,7 +247,7 @@ export class BodyEmitter {
       }
       case "trait":
         ensure(this.space instanceof StandardBindings,"trait declaration needs a trait resolver");
-        return pref+this.space.traits.declaration(d);
+        return pref+this.space.traits.declaration(d,(sig,on)=>this.callable(sig,on));
       case "type":{
         ensure(!d.bounds.length&&d.target,"missing alias target "+d.name);
         const t=this.space.resolve(d.target,variables(d));
@@ -328,7 +329,7 @@ export class StandardEmitter extends BodyEmitter {
   protected override attribute(d:Item,a:Row){return this.impls.space.tracing.attribute(d,a)||this.impls.attribute(d,a);}
   protected override members(d:ImplItem,on:Term,vars:Variables){return this.impls.members(d,on,vars);}
   protected override generated(d:StructItem|EnumItem,methods:Row){return this.impls.generated(d,methods);}
-  protected override ordered(){return this.impls.ordered();}
+  protected override ordered(){return this.impls.space.traits.ordered(this.impls.ordered());}
 }
 export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={}){
   function compile(source:Row,index:RecordIndex,active:ReadonlySet<RecordScope>):string{

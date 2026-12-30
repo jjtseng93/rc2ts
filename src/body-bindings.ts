@@ -23,6 +23,7 @@ type Surface={
   name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
   trait?:string;
+  traitParams?:string[];
   variants?:Map<Case,Map<string,string>>;
 };
 type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row;fn?:Signature["fn"]};
@@ -144,12 +145,14 @@ export class BodyBindings extends BodyValues{
     return super.spelling(t);
   }
   inputTrait(b:RecordBinding,path:Row,args:Term[],associated:Term[],
-      render:(name:string,print:(t:Term)=>string)=>string){
+      render:(name:string,print:(t:Term)=>string)=>{code:string;params:string[]}){
     const t=this.external(b,path,args),v=this.surface(t);
     ensure(t.def?.kind==="trait"&&!this.modules.has(path[0]),"invalid input trait "+b.name);
-    const contract=render(v.name,ty=>this.internal(ty));
+    const {code:contract,params}=render(v.name,ty=>this.internal(ty));
+    ensure(params.length===args.length+associated.length,"trait application arity "+b.name);
     ensure(!v.trait||v.trait===contract,"inconsistent trait contract "+b.name);
     v.trait=contract;
+    v.traitParams=params;
     return this.spelling({...t,args:[...args,...associated]});
   }
   private internal(t:Term):string{
@@ -372,8 +375,8 @@ export class BodyBindings extends BodyValues{
       ensure(view?.used&&view.trait,"unconsumed anonymous trait "+key);
     }
     const numeric=new Set<string>();
-    for(const v of this.views.values())if(v.used&&v.def.params.length)
-      this.ctx.verifyTypeParameters?.(v.binding,v.def.params.map(parameterId));
+    for(const v of this.views.values())if(v.used&&(v.def.params.length||v.traitParams?.length))
+      this.ctx.verifyTypeParameters?.(v.binding,v.traitParams??v.def.params.map(parameterId));
     for(const v of this.views.values())if(v.numeric){
       const spec=this.ctx.typeImport(this.ctx.scope,v.numeric);
       v.spec=spec;

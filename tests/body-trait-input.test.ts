@@ -210,3 +210,78 @@ if(swap(c,42)!==11||c.get()!==42)throw Error("associated value");`);
     expect((await fixture(dir,"arm64",api,caller.replace("new:u32","new:i32"))).call).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+const defaults=`pub struct Counter {pub n:i32}
+pub trait Change<T>: Sized {
+    type Old;
+    fn get(&self)->Self::Old;
+    fn set(&mut self, next:T);
+    fn replace(&mut self, next:T)->Self::Old {
+        let old = self.get();
+        self.set(next);
+        old
+    }
+    fn weight(&self)->i32 { 2 }
+}
+impl Change<i32> for Counter {
+    type Old=i32;
+    fn get(&self)->Self::Old{ self.n }
+    fn set(&mut self, next:i32){ self.n=next; }
+    fn weight(&self)->i32 { 3 }
+}
+pub struct Cell(pub i32);
+impl Change<i32> for Cell {
+    type Old=i32;
+    fn get(&self)->i32 { self.0 }
+    fn set(&mut self, next:i32){ self.0=next; }
+}
+pub fn update(c:&mut Counter,n:i32)->i32 { c.replace(n)*c.weight() }`;
+const importedDefaults=`use crate::model::{Cell,Change as Swap};
+pub fn update(c:&mut Cell,n:i32)->i32 { c.replace(n)*c.weight() }`;
+test("inherited methods dispatch through the actual receiver, including an aliased cross-module call",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-trait-defaults-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,out,file,provider,render,call}=await fixture(dir,arch,defaults,importedDefaults);
+      const code=render(),ts=call(code);
+      expect(code).toContain("export abstract class Change<T, Old>");
+      expect(code).toContain("class Counter extends Change<i32, i32>");
+      expect(code.indexOf("class Change")).toBeLessThan(code.indexOf("class Counter"));
+      expect(code).toContain("class Cell extends Change<i32, i32>");
+      expect(code).toContain("this.set(next)");
+      expect(code.match(/replace\(next:/g)).toHaveLength(1);
+      expect(ts).toContain('satisfies Pick<Swap<i32, i32>, "replace">');
+      const modules=new Map([[file,ts],[provider,code]]);
+      for(const [f,s] of modules)await Bun.write(idx.target(f),s);
+      await idx.writePaths(modules);
+      const config=join(out,"tsconfig.json"),main=join(out,"src/main.ts");
+      await Bun.write(main,`import {Counter,Cell,update} from "./model";
+import {update as swap} from "./run";
+const c=new Counter({n:4}),v=new Cell(5);
+console.log(update(c,9),c.get(),swap(v,7),v.get());`);
+      for(const f of modules.keys())expect(auditProbe(dir,idx.target(f),config).causes).toBe(0);
+      const built=buildProbe(dir,main,config);
+      expect(built.causes,built.log).toBe(0);
+      for(const cmd of [[process.execPath,main],[built.probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("12 9 10 7\n");
+      }
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},60000);
+test("an inherited body cannot omit required slots or write through a shared receiver",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-trait-invalid-defaults-"));
+  try{
+    for(const bad of [
+      defaults.replace("fn get(&self)->Self::Old{ self.n }",""),
+      defaults.replace("fn replace(&mut self","fn replace(&self"),
+      defaults.replace("self.set(next);","self.set(true);"),
+      defaults.replace("fn weight(&self)->i32 { 3 }","fn weight(&mut self)->i32 { 3 }"),
+      defaults.replace("pub n:i32","pub n:i32,pub replace:i32"),
+      defaults.replace("->i32 { 2 }","->i32 { false }"),
+      defaults.replace("c:&mut Counter","c:&Counter"),
+    ])expect((await fixture(dir,"arm64",bad)).render,bad).toThrow(SyntaxError);
+    expect((await fixture(dir,"arm64",defaults,importedDefaults.replace("c:&mut Cell","c:&Cell"))).call).toThrow();
+  }finally{rmSync(dir,{force:true,recursive:true});}
+});

@@ -17,6 +17,7 @@ export type DataOptions={
   // A mixed enum method has an explicit this: Name<T> receiver.
   methods:string[];
   interfaces?:string[];
+  parent?:string;
   methodNotes?:(name:string)=>string[];
   discriminant?:(item:Case)=>string;
 };
@@ -54,21 +55,23 @@ const block=(head:string,lines:string[])=>head+(lines.length?" {\n"+indent(lines
 function structure(d:StructItem,opts:DataOptions,methods:Method[],prefix:string,name:string){
   const fields=slots(d,opts,methods);
   const head=name+opts.params;
-  if(d.form==="struct"&&!methods.length)
+  if(d.form==="struct"&&!methods.length&&!opts.parent)
     return block(prefix+"type "+head+" =",fields.map(f=>slot(f)+","))+";";
   ensure(methods.every(m=>m.associated?!["prototype","name","length","arguments","caller"].includes(m.name):
     m.name!=="constructor"),"reserved class member of "+name);
   const body:string[]=[];
   if(d.form==="tuple"){
-    body.push("constructor("+fields.map(f=>"public "+slot(f)).join(", ")+") {}");
+    body.push("constructor("+fields.map(f=>"public "+slot(f)).join(", ")+") {"+(opts.parent?" super(); ":"")+"}");
   }else if(d.form==="struct"){
     ensure(fields.every(f=>f.name!=="constructor"),"reserved constructor field");
     body.push(...fields.map(f=>slot(f)+";"));
-    body.push(block("constructor(fields: "+record(fields)+")",fields.map(f=>"this."+f.name+" = fields."+f.name+";")));
+    const init=fields.map(f=>"this."+f.name+" = fields."+f.name+";");
+    if(opts.parent)init.unshift("super();");
+    body.push(block("constructor(fields: "+record(fields)+")",init));
   }
   body.push(...methods.map(m=>m.docs+m.code));
   const traits=opts.interfaces?.length?" implements "+opts.interfaces.join(", "):"";
-  return block(prefix+"class "+head+traits,body);
+  return block(prefix+"class "+head+(opts.parent?" extends "+opts.parent:"")+traits,body);
 }
 
 function discriminant(c:Case,opts:DataOptions){

@@ -7456,9 +7456,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(provider===undefined)return;
         const head=name+"<"+parameters.join(", ")+"> ";
         if(!recordHeader(provider,"export interface "+head+"{")&&
+          !recordHeader(provider,"export abstract class "+head+"{")&&
           !recordHeader(provider,"export type "+head+"=")&&
           !recordHeader(provider,"export class "+head+"{")&&
-          !(recordHeader(provider,"export class "+head+"implements ")&&hasRuntimeExport(provider,name)))
+          !((recordHeader(provider,"export class "+head+"implements ")||
+             recordHeader(provider,"export class "+head+"extends "))&&hasRuntimeExport(provider,name)))
           throw SyntaxError("無法確認泛型提供端 "+name);
       },
       get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},
