@@ -286,3 +286,59 @@ if(value(new Entry({n:11}))!==11)throw Error("read");`);
     expect((await setup(dir,region,model.replace(" + 'static",""))).emit()).toContain("read()");
   }finally{rmSync(dir,{force:true,recursive:true});}
 },90000);
+
+test("named bounds retain their method calls and verify arguments at local and forwarding sites",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-generic-contract-"));
+  const body=`pub struct Slot {pub n:i32}
+impl Container<i32> for Slot {
+    type Item=i32;
+    fn get(&self)->i32 {self.n}
+    fn put(&mut self, x:i32)->i32{self.n=x;self.get()}
+    fn echo<V>(&self, x:V)->V{x}
+}
+fn apply<T:Container<i32,Item=i32>>(state:&mut T,n:i32)->T::Item{
+    let old=state.get();
+    state.put(n);
+    state.echo(old)
+}
+pub fn forward<U>(s:&mut U,n:i32)->i32 where U:Container<i32,Item=i32>{apply(s,n)}
+pub fn run(slot:&mut Slot,n:i32)->i32{forward(slot,n)}
+`;
+  try{
+    for(const arch of ["arm64","x64"])for(const pre of [api,imported]){
+      const source=pre+"\n"+body;
+      const {index,out,file,emit}=await setup(dir,source,api,arch);
+      const ts=emit();
+      expect(ts).toContain("apply<T extends Container<i32, i32>>");
+      expect(ts).toContain("state.put(n)");
+      expect(ts).toContain("state.echo(old)");
+      expect(ts).toContain("forward<U extends Container<i32, i32>>");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const config=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {Slot,run} from "./src/consumer";
+const state=new Slot({n:3});
+console.log(run(state,8),state.get(),run(state,4),state.get());`);
+      const audit=auditProbe(dir,index.target(file),config);
+      expect(audit.causes,audit.log).toBe(0);
+      const built=buildProbe(dir,main,config);
+      expect(built.causes,built.log).toBe(0);
+      for(const command of [[process.execPath,main],[built.probe]]){
+        const r=Bun.spawnSync(command,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("3 8 8 4\n");
+      }
+    }
+    for(const source of [
+      body.replace("state:&mut T","state:&T"),
+      body.replace("state.put(n)","state.put(true)"),
+      body.replace("state.echo(old)","state.absent(old)"),
+      body.replace("U:Container<i32,Item=i32>","U:Container<u32,Item=i32>"),
+      body.replace("U:Container<i32,Item=i32>","U:Container<i32,Item=bool>"),
+      body.replace("U:Container<i32,Item=i32>","U:Container<i32,Item=i32,Item=i32>"),
+      body.replace("U:Container<i32,Item=i32>","U:Container<i32,Output=i32>"),
+      body.replace("impl Container<i32> for Slot","impl Slot").replace("type Item=i32;",""),
+      body.replace("impl Container<i32> for Slot","impl Other<i32> for Slot")+api.replace("Container","Other"),
+    ])expect((await setup(dir,api+"\n"+source)).emit,source).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);

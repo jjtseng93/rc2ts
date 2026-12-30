@@ -6,7 +6,7 @@ import type {RecordBinding,RecordScope} from "./record-index";
 import type {BodyType} from "./body-type";
 import type {Row} from "./item-syntax";
 import {BodyInference,type InferredTerm} from "./body-inference";
-import {ident,parameterId,term,variables,type Definition,type Signature,type Term,type Variables} from "./body-values";
+import {argumentsOf,ident,parameterId,substitute,term,variables,type Definition,type Signature,type Term,type Variables} from "./body-values";
 import {sameProjectedType,sameRow} from "./body-obligations";
 import {metadataAttribute} from "./item-attributes";
 import {types} from "./receiver-types";
@@ -128,6 +128,7 @@ export {contract as traitContract,match as matchTraitMethod,needsSelf as traitNe
 export class BodyTraits{
   private readonly reader:BodyInference;
   private readonly applied=new Map<Definition,string[]>();
+  private readonly implemented=new Map<Definition,{trait:RecordBinding;args:Term[]}[]>();
   private readonly parents=new Map<Definition,{trait:TraitItem;head:string}>();
   readonly inherited=new WeakSet<Signature>();
   private readonly methods=new WeakMap<FnItem,{binding:RecordBinding;visible:boolean}>();
@@ -135,6 +136,12 @@ export class BodyTraits{
     this.reader=new BodyInference(space.ctx.scope);
   }
   bases(d:Definition){return this.applied.get(d);}
+  implements(receiver:Term,trait:RecordBinding,args:Term[]){
+    if(receiver.binding||receiver.def?.kind!=="struct")return false;
+    const applied=this.implemented.get(receiver.def),vars=argumentsOf(receiver);
+    return applied?.some(b=>sameBinding(b.trait,trait)&&b.args.length===args.length&&
+      b.args.every((t,i)=>sameProjectedType(substitute(t,vars),args[i])))??false;
+  }
   parent(d:Definition){return this.parents.get(d)?.head;}
   ordered(items:Item[]){
     if(!this.parents.size)return items;
@@ -257,7 +264,8 @@ export class BodyTraits{
       params.set(key,env.get(key)!);
       return vars.get(key)!;
     });
-    if(needsSelf(api))associated.unshift(on);
+    const selfBound=needsSelf(api);
+    if(selfBound)associated.unshift(on);
     const visible=p.segments.length===1||b.owner===scope||sameBinding(scope.find([b.name]),b);
     for(const [name,fn] of methods){
       match(this.reader,b.owner,api.methods.get(name)!,params,fn,env);
@@ -286,6 +294,11 @@ export class BodyTraits{
       const bases=this.applied.get(on.def)??[];
       ensure(!bases.includes(head),"duplicate trait implementation "+b.name);
       this.applied.set(on.def,[...bases,head]);
+    }
+    if(!on.binding){
+      const applied=this.implemented.get(on.def)??[];
+      applied.push({trait:b,args:[...args,...associated.slice(selfBound?1:0)]});
+      this.implemented.set(on.def,applied);
     }
     return {head,binding:b,members:[...methods.values()]};
   }

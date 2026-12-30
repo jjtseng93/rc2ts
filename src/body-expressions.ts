@@ -503,7 +503,8 @@ export class BodyExpressions{
       ensure(name!=="clone","Box clone requires Clone");
       return this.method({...input,type:unboxed(type)},name,args,typeArgs,out,want);
     }
-    const sig=type.binding?this.space.inputMethod(type,name,!!input.mutable):this.space.methods.get(type.name)?.items.get(name);
+    const sig=type.binding?this.space.inputMethod(type,name,!!input.mutable):
+      type.parameter?this.space.parameterMethod?.(type,name):this.space.methods.get(type.name)?.items.get(name);
     if(sig){
       const receiver=sig.fn.receiver;
       ensure(receiver&&!typeArgs.length,"expected method "+name);

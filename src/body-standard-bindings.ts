@@ -5,6 +5,7 @@ import {BodyBindings} from "./body-bindings";
 import {bindDefaults,inlineBounds,standardBounds} from "./body-bound-default";
 import {BodyTracing} from "./body-tracing";
 import {BodyTraits} from "./body-traits";
+import {ParameterTraits} from "./body-bound-traits";
 import {traitGuard} from "./body-trait-input";
 import type {InferredMethod} from "./body-inference";
 import {bindCallables,callType} from "./body-callables";
@@ -31,6 +32,8 @@ export const word:Term={...term("u64"),word:true};
 export class StandardBindings extends BodyBindings{
   readonly tracing=new BodyTracing(this);
   readonly traits=new BodyTraits(this);
+  readonly parametersOf=new ParameterTraits(this);
+  override parameterMethod(t:Term,name:string){return this.parametersOf.method(t,name);}
   protected override traitInput(receiver:Term,method:InferredMethod){return traitGuard(this,receiver,method);}
   readonly native=new Map<string,string>();
   readonly paths:PathValues;
@@ -71,7 +74,8 @@ export class StandardBindings extends BodyBindings{
     return key;
   }
   protected override parameters(fn:FnItem,outer?:Variables){
-    return standardBounds(fn,this.indices.parameters(fn,super.parameters(fn,outer)),this.ctx.scope);
+    const vars=standardBounds(fn,this.indices.parameters(fn,super.parameters(fn,outer)),this.ctx.scope);
+    return this.parametersOf.parameters(fn,vars);
   }
   protected override inputType(t:BodyType,vars:Variables){
     if(t.kind==="impl"){
@@ -117,6 +121,7 @@ export class StandardBindings extends BodyBindings{
     bindCallables(sig,this);
     bindDefaults(sig,this);
     this.debugValues.constrain(sig);
+    this.parametersOf.constrain(sig);
     if(sig.defaults?.size)this.defaultInputs.set(sig.vars,sig.defaults);
     sig.fn=item;
     return sig;

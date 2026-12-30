@@ -8264,3 +8264,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 * [解析器診斷](compiler/rustc_parse/src/diagnostics.rs)的[整檔輸出](output/rustc_parse/src/diagnostics.ts)原始分 62.09%。綁定實際的 Diagnostic 和 Subdiagnostic 宣告、321 份衍生方法、手寫診斷方法、符號、標點及 payload。保留 doc comment、raw identifier、生命週期、UTF-8、多段建議與失敗後的寫入順序。
 * 將識別字顯示交給實際接收器，標點重用已檢查的對照，payload 依原始 match 判別。檢查輔助來源與 TS，含匯入的識別字顯示模組 60.34%，`fmt` 60.97%，payload 62.82%，doc comment 61.45%，Fluent list 60.42%。這些支援片段不增加完整檔案數。
 * `tests/diagnostic-parser.test.ts` 和相關 14 份共 34 項通過。雙架構全樹各 1,149／2,277，保留既有 1,148 份，原始達標 1,148 份，既有人工審核 1 份。九個新增或變更的執行模組分別 AOT 0 causes。
+
+### 具名 trait 限制下的泛型方法
+
+* `T: Container<i32, Item = i32>` 和 `where` 寫法產生受介面約束的泛型，保留 `state.get()`、`state.put(n)` 等呼叫。查找簽章時以 trait 所在作用域為準。呼叫泛型函式時，核對已驗證的本地 impl 或外層泛型限制的來源、參數及關聯型別，僅有同名方法不能通過。
+* 先涵蓋單一具名限制與明確關聯綁定。跨模組直接傳入其他模組實作的具體接收器仍需要實作證據。`tests/body-traits.test.ts` 的本地與引入介面、二層泛型及拒絕測試共 49 個斷言，兩種 cfg 的生成碼通過嚴格型別、JIT 和 AOT。相關 14 份共 55 項通過。
