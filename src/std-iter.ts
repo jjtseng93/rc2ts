@@ -1,6 +1,7 @@
 import type {Chars,Result} from "./compat";
 import {text} from "./host-text";
 import {Option} from "./std-checked";
+import ByteString from "./std-str";
 
 // Borrow the backing array for the duration of the method call.
 class Slice<T extends {}>{
@@ -507,8 +508,59 @@ class ReverseSplit extends Cursor<string>{
   next_back(){return this.source.next();}
   rev(){return this.source;}
 }
+// Rust char_indices() returns the byte offset in the original string,
+// including when reading from the back after advancing the front.
+type IndexedChar=[number,string];
+function width(cp:number){return cp<128?1:cp<2048?2:cp<65536?3:4;}
+class CharIndices extends Cursor<IndexedChar>{
+  private lo=0;
+  private hi:number;
+  private begin=0;
+  private end:number;
+  constructor(private readonly input:string){
+    super();
+    this.hi=input.length;
+    this.end=Buffer.byteLength(input);
+  }
+  next():IndexedChar|null{
+    if(this.lo===this.hi)return null;
+    const cp=this.input.codePointAt(this.lo)!,offset=this.begin;
+    this.lo+=cp>65535?2:1;
+    this.begin+=width(cp);
+    return [offset,String.fromCodePoint(cp)];
+  }
+  next_back():IndexedChar|null{
+    if(this.lo===this.hi)return null;
+    const unit=this.input.charCodeAt(--this.hi);
+    if(unit>=0xdc00&&unit<=0xdfff)this.hi--;
+    const cp=this.input.codePointAt(this.hi)!;
+    this.end-=width(cp);
+    return [this.end,String.fromCodePoint(cp)];
+  }
+  rev(){return new ReverseChars(this);}
+}
+class ReverseChars extends Cursor<IndexedChar>{
+  constructor(private readonly source:CharIndices){super();}
+  next(){return this.source.next_back();}
+  next_back(){return this.source.next();}
+  rev(){return this.source;}
+}
 class Utf8{
   constructor(private readonly input:string){}
+  is_empty(){return this.input.length===0;}
+  trim(){return text.trim(this.input);}
+  char_indices(){return new CharIndices(this.input);}
+  slice(begin:number,end?:number){return new ByteString(this.input).slice(begin,end);}
+  is_char_boundary(index:number){return new ByteString(this.input).is_char_boundary(index);}
+  get(begin:number,end?:number){
+    const value=new ByteString(this.input);
+    if(!value.is_char_boundary(begin)||end!==undefined&&(end<begin||!value.is_char_boundary(end)))return null;
+    return value.slice(begin,end);
+  }
+  split_at(at:number):[string,string]{
+    const value=new ByteString(this.input);
+    return [value.slice(0,at),value.slice(at)];
+  }
   split(sep:string){return new Split(this.input,sep,false);}
   rsplit(sep:string){return new Split(this.input,sep,true);}
   lines(){return new Lines(this.input);}
@@ -534,3 +586,9 @@ class Utf8{
   }
 }
 export function utf8(input:string){return new Utf8(input);}
+
+// Re-evaluate the entire scrutinee on each trip through while let, including
+// after continue. A break must not request another element or consume a peek.
+export function* whileSome<T extends {}>(next:()=>T|null){
+  for(let item=next();item!==null;item=next())yield item;
+}

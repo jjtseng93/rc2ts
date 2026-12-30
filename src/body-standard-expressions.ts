@@ -30,7 +30,7 @@ export class StandardExpressions extends BodyExpressions{
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
-    return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","index","setIndex","pushIndexed",
+    return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","utf8","whileSome","index","setIndex","pushIndexed",
       "format_str","format_args","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed",
       "panic","unreachable","unimplemented","assert","assert_eq","assert_ne","debug_assert","debug_assert_eq"].includes(id);
   }

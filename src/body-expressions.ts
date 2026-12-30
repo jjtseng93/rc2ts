@@ -11,8 +11,8 @@ import {exhaustiveSlice,matchInput,matchLetElse,matchPattern,type MatchArm,type 
 import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
-import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
-import {coerceIterator,collectionHint,inferred,iteratorMethod,rangeCursor} from "./body-iter";
+import {castNumber,expectInteger,integerLocal,rustLiteral,scalarBinary} from "./body-operators";
+import {coerceIterator,collectionHint,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
@@ -277,6 +277,7 @@ export class BodyExpressions{
     if(none)return none;
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
     const local=this.locals.get(identifierName(key));
+    if(local&&want)expectInteger(local,want);
     if(local)return local;
     const imported=this.items?.imports.resolve(p,this,want);
     if(imported){
@@ -677,6 +678,7 @@ export class BodyExpressions{
     this.order.exits(x);
     let v=coerceContainer(this.evaluate(x,out,want),want);
     if(x.kind==="macro"&&x.input.includes("?"))ensure(before===out.length,"try in a deferred macro argument");
+    if(x.kind==="index"&&x.index.kind==="range"&&v.type.name==="str")ensure(place,"cannot move an unsized str");
     if(!place)v=leaseResult(v,context,before===out.length);
     v=handleResult(this.space,v,place,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
@@ -690,7 +692,9 @@ export class BodyExpressions{
     out.push("const "+name+annotation+" = "+v.ts+";");
     return {...v,ts:name};
   }
-  protected indexValue(_input:Value,_index:Expr,_out:Row):Value|undefined{return;}
+  protected indexValue(input:Value,index:Expr,_out:Row):Value|undefined{
+    return textIndex(this.space,input,index,(x,o,t)=>this.expr(x,o,t));
+  }
   protected evaluate(x:Expr,out:Row,want?:Term):Value{
     switch(x.kind){
       case "path":return this.path(x.path,want);
@@ -902,8 +906,15 @@ export class BodyExpressions{
         return {condition:v.ts+" !== null",decls:[]};
       }
     }
+    // Only irrefutable tuple payloads are safe to pull as loop bindings.
+    // Refutable children still have tests of their own after checking Some.
+    const loop=!out.length&&!v.write&&!v.lease&&!v.handle&&arm.tuple&&test.value.kind==="call"&&
+      p.kind==="ctor"&&p.items.length===1&&p.items[0].kind==="tuple"&&
+      p.items[0].items.every(i=>i.kind==="wild"||i.kind==="rest"||
+        i.kind==="binding"&&!i.sub&&!i.byRef&&!i.pinned)&&ops.resolve(p.path,v.type)?.kind==="some"?
+      {tuple:arm.tuple,source:v.ts}:undefined;
     out.push(...result.setup);
-    return {condition:arm.condition,decls:inner.install(arm)};
+    return {condition:arm.condition,decls:inner.install(arm),loop};
   }
   // Enter the next scope only after a successful test. Temporary values and
   // the let-bound names stay inside that path. Keep jumps in the caller.
@@ -1020,6 +1031,10 @@ export class BodyExpressions{
       header="while (true)";
       for(const test of tests){
         const each:Row=[],c=child.condition(test,child,each);
+        if(tests.length===1&&c.loop){
+          header="for (let "+c.loop.tuple+" of "+this.space.helper("whileSome")+"(() => "+c.loop.source+"))";
+          continue;
+        }
         if(each.length||tests.length>1)prologue.push(...each,"if (!("+c.condition+")) break;");
         else header="while ("+c.condition+")";
         prologue.push(...c.decls);
@@ -1223,6 +1238,12 @@ export class BodyExpressions{
       checked(v,want);
     }else v=hint?this.initialize(s.value,out,hint):this.expr(s.value,out,want,false,"binding");
     if(hint)want=inferred(hint,v.type);
+    if(!s.annotation&&!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned&&
+        s.value.kind==="literal"&&/^\d[\d_]*$/.test(s.value.token)&&v.type.name==="i32"){
+      const local=this.local(p.name);
+      this.bind(p.name,integerLocal(local,p.mutable,s.value.token));
+      return [...out,"let "+local+" = "+v.ts+";"];
+    }
     if(v.handle==="fresh"){
       ensure(p.kind==="binding"&&!p.sub&&!p.mutable&&!p.byRef&&!p.pinned&&!s.otherwise,"invalid shared owner binding");
       const local=this.local(p.name);

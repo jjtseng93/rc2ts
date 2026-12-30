@@ -8227,3 +8227,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * 用原始作用域確認標記的身分，`Sized` 沿結構尾欄位檢查動態長度，`'static` 核對參數是否含非靜態借用。`PointeeSized` 只接受已確認的資料宣告。定義端和呼叫端使用同一份檢查，陰影、可選邊界及未知的其他超 trait 均不通過。
 * `tests/body-traits.test.ts` 加入一般接收器、未定長尾欄位、具名生命週期及假冒標記等情況，共 15 個斷言，以及生成碼嚴格型別、JIT 和 Native AOT 通過。
+
+### UTF-8 字元索引、範圍與命令列拆分
+
+* `char_indices` 正反走訪都傳回原始 UTF-8 位元組位置。`str` 的範圍、`get` 和 `split_at` 複用現有位元組邊界檢查。`while let Some((…))` 保留逐次取值、break、continue 和 peek。無後綴整數可由首次取用決定支援的整數寬度，讀取後不得重新解釋。
+* `tests/body-text-indices.test.ts` 透過真實模組投影執行上游 `split_args`，含匯入 61.38%。兩種 cfg 的 JIT、Native AOT、嚴格型別及相關 17 份共 68 項通過。另逐一驗證全部 1,112,064 個 Unicode 純量共 4,382,592 個位元組，包含 NUL、正向及反向偏移、交錯取值與耗盡。

@@ -226,6 +226,24 @@ function vector(c:Call){
     }
   }
 }
+function byteRange(range:Extract<Expr,{kind:"range"}>,expr:Evaluate){
+  ensure(range.op===".."||range.op==="..="&&range.stop,"invalid byte range");
+  const bound=(x:Expr)=>{
+    const setup:Row=[],v=expr(x,setup,usize);
+    ensure(!v.type.borrow&&!setup.length,"invalid slice endpoint");
+    return v.ts;
+  };
+  const start=range.start?bound(range.start):"0";
+  if(!range.stop)return start;
+  const stop=bound(range.stop);
+  return start+", "+(range.op==="..="?"("+stop+" + 1)":stop);
+}
+export function textIndex(space:BodyValues,input:Value,index:Expr,expr:Evaluate){
+  const t=input.type;
+  if(!text(t)||index.kind!=="range")return;
+  const source=input.ts+(t.name==="String"&&t.borrow==="mut"?".text":"");
+  return value(str,space.helper("utf8")+"("+source+").slice("+byteRange(index,expr)+")");
+}
 function strings(c:Call){
   const {input:{type:t},name,space}=c;
   const ts=c.input.ts+(t.name==="String"&&t.borrow==="mut"?".text":"");
@@ -285,9 +303,21 @@ function strings(c:Call){
     }
     case "len":case "is_empty":
       c.arity(0);
+      if(name==="is_empty"&&space.helpers.has("utf8"))return value(bool,utf8()+"()");
       return name==="len"?value(usize,space.helper("str")+"("+ts+").len()"):value(bool,"("+ts+".length === 0)");
     case "as_bytes":
       c.arity(0);return value(borrowed(term("slice",term("u8")),"shared"),"[..."+space.helper("str")+"("+ts+").as_bytes()]");
+    case "char_indices":c.arity(0);return cursor(term("tuple",usize,term("char")),utf8()+"()",true,false);
+    case "is_char_boundary":case "split_at":{
+      c.arity(1);
+      return value(name==="split_at"?term("tuple",refStr,refStr):bool,utf8()+"("+c.arg(0,usize).ts+")");
+    }
+    case "get":{
+      c.arity(1);
+      const range=c.args[0];
+      ensure(range.kind==="range","expected a byte range");
+      return value(option(refStr),utf8()+"("+byteRange(range,c.expr)+")");
+    }
     case "lines":c.arity(0);return cursor(refStr,utf8()+"()");
     case "repeat":c.arity(1);return value(string,ts+".repeat("+c.arg(0,usize).ts+")");
     case "split":case "rsplit":case "find":case "rfind":case "strip_suffix":
@@ -312,7 +342,8 @@ function strings(c:Call){
       const op=name==="contains"?"includes":name==="starts_with"?"startsWith":"endsWith";
       return value(bool,ts+"."+op+"("+v.ts+")");
     }
-    case "trim":case "trim_start":case "trim_end":case "trim_ascii":case "trim_ascii_start":case "trim_ascii_end":{
+    case "trim":c.arity(0);return value(refStr,utf8()+"()");
+    case "trim_start":case "trim_end":case "trim_ascii":case "trim_ascii_start":case "trim_ascii_end":{
       c.arity(0);
       // Unicode White_Space includes NEL and excludes BOM, unlike JS trim.
       const ws=name.startsWith("trim_ascii")?"[\\t\\n\\f\\r ]":"\\p{White_Space}";

@@ -13,7 +13,9 @@ export function rustLiteral(token:string,expected?:Term,negative=false):Value{
     const bytes=token.startsWith("b"),ch=bytes?decodeRustBytes(token.slice(2,-1)):decodeRustString(token.slice(1,-1));
     const cp=ch.codePointAt(0);
     ensure(cp!==undefined&&String.fromCodePoint(cp)===ch&&(!bytes||cp<256),"invalid scalar literal");
-    return bytes?value(term("u8"),String(cp)):value(term("char"),JSON.stringify(ch));
+    if(bytes)return value(term("u8"),String(cp));
+    const escaped=JSON.stringify(ch).slice(1,-1).replaceAll('\\"','"').replaceAll("'","\\'");
+    return value(term("char"),"'"+escaped+"'");
   }
   const match=/^(0[xX][\da-fA-F_]+|0b[01_]+|0o[0-7_]+|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?[\d_]+)?)([iu](?:8|16|32|64|128|size)|f32|f64)?$/.exec(token);
   ensure(match,"invalid numeric literal "+token);
@@ -30,6 +32,21 @@ export function rustLiteral(token:string,expected?:Term,negative=false):Value{
     return value(term(n),sign+raw+(big(n)?"n":""));
   }
   return value(term(n),n==="f32"?"Math.fround("+sign+raw+")":sign+raw);
+}
+// A bare integer initializer defaults to i32 only when no earlier use
+// provides its width. Once observed, a binding cannot change representation.
+const preferred=new WeakMap<Value,(t:Term)=>void>();
+export function integerLocal(ts:string,mutable:boolean,literal:string):Value{
+  let resolved:Term|undefined;
+  const local:Value={ts,mutable,get type(){return resolved??=term("i32");}};
+  preferred.set(local,t=>{
+    if(!resolved&&integer(t.name)&&!big(t.name)&&!t.word&&!t.parameter&&!t.borrow&&!t.def&&!t.binding)
+      resolved=rustLiteral(literal,t).type;
+  });
+  return local;
+}
+export function expectInteger(v:Value,t:Term){
+  preferred.get(v)?.(t);
 }
 // A u64 result can return to the JS usize domain only when the
 // expression proves the conversion exact. A remainder is smaller than
