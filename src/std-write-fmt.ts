@@ -41,6 +41,9 @@ function writeValue(f:Formatter,spec:string,value:Argument):Written{
   return f.write_str(spec.endsWith("X")?digits.toUpperCase():digits);
 }
 export function write_fmt(f:Formatter,pattern:string,...args:Argument[]):Written{
+  return writeArguments(f,pattern,args);
+}
+export function writeArguments(f:Formatter,pattern:string,args:Argument[]):Written{
   const {slots,fields,specs,captures,positional}=formatLayout(pattern);
   if(positional+captures.length!==args.length)throw TypeError("invalid format arity");
   for(let i=0;i<slots.length;i++){

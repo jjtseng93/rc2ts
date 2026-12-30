@@ -259,13 +259,15 @@ export class BodyEmitter {
       ensure(entry&&!entry.args.length&&entry.result===unit&&!entry.fn.params.length,"missing binary main");
       output.push("main();");
     }
-    const names:Row=[],iter:Row=[];
+    const names:Row=[],iter:Row=[],stdio:Row=[];
     for(const k of this.space.helpers){
+      if(k==="print"||k==="eprint"){stdio.push(k);continue;}
       const list=["Iter","utf8","ok_or","ok_or_else","IterView","Iterator","IntoIterator",
         "DoubleEndedIterator","ExactSizeIterator"].includes(k)?iter:names;
       list.push((this.space.helperValues.has(k)?"":"type ")+k);
     }
     if(iter.length)output.unshift('import { '+iter.join(", ")+' } from "@rc2ts/std-iter";');
+    if(stdio.length)output.unshift('import { '+stdio.join(", ")+' } from "@rc2ts/stdio";');
     if(names.length)output.unshift("import { "+names.join(", ")+" } from "+JSON.stringify(this.opts.compatPath??"@rc2ts/compat")+";");
     const imports=this.space.publish();
     if(imports.length)output.unshift(imports.join("\n"));

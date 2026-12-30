@@ -4,8 +4,8 @@ export {usize} from "./host-words";
 import {quoted} from "./host-numbers";
 import {cmp_str} from "./std-utf8";
 import type {fmt as base} from "./compat";
-import {debugString} from "./std-write-fmt";
-export {write_fmt} from "./std-write-fmt";
+import {debugString,write_fmt,writeArguments} from "./std-write-fmt";
+export {write_fmt};
 export {AtomicU64 as AtomicUsize,Ordering} from "./atomics";
 type Scalar=bigint|number|boolean|string;
 export const Ord={
@@ -160,6 +160,12 @@ function render(pattern:string,args:Argument[]){
   return text+pattern.slice(start);
 }
 export function format(pattern:string,...args:Argument[]){return render(pattern,args);}
+export function format_args(pattern:string,...args:Scalar[]){
+  const output=new FormatBuffer();
+  const result=writeArguments(output,pattern,args);
+  if(!result.ok)throw result.error;
+  return output.text;
+}
 export function debug_assert_failed(pattern:string,...args:Argument[]):never{
   throw Error(render(pattern,args));
 }

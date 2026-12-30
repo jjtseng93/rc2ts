@@ -1,6 +1,7 @@
 // An already bound format_args value supplies literal and formatted pieces
 // in order. A generator can borrow a slot and render it only when reached.
 import {$writeAll} from "./std-write";
+export {print,eprint} from "./std-write";
 
 export declare namespace fmt {
     type Arguments=string|Generator<string,void,unknown>;

@@ -1003,6 +1003,9 @@ export class BodyExpressions{
 }
 function diverges(x:Expr):boolean{
   if(x.kind==="jump")return true;
+  // Resolution is still mandatory in macro(). Only the diverging
+  // standard forms can justify a semicolon at the end of a value block.
+  if(x.kind==="macro")return ["panic","unreachable","unimplemented","todo"].includes(x.path.segments.join("::"));
   if(x.kind==="block"){
     const last=x.statements.at(-1);
     return last?.kind==="expr"&&diverges(last.value);

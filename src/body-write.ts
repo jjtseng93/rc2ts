@@ -26,8 +26,8 @@ export function supportsFormat(space:StandardBindings,t:Term,debug:boolean){
   }
   return integer(t.name)||["str","String","bool"].includes(t.name)||!debug&&["char","std.path.Display","std.borrow.CowStr"].includes(t.name);
 }
-export function writeCall(space:StandardBindings,out:string,pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
-  const {slots,fields,specs,captures,positional}=formatLayout(pattern);
+function writeArgs(space:StandardBindings,pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
+  const {slots,specs,captures,positional}=formatLayout(pattern);
   ensure(positional===explicit.length,"format argument count");
   const args=[...explicit];
   for(const capture of captures){
@@ -46,6 +46,24 @@ export function writeCall(space:StandardBindings,out:string,pattern:string,expli
     }
   }
   const values=args.map(v=>v.type.name==="String"&&v.type.borrow==="mut"?v.ts+".text":v.ts);
+  return {args,values};
+}
+export function formatMessage(space:StandardBindings,pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
+  const {args,values}=writeArgs(space,pattern,explicit,locals);
+  if(!args.length)return JSON.stringify(formatLayout(pattern).fields[0]);
+  if(!args.some(v=>v.type.def)){
+    const {slots,specs}=formatLayout(pattern);
+    const sequential=slots.every((n,i)=>i===n&&!specs[i]);
+    return (sequential?space.helper("format_str"):space.useNative("format_args"))+
+      "("+[JSON.stringify(pattern),...values].join(", ")+")";
+  }
+  ensure(!space.used.has("String"),"shadowed String formatter");
+  const target=space.useNative("FormatBuffer"),output=writeCall(space,"$out",pattern,explicit,locals);
+  return "(($out) => String($out.complete("+output+")))(new "+target+"())";
+}
+export function writeCall(space:StandardBindings,out:string,pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
+  const {args,values}=writeArgs(space,pattern,explicit,locals);
+  const {slots,fields,specs}=formatLayout(pattern);
   const native=()=>space.useNative("write_fmt");
   if(!args.some(v=>v.type.def||v.type.name==="char"))
     return native()+"("+[out,JSON.stringify(pattern),...values].join(", ")+")";

@@ -1,4 +1,5 @@
 import {BodyExpressions,parseArg} from "./body-expressions";
+import {standardMacro} from "./body-assertions";
 import {StandardBindings,word} from "./body-standard-bindings";
 import {canCopy,derivedCall} from "./body-derives";
 import {ensure} from "./body-inputs";
@@ -21,7 +22,9 @@ export class StandardExpressions extends BodyExpressions{
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
-    return super.available(id)&&!["Array","Number","Math","BigInt","Vec","Iter","IntoIterator","index","format_str","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
+    return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","index",
+      "format_str","format_args","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed",
+      "panic","unreachable","unimplemented","assert","assert_eq","assert_ne","debug_assert","debug_assert_eq"].includes(id);
   }
   override pattern(p:Pattern,init:Value,annotation?:Term){
     // A new Copy binding owns its own scalar fields, even if the source
@@ -181,6 +184,8 @@ export class StandardExpressions extends BodyExpressions{
   protected override macro(x:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
     const event=this.space.tracing.event(x.path,x.input,this);
     if(event)return event;
+    const standard=standardMacro(this.space,this,x,out);
+    if(standard)return standard;
     const scope=this.space.ctx.scope,key=x.path.segments.join("::");
     if(!["debug_assert","format","write","writeln"].includes(key))return super.macro(x,out,want);
     ensure(clean(x.path)&&scope.prelude(key)&&!scope.macro(x.path.segments),"shadowed standard macro "+key);
