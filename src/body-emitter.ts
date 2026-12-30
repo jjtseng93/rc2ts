@@ -6,6 +6,7 @@ import {BodyExpressions,brace} from "./body-expressions";
 import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
 import {callableParameter} from "./body-callables";
+import {sharedOwner} from "./body-container-calls";
 import {BodyExtensions} from "./body-extensions";
 import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
@@ -143,6 +144,14 @@ export class BodyEmitter {
       const key=simple&&this.space.functions.has(p.name)?ident(p.name):
         simple?expr.local(p.name):p.kind==="wild"?expr.local("_"):expr.fresh();
       named.push(key+": "+callableParameter(sig,t,this.space.spelling(t)));
+      if(sharedOwner(t)){
+        ensure(simple&&!p.mutable&&!expr.locals.has(p.name),"unsupported shared owner binding");
+        expr.names.add(key);
+        const held=expr.fresh();
+        prologue.push("using "+held+" = "+key+";");
+        expr.bind(p.name,{...value(t,held),handle:"scoped"});
+        continue;
+      }
       if(simple){
         ensure(!expr.locals.has(p.name),"duplicate binding "+p.name);
         expr.bind(p.name,value(t,key,p.mutable||t.borrow==="mut"));

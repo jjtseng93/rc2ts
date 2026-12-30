@@ -1,0 +1,301 @@
+import {expect,test} from "bun:test";
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
+import {dirname,join} from "node:path";
+import {tmpdir} from "node:os";
+import {bodyModule} from "../src/body-emitter";
+import {moduleIndex} from "../src/modules";
+import {hostCfg,rustTokens} from "../src/rust";
+import {auditProbe,buildProbe} from "./native-audit";
+
+// These small indexed crates exercise declaration lookup independently of a
+// Rust checkout. All execution below uses the actual compatibility classes.
+const cell=`
+use crate::clone::Clone;
+use crate::marker::Copy;
+pub struct Cell<T> { value:T }
+impl<T> Cell<T> {
+    pub fn new(value:T)->Self { Cell { value } }
+    pub fn set(&self, value:T) { self.replace(value); }
+    pub fn replace(&self, value:T)->T { self.value }
+}
+impl<T:Copy> Cell<T> { pub fn get(&self)->T { self.value } }
+impl<T:Copy> Clone for Cell<T> { fn clone(&self)->Self { Cell::new(self.get()) } }
+pub struct Ref<'a,T>(&'a T);
+pub struct RefMut<'a,T>(&'a mut T);
+pub struct RefCell<T:?Sized> { item:T }
+impl<T> RefCell<T> { pub fn new(item:T)->Self { Self { item } } }
+impl<T:?Sized> RefCell<T> {
+    pub fn borrow(&self)->Ref<'_,T> { Ref(&self.item) }
+    pub fn borrow_mut(&self)->RefMut<'_,T> { RefMut(&mut self.item) }
+}
+`;
+const pointer=(name:string)=>`
+use core::clone::Clone;
+use core::ops::Deref;
+use core::convert::AsRef;
+pub struct ${name}<T:?Sized>(T);
+impl<T> ${name}<T> {pub fn new(data:T)->Self { ${name}(data) }}
+impl<T:?Sized> ${name}<T> {pub fn ptr_eq(this:&Self,other:&Self)->bool { core::ptr::eq(this,other) }}
+impl<T:?Sized> Deref for ${name}<T>{type Target=T; fn deref(&self)->&T{&self.0}}
+impl<T:?Sized> AsRef<T> for ${name}<T>{fn as_ref(&self)->&T{self}}
+impl<T:?Sized> Clone for ${name}<T>{
+    fn clone(&self)->Self{
+        let ptr = Self::as_ptr(self);
+        unsafe {
+            Self::increment_strong_count(ptr);
+            Self::from_raw(ptr)
+        }
+    }
+}
+`;
+const vector=`
+use core::ops::{Deref,DerefMut};
+pub struct ThinVec<T>(Vec<T>);
+impl<T> ThinVec<T>{
+    pub const fn new()->Self{ThinVec(Vec::new())}
+    pub fn push(&mut self,value:T){self.0.push(value)}
+    pub fn pop(&mut self)->Option<T>{ self.0.pop() }
+    pub fn clear(&mut self){self.0.clear()}
+    pub fn len(&self)->usize{self.0.len()}
+    pub fn is_empty(&self)->bool{self.0.is_empty()}
+    pub fn as_slice(&self)->&[T]{ self.0.as_slice() }
+    pub fn as_mut_slice(&mut self)->&mut [T]{ self.0.as_mut_slice() }
+}
+impl<T> Deref for ThinVec<T>{type Target=[T];fn deref(&self)->&[T]{self.as_slice()}}
+impl<T> DerefMut for ThinVec<T>{fn deref_mut(&mut self)->&mut [T]{self.as_mut_slice()}}
+`;
+function setup(dir:string,source:string,arch="arm64",cells=cell,thin=vector,model="pub struct Counter { pub count: u32 }"){
+  const base=join(dir,"app"),out=join(dir,"out",arch),sys=join(dir,"lib"),pkg=join(dir,"thin-vec-0.2.1");
+  function write(path:string,data:string){
+    mkdirSync(dirname(path),{recursive:true});
+    writeFileSync(path,data);
+  }
+  function crate(path:string,name:string,code:string,deps=""){
+    write(join(path,"Cargo.toml"),'[package]\nname="'+name+'"\nversion="0.2.1"\nedition="2024"\n'+deps);
+    write(join(path,"src/lib.rs"),code);
+  }
+  crate(join(sys,"core"),"core",`
+pub mod cell;
+pub mod clone { pub trait Clone {fn clone(&self)->Self;} }
+pub mod marker { pub trait Copy {} }
+pub mod convert { pub trait AsRef<T:?Sized> {fn as_ref(&self)->&T;} }
+pub mod ops {
+    pub trait Deref {type Target;fn deref(&self)->&Self::Target;}
+    pub trait DerefMut:Deref {fn deref_mut(&mut self)->&mut Self::Target;}
+}
+`);
+  write(join(sys,"core/src/cell.rs"),cells);
+  crate(join(sys,"alloc"),"alloc","pub mod sync; pub mod rc;",'[dependencies]\ncore={path="../core"}');
+  write(join(sys,"alloc/src/sync.rs"),pointer("Arc"));
+  write(join(sys,"alloc/src/rc.rs"),pointer("Rc"));
+  crate(join(sys,"std"),"std",`
+pub use core::{cell,clone,ops,convert};
+pub use alloc::{sync,rc};
+pub mod prelude { pub mod rust_2024 {
+    pub use core::{clone::Clone,marker::Copy,convert::AsRef};
+} }
+`,'[dependencies]\ncore={path="../core"}\nalloc={path="../alloc"}');
+  crate(pkg,"thin-vec",thin);
+  crate(base,"app","pub mod model; pub mod consumer;",'[dependencies]\nthin-vec="0.2.1"');
+  const file=join(base,"src/consumer.rs");
+  write(file,source);
+  write(join(base,"src/model.rs"),model);
+  const index=moduleIndex(base,out,hostCfg(arch,"linux"),new Map(),sys,[pkg]);
+  const resolver=index.resolver(file,index.target(file),()=>undefined,true),ctx=resolver.recordIndex!();
+  return {index,out,file,ctx,emit:()=>bodyModule(rustTokens(source,true),ctx,resolver)};
+}
+const cases=[
+`use std::cell::Cell as Slot;
+pub fn get(raw:&Slot<u32>)->u32{raw.get()}
+pub fn set(raw:&Slot<u32>,next:u32)->u32 {let old=raw.replace(next);raw.set(old+next);raw.get()}
+pub fn create(n:u32)->Slot<u32>{Slot::new(n)}
+pub fn cloned(n:&Slot<u32>)->Slot<u32>{n.clone()}`,
+`use std::cell::RefCell as Guarded;
+use crate::model::Counter;
+pub fn create(item:Counter)->Guarded<Counter>{Guarded::new(item)}
+pub fn read(raw:&Guarded<Counter>)->u32 {raw.borrow().count}
+pub fn add(raw:&Guarded<Counter>,n:u32)->u32 {
+   raw.borrow_mut().count += n;
+   raw.borrow().count
+}
+pub fn conflict(raw:&Guarded<Counter>)->u32 {
+    let first=raw.borrow();
+    let mut second=raw.borrow_mut();
+    second.count += first.count;
+    second.count
+}
+pub fn both(raw:&Guarded<Counter>)->u32 {let a=raw.borrow();let b=raw.borrow();a.count + b.count}`,
+`use std::sync::Arc as Shared;
+use std::rc::Rc as Local;
+use crate::model::Counter;
+pub fn arc(item:Counter)->Shared<Counter>{Shared::new(item)}
+pub fn rc(item:Counter)->Local<Counter>{Local::new(item)}
+pub fn same(t:&Shared<Counter>)->bool {let other=Shared::clone(t); Shared::ptr_eq(t,&other)}
+pub fn read(t:&Local<Counter>)->u32{t.count}
+pub fn cloned(t:&Local<Counter>)->Local<Counter>{t.clone()}
+pub fn view(t:&Shared<Counter>)->&Counter {t.as_ref()}`,
+`use thin_vec::ThinVec as Bag;
+pub fn create(n:u32)->Bag<u32>{let mut v:Bag<u32>=Bag::new();v.push(n);v}
+pub fn read(v:&Bag<u32>)->usize{v.len()}
+pub fn add(v:&mut Bag<u32>,n:u32){v.push(n);}
+pub fn first(v:&Bag<u32>)->u32{v[0]}
+pub fn view(v:&Bag<u32>)->&[u32]{v}`
+];
+const runs=[
+  [`import {create,get,set,cloned} from "./src/consumer";
+const raw=create(5),other=cloned(raw);
+console.log(set(raw,7),get(raw),get(other));`, "12 12 5\n"],
+  [`import {create,read,add,conflict,both} from "./src/consumer";
+const raw=create({count:2});
+console.log(read(raw),add(raw,4),both(raw));
+try { conflict(raw); } catch { console.log("conflict"); }
+console.log(add(raw,3),read(raw));`, "2 6 12\nconflict\n9 9\n"],
+  [`import {arc,rc,same,read,cloned,view} from "./src/consumer";
+import {Arc,Rc} from "@rc2ts/collections";
+const raw=arc({count:4});
+console.log(same(raw),Arc.get_mut(raw)!==null,view(raw).count);
+const other=rc({count:9});
+const out=cloned(other);
+console.log(Rc.ptr_eq(other,out),read(out));
+raw.release();
+other.release();
+out.release();`, "true true 4\ntrue 9\n"],
+  [`import {create,read,add,first,view} from "./src/consumer";
+const v=create(4);
+add(v,6);
+console.log(read(v),first(v),view(v)[1]);`, "2 4 6\n"]
+];
+test("configured container definitions, aliases, ownership and scoped borrows run on both targets",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-containers-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      for(const [i,c] of cases.entries()){
+        const {index,out,file,emit}=setup(dir,c,arch);
+        const code=emit();
+        if(i===0)expect(code).toContain("Cell as Slot");
+        if(i===1){
+          expect(code).toContain("using first = raw.borrow();");
+          expect(code).toContain("using second = raw.borrow_mut();");
+          expect(code).toContain("using $0 = raw.borrow_mut();");
+        }
+        if(i===2)expect(code).toContain("using other = Shared.clone(t);");
+        if(i===3)expect(code).toContain("return v.as_slice();");
+        await Bun.write(index.target(file),code);
+        await index.writePaths(new Map([[file,code]]));
+        const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+        const [runner,expected]=runs[i];
+        await Bun.write(main,runner);
+        expect(auditProbe(dir,index.target(file),cfg).causes).toBe(0);
+        const {probe,causes,log}=buildProbe(dir,main,cfg);
+        expect(causes,log).toBe(0);
+        for(const command of [[process.execPath,main],[probe]]){
+          const result=Bun.spawnSync(command,{cwd:out});
+          expect(result.exitCode,result.stderr.toString()).toBe(0);
+          expect(result.stdout.toString()).toBe(expected);
+        }
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
+test("a spelling, unrelated declaration or incompatible library API cannot select a runtime",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-container-origin-"));
+  try{
+    const get=`use std::cell::Cell;pub fn read(x:&Cell<u32>)->u32{x.get()}`;
+    const set=`use std::cell::Cell;pub fn write(x:&Cell<u32>){x.set(4)}`;
+    const push=`use thin_vec::ThinVec;pub fn write(x:&mut ThinVec<u32>){x.push(4)}`;
+    const wrong=[
+      [get,cell.replace("fn get(&self)->T","fn get(&self)->bool")],
+      [get,cell.replace("pub fn get","fn get")],
+      [get,cell.replace("impl<T:Copy> Cell","impl<T> Cell")],
+      [get,cell.replace("use crate::marker::Copy;","pub trait Copy {}")],
+      [get,cell+"impl<T:Copy> Cell<T> {pub fn get(&self)->T{self.value}}"],
+      [get.replaceAll("u32","String"),cell],
+      [set,cell.replace("fn set(&self","fn set(&mut self")],
+      [set.replace("x.set(4)","x.set(false)"),cell],
+      [push,cell,vector.replace("pub fn push","fn push")],
+      [push,cell,vector.replace("fn push(&mut self,value:T)","fn push(&self,value:T)")],
+      [push.replace("&mut ThinVec","&ThinVec"),cell],
+      [push.replace("x.push(4)","x.push(true)"),cell],
+    ];
+    for(const [i,[src,c,v]] of wrong.entries())
+      expect(setup(dir,src,"arm64",c,v).emit,"case "+i).toThrow(SyntaxError);
+    expect(setup(dir,get.replace("std::cell","crate::model"),"arm64",cell,vector,"pub struct Cell<T>(T);").emit).toThrow(SyntaxError);
+    const noLib=setup(dir,get),base=join(dir,"app");
+    const bare=moduleIndex(base,join(dir,"unverified"),hostCfg("arm64","linux"));
+    const resolver=bare.resolver(noLib.file,bare.target(noLib.file),()=>undefined,true);
+    expect(()=>bodyModule(rustTokens(get,true),resolver.recordIndex!(),resolver)).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test("loans cannot escape their scope or be mutated through a shared receiver",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-container-rejections-"));
+  try{
+    const caller=(source:string,output="u32")=>`use std::cell::RefCell;
+use crate::model::Counter;
+pub fn read(x:&RefCell<Counter>)->${output} { ${source} }`;
+    const invalid=[
+      caller("let a=x.borrow(); a.count=9; a.count"),
+      caller("let a=x.borrow_mut(); a.count=9; a.count"),
+      caller("x.borrow().count=9; 0"),
+      caller("x.borrow().count+x.borrow_mut().count"),
+      caller("let a=x.borrow(); a","&Counter"),
+      caller("let a=x.borrow(); &a.count","&u32"),
+      caller("let a=x.borrow(); let b=a; b.count"),
+      caller("let a=x.borrow(); let f=|| a.count; f()"),
+      caller("let a=x.borrow(); drop(a); 0"),
+      caller("x.borrow()","&Counter"),
+      caller("x.borrow_mut()","&mut Counter"),
+      caller("let a=x.borrow(); *a","Counter"),
+    ];
+    for(const [i,src] of invalid.entries())expect(setup(dir,src).emit,"case "+i).toThrow(SyntaxError);
+    const own=`use std::sync::Arc; use crate::model::Counter;
+pub fn get(raw:&mut Arc<Counter>)->u32{raw.count=4;raw.count}`;
+    expect(setup(dir,own).emit).toThrow(SyntaxError);
+    expect(setup(dir,own.replace("raw.count=4;raw.count","raw.clone().count")).emit).toThrow(SyntaxError);
+    expect(setup(dir,own.replace("raw.count=4;raw.count","Arc::get_mut(raw).count")).emit).toThrow(SyntaxError);
+    expect(setup(dir,own.replace("raw.count=4;raw.count","let a=raw.clone();a.count")).emit()).toContain("using a = Arc.clone(raw)");
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test("empty ThinVec resolves its element from an actual push or enclosing return",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-thin-infer-"));
+  try{
+    const body=`use thin_vec::ThinVec as Buffer;
+pub fn first(n: u32) -> u32 { let mut v=Buffer::new(); v.push(n); v[0] }
+pub fn empty() -> Buffer<u32> { let v=Buffer::new(); v }`;
+    const code=setup(dir,body).emit();
+    expect(code).toContain("let v: Buffer<u32> = Buffer.new();");
+    expect(code).toContain("let v: Buffer<u32> = Buffer.new<u32>();");
+    expect(setup(dir,body.replace("v.push(n); v[0]","n")).emit).toThrow(SyntaxError);
+    expect(setup(dir,body.replace("v[0]","v.push(false);v[0]")).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test("nested external fields publish the same provider types as the executable view",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-container-inputs-"));
+  try{
+    const source=`use crate::model::Inputs;
+pub fn get(raw:&Inputs)->u32 {
+    let n=raw.item.borrow().count;
+    raw.active.set(true);
+    n+raw.other.count+raw.values[0]
+}`;
+    const model=`use std::cell::{RefCell,Cell};
+use std::sync::Arc;
+use thin_vec::ThinVec;
+pub struct Counter {pub count:u32}
+pub struct Inputs {
+    pub item:RefCell<Counter>,
+    pub active:Cell<bool>,
+    pub other:Arc<Counter>,
+    pub values:ThinVec<u32>
+}`;
+    const {index,file,out,emit}=setup(dir,source,"arm64",cell,vector,model);
+    const code=emit();
+    await Bun.write(index.target(file),code);
+    await index.writePaths(new Map([[file,code]]));
+    const input=await Bun.file(join(out,"src/@consumer.d.ts")).text();
+    expect(input).toContain('item: import("@rc2ts/sync").RefCell<Counter>');
+    expect(input).toContain('active: import("@rc2ts/compat").Cell<bool>');
+    expect(input).toContain('other: import("@rc2ts/collections").Arc<Counter>');
+    expect(input).toContain('values: import("@rc2ts/collections").ThinVec<u32>');
+    expect(auditProbe(dir,index.target(file),join(out,"tsconfig.json")).causes).toBe(0);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

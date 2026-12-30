@@ -1,0 +1,218 @@
+// Keep library identity attached to a Term even when the caller imported
+// the container under a different name. Only a configured declaration may
+// select the matching host implementation.
+import {bodyDeclaration,type FnItem,type ImplItem} from "./body-declarations";
+import type {Term} from "./body-values";
+import {sameBinding} from "./input-shapes";
+import {recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
+import {identifierName,tsName} from "./rust-tokens";
+import type {Row} from "./item-syntax";
+import type {Use} from "./use";
+
+export type ContainerKind="Cell"|"RefCell"|"ThinVec"|"Arc"|"Rc";
+export type Container={kind:ContainerKind;source:RecordBinding;local?:string};
+const libraries=new Map<string,ContainerKind>([
+  ["core::cell::Cell","Cell"],["core::cell::RefCell","RefCell"],
+  ["alloc::sync::Arc","Arc"],["alloc::rcs::arc::Arc","Arc"],
+  ["alloc::rc::Rc","Rc"],["alloc::rcs::rc::Rc","Rc"]
+]);
+const runtime=(kind:ContainerKind)=>kind==="Cell"?"@rc2ts/compat":kind==="RefCell"?"@rc2ts/sync":"@rc2ts/collections";
+function check(ok:unknown,message:string):asserts ok{if(!ok)throw SyntaxError(message);}
+const sources=new WeakMap<RecordScope,ReturnType<typeof recordDeclarations>>();
+const verified=new WeakMap<RecordScope,Map<string,Set<string>>>();
+function declarations(scope:RecordScope){
+  let existing=sources.get(scope);
+  if(!existing){
+    const row=scope.registry?scope.packageTokens?.():scope.libraryTokens?.();
+    check(row,"missing configured library source "+scope.id);
+    existing=recordDeclarations(row);
+    sources.set(scope,existing);
+  }
+  return existing;
+}
+export function container(b:RecordBinding|undefined):Container|undefined{
+  if(!b||b.owner.local||b.kind!=="struct")return;
+  const owner=b.owner;
+  const id=owner.id+"::"+b.name;
+  const kind=owner.registry?id==="thin_vec::ThinVec"&&/^thin-vec-\d/.test(owner.registry)?"ThinVec":undefined:
+    b.external===id?libraries.get(id):undefined;
+  if(!kind)return;
+  let known=verified.get(owner);
+  if(!known)verified.set(owner,known=new Map());
+  if(!known.has(kind)){
+    check(sameBinding(owner.find([b.name]),b),"stale library binding "+id);
+    const entry=declarations(owner).items.get(kind);
+    check(entry?.vis==="pub"&&entry.row[entry.start]==="struct","undeclared library type "+id);
+    const item=bodyDeclaration(entry,{signaturesOnly:true});
+    check(item.kind==="struct"&&item.name===kind&&!item.predicates.length&&item.params[0]?.kind==="type"&&
+      !item.params[0].default&&item.params[0].bounds.every(p=>p.row.join("")==="?Sized")&&
+      (item.params.length===1||(kind==="Arc"||kind==="Rc")&&item.params.length===2&&
+        item.params[1].kind==="type"&&item.params[1].default?.row.join("")==="Global"&&
+        item.params[1].bounds.map(p=>p.row.join("")).join("")==="Allocator"),
+      "unsupported library parameters "+id);
+    known.set(kind,new Set());
+  }
+  return {kind,source:b};
+}
+export function containerTerm(c:Container,args:Term[]):Term{
+  check(args.length===1&&!args[0].region&&!/^\d+$/.test(args[0].name),"invalid type argument to "+c.kind);
+  return {name:c.kind,args,container:c};
+}
+export function sameContainer(a:Term,b:Term){
+  const left=a.container,right=b.container;
+  return left&&right?left.kind===right.kind&&sameBinding(left.source,right.source):left===right;
+}
+
+function member(d:Declaration,name:string){
+  const {row,start}=d;
+  if(row[start]==="type")return row[start+1]==="Target";
+  let i=start;
+  while(["const","unsafe","async","extern","default"].includes(row[i]))i++;
+  return row[i]==="fn"&&identifierName(row[i+1])===name;
+}
+function signature(hit:ImplItem,fn:FnItem){
+  const names=new Map(hit.params.map((p,i)=>[p.name,i?"A":"T"]));
+  const norm=(words:Row)=>words.map(w=>names.get(w)??w).join("");
+  const params=hit.params.map(p=>norm(p.row)).join(",");
+  const owner=norm(hit.self.row);
+  const predicate=fn.predicates.map(p=>norm(p.row)).join(",");
+  const trait=hit.trait&&norm(hit.trait.row);
+  const args=fn.args.map(a=>norm(a.type.row));
+  if(fn.receiver)args.unshift(fn.receiver.kind);
+  const output=fn.result?norm(fn.result.row):"()";
+  return {params,owner,trait,args:args.join(","),output,predicate};
+}
+type Required={args:string;out:string;trait?:string;bound?:string;target?:string};
+function expected(kind:ContainerKind,name:string):Required|undefined{
+  const shared=kind==="Rc"||kind==="Arc";
+  if(name==="new")return {args:kind==="ThinVec"?"":"T",out:kind+"<T>"};
+  if(kind==="Cell"){
+    if(name==="get")return {args:"shared",out:"T",bound:"T:Copy"};
+    if(name==="set")return {args:"shared,T",out:"()"};
+    if(name==="replace")return {args:"shared,T",out:"T"};
+    if(name==="clone")return {args:"shared",out:"Cell<T>",trait:"Clone",bound:"T:Copy"};
+  }
+  if(kind==="RefCell"&&(name==="borrow"||name==="borrow_mut"))
+    return {args:"shared",out:name==="borrow"?"Ref<'_,T>":"RefMut<'_,T>",bound:"T:?Sized"};
+  if(shared){
+    if(name==="ptr_eq")return {args:"&Self,&Self",out:"bool",bound:"T:?Sized"};
+    if(name==="clone")return {args:"shared",out:kind+"<T>",trait:"Clone",bound:"T:?Sized"};
+    if(name==="deref")return {args:"shared",out:"&T",trait:"Deref",bound:"T:?Sized",target:"T"};
+    if(name==="as_ref")return {args:"shared",out:"&T",trait:"AsRef<T>",bound:"T:?Sized"};
+  }
+  if(kind==="ThinVec"){
+    switch(name){
+      case "len":return {args:"shared",out:"usize"};
+      case "is_empty":return {args:"shared",out:"bool"};
+      case "push":return {args:"mut,T",out:"()"};
+      case "pop":return {args:"mut",out:"Option<T>"};
+      case "clear":return {args:"mut",out:"()"};
+      case "reserve":return {args:"mut,usize",out:"()"};
+      case "as_slice":return {args:"shared",out:"&[T]"};
+      case "as_mut_slice":return {args:"mut",out:"&mut[T]"};
+      case "deref":return {args:"shared",out:"&[T]",trait:"Deref",target:"[T]"};
+      case "deref_mut":return {args:"mut",out:"&mut[T]",trait:"DerefMut"};
+    }
+  }
+}
+function checkTrait(owner:RecordScope,name:string){
+  if(name==="AsRef<T>")return owner.libraryItem?.("AsRef")==="core::convert::AsRef";
+  const id=owner.libraryItem?.(name);
+  if(name==="Clone")return id==="core::clone::Clone";
+  if(name==="Copy")return id==="core::marker::Copy";
+  return id==="core::ops::deref::"+name||id==="core::ops::"+name;
+}
+export function requireOperation(c:Container,name:string){
+  const {kind,source:b}=c,owner=b.owner;
+  const keys=verified.get(owner)?.get(kind);
+  check(keys&&sameBinding(owner.find([b.name]),b),"unverified "+kind);
+  if(keys.has(name))return;
+  const want=expected(kind,name);
+  check(want,"unsupported "+kind+"."+name);
+  let matches=0;
+  for(const entry of declarations(owner).implementations){
+    const row=entry.row,end=row.indexOf("{",entry.start);
+    if(end<0||!row.slice(entry.start,end).includes(kind)||!row.includes(name))continue;
+    const item=bodyDeclaration(entry,{signaturesOnly:true,member:d=>member(d,name)});
+    if(item.kind!=="impl"||item.negative||item.modifiers.length||item.predicates.length||
+       item.params.some(p=>p.kind!=="type"||p.default||p.attrs.length))continue;
+    const methods=item.items.filter((f):f is FnItem=>f.kind==="fn"&&f.name===name);
+    for(const fn of methods){
+      const actual=signature(item,fn);
+      if(actual.trait!==want.trait||actual.owner!==kind+"<T>"&&actual.owner!==kind+"<T,A>")continue;
+      const allocator=actual.owner.endsWith(",A>");
+      const bound=(want.bound??"T")+(allocator?",A:"+(name==="clone"?"AllocatorClone":"Allocator"):"");
+      const result=actual.output==="Self"?actual.owner:actual.output;
+      const output=allocator&&want.out===kind+"<T>"?actual.owner:want.out;
+      check((want.trait?!fn.vis&&checkTrait(owner,want.trait):fn.vis==="pub")&&
+        actual.params===bound&&(bound!=="T:Copy"||checkTrait(owner,"Copy"))&&
+        fn.row.at(-1)==="}"&&!fn.receiver?.type&&!fn.receiver?.lifetime&&!fn.variadic&&
+        !fn.params.length&&fn.modifiers.every(m=>m==="const")&&actual.args===want.args&&result===output&&
+        (!actual.predicate||kind==="Cell"&&name==="set"&&actual.predicate==="T:[const]Destruct"),
+        "incompatible library method "+kind+"."+name);
+      if(want.target){
+        const targets=item.items.filter(i=>i.kind==="type"&&i.name==="Target");
+        const first=targets[0];
+        check(targets.length===1&&first.kind==="type"&&first.target&&
+          first.target.row.map(x=>x===item.params[0].name?"T":x).join("")===want.target,"invalid library Deref target");
+      }
+      matches++;
+    }
+  }
+  check(matches===1,"missing or ambiguous library method "+kind+"."+name);
+  keys.add(name);
+}
+
+type Import={container:Container;local:string;used:boolean;runtime:boolean};
+export class BodyContainers{
+  private readonly entries=new Map<string,Import>();
+  private readonly projections=new Set<string>();
+  constructor(private readonly scope:RecordScope,private readonly used:Set<string>){}
+  has(name:string){return this.entries.has(name);}
+  reserve(name:string){this.projections.add(name);}
+  register(u:Use){
+    const c=container(this.scope.find(u.path));
+    if(!c)return false;
+    const local=tsName(u.local);
+    check(!this.entries.has(local)&&sameBinding(this.scope.find([u.local]),c.source),"shadowed import "+u.local);
+    this.entries.set(local,{container:c,local,used:false,runtime:false});
+    return true;
+  }
+  named(c:Container,path:Row){
+    const local=path.length===1&&tsName(path[0]);
+    if(!local)return c;
+    const imp=this.entries.get(local);
+    if(!imp)return c;
+    check(sameBinding(imp.container.source,c.source),"ambiguous container "+local);
+    imp.used=true;
+    return {...c,local};
+  }
+  reference(c:Container,asValue=false){
+    let entry=c.local?this.entries.get(c.local):
+      Array.from(this.entries.values()).find(i=>sameBinding(i.container.source,c.source));
+    if(!entry){
+      let local:string=c.kind;
+      while(this.used.has(local)||this.entries.has(local)||this.projections.has(local))local="$"+local;
+      this.used.add(local);
+      this.entries.set(local,entry={container:c,local,used:false,runtime:false});
+    }
+    check(sameBinding(entry.container.source,c.source),"conflicting container "+entry.local);
+    entry.used=true;
+    if(asValue)entry.runtime=true;
+    return entry.local;
+  }
+  internal(c:Container){
+    this.reference(c);
+    return 'import("'+runtime(c.kind)+'").'+c.kind;
+  }
+  publish(){
+    const imports=new Map<string,string[]>();
+    for(const {container:{kind},local,used,runtime:asValue} of this.entries.values()){
+      check(used,"unconsumed library import "+local);
+      const spec=runtime(kind),list=imports.get(spec)??[];
+      list.push((asValue?"":"type ")+kind+(kind===local?"":" as "+local));
+      imports.set(spec,list);
+    }
+    return Array.from(imports,([spec,items])=>'import { '+items.join(", ")+' } from "'+spec+'";');
+  }
+}

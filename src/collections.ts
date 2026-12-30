@@ -255,6 +255,19 @@ export class Arc<T>{
     cell.owners--;
     this.released=true;
   }
+  [Symbol.dispose](){this.release();}
+}
+
+// Rc shares the same payload between local owners. A separate class keeps
+// its type distinct from Arc, including when the two are imported as aliases.
+export class Rc<T>{
+  private constructor(private readonly handle:Arc<T>){}
+  static new<T>(value:T){return new Rc(Arc.new(value));}
+  static clone<T>(source:Rc<T>){return new Rc(Arc.clone(source.handle));}
+  static ptr_eq<T>(a:Rc<T>,b:Rc<T>){return Arc.ptr_eq(a.handle,b.handle);}
+  get value():Readonly<T>{return this.handle.value;}
+  release(){this.handle.release();}
+  [Symbol.dispose](){this.release();}
 }
 
 export {OnceLock} from "./once-lock";

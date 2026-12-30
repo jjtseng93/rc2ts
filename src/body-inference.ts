@@ -8,6 +8,7 @@ import {bodyDeclaration,type Field,type FnItem,type ImplItem} from "./body-decla
 import type {RecordBinding,RecordScope} from "./record-index";
 import {sameBinding} from "./input-shapes";
 import {tsName} from "./rust-tokens";
+import {container,containerTerm,sameContainer} from "./body-containers";
 
 export type InferredTerm=Term&{lifetime?:Term;constant?:boolean};
 export type InferredField={type:InferredTerm;name:string;owner:RecordScope;field:Field};
@@ -159,7 +160,7 @@ export class BodyInference{
       const lifetime=t.lifetime?.name.slice(1);
       type={kind:"reference",mutable,target,lifetime,
         row:["&",...lifetime?["'",lifetime]:[],...mutable?["mut"]:[],...target.row]};
-    }else if(t.binding||t.def||t.parameter){
+    }else if(t.binding||t.def||t.parameter||t.container){
       type=namedBodyType(t.binding?.name??t.name,t.args.map(a=>this.encode(a,from)));
     }else if(t.name==="!"){
       type={kind:"never",row:["!"]};
@@ -189,7 +190,7 @@ export class BodyInference{
       type=namedBodyType(t.name,t.args.map(a=>this.encode(a,from)));
     }
     this.supplied.set(type.row,t);
-    return this.catalog.substitute(type,new Map(),t.binding?.owner??from);
+    return this.catalog.substitute(type,new Map(),t.binding?.owner??t.container?.source.owner??from);
   }
   private argument(a:BodyArgument,vars:Variables,scope:RecordScope):InferredTerm{
     if(a.kind==="lifetime")return region(a.name,vars);
@@ -227,6 +228,8 @@ export class BodyInference{
     return {owner:hit.owner,impl:hit.impl,vars};
   }
   external(b:RecordBinding,args:Term[],from=this.scope):Term{
+    const c=container(b);
+    if(c)return containerTerm(c,args);
     const id=b.external?.replace(/^(?:std|core|alloc)::/,"");
     const builtIn=id&&library.get(id);
     if(builtIn)return standard(builtIn,args);
@@ -386,6 +389,7 @@ export class BodyInference{
   }
 }
 function sameType(a:Term,b:Term):boolean{
+  if(!sameContainer(a,b))return false;
   if(a.binding||b.binding){
     if(!b.binding||!sameBinding(a.binding,b.binding))return false;
   }else if(a.name!==b.name||a.parameter!==b.parameter||a.region!==b.region)return false;

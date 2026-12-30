@@ -3369,6 +3369,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       packageTokens:packageRoots.has(scope.crate.sourceRoot)&&!scope.inline.length&&!scope.crate.fragments
         ?()=>configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg):undefined,
+      libraryTokens:libraryRoot&&scope.crate.sourceRoot===libraryRoot&&!scope.inline.length&&!scope.crate.fragments
+        ?()=>configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg):undefined,
       local:scope.crate.sourceRoot===root&&!scope.inline.length&&!scope.crate.fragments,
       directory:()=>view.local&&basename(scope.file)==="mod.rs"&&
         !existsSync(join(dirname(scope.file),"index.rs"))&&!existsSync(dirname(scope.file)+".rs"),
@@ -3478,6 +3480,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           indexType:!!index,indexMax:index?.max,
           expandedDeclaration:def.expandedDeclaration,expandedRecord:def.expandedRecord,expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
+      },
+      libraryItem(id){
+        const item=lookup(scope,id,new Set())??preludeItem(scope,id);
+        if(item?.def.kind==="trait"&&!item.variant&&visible(item,scope)&&standardCrate(item.def.owner.crate))
+          return rustPath(item.def.owner,item.def.name);
       },
       prelude(id){
         if(scope.noPrelude||scope.typePrelude===false||scope.noImplicitPrelude||scope.crate.explicitPrelude||

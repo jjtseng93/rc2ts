@@ -8,10 +8,12 @@ import {identifierName,tsName} from "./rust-tokens";
 import {types} from "./receiver-types";
 import type {Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
+import {BodyContainers,sameContainer,type Container} from "./body-containers";
 
 export type Definition=StructItem|EnumItem|TraitItem|TypeItem;
 export type Term={
   name:string;args:Term[];def?:Definition;binding?:RecordBinding;
+  container?:Container;
   region?:boolean;parameter?:boolean;borrow?:"mut"|"shared";pointee?:Term;length?:number;
   // Exact machine word, distinct from both ordinary usize and explicit u64.
   word?:true;
@@ -19,7 +21,8 @@ export type Term={
   qualifiedName?:string;
   callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;
 };
-export type Value={type:Term;ts:string;mutable?:boolean;write?:()=>string;stringPlace?:string};
+export type Value={type:Term;ts:string;mutable?:boolean;write?:()=>string;stringPlace?:string;handle?:"fresh"|"scoped"|"loan";
+  lease?:{name:string;init?:string;root:boolean}};
 export type FieldAccess={type:Term;name?:string;path?:string;write?:()=>string};
 export type Variables=Map<string,Term>;
 export const term=(name:string,...args:Term[]):Term=>({name,args});
@@ -33,7 +36,7 @@ export const plain=(t:Term):Term=>t.pointee??(t.borrow?{...t,borrow:undefined}:t
 export const borrowed=(t:Term,borrow:"mut"|"shared"):Term=>t.borrow?{...t,borrow,pointee:t}:{...t,borrow};
 export function same(a:Term,b:Term):boolean{
   if(a===b)return true;
-  if(a.word!==b.word)return false;
+  if(a.word!==b.word||!sameContainer(a,b))return false;
   if(!!a.doubleEnded!==!!b.doubleEnded||!!a.exactSize!==!!b.exactSize||!!a.peek!==!!b.peek)return false;
   if(a.binding||b.binding){
     if(a.binding?.owner!==b.binding?.owner||a.binding?.name!==b.binding?.name)return false;
@@ -108,7 +111,9 @@ export abstract class BodyValues{
   readonly helpers=new Set<string>();
   readonly helperValues=new Set<string>();
   readonly used=new Set<string>();
+  readonly containers:BodyContainers;
   constructor(readonly ctx:RecordIndex,readonly items:Item[]){
+    this.containers=new BodyContainers(ctx.scope,this.used);
     for(const d of items){
       if(d.kind==="struct"||d.kind==="enum"||d.kind==="type"||d.kind==="trait"){
         ensure(!this.local.has(d.name),"duplicate definition "+d.name);
@@ -211,6 +216,7 @@ export abstract class BodyValues{
     if(t.parameter)return n;
     if(t.region)return JSON.stringify(n.slice(1));
     const args=t.args.map(a=>this.spelling(a));
+    if(t.container)return this.containers.reference(t.container)+types(args);
     if(t.binding||t.def)return ident(n)+types(args);
     if(n==="()")return "void";
     if(n==="!")return "never";

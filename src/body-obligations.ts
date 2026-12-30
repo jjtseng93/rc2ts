@@ -8,6 +8,7 @@ import type {BodyBound,BodyParam,BodyType} from "./body-type";
 import type {RecordBinding,RecordScope} from "./record-index";
 import {sameBinding} from "./input-shapes";
 import {tsName} from "./rust-tokens";
+import {sameContainer} from "./body-containers";
 
 export type MethodProjection={params:string[];args:Term[];result:Term};
 type Bound={on:Term;source:RecordScope;trait:RecordBinding|string;args:Term[]};
@@ -23,7 +24,7 @@ const standard=new Map([
 ]);
 function same(a:Term,b:Term):boolean{
   if(a===b)return true;
-  if(a.word!==b.word)return false;
+  if(a.word!==b.word||!sameContainer(a,b))return false;
   if(a.binding||b.binding){
     if(!b.binding||!sameBinding(a.binding,b.binding))return false;
   }else if(a.name!==b.name||!!a.parameter!==!!b.parameter||!!a.region!==!!b.region||a.length!==b.length)return false;

@@ -3,6 +3,7 @@
 import {ensure} from "./body-inputs";
 import {parts,type Row} from "./item-syntax";
 import {groupEnd} from "./rust-tokens";
+import {container,containerTerm,sameContainer} from "./body-containers";
 import type {Expr,Path} from "./body-syntax";
 import {borrowed,compatible,never,primitive,term,value,
   type BodyValues,type Term,type Value,type Variables} from "./body-values";
@@ -87,12 +88,23 @@ export function inferEmpty(a:Term,b:Term){
   if(open(a))fill(a,b);
   else if(open(b))fill(b,a);
   else if(a.name==="Vec"&&b.name==="Vec"&&native(a)&&native(b))inferEmpty(a.args[0],b.args[0]);
+  else if(a.container?.kind==="ThinVec"&&sameContainer(a,b))inferEmpty(a.args[0],b.args[0]);
 }
 export function emptyVector(space:BodyValues,vars:Variables,x:Expr,context?:Term){
   if(x.kind==="macro"){
     if(x.input.length||!vectorMacroPath(space,x.path))return;
   }else if(x.kind==="call"&&x.callee.kind==="path"){
     const p=x.callee.path;
+    if(p.segments.length>1&&p.segments.at(-1)==="new"&&!p.qualifier&&!vars.has(p.segments[0])&&
+      !space.local.has(p.segments[0])&&!p.args.at(-2)?.some(a=>!blank(a))){
+      const path=p.segments.slice(0,-1),c=container(space.ctx.scope.find(path));
+      if(c?.kind==="ThinVec"){
+        const slot:Slot={...term("_"),[vacant]:true};
+        const t=containerTerm(space.containers.named(c,path),[slot]);
+        if(context&&!context.borrow&&sameContainer(t,context)&&!unresolved(context))return context;
+        return t;
+      }
+    }
     if(!["new","with_capacity","default"].includes(p.segments.at(-1)!)||
        p.args.at(-2)?.some(a=>!blank(a))||owner(space,vars,p)!=="Vec")return;
   }else return;

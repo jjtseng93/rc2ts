@@ -67,6 +67,7 @@ export class BodyBindings extends BodyValues{
       }
       ensure(!u.glob&&!u.extern&&u.local!=="_"&&!this.sources.has(u.local),
         "unsupported import "+u.path.join("::"));
+      if(this.containers.register(u))continue;
       this.sources.set(u.local,u);
     }
   }
@@ -84,7 +85,8 @@ export class BodyBindings extends BodyValues{
     let v=this.views.get(key);
     if(v)return v;
     let name=ident(b.name);
-    while(this.symbols.has(name)||this.local.has(name)||standard(term(name)))name="$"+name;
+    while(this.symbols.has(name)||this.local.has(name)||standard(term(name))||this.containers.has(name))name="$"+name;
+    this.containers.reserve(name);
     this.symbols.add(name);
     this.views.set(key,v={name,binding:b,def:d,fields:new Map(),methods:new Map(),used:false});
     return v;
@@ -95,6 +97,7 @@ export class BodyBindings extends BodyValues{
   }
   override external(b:RecordBinding,path:Row,args:Term[],from=this.ctx.scope):Term{
     const t=this.infer.external(b,args,from);
+    if(t.container&&from===this.ctx.scope)return {...t,container:this.containers.named(t.container,path)};
     if(!t.binding||from!==this.ctx.scope)return t;
     const v=this.surface(t);
     const child=this.modules.reference(path,b,true);
@@ -131,6 +134,7 @@ export class BodyBindings extends BodyValues{
     const args=t.args.map(a=>this.internal(a));
     if(t.parameter)return t.name;
     if(t.region)return JSON.stringify(t.name.slice(1));
+    if(t.container)return this.containers.internal(t.container)+types(args);
     if(t.binding)return this.surface(t).name+types(args);
     if(t.def){
       ensure(!!t.def.vis,"private type escapes module "+t.name);
@@ -381,6 +385,6 @@ export class BodyBindings extends BodyValues{
       const names=Array.from(types,([local,name])=>alias(name,local));
       lines.unshift("import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     }
-    return lines;
+    return [...this.containers.publish(),...lines];
   }
 }

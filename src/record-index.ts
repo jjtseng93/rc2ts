@@ -14,7 +14,7 @@ export type RecordBinding={
   indexType?:boolean;indexMax?:string;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;bitOr:boolean;orAssign:boolean;contains:boolean;iterable:boolean};
 };
 export type RecordScope={
-  id:string;file:string;local:boolean;registry?:string;packageTokens?:()=>Row;
+  id:string;file:string;local:boolean;registry?:string;packageTokens?:()=>Row;libraryTokens?:()=>Row;
   buildInput?:(dependency:string)=>{script:Row;provider:RecordScope}|undefined;
   directory:()=>boolean;
   parent?:()=>RecordScope|undefined;
@@ -33,6 +33,7 @@ export type RecordScope={
   derivedBounds:(name:string)=>Row[];
   generatedMethod:(receiver:string,name:string)=>{scope:RecordScope;signature:Row;implementation?:()=>Declaration}|undefined;
   prelude:(id:string)=>boolean;
+  libraryItem?:(id:string)=>string|undefined;
   primitive:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
   orderedIndex?:(path:Row)=>{name:string;max:string}|undefined;
