@@ -7,6 +7,7 @@ import {BodyObligations} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
 import {BodyModules} from "./body-modules";
+import {BodySymbols} from "./body-symbols";
 import {construction,associated,exportsValue,freeFunction} from "./body-providers";
 import {ensure} from "./body-inputs";
 import type {Item,Import,Field,Case} from "./body-declarations";
@@ -33,6 +34,7 @@ function alias(name:string,local:string){return name+(name===local?"":" as "+loc
 
 export class BodyBindings extends BodyValues{
   readonly infer:BodyInference;
+  readonly interned=new BodySymbols(this);
   private readonly obligations:BodyObligations;
   private readonly deref:BodyDeref;
   private readonly namespaces:BodyNamespaces;
@@ -311,7 +313,10 @@ export class BodyBindings extends BodyValues{
       ensure([...v.fields.keys()].every(k=>!v.methods.has(k)),"overlapping field and method "+v.name);
       const members=[...v.fields.values(),...v.methods.values()];
       if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
-      else if(v.trait){
+      else if(v.binding.symbolType){
+        ensure(!members.length&&!v.variants&&!params.length,"invalid symbol view "+v.name);
+        lines.push("export type "+v.name+" = string;");
+      }else if(v.trait){
         ensure(!members.length&&!v.variants,"overlapping trait contract "+v.name);
         lines.push("export "+v.trait);
       }else if(v.variants){
@@ -357,7 +362,7 @@ export class BodyBindings extends BodyValues{
       numeric.add(v.name);
     }
     for(const [key,u] of this.sources){
-      if(this.variants.has(u)||this.namespaces.publish(u,types))continue;
+      if(this.variants.has(u)||this.interned.imports.has(u)||this.namespaces.publish(u,types))continue;
       if(u.vis&&!this.importsOf.has(u)&&!this.routes.has(ident(key)))continue;
       const b=this.binding(u);
       const dep=this.dependencies.get(ident(key));
@@ -403,6 +408,6 @@ export class BodyBindings extends BodyValues{
       const names=Array.from(types,([local,name])=>alias(name,local));
       lines.unshift("import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     }
-    return [...this.containers.publish(),...lines];
+    return [...this.containers.publish(),...this.interned.publish(),...lines];
   }
 }

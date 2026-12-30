@@ -42,14 +42,15 @@ export class StandardExpressions extends BodyExpressions{
     return {...ops,field:(t,k,p)=>this.space.cow.field(t,k,p)??ops.field(t,k,p),resolve:(p,t)=>{
       const variant=this.space.cow.pattern(p,t);
       if(variant)return variant;
-      const v=this.space.io.constant(p,this.vars);
+      const v=this.space.io.constant(p,this.vars)??this.space.interned.constant(p);
       if(!v)return ops.resolve(p,t);
-      ensure(same(t,v.type),"mismatched I/O pattern");
+      ensure(same(t,v.type),"mismatched constant pattern");
       return {kind:"constant",ts:v.ts};
     }};
   }
   protected override path(p:Path,want?:Term):Value{
-    const special=this.space.io.constant(p,this.vars)??this.space.indices.constant(p,this.vars);
+    const special=this.space.io.constant(p,this.vars)??this.space.indices.constant(p,this.vars)??
+      (this.locals.has(p.segments[0])?undefined:this.space.interned.constant(p));
     if(special)return special;
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
     if(clean(p)&&ns.length){
@@ -68,6 +69,10 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!,key=ns.join("::"),scope=this.space.ctx.scope;
+    if(name==="intern"&&ns.length&&clean(p)&&!this.vars.has(key)&&scope.find(ns)?.symbolType){
+      ensure(args.length===1,"expected one symbol spelling");
+      return this.space.interned.intern(ns,this.expr(args[0],out,{...str,borrow:"shared"}));
+    }
     if(clean(p)&&name==="fmt"&&ns.length){
       const trait=this.space.runtime(ns);
       if(trait==="std::fmt::Debug"||trait==="std::fmt::Display"){
@@ -118,6 +123,10 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {ts,type:t}=input;
+    if(t.binding?.symbolType){
+      ensure(!args.length&&!typeArgs.length,"unexpected symbol arguments");
+      return this.space.interned.method(input,name)!;
+    }
     this.space.traits.call(t,name);
     if(!typeArgs.length){
       const call=(result:Term,...params:Term[])=>{

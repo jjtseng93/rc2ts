@@ -744,7 +744,7 @@ export class BodyExpressions{
           const item={...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts};
           return compare?this.space.comparison(item):item;
         };
-        if(unitEnum(left.type)&&(x.op==="=="||x.op==="!=")){
+        if((unitEnum(left.type)||left.type.binding?.symbolType)&&(x.op==="=="||x.op==="!=")){
           return value(bool,left.ts+" "+x.op+"= "+right.ts);
         }
         return underLease(left,scalarBinary(operand(x.lhs,left),x.op,operand(x.rhs,right)));
