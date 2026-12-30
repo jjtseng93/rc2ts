@@ -322,7 +322,7 @@ export class BodyExpressions{
   protected witnesses(_sig:Signature,_concrete:Variables):Row{return [];}
   protected arguments(fn:Signature,args:Expr[],out:Row,want?:Term,concrete:Variables=new Map()){
     ensure(fn.args.length===args.length,"E0061 argument count for "+fn.fn.name);
-    const generics=new Set(fn.fn.params.map(parameterId));
+    const generics=new Set([...fn.fn.params.map(parameterId),...fn.inputRegions??[]]);
     const infer=(t:Term):boolean=>!!(t.parameter&&generics.has(t.name)&&!concrete.has(t.name))||t.args.some(infer);
     if(want&&infer(fn.result))unify(concrete,fn.result,want);
     const provided:Term[]=[];
@@ -358,7 +358,7 @@ export class BodyExpressions{
       // Only a method receiver gets an implicit mutable borrow. A normal
       // function argument must already be &mut, even for a writable place.
       ensure(expected.borrow!=="mut"||arg.type.borrow==="mut","E0308 expected mutable reference for "+fn.fn.name);
-      if(infer(expected))unify(concrete,expected,arg.type);
+      if(infer(expected))unify(concrete,expected,arg.type,generics);
       if(fn.verify)provided.push(arg.type);
       return arg.ts;
     });

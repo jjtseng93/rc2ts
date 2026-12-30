@@ -9,6 +9,7 @@ import {types} from "./receiver-types";
 import type {Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {BodyContainers,sameContainer,type Container} from "./body-containers";
+import {inputRegions,usedRegions} from "./body-elision";
 
 export type Definition=StructItem|EnumItem|TraitItem|TypeItem;
 export type Term={
@@ -57,16 +58,17 @@ export function compatible(found:Term,expected:Term){
   ensure(same(found,expected)&&!(expected.borrow==="mut"&&found.borrow==="shared"),
     "E0308 expected "+show(expected)+", found "+show(found));
 }
-export function unify(params:Variables,pattern:Term,v:Term):void{
+export function unify(params:Variables,pattern:Term,v:Term,bind?:ReadonlySet<string>):void{
   if(v.name==="!")return;
   if(pattern.parameter){
+    if(bind&&!bind.has(pattern.name))return compatible(v,pattern);
     const known=params.get(pattern.name);
     if(known)compatible(v,known);
     else params.set(pattern.name,pattern.borrow?plain(v):v);
     return;
   }
   ensure(same({...pattern,args:[]},{...v,args:[]})&&pattern.args.length===v.args.length,"E0308 argument "+show(v)+" for "+show(pattern));
-  pattern.args.forEach((p,i)=>unify(params,p,v.args[i]));
+  pattern.args.forEach((p,i)=>unify(params,p,v.args[i],bind));
 }
 export function substitute(t:Term,params:Variables):Term{
   if(t.parameter&&params.has(t.name)){
@@ -99,6 +101,7 @@ export function argumentsOf(t:Term){
 
 export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:string;constraints?:Map<string,string>;
   defaults?:ReadonlySet<string>;
+  inputRegions?:string[];
   verifiedWhere?:boolean;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
@@ -259,8 +262,11 @@ export abstract class BodyValues{
   protected parameters(fn:FnItem,outer?:Variables){return variables(fn,outer);}
   protected inputType(t:BodyType,vars:Variables){return this.resolve(t,vars);}
   signature(fn:FnItem,outer?:Variables):Signature{
-    const vars=this.parameters(fn,outer);
-    const args=fn.args.map(a=>this.inputType(a.type,vars));
-    return {fn,vars,args,result:this.resolve(fn.result,vars)};
+    const bound=inputRegions(fn,outer??new Map());
+    const vars=this.parameters(bound,outer);
+    const args=bound.args.map(a=>this.inputType(a.type,vars));
+    const sig:Signature={fn,vars,args,result:this.resolve(fn.result,vars)};
+    if(bound!==fn)sig.inputRegions=usedRegions(bound.params.slice(fn.params.length),args);
+    return sig;
   }
 }

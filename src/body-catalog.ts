@@ -5,6 +5,7 @@ import {bodyDeclaration,type BodyDeclarationOptions,type EnumItem,type Field,typ
 import {parseBodyArgument,parseBodyType,type BodyArgument,type BodyBound,type BodyParam,type BodyPath,
   type BodyPredicate,type BodyType} from "./body-type";
 import {sameBinding} from "./input-shapes";
+import {inputRegions} from "./body-elision";
 import {selfType} from "./associated-functions";
 import {functionHeader} from "./item-syntax";
 import {attributes,declaration,recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
@@ -206,6 +207,7 @@ class Instantiate{
     }
   }
   signature(f:FnItem):FnItem{
+    f=inputRegions(f,this.env);
     const r=f.receiver,params=f.params.filter(p=>!this.env.has(keyOf(p)));
     // In Wrap<U>::build<U> the caller's U and the callee's U bind
     // separately. Freshen only a binder that would capture an input.

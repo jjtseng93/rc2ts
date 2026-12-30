@@ -127,7 +127,7 @@ export class BodyEmitter {
   protected callable(sig:Signature,on?:Term,outer?:Row,items?:BlockItems,local?:string):string{
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
-    const generic=constraints(fn,sig);
+    const generic=[...constraints(fn,sig),...sig.inputRegions??[]];
     const expr=this.expressions(vars,result);
     expr.items=items??new BlockItems(d=>{
       this.validate(d);
