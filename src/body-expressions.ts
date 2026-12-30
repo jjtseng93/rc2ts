@@ -8,6 +8,7 @@ import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
 import {iteratorMethod} from "./body-iter";
+import {copy} from "./body-inference";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
   term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
 import {identifierName} from "./rust-tokens";
@@ -17,6 +18,10 @@ import type {Case,Shape} from "./body-declarations";
 
 export const brace=(lines:Row)=>lines.length?"{\n"+indent(lines.join("\n"))+"\n}":"{}";
 const group=(v:Expr,s:string)=>["binary","unary","closure","cast","if","match"].includes(v.kind)?"("+s+")":s;
+const write=(v:Value)=>v.write?.()??v.ts;
+function nested(base:Value,next:Value,render:(s:string)=>string):Value{
+  return base.write?{...next,write:()=>render(write(base))}:next;
+}
 const scalar=(s:string)=>["char","bool","str","String"].includes(s)||numeric(s);
 function checked(v:Value,t?:Term){
   if(t)compatible(v.type,t);
@@ -270,8 +275,10 @@ export class BodyExpressions{
       const receiver=sig.fn.receiver;
       ensure(receiver&&!typeArgs.length,"expected method "+name);
       if(receiver.kind==="mut")ensure(input.mutable,"E0596 expected mutable receiver");
+      if(receiver.kind==="owned"&&input.write)ensure(copy(type),"E0507 cannot move out of Deref");
       const a=this.arguments(sig,args,out,want,type.binding?new Map():argumentsOf(type));
-      return value(a.result,ts+"."+name+a.args);
+      const base=receiver.kind==="mut"?write(input):ts;
+      return value(a.result,base+(sig.path??"")+"."+name+a.args,a.result.borrow==="mut");
     }
     const iter=iteratorMethod(this.space,input,name,args,typeArgs,out,want,(x,o,t)=>this.expr(x,o,t),this.vars);
     if(iter)return iter;
@@ -383,8 +390,9 @@ export class BodyExpressions{
     const params=args.length===1&&!args[0].includes(":")&&!x.result?args[0]:"("+args.join(", ")+")";
     return value(term("fn",...types,ty),params+(x.result?": "+this.space.spelling(ty):"")+" => "+code);
   }
-  expr(x:Expr,out:Row,want?:Term):Value{
+  expr(x:Expr,out:Row,want?:Term,place=false):Value{
     const v=this.evaluate(x,out,want);
+    if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
     if(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_")return v;
     return checked(v,want);
   }
@@ -393,8 +401,8 @@ export class BodyExpressions{
       case "path":return this.path(x.path,want);
       case "literal":return rustLiteral(x.token,want);
       case "group":{
-        const v=this.expr(x.inner,out,want);
-        return {...v,ts:"("+v.ts+")"};
+        const v=this.expr(x.inner,out,want,true);
+        return nested(v,{...v,ts:"("+v.ts+")"},s=>"("+s+")");
       }
       case "struct":return this.record(x,out,want);
       case "tuple":{
@@ -413,37 +421,44 @@ export class BodyExpressions{
         const c=x.callee;
         if(c.kind==="path")return this.call(c.path,x.args,out,want);
         if(c.kind==="field"){
-          const base=this.expr(c.base,out);
-          return this.method({...base,ts:group(c.base,base.ts)},c.key,x.args,c.types,out,want);
+          const base=this.expr(c.base,out,undefined,true);
+          const receiver=nested(base,{...base,ts:group(c.base,base.ts)},s=>group(c.base,s));
+          return this.method(receiver,c.key,x.args,c.types,out,want);
         }
         throw SyntaxError("callee is not a path or method");
       }
       case "field":{
-        const input=this.expr(x.base,out),key=x.key;
+        const input=this.expr(x.base,out,undefined,true),key=x.key;
         ensure(!x.types.length,"field arguments");
         const field=this.space.field(input.type,key);
         const name=field.name??key;
-        return value(field.type,group(x.base,input.ts)+(/^\d+$/.test(name)?"["+name+"]":"."+name),
+        const suffix=/^\d+$/.test(name)?"["+name+"]":"."+name;
+        const result=value(field.type,group(x.base,input.ts)+(field.path??"")+suffix,
           input.mutable&&input.type.borrow!=="shared");
+        if(input.write||field.write)result.write=()=>group(x.base,write(input))+(field.write?.()??"")+suffix;
+        return result;
       }
       case "index":{
-        const input=this.expr(x.base,out),t=input.type;
+        const input=this.expr(x.base,out,undefined,true),t=input.type;
         ensure(["Vec","array","slice"].includes(t.name),"unsupported index "+t.name);
         const i=this.expr(x.index,out,term("usize"));
-        if(t.length!==undefined&&/^\d+$/.test(i.ts)&&Number(i.ts)<t.length)
-          return value(t.args[0],group(x.base,input.ts)+"["+i.ts+"]",input.mutable);
+        if(t.length!==undefined&&/^\d+$/.test(i.ts)&&Number(i.ts)<t.length){
+          const render=(s:string)=>group(x.base,s)+"["+i.ts+"]";
+          return nested(input,value(t.args[0],render(input.ts),input.mutable&&t.borrow!=="shared"),render);
+        }
+        if(input.write)ensure(copy(t.args[0]),"E0507 cannot move indexed Deref value");
         return value(t.args[0],this.space.helper("index")+"("+input.ts+", "+i.ts+")");
       }
       case "unary":{
         if(x.op==="-"&&x.value.kind==="literal")return rustLiteral(x.value.token,want,true);
-        const v=this.expr(x.value,out),type=v.type;
+        const v=this.expr(x.value,out,undefined,["&","& mut","*"].includes(x.op)),type=v.type;
         if(x.op==="&"||x.op==="& mut"){
           const mut=x.op==="& mut";
           ensure(!mut||v.mutable&&!scalar(type.name),"mutable reference requires a shared place");
-          return value(borrowed(type,mut?"mut":"shared"),v.ts,mut);
+          return value(borrowed(type,mut?"mut":"shared"),mut?write(v):v.ts,mut);
         }
-        if(x.op==="*"&&type.borrow)return value(plain(type),v.ts,false);
-        if(x.op==="*"&&type.name==="Box")return value(type.args[0],v.ts,v.mutable);
+        if(x.op==="*"&&type.borrow)return nested(v,value(plain(type),v.ts,false),s=>s);
+        if(x.op==="*"&&type.name==="Box")return nested(v,value(type.args[0],v.ts,v.mutable),s=>s);
         if(x.op==="-"&&numeric(type.name)&&!type.name.startsWith("u"))return value(type,"-"+(v.ts.startsWith("-")?"("+v.ts+")":group(x.value,v.ts)));
         if(x.op==="!"&&type.name==="bool")return value(bool,"!"+group(x.value,v.ts));
         if(x.op==="!"&&integer(type.name)&&!type.name.endsWith("size")){
@@ -456,7 +471,9 @@ export class BodyExpressions{
       case "binary":{
         const compare=["&&","||","==","!=","<","<=",">",">="].includes(x.op);
         const target=compare||want?.name==="()"?undefined:want;
-        const left=this.expr(x.lhs,out,target);
+        const assign=!compare&&x.op.endsWith("=");
+        let left=this.expr(x.lhs,out,target,assign);
+        if(assign&&left.write)left={...left,ts:write(left)};
         const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"?undefined:left.type);
         const operand=(e:Expr,v:Value)=>({...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts});
         if(unitEnum(left.type)&&(x.op==="=="||x.op==="!=")){

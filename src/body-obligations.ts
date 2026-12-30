@@ -92,6 +92,7 @@ function requiredMembers(trait:RecordBinding,definition:Definition,impl:ImplItem
 function sameRow(a:string[],b:string[]){
   return a===b||a.length===b.length&&a.every((v,i)=>v===b[i]);
 }
+export {same as sameProjectedType,sameRow};
 
 export class BodyObligations{
   // Proof-only names are not additional imports of the translated body.
@@ -188,6 +189,11 @@ export class BodyObligations{
     check(!stack.some(f=>f.impl.row===hit.impl.row&&f.size<=weight),"cyclic trait proof "+b.trait.name);
     const next=[...stack,{impl:hit.impl,size:weight}];
     for(const required of this.clauses(hit.impl,hit.vars,hit.owner))this.prove(required,facts,next);
+  }
+  checkImplementation(receiver:Term,hit:{owner:RecordScope;impl:ImplItem;vars:Variables}){
+    if(!constrained(hit.impl))return;
+    const facts=this.facts(receiver);
+    for(const req of this.clauses(hit.impl,hit.vars,hit.owner))this.prove(req,facts,[]);
   }
   private verify(receiver:Term,m:InferredMethod,vars:Variables){
     if(!constrained(m.impl)&&!constrained(m.fn))return;

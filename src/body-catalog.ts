@@ -26,7 +26,9 @@ export type CatalogMethod={
 };
 export type BodyMethodOptions={
   from?:RecordScope;trait?:RecordBinding;traitArgs?:BodyArgument[];args?:BodyArgument[];static?:boolean;
+  strict?:boolean;
 };
+type TraitSelector=RecordBinding|((binding:RecordBinding)=>boolean);
 const keyOf=(p:BodyParam)=>p.kind==="lifetime"?"$"+p.name:p.name;
 const argumentOf=(type:BodyType):BodyArgument=>({kind:"type",type,row:type.row});
 export function namedBodyType(name:string,args:BodyArgument[]):BodyType{
@@ -314,6 +316,7 @@ class Matcher{
 }
 
 const cache=new WeakMap<Declaration,Item>();
+const implHeaders=new WeakMap<Declaration,Item>();
 const declarations=new WeakMap<RecordScope,Map<string,Declaration>>();
 function missing(name:string):never{throw SyntaxError("unavailable source declaration "+name);}
 function indexedItem(binding:RecordBinding,from:RecordScope,options?:BodyDeclarationOptions){
@@ -434,19 +437,23 @@ export class BodyCatalog{
       r=this.resolve(target,binding.owner);
     }
   }
-  field(receiver:CatalogReceiver,key:string,from=this.scope):CatalogField|undefined{
+  field(receiver:CatalogReceiver,key:string,from=this.scope,strict=false):CatalogField|undefined{
     for(const {binding,definition,substitutions} of this.targets(receiver)){
       if(definition.kind!=="struct"&&definition.kind!=="union")continue;
       const field=definition.fields.find(f=>f.name===key),owner=binding.owner;
-      if(!field||!from.accessible(owner,field.vis))return;
+      if(!field)return;
+      if(!from.accessible(owner,field.vis)){
+        if(strict)throw SyntaxError("E0616 private field "+key);
+        return;
+      }
       return {owner,definition,field,substitutions,type:this.substitute(field.type,substitutions,owner)};
     }
   }
-  private *implementations(r:CatalogReceiver,key:string,trait?:RecordBinding){
+  private *implementations(r:CatalogReceiver,key:string,trait?:TraitSelector){
     const b=r.binding;
     const scopes=new Set<RecordScope>([b.owner]);
-    if(trait)scopes.add(trait.owner);
-    for(const origin of trait?[b.owner,trait.owner]:[b.owner]){
+    if(trait&&typeof trait!=="function")scopes.add(trait.owner);
+    for(const origin of [...scopes]){
       for(const s of origin.implScopes?.(b)??origin.implementations(b.name))scopes.add(s);
     }
     for(const owner of scopes){
@@ -460,12 +467,22 @@ export class BodyCatalog{
         if(at<0||open<0)continue;
         const path=selfType(d.row.slice(at,open));
         if(path&&!sameBinding(owner.find(path),b))continue;
-        const item=bodyDeclaration(d,selected(key));
-        if(item.kind!=="impl"||item.negative||!!item.trait!==!!trait)continue;
+        let item=!key?implHeaders.get(d):undefined;
+        if(!item){
+          item=bodyDeclaration(d,selected(key));
+          if(!key)implHeaders.set(d,item);
+        }
+        if(item.kind!=="impl"||item.negative&&typeof trait!=="function"||!!item.trait!==!!trait)continue;
         const self=plainPath(item.self);
         if(!self||item.params.some(p=>p.kind==="type"&&p.name===self.segments[0])||!sameBinding(owner.find(self.segments),b))continue;
         const tr=item.trait&&plainPath(item.trait);
-        if(trait&&(!tr||!sameBinding(owner.find(tr.segments),trait)))continue;
+        if(trait){
+          const symbol=tr&&owner.find(tr.segments);
+          if(!symbol||!tr)continue;
+          if(typeof trait==="function"){
+            if(tr.args.some(a=>a.length)||!symbol.external||!trait(symbol))continue;
+          }else if(!sameBinding(symbol,trait))continue;
+        }
         yield {owner,impl:item,self,tr};
       }
     }
@@ -501,17 +518,26 @@ export class BodyCatalog{
       env.set(key,{scope:owner,argument:argumentOf(this.substitute(item.target,source,owner))});
     }
   }
-  private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:RecordBinding,decl?:TraitItem,traitArgs?:BodyArgument[]){
+  private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:TraitSelector,decl?:TraitItem,traitArgs?:BodyArgument[]){
     const actuals=r.definition.params.map(p=>r.substitutions.get(keyOf(p))!);
     for(const {owner,impl,self,tr} of this.implementations(r,key,trait)){
       const matcher=new Matcher(owner,impl.params,this.origins,this.compare);
       if(!matcher.args(this.pattern(r.definition,r.binding,self.args.at(-1)!,owner),actuals))continue;
-      const traitPattern=tr&&decl&&trait?
+      const traitPattern=tr&&decl&&trait&&typeof trait!=="function"?
         this.pattern(decl,trait,tr.args.at(-1)!,owner,r.substitutions.get("Self")):undefined;
       if(traitPattern&&traitArgs&&!matcher.args(traitPattern,traitArgs.map(argument=>({scope:from,argument}))))continue;
       matcher.env.set("Self",{scope:r.scope,argument:argumentOf(r.type)});
       yield {owner,impl,traitPattern,matcher};
     }
+  }
+  // Standard, non-generic traits have no local declaration to parse.
+  // Match the resolved external binding in the impl's own module.
+  externalImplementation(receiver:CatalogReceiver,select:(trait:RecordBinding)=>boolean){
+    const hits=Array.from(this.targets(receiver)).flatMap(r=>Array.from(this.matches(r,"",r.scope,select)));
+    if(hits.length>1)throw SyntaxError("ambiguous external implementation for "+receiver.binding.name);
+    if(!hits.length||hits[0].impl.negative)return;
+    const {owner,impl,matcher}=hits[0];
+    return {owner,impl,substitutions:matcher.env as BodySubstitutions};
   }
   // A matching header is a candidate, not proof. The caller must check
   // its parameter bounds and where clause under the returned substitution.
@@ -541,7 +567,10 @@ export class BodyCatalog{
         let fn:FnItem|undefined=entries[0],signatureOwner=owner;
         let env=matcher.env;
         if(fn){
-          if(!trait&&!from.accessible(owner,fn.vis))continue;
+          if(!trait&&!from.accessible(owner,fn.vis)){
+            if(options.strict)throw SyntaxError("E0624 private method "+key);
+            continue;
+          }
           if(fn.row.at(-1)!=="}")throw SyntaxError("missing method implementation "+key);
         }else{
           if(!trait||!traitPattern||!inherited||inherited.row.at(-1)!=="}"||decl?.kind!=="trait")continue;
@@ -552,7 +581,10 @@ export class BodyCatalog{
           fn=inherited;signatureOwner=trait.owner;
         }
         if(options.static!==undefined&&options.static===!!fn.receiver)continue;
-        if(fn.receiver?.kind==="mut"&&receiver.borrow==="shared")continue;
+        if(fn.receiver?.kind==="mut"&&receiver.borrow==="shared"){
+          if(options.strict)throw SyntaxError("E0596 expected mutable receiver "+key);
+          continue;
+        }
         env.set("Self",{scope:r.scope,argument:argumentOf(r.type)});
         if(trait)this.associated(fn,impl,owner,matcher.env,env);
         this.parameters(fn.params,options.args??[],from,signatureOwner,env,true);

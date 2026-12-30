@@ -39,6 +39,7 @@ class Call{
   }
   mut(){
     ensure(this.input.mutable&&this.input.type.borrow!=="shared","E0596 immutable receiver of "+this.name);
+    return this.input.write?.()??this.input.ts;
   }
   arg(i:number,t?:Term){
     // A statement hoisted out of a later argument would run before the
@@ -70,12 +71,13 @@ class Call{
 }
 
 function vector(c:Call){
-  const {name,input:{type:t,ts},space,want}=c,item=t.args[0];
+  const {name,input:{type:t},space,want}=c,item=t.args[0];
+  let {ts}=c.input;
   switch(name){
     case "iter":case "iter_mut":case "into_iter":
       c.arity(0);
-      if(name==="iter_mut")c.mut();
-      return fromArray(space,c.input,name);
+      if(name==="into_iter")ensure(!c.input.write||t.borrow,"E0507 cannot move out of Deref");
+      return fromArray(space,name==="iter_mut"?{...c.input,ts:c.mut()}:c.input,name);
     case "split":case "chunks":case "windows":{
       c.arity(1);
       const arg=name==="split"?c.callback(0,[borrowed(item,"shared")],bool).ts:c.arg(0,usize).ts;
@@ -89,7 +91,7 @@ function vector(c:Call){
       const mutable=name.endsWith("_mut"),get=name.startsWith("get");
       c.arity(get?1:0);
       if(mutable){
-        c.mut();
+        ts=c.mut();
         ensure(!scalar(item)&&!item.borrow,"mutable scalar alias");
       }
       const itemType=borrowed(item,mutable?"mut":"shared");
@@ -101,7 +103,7 @@ function vector(c:Call){
       ensure(t.name!=="slice"||name==="as_ref","expected array or Vec");
       c.arity(0);
       const mutable=name==="as_mut_slice";
-      if(mutable)c.mut();
+      if(mutable)ts=c.mut();
       return value(borrowed(term("slice",item),mutable?"mut":"shared"),ts,mutable);
     }
     case "to_vec":case "clone":
@@ -121,21 +123,21 @@ function vector(c:Call){
       ensure(text(item),"non-string slice join");
       return value(string,ts+".join("+c.arg(0,refStr).ts+")");
     }
-    case "reverse":c.arity(0);c.mut();return value(unit,"void "+ts+".reverse()");
+    case "reverse":c.arity(0);ts=c.mut();return value(unit,"void "+ts+".reverse()");
   }
   if(t.name!=="Vec")return;
   switch(name){
-    case "push":c.arity(1);c.mut();return value(unit,"void "+ts+".push("+c.arg(0,item).ts+")");
-    case "pop":c.arity(0);c.mut();return value(option(item),"("+ts+".pop() ?? null)");
-    case "clear":c.arity(0);c.mut();return value(unit,"void ("+ts+".length = 0)");
+    case "push":c.arity(1);ts=c.mut();return value(unit,"void "+ts+".push("+c.arg(0,item).ts+")");
+    case "pop":c.arity(0);ts=c.mut();return value(option(item),"("+ts+".pop() ?? null)");
+    case "clear":c.arity(0);ts=c.mut();return value(unit,"void ("+ts+".length = 0)");
     case "extend":case "extend_from_slice":{
-      c.arity(1);c.mut();
+      c.arity(1);ts=c.mut();
       const v=c.arg(0),rhs=v.type;
       if(name==="extend"&&builtIn(rhs)&&rhs.name==="Iterator"){
         exact(rhs.args[0],item);
         return value(unit,space.helper("Iter")+".extend("+ts+", "+v.ts+")");
       }
-      ensure(sequence(rhs)&&v.ts!==ts,"expected an independent sequence in "+name);
+      ensure(sequence(rhs)&&v.ts!==ts&&v.ts!==c.input.ts,"expected an independent sequence in "+name);
       exact(rhs.args[0],item);
       if(name==="extend_from_slice")ensure(rhs.borrow&&clone(item),"expected a Clone slice");
       else if(rhs.borrow)ensure(copy(item),"borrowed extend needs Copy");
@@ -336,29 +338,30 @@ function collected(c:Call,item:Term){
   return value(target,ts+'.collect().join("")');
 }
 function iterator(c:Call){
-  const {input:{type,ts},name,space,want}=c;
+  const {input:{type},name,space,want}=c;
+  let {ts}=c.input;
   const {doubleEnded,exactSize,peek,args:[item]}=type;
   const call=(args="")=>ts+"."+name+"("+args+")";
   switch(name){
     case "into_iter":c.arity(0);return value(type,ts,true);
-    case "by_ref":c.arity(0);c.mut();return value(borrowed(type,"mut"),ts,true);
+    case "by_ref":c.arity(0);ts=c.mut();return value(borrowed(type,"mut"),ts,true);
     case "peekable":{
       c.arity(0);
       const t:Term={...term("Iterator",item),peek:true};
       return value(t,call(),true);
     }
     case "peek":
-      c.arity(0);c.mut();ensure(peek,"expected a Peekable");
+      c.arity(0);ts=c.mut();ensure(peek,"expected a Peekable");
       return value(option(borrowed(item,"shared")),call());
     case "len":c.arity(0);ensure(exactSize,"unknown iterator length");return value(usize,call());
     case "rev":case "next_back":
       c.arity(0);
       ensure(doubleEnded,"missing double-ended cursor");
       if(name==="rev")return cursor(item,call(),true,exactSize);
-      c.mut();return value(option(item),call());
-    case "next":c.arity(0);c.mut();return value(option(item),call());
+      ts=c.mut();return value(option(item),call());
+    case "next":c.arity(0);ts=c.mut();return value(option(item),call());
     case "last":c.arity(0);return value(option(item),call());
-    case "nth":c.arity(1);c.mut();return value(option(item),call(c.arg(0,usize).ts));
+    case "nth":c.arity(1);ts=c.mut();return value(option(item),call(c.arg(0,usize).ts));
     case "count":c.arity(0);return value(usize,call());
     case "collect":return collected(c,item);
     case "cloned":case "copied":{
@@ -370,7 +373,7 @@ function iterator(c:Call){
     }
     case "map":case "filter_map":case "find_map":{
       c.arity(1);
-      if(name==="find_map")c.mut();
+      if(name==="find_map")ts=c.mut();
       const f=c.callback(0,[item],name==="find_map"?want:undefined);
       if(name==="map")return cursor(f.output,call(f.ts));
       ensure(builtIn(f.output)&&f.output.name==="Option","expected optional callback in "+name);
@@ -385,12 +388,12 @@ function iterator(c:Call){
     }
     case "filter":case "take_while":case "find":{
       c.arity(1);
-      if(name==="find")c.mut();
+      if(name==="find")ts=c.mut();
       const f=c.callback(0,[borrowed(item,"shared")],bool);
       return name==="find"?value(option(item),call(f.ts)):cursor(item,call(f.ts));
     }
     case "all":case "any":case "position":{
-      c.arity(1);c.mut();
+      c.arity(1);ts=c.mut();
       const f=c.callback(0,[item],bool);
       return value(name==="position"?option(usize):bool,call(f.ts));
     }

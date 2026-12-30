@@ -4,6 +4,7 @@
 import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition,type Signature} from "./body-values";
 import {BodyInference} from "./body-inference";
 import {BodyObligations} from "./body-obligations";
+import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
 import {ensure} from "./body-inputs";
 import type {Item,Import,Field,Case} from "./body-declarations";
@@ -30,6 +31,7 @@ function alias(name:string,local:string){return name+(name===local?"":" as "+loc
 export class BodyBindings extends BodyValues{
   readonly infer:BodyInference;
   private readonly obligations:BodyObligations;
+  private readonly deref:BodyDeref;
   private readonly namespaces:BodyNamespaces;
   readonly sources=new Map<string,Use>();
   private globs:Use[]=[];
@@ -45,6 +47,7 @@ export class BodyBindings extends BodyValues{
     super(ctx,items);
     this.infer=new BodyInference(ctx.scope,(b,d)=>this.view(b,d).name);
     this.obligations=new BodyObligations(this.infer);
+    this.deref=new BodyDeref(this.infer,this.obligations);
     this.namespaces=new BodyNamespaces(ctx.scope);
   }
   register(d:Import){
@@ -138,13 +141,23 @@ export class BodyBindings extends BodyValues{
     this.internalTypes.add(t.name);
     return t.name+types(args);
   }
+  private project(steps:DerefStep[],write:boolean){
+    const name=write?"deref_mut":"deref";
+    for(const step of steps){
+      if(write)step.mutable();
+      const v=this.surface(step.receiver);
+      put(v.methods,name,name+"(): "+this.internal(step.formal)+";");
+    }
+    return ("."+name+"()").repeat(steps.length);
+  }
   override field(t:Term,key:string,fields?:Field[]){
     if(!t.binding)return super.field(t,key,fields);
-    const result=this.infer.field(t,key,fields);
-    ensure(result,"E0609 unknown field "+key+" on "+show(t));
-    const v=this.surface(t);
-    const formal=this.infer.field(this.infer.generic(t),key,fields);
-    ensure(formal&&formal.owner===result.owner,"specialized field "+key);
+    const found=this.deref.field(t,key,fields);
+    ensure(found,"E0609 unknown field "+key+" on "+show(t));
+    const {receiver,value:result,steps}=found;
+    const v=this.surface(receiver);
+    const formal=this.infer.field(this.infer.generic(receiver),key,fields);
+    ensure(formal&&formal.owner===result.owner&&formal.field===result.field,"specialized field "+key);
     let slots=v.fields;
     if(v.def.kind==="enum"){
       const c=v.def.cases.find(a=>a.fields===fields);
@@ -152,7 +165,8 @@ export class BodyBindings extends BodyValues{
       slots=v.variants.get(c)!;
     }
     put(slots,result.name,result.name+": "+this.internal(formal.type)+";");
-    return {name:result.name,type:result.type};
+    return {name:result.name,type:result.type,path:this.project(steps,false),
+      write:steps.length?()=>this.project(steps,true):undefined};
   }
   override inputVariant(t:Term,path:Row):Case|undefined{
     if(!t.binding||t.def?.kind!=="enum")return;
@@ -185,13 +199,15 @@ export class BodyBindings extends BodyValues{
   }
   override inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined{
     if(!t.binding)return;
-    const result=this.infer.method(t,key,{mutable});
-    if(!result)return;
-    const v=this.surface(t),generic=this.infer.generic(t);
-    const method=this.infer.method(generic,key,{mutable});
+    const found=this.deref.method(t,key,mutable);
+    if(!found)return;
+    const {receiver,value:result,steps}=found;
+    const v=this.surface(receiver),generic=this.infer.generic(receiver);
+    const method=this.infer.method(generic,key,{mutable,static:false,strict:true});
     ensure(method&&method.owner===result.owner&&method.fn.receiver,"specialized method "+key);
-    return {...result,verify:(concrete,provided)=>{
-      const signature=this.obligations.project(t,result,method,concrete,provided);
+    const path=this.project(steps,method.fn.receiver.kind==="mut");
+    return {...result,path,verify:(concrete,provided)=>{
+      const signature=this.obligations.project(receiver,result,method,concrete,provided);
       const args=signature.args.map((a,i)=>"x"+i+": "+this.internal(a));
       const text=key+types(signature.params)+"("+args.join(", ")+"): "+this.internal(signature.result)+";";
       put(v.methods,key,text);

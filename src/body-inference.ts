@@ -15,6 +15,7 @@ export type InferredMethod=Signature&{
 };
 export type InferenceOptions={
   args?:Term[];from?:RecordScope;static?:boolean;trait?:RecordBinding;traitArgs?:Term[];mutable?:boolean;
+  strict?:boolean;
 };
 type NameOf=(binding:RecordBinding,definition:Definition)=>string;
 const value=(name:string,...args:Term[]):InferredTerm=>({name,args});
@@ -209,7 +210,14 @@ export class BodyInference{
     if(!t.binding||t.borrow)return;
     const receiver=this.receiver(t,this.scope);
     const hit=this.catalog.implementation(receiver,trait,args.map(v=>this.encode(v,from)),from);
-    if(!hit)return;
+    if(hit)return this.instantiated(t,hit,args);
+  }
+  externalImplementation(t:Term,select:(trait:RecordBinding)=>boolean){
+    if(!t.binding||t.borrow)return;
+    const hit=this.catalog.externalImplementation(this.receiver(t,this.scope),select);
+    if(hit)return this.instantiated(t,hit,[]);
+  }
+  private instantiated(t:Term,hit:{owner:RecordScope;impl:ImplItem;substitutions:BodySubstitutions},args:Term[]){
     const vars:Variables=new Map();
     collect(t,vars);
     args.forEach(a=>collect(a,vars));
@@ -284,7 +292,7 @@ export class BodyInference{
       default:throw SyntaxError("unsupported input type "+type.row.join(" "));
     }
   }
-  field(t:Term,key:string,fields?:Field[],from=this.scope):InferredField|undefined{
+  field(t:Term,key:string,fields?:Field[],from=this.scope,strict=false):InferredField|undefined{
     if(!t.binding)return;
     const r=this.receiver(t,from),vars:Variables=new Map();
     collect(t,vars);
@@ -299,7 +307,7 @@ export class BodyInference{
       const ast=this.catalog.substitute(field.type,r.substitutions,owner);
       return {name,owner,field,type:this.resolve(ast,vars,owner)};
     }
-    const f=this.catalog.field(r,key,from);
+    const f=this.catalog.field(r,key,from,strict);
     if(!f)return;
     check(f.definition.kind!=="union","unsafe union field access "+key);
     return {name,owner:f.owner,field:f.field,type:this.resolve(f.type,vars,f.owner)};
@@ -352,7 +360,7 @@ export class BodyInference{
   method(t:Term,key:string,options:InferenceOptions={}):InferredMethod|undefined{
     if(!t.binding)return;
     const from=options.from??this.scope,r=this.receiver(t,from);
-    const m=this.catalog.method(r,key,{from,static:options.static,trait:options.trait,
+    const m=this.catalog.method(r,key,{from,static:options.static,trait:options.trait,strict:options.strict,
       args:options.args?.map(a=>this.encode(a,from)),traitArgs:options.traitArgs?.map(a=>this.encode(a,from))});
     if(!m)return;
     const inputs=[t,...options.args??[],...options.traitArgs??[]];
@@ -378,7 +386,7 @@ function sameType(a:Term,b:Term):boolean{
 }
 // By-value receivers cannot generally be called through a reference.
 // Be conservative for a manual Copy impl or an unproven generic bound.
-function copy(t:Term):boolean{
+export function copy(t:Term):boolean{
   if(t.borrow)return t.borrow==="shared";
   if(!t.binding&&!t.def&&!t.parameter){
     if(t.region||t.name==="()"||t.name==="fn"||primitive.test(t.name)&&t.name!=="str")return true;

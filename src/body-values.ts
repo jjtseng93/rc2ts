@@ -18,7 +18,8 @@ export type Term={
   doubleEnded?:boolean;exactSize?:boolean;peek?:boolean;
   qualifiedName?:string;
 };
-export type Value={type:Term;ts:string;mutable?:boolean};
+export type Value={type:Term;ts:string;mutable?:boolean;write?:()=>string};
+export type FieldAccess={type:Term;name?:string;path?:string;write?:()=>string};
 export type Variables=Map<string,Term>;
 export const term=(name:string,...args:Term[]):Term=>({name,args});
 export const unit=term("()"),never=term("!"),bool=term("bool"),str=term("str");
@@ -86,7 +87,7 @@ export function argumentsOf(t:Term){
   return vars;
 }
 
-export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;
+export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:string;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
 export function id(binding:RecordBinding){
@@ -213,7 +214,7 @@ export abstract class BodyValues{
     if(/^\d+$/.test(n))return n;
     return this.helper(n,false)+types(args);
   }
-  field(t:Term,key:string,fields?:Field[]):{type:Term;name?:string}{
+  field(t:Term,key:string,fields?:Field[]):FieldAccess{
     if(t.name==="tuple"){
       const slot=t.args[decimal(key)];
       ensure(slot,"missing tuple slot "+key);
