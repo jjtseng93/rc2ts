@@ -111,6 +111,7 @@ const namedRuntimes=[
   {key:"pathValueRuntimeUsers",spec:"@rc2ts/path-values",entry:"std-path-values.ts"},
   {key:"ioValueRuntimeUsers",spec:"@rc2ts/io-values",entry:"std-io-values.ts"},
   {key:"processValueRuntimeUsers",spec:"@rc2ts/process-values",entry:"std-process-values.ts"},
+  {key:"cowValueRuntimeUsers",spec:"@rc2ts/cow-values",entry:"std-cow-values.ts"},
   {key:"hashRuntimeUsers",spec:"@rc2ts/hash",entry:"host-hash.ts"},
   {key:"stableHashRuntimeUsers",spec:"@rc2ts/hasher",entry:"host-stable-hash.ts"},
   {key:"toolchainRuntimeUsers",spec:"@rc2ts/toolchain",entry:"host-toolchain.ts"},

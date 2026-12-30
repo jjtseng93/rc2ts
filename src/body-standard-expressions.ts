@@ -1,3 +1,4 @@
+import {cowView} from "./body-cow";
 import {BodyExpressions,parseArg} from "./body-expressions";
 import {standardMacro} from "./body-assertions";
 import {StandardBindings,word} from "./body-standard-bindings";
@@ -37,7 +38,9 @@ export class StandardExpressions extends BodyExpressions{
   }
   override ops():MatchOps<Term>{
     const ops=super.ops();
-    return {...ops,resolve:(p,t)=>{
+    return {...ops,field:(t,k,p)=>this.space.cow.field(t,k,p)??ops.field(t,k,p),resolve:(p,t)=>{
+      const variant=this.space.cow.pattern(p,t);
+      if(variant)return variant;
       const v=this.space.io.constant(p,this.vars);
       if(!v)return ops.resolve(p,t);
       ensure(same(t,v.type),"mismatched I/O pattern");
@@ -97,7 +100,8 @@ export class StandardExpressions extends BodyExpressions{
     }
     if(!this.locals.has(p.segments[0])){
       const emit=(x:Expr,o:Row,t?:Term)=>this.expr(x,o,t);
-      const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit);
+      const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit)??
+        this.space.cow.call(p,this.vars,args,out,want,emit);
       if(native)return native;
     }
     return super.call(p,args,out,want);
@@ -179,6 +183,10 @@ export class StandardExpressions extends BodyExpressions{
         ensure(!debug&&!this.space.debugging.has(t.name)&&!this.space.displaying.has(t.name),"ambiguous or unavailable fmt trait");
       }
     }
+    const special=this.space.cow.method(input,name,args,typeArgs,want);
+    if(special)return special;
+    const view=cowView(input);
+    if(view)return this.method(view,name,args,typeArgs,out,want);
     return this.space.paths.method(input,name,args,typeArgs,want,(x,o,t)=>this.expr(x,o,t))??
       this.space.io.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??super.method(input,name,args,typeArgs,out,want);
   }
@@ -235,6 +243,6 @@ export class StandardExpressions extends BodyExpressions{
       ensure(n.type.name==="u64"&&!x.token.endsWith("u64"),"invalid usize literal");
       return value(word,n.ts);
     }
-    return this.space.paths.coerce(super.evaluate(x,out,want),want);
+    return this.space.cow.coerce(this.space.paths.coerce(super.evaluate(x,out,want),want),want);
   }
 }

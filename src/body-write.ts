@@ -1,4 +1,5 @@
 import type {StandardBindings} from "./body-standard-bindings";
+import {cowTarget} from "./body-cow";
 import {ensure} from "./body-inputs";
 import {integer,same,term,unit,type Value,type Term} from "./body-values";
 import {ownedString} from "./body-construct";
@@ -24,7 +25,7 @@ export function supportsFormat(space:StandardBindings,t:Term,debug:boolean){
     if(debug&&space.derives.get(t.name)?.has("Debug")&&t.args.some(a=>!a.region))return false;
     return (debug?space.debugging:space.displaying).has(t.name);
   }
-  return integer(t.name)||["str","String","bool"].includes(t.name)||!debug&&["char","std.path.Display","std.borrow.CowStr"].includes(t.name);
+  return cowTarget(t)?.name==="str"||integer(t.name)||["str","String","bool"].includes(t.name)||!debug&&["char","std.path.Display","std.borrow.CowStr"].includes(t.name);
 }
 function writeArgs(space:StandardBindings,pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
   const {slots,specs,captures,positional}=formatLayout(pattern);
@@ -45,7 +46,7 @@ function writeArgs(space:StandardBindings,pattern:string,explicit:Value[],locals
         /^(?:0[1-9]\d?[xX]?|[xX])$/.test(spec),"unsupported format specifier "+spec);
     }
   }
-  const values=args.map(v=>v.type.name==="String"&&v.type.borrow==="mut"?v.ts+".text":v.ts);
+  const values=args.map(v=>cowTarget(v.type)?.name==="str"?v.ts+".as_ref()":v.type.name==="String"&&v.type.borrow==="mut"?v.ts+".text":v.ts);
   return {args,values};
 }
 export function formatMessage(space:StandardBindings,pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){

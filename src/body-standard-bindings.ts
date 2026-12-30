@@ -6,6 +6,7 @@ import {BodyTraits} from "./body-traits";
 import {bindCallables,callType} from "./body-callables";
 import {iterationType} from "./body-iterator-bounds";
 import {PathValues} from "./body-path";
+import {CowValues} from "./body-cow";
 import {IoValues} from "./body-io";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
@@ -25,6 +26,7 @@ export class StandardBindings extends BodyBindings{
   readonly native=new Map<string,string>();
   readonly paths:PathValues;
   readonly io:IoValues;
+  readonly cow=new CowValues(this);
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
   readonly debugging=new Set<string>();
@@ -37,9 +39,9 @@ export class StandardBindings extends BodyBindings{
     this.paths=new PathValues(this,cfg);
     this.io=new IoValues(this,cfg);
     this.infer.runtime={
-      external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args),
-      projection:t=>this.paths.projection(t)??this.io.projection(t),
-      syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from),
+      external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args),
+      projection:t=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t),
+      syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from)??this.cow.syntax(t,from),
     };
   }
   get wide(){return this.native.has("AtomicUsize");}
@@ -84,7 +86,7 @@ export class StandardBindings extends BodyBindings{
     super.register({...d,uses:d.uses.filter(u=>{
       if(u.vis||u.glob||u.extern)return true;
       if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
-      if(this.paths.register(u)||this.io.register(u)||this.tracing.register(u))return false;
+      if(this.paths.register(u)||this.io.register(u)||this.cow.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
       if(["fmt","Debug","Display","Formatter","Result","Write"].includes(key)&&
           this.runtime(u.path)===(key==="fmt"?"std::fmt":"std::fmt::"+key)){
@@ -158,12 +160,14 @@ export class StandardBindings extends BodyBindings{
       if(natives.has(t.name))return this.useNative(t.name);
       if(t.name.startsWith("std.fmt."))return this.useNative("std")+t.name.slice(3);
     }
-    return this.paths.spelling(t)??this.io.spelling(t)??super.spelling(t);
+    return this.paths.spelling(t)??this.io.spelling(t)??this.cow.spelling(t)??super.spelling(t);
   }
   override publish(){
     const lines=[...this.tracing.publish(),...super.publish()];
     const paths=this.paths.publish();
     if(paths)lines.unshift(paths);
+    const cow=this.cow.publish();
+    if(cow)lines.unshift(cow);
     const io=this.io.publish();
     if(io)lines.unshift(io);
     if(this.native.size||this.fmtImports.size){

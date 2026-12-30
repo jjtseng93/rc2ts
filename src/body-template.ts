@@ -1,6 +1,7 @@
 // Resolve implicit captures against the Rust scope at compile time. A
 // primitive local can be read in place while keeping all explicit
 // expression evaluations in their original order, once per occurrence.
+import {cowTarget} from "./body-cow";
 import {ensure} from "./body-inputs";
 import {integer,type Value} from "./body-values";
 
@@ -13,6 +14,10 @@ export function displayTemplate(pattern:string,values:Value[],locals:ReadonlyMap
     const v=token==="{}"?values[next++]:name&&locals.get(name);
     ensure(v&&(token==="{}"||!v.mutable||next===values.length),"missing or mutable format argument "+token);
     const t=v.type;
+    if(cowTarget(t)?.name==="str"){
+      args.push(v.ts+".as_ref()");
+      continue;
+    }
     if(!t.def&&!t.binding&&!t.parameter&&(t.name==="std.io.Error"||t.name==="std.env.VarError")){
       args.push(v.ts+".to_string()");
       continue;

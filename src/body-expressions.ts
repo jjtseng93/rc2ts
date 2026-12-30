@@ -1,6 +1,7 @@
 // The Rust expression tree is the source of the emitted TS. Keep the
 // receiver and argument expressions in source order, including arguments
 // which are borrowed, shadowed, or discarded.
+import {cowTarget,cowView} from "./body-cow";
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
 import {matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
@@ -610,6 +611,7 @@ export class BodyExpressions{
       case "index":{
         let input=this.expr(x.base,out,undefined,true);
         while(input.type.container)input=pointerTarget(input)??containerView(input,false)??failField("index");
+        input=cowView(input)??input;
         const t=input.type;
         ensure(["Vec","array","slice"].includes(t.name),"unsupported index "+t.name);
         const i=this.expr(x.index,out,term("usize"));
@@ -646,6 +648,7 @@ export class BodyExpressions{
           ensure(target,"unsupported container dereference");
           return underLease(v,{...target,type:plain(target.type)});
         }
+        if(x.op==="*"&&cowTarget(type))return value(cowTarget(type)!,v.ts+".as_ref()");
         if(x.op==="*"&&type.name==="Box")return underLease(v,nested(v,value(type.args[0],v.ts,v.mutable),s=>s));
         if(x.op==="-"&&numeric(type.name)&&!type.name.startsWith("u"))return value(type,"-"+(v.ts.startsWith("-")?"("+v.ts+")":group(x.value,v.ts)));
         if(x.op==="!"&&type.name==="bool")return value(bool,"!"+group(x.value,v.ts));
@@ -728,6 +731,7 @@ export class BodyExpressions{
     const t=source.value.type;
     if(t.def?.kind==="enum")for(const v of t.def.cases)
       required.add(unitEnum(t)?ident(t.name)+"."+v.name:JSON.stringify(v.name));
+    if(cowTarget(t)){required.add('"Borrowed"');required.add('"Owned"');}
     if(t.name==="bool"){required.add("true");required.add("false");}
     if(t.name==="Result"){required.add("true");required.add("false");}
     let complete=false;
@@ -751,7 +755,7 @@ export class BodyExpressions{
     const key=groups.find(g=>g.arm.cases)?.arm.cases?.key;
     const direct=key&&groups.every(g=>!g.guard&&(g.arm.condition==="true"||g.arm.cases?.key===key));
     if(direct&&!this.inside.loop){
-      ensure(complete||!required.size&&(!!t.def||t.name==="bool"||t.name==="Result"),"non-exhaustive match");
+      ensure(complete||!required.size&&(!!t.def||!!cowTarget(t)||t.name==="bool"||t.name==="Result"),"non-exhaustive match");
       const lines=groups.map(({arm,lines})=>{
         const labels=arm.cases?arm.cases.values.map(v=>"case "+v+":").join("\n"):"default:";
         if(!tail||this.expected()?.name==="()"||this.tail?.name)lines.push("break;");
