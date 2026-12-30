@@ -8269,3 +8269,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * `T: Container<i32, Item = i32>` 和 `where` 寫法產生受介面約束的泛型，保留 `state.get()`、`state.put(n)` 等呼叫。查找簽章時以 trait 所在作用域為準。呼叫泛型函式時，核對已驗證的本地 impl 或外層泛型限制的來源、參數及關聯型別，僅有同名方法不能通過。
 * 先涵蓋單一具名限制與明確關聯綁定。跨模組直接傳入其他模組實作的具體接收器仍需要實作證據。`tests/body-traits.test.ts` 的本地與引入介面、二層泛型及拒絕測試共 49 個斷言，兩種 cfg 的生成碼通過嚴格型別、JIT 和 AOT。相關 14 份共 55 項通過。
+
+### 檔案所有權、緩衝逐行讀取及 enumerate
+
+* 綁定 Unix 上的 `File::open`、`BufReader::new` 和 `BufRead::lines`，沿用現有同步檔案操作、8 KiB 緩衝與 UTF-8 解碼。以 `using` 對應 drop，拒絕重複移動、逃逸和不完整的 Result 處理。`?`、`map_err` 及 `unwrap`、字面值 `expect` 都保留結果與錯誤分支。
+* 保留 `BufRead` 的具名或匿名引入、原來的 `.lines().enumerate()` 呼叫和 for 迴圈。異型陣列解構在混合入口有 72 個 AOT 原因，類別數字欄位 9 個，具名欄位 4 個。改讓原有迭代器直接產生 `{ index, line }`，兩種 cfg 的生成模組與混合入口都為 0。
+* `tests/body-readers.test.ts` 涵蓋 CRLF、空行、分段 UTF-8、錯誤、continue、提早結束和檔案描述符釋放。相關 13 份共 66 項通過，包含 minigrep 和既有檔案 API。

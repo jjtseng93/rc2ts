@@ -20,6 +20,7 @@ export const ioResult=(input:Value)=>(input as Direct)[direct];
 export function mappedIo(t:Term,ts:string):Direct{
   return {...value(t,ts),[direct]:"mapped"};
 }
+export {host as nativeIoResult};
 function host(t:Term,ts:string):Direct{
   const v:Direct=value(t,ts);
   if(t.name==="Result")v[direct]="native";
@@ -126,9 +127,15 @@ export class IoValues{
     const key=keys.get(t.name)!;
     return 'import("@rc2ts/'+(processKeys.has(key)?"process":"io")+'-values").'+key;
   }
+  private ioResult(t:Term){
+    return native(t)&&t.name==="Result"&&t.args.length===2&&native(t.args[1])&&t.args[1].name===error.name&&!t.args[1].borrow;
+  }
+  constructorName(key:string,t:Term){
+    if(this.ioResult(t))return this.use("io")+"."+key;
+  }
   spelling(t:Term):string|undefined{
     if(!native(t))return;
-    if(t.name==="Result"&&t.args.length===2&&native(t.args[1])&&t.args[1].name===error.name&&!t.args[1].borrow)
+    if(this.ioResult(t))
       return (this.names.get("IoResult")??this.use("io")+".Result")+"<"+this.space.spelling(t.args[0])+">";
     const key=keys.get(t.name);
     if(!key)return;

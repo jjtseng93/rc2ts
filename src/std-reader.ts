@@ -6,7 +6,7 @@ import {$String} from "./std-lines";
 // Keep std::fs::File::open synchronous. BufReader works on a bounded
 // read buffer; only a line that crosses the buffer needs a larger allocation.
 // openSync defaults to read-only when passed just the filename.
-const $openFile=$openSync as (path:string)=>number;
+export const $openFile=$openSync as (path:string)=>number;
 const $readFile:(fd:number,bytes:Uint8Array,at:number,count:number,position:null)=>number=$readSync;
 const $closeFile:(fd:number)=>void=$closeSync;
 const $Opened=$resultType(),$LineRead=$resultType(),$ByteRead=$resultType(),$LineSize=$resultType();
@@ -14,7 +14,7 @@ export function $fd(result:InstanceType<typeof $Opened<$InputFile,string>>){
     if(!(result instanceof $Opened))throw TypeError("expected File result");
     return result;
 }
-class $InputFile {
+export class $InputFile {
     constructor(public fd:number){}
     async close(){
         if(this.fd<0)return;
@@ -24,7 +24,7 @@ class $InputFile {
         try{await Promise.try($closeFile,fd);}catch{/* Rust Drop ignores close errors. */}
     }
 }
-class $Buffered {
+export class $Buffered {
     private bytesRead=0;
     private pos=0;
     private capacity=8192;
@@ -60,7 +60,7 @@ class $Buffered {
         }catch(error){yield new $ByteRead<number,string>(undefined,$message(error));}
         finally{this.file.close();}
     }
-    private nextLine(strip:boolean){
+    nextLine(strip:boolean){
         if(this.file.fd<0)return null;
         let start=this.pos,end=this.bytesRead,endStart=this.pos;
         for(;;){

@@ -1,5 +1,6 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
+import {ReaderValues} from "./body-readers";
 import {DebugValues} from "./body-debug-values";
 import {BodyBindings} from "./body-bindings";
 import {bindDefaults,inlineBounds,standardBounds} from "./body-bound-default";
@@ -38,6 +39,7 @@ export class StandardBindings extends BodyBindings{
   readonly native=new Map<string,string>();
   readonly paths:PathValues;
   readonly io:IoValues;
+  readonly readers:ReaderValues;
   readonly cow=new CowValues(this);
   readonly utf8=new Utf8Values(this);
   readonly indices=new IndexValues(this);
@@ -56,6 +58,7 @@ export class StandardBindings extends BodyBindings{
     super(ctx,items);
     this.paths=new PathValues(this,cfg);
     this.io=new IoValues(this,cfg);
+    this.readers=new ReaderValues(this,cfg);
     this.hashes=new HashValues(this,cfg);
     this.infer.runtime={
       external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args)??this.nonzero.external(b,args),
@@ -130,7 +133,7 @@ export class StandardBindings extends BodyBindings{
     const scope=this.ctx.scope;
     super.register({...d,uses:d.uses.filter(u=>{
       if(u.vis||u.glob||u.extern)return true;
-      if(this.indices.register(u)||this.hashes.register(u)||this.nonzero.register(u))return false;
+      if(this.indices.register(u)||this.hashes.register(u)||this.nonzero.register(u)||this.readers.register(u))return false;
       if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
       if(this.paths.register(u)||this.io.register(u)||this.cow.register(u)||this.utf8.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
@@ -240,6 +243,8 @@ export class StandardBindings extends BodyBindings{
     if(cow)lines.unshift(cow);
     const debug=this.debugValues.publish();
     if(debug)lines.unshift(debug);
+    const files=this.readers.publish();
+    if(files)lines.unshift(files);
     const io=this.io.publish();
     if(io)lines.unshift(io);
     if(this.native.size||this.fmtImports.size){

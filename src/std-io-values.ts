@@ -72,7 +72,15 @@ export class IoError{
   toString(){return this.message;}
 }
 export type IoResult<T>=Result<T,IoError>;
+// Keep concrete I/O variants distinct from other Result instantiations
+// in generated callers that also map I/O errors into text.
+class IoFailure{
+  readonly ok=false;
+  constructor(readonly error:IoError){}
+}
 export namespace io{
+  export function Ok<T>(value:T):Result<T>{return new OkValue(value);}
+  export function Err(error:IoError):Result<never>{return new IoFailure(error);}
   export type Result<T>=import("./compat").Result<T,IoError>;
   export type Error=IoError;
   export type ErrorKind=IoKind;

@@ -7,6 +7,7 @@ import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
 import type {RecordBinding} from "./record-index";
 import {EvaluationOrder} from "./body-evaluation";
+import {readerBinding,readerIteration,readerLocal,readerLoop,readerMove,readerResult} from "./body-readers";
 import {splitBindings} from "./body-slice";
 import {exhaustiveSlice,matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
 import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
@@ -92,9 +93,11 @@ export class BodyExpressions{
   private counter={next:0};
   readonly inside={loop:0,expression:false};
   private tail?:Destination;
+  private readerFrame={};
   private consumed=new Set<Value>();
   private returning?:Destination;
   constructor(readonly space:BodyValues,readonly vars:Variables,readonly result:Term){}
+  protected constructorName(key:string,_t:Term){return this.space.helper(key);}
   protected create(result:Term){return new BodyExpressions(this.space,this.vars,result);}
   protected fork(result=this.result){
     const branch=this.create(result);
@@ -102,6 +105,7 @@ export class BodyExpressions{
     // A branch may emit its first input in the enclosing statement list.
     // Sibling conditions must not redeclare that temporary.
     branch.counter=this.counter;
+    branch.readerFrame=this.readerFrame;
     branch.consumed=new Set(this.consumed);
     for(const [name,v] of this.locals)branch.locals.set(name,v);
     for(const name of this.names)branch.names.add(name);
@@ -278,8 +282,11 @@ export class BodyExpressions{
     if(none)return none;
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
     const local=this.locals.get(identifierName(key));
-    if(local&&want)expectInteger(local,want);
-    if(local)return local;
+    if(local){
+      if(want)expectInteger(local,want);
+      readerMove(p,local,this.inside.loop,this.readerFrame);
+      return local;
+    }
     const imported=this.items?.imports.resolve(p,this,want);
     if(imported){
       ensure(imported.entry.form==="unit","payload required "+key);
@@ -454,7 +461,7 @@ export class BodyExpressions{
       const arg=this.expr(args[0],out,want?.args[err?1:0]);
       ensure(!opt||!["Option","()"].includes(arg.type.name),"ambiguous nullable Option");
       const t=want??(opt?term("Option",arg.type):err?term("Result",never,arg.type):term("Result",arg.type,never));
-      return value(t,this.space.helper(key)+"("+arg.ts+")");
+      return value(t,this.constructorName(key,t)+"("+arg.ts+")");
     }
     let type:Term,variantName:string|undefined;
     if(names.length>1&&this.space.ctx.scope.find(names)?.kind!=="struct"){
@@ -616,6 +623,7 @@ export class BodyExpressions{
     const ret=fn?.args.at(-1);
     const result=x.result?this.space.annotation(x.result,this.vars):ret?.name==="_"?undefined:ret;
     const sub=this.fork(result??unit);
+    sub.readerFrame={};
     const snapshots=new Map<string,string>();
     if(x.move||fn?.callKind==="Fn"){
       for(const [key,v] of sub.locals){
@@ -691,6 +699,12 @@ export class BodyExpressions{
       v=this.space.convertArgument({...v,ts:group(x,v.ts)},want,conversion);
     if(want?.opaqueIterator)v=coerceIterator(this.space,v,want);
     else if(!(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_"))v=checked(v,want);
+    if(x.kind==="path"&&context==="return"&&readerResult(v.type)){
+      // The native stream Result has methods. Preserve only its Rust
+      // variant and payload when joining it with an ordinary Result.
+      const name=v.ts;
+      v=value(v.type,"("+name+".ok ? "+this.constructorName("Ok",v.type)+"("+name+".value) : "+this.constructorName("Err",v.type)+"("+name+".error))");
+    }
     if(!this.order.beforeExit(x)||x.kind==="try")return v;
     ensure(!v.write&&!v.lease&&!v.handle&&!v.assign&&!v.stringPlace&&x.kind!=="closure",
       "unverified place before try");
@@ -1059,7 +1073,10 @@ export class BodyExpressions{
         const init=id+" = "+first.ts+(dynamic?", "+end+" = "+last.ts:"");
         header="for (let "+init+"; "+id+(range.op===".."?" < ":" <= ")+end+"; "+id+"++)";
       }else{
+        readerLoop(range);
         const v=this.forSource(this.expr(range,out)),source=iteration(v.type),item=source.args[0];
+        const read=readerIteration(v,p,child);
+        if(read)return [...out,read+" "+brace(child.statements(x.body.statements,false))];
         const cursor=source.name==="Iterator"||source.name==="IntoIterator";
         ensure(!source.def&&!source.binding&&!source.parameter&&item&&(cursor||["array","slice","Vec"].includes(source.name)),
           "expected an iterator");
@@ -1170,8 +1187,8 @@ export class BodyExpressions{
     }
     // Only the mapped error crosses '?'. Returning a native result itself
     // can join its success payload with the caller's unrelated success type.
-    const rebox=ioResult(input)==="mapped"&&!same(t.args[0],ret.args[0])&&!this.space.used.has("Err");
-    out.push("if (!"+n+".ok) return "+(rebox?this.space.helper("Err")+"("+n+".error)":n)+";");
+    const rebox=(readerResult(t)||ioResult(input)==="mapped"&&!same(t.args[0],ret.args[0]))&&!this.space.used.has("Err");
+    out.push("if (!"+n+".ok) return "+(rebox?this.constructorName("Err",ret)+"("+n+".error)":n)+";");
     // A union of different Result instantiations can lose the numeric
     // payload in native inference. Retain the original Rust type, without
     // a JS coercion or a second read of the success field.
@@ -1191,6 +1208,8 @@ export class BodyExpressions{
     const hint=s.annotation?.includes("_")?collectionHint(this.space,s.annotation,this.vars):undefined;
     let want=s.annotation&&!hint?this.space.annotation(s.annotation,this.vars):undefined;
     ensure(s.value,"uninitialized local");
+    const scoped=!s.annotation&&!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.mutable&&!p.pinned;
+    if(scoped)readerBinding(s.value);
     const split=!s.otherwise&&!s.annotation&&splitBindings(p,s.value);
     if(split){
       const source=matchInput(this.expr(split.input,out),this.ops());
@@ -1250,6 +1269,13 @@ export class BodyExpressions{
       const local=this.local(p.name);
       this.bind(p.name,integerLocal(local,p.mutable,s.value.token));
       return [...out,"let "+local+" = "+v.ts+";"];
+    }
+    if(scoped){
+      const owned=readerLocal(v,this.local(p.name),this.inside.loop,this.readerFrame);
+      if(owned){
+        this.bind(p.name,owned.local);
+        return [...out,"using "+owned.local.ts+" = "+owned.init+";"];
+      }
     }
     if(v.handle==="fresh"){
       ensure(p.kind==="binding"&&!p.sub&&!p.mutable&&!p.byRef&&!p.pinned&&!s.otherwise,"invalid shared owner binding");
