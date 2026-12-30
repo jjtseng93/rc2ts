@@ -3,7 +3,7 @@
 // select the matching host implementation.
 import {bodyDeclaration,type FnItem,type ImplItem} from "./body-declarations";
 import type {Term} from "./body-values";
-import {arrayBacking,arrayIteration,storageType} from "./body-smallvec";
+import {arrayBacking,arrayIteration,arrayLiteral,storageType} from "./body-smallvec";
 import {sameBinding} from "./input-shapes";
 import {recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
 import {identifierName,tsName} from "./rust-tokens";
@@ -101,6 +101,7 @@ function expected(kind:ContainerKind,name:string):Required|undefined{
       case "new":return {args:"",out:"SmallVec<T>",bound};
       case "default":return {args:"",out:"SmallVec<T>",trait:"Default",bound};
       case "with_capacity":return {args:"usize",out:"SmallVec<T>",bound};
+      case "inline_size":return {args:"shared",out:"usize",bound};
       case "from_buf":return {args:"T",out:"SmallVec<T>",bound};
       case "from_vec":return {args:"Vec<T::Item>",out:"SmallVec<T>",bound};
       case "into_vec":return {args:"owned",out:"Vec<T::Item>",bound};
@@ -215,7 +216,7 @@ export function requireOperation(c:Container,name:string){
   keys.add(name);
 }
 
-type Import={container:Container;local:string;used:boolean;runtime:boolean};
+type Import={container:Container;local:string;used:boolean;runtime:boolean;macro?:true};
 export class BodyContainers{
   private readonly entries=new Map<string,Import>();
   private readonly projections=new Set<string>();
@@ -226,11 +227,13 @@ export class BodyContainers{
   }
   reserve(name:string){this.projections.add(name);}
   register(u:Use){
-    const c=container(this.scope.find(u.path));
+    const b=this.scope.find(u.path);
+    const macro=b?.kind==="macro"&&b.name==="smallvec"&&b.owner.id==="smallvec"&&!!b.owner.registry;
+    const c=container(macro?b.owner.find(["SmallVec"]):b);
     if(!c)return false;
     const local=tsName(u.local);
-    check(!this.entries.has(local)&&sameBinding(this.scope.find([u.local]),c.source),"shadowed import "+u.local);
-    this.entries.set(local,{container:c,local,used:false,runtime:false});
+    check(!this.entries.has(local)&&sameBinding(this.scope.find([u.local]),macro?b:c.source),"shadowed import "+u.local);
+    this.entries.set(local,{container:c,local,used:false,runtime:macro,macro:macro||undefined});
     return true;
   }
   named(c:Container,path:Row){
@@ -238,20 +241,32 @@ export class BodyContainers{
     if(!local)return c;
     const imp=this.entries.get(local);
     if(!imp)return c;
-    check(sameBinding(imp.container.source,c.source),"ambiguous container "+local);
+    check(!imp.macro&&sameBinding(imp.container.source,c.source),"ambiguous container "+local);
     imp.used=true;
     return {...c,local};
   }
-  reference(c:Container,asValue=false){
+  literal(path:Row,want:Term|undefined,empty:boolean){
+    const c=want?.container;
+    if(c?.kind!=="SmallVec"||want?.borrow)return;
+    const m=this.scope.macro(path);
+    if(m?.name!=="smallvec"||m.owner!==c.source.owner)return;
+    check(arrayLiteral(m,empty),"incompatible smallvec! definition");
+    requireOperation(c,"new");
+    if(!empty)for(const op of ["push","inline_size","from_vec"])requireOperation(c,op);
+    const key=path.length===1?tsName(path[0]):undefined;
+    const local=key&&this.entries.has(key)?key:undefined;
+    return this.reference({...c,local},true,true);
+  }
+  reference(c:Container,asValue=false,macro?:true){
     let entry=c.local?this.entries.get(c.local):
-      Array.from(this.entries.values()).find(i=>sameBinding(i.container.source,c.source));
+      Array.from(this.entries.values()).find(i=>i.macro===macro&&sameBinding(i.container.source,c.source));
     if(!entry){
-      let local:string=c.kind;
+      let local:string=macro?"smallvec":c.kind;
       while(this.used.has(local)||this.entries.has(local)||this.projections.has(local))local="$"+local;
       this.used.add(local);
-      this.entries.set(local,entry={container:c,local,used:false,runtime:false});
+      this.entries.set(local,entry={container:c,local,used:false,runtime:false,macro});
     }
-    check(sameBinding(entry.container.source,c.source),"conflicting container "+entry.local);
+    check(entry.macro===macro&&sameBinding(entry.container.source,c.source),"conflicting container "+entry.local);
     entry.used=true;
     if(asValue)entry.runtime=true;
     return entry.local;
@@ -262,10 +277,11 @@ export class BodyContainers{
   }
   publish(){
     const imports=new Map<string,string[]>();
-    for(const {container:{kind},local,used,runtime:asValue} of this.entries.values()){
+    for(const {container:{kind},local,used,runtime:asValue,macro} of this.entries.values()){
       check(used,"unconsumed library import "+local);
       const spec=runtime(kind),list=imports.get(spec)??[];
-      list.push((asValue?"":"type ")+kind+(kind===local?"":" as "+local));
+      const name=macro?"smallvec_items":kind;
+      list.push((asValue?"":"type ")+name+(name===local?"":" as "+local));
       imports.set(spec,list);
     }
     return Array.from(imports,([spec,items])=>'import { '+items.join(", ")+' } from "'+spec+'";');

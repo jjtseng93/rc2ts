@@ -218,13 +218,16 @@ const clonable=(t:Term)=>t.borrow==="shared"||native(t)&&!t.borrow&&(primitive(t
 export function vectorMacro(space:BodyValues,x:Extract<Expr,{kind:"macro"}>,out:Row,want:Term|undefined,
     expr:Evaluate,parse:(r:Row)=>Expr){
   const {path,input}=x;
-  if(!vectorMacroPath(space,path))return;
-  ensure(!want||native(want)&&want.name==="Vec"&&!want.borrow,"unexpected vec! target");
-  const item=want?.args[0];
-  if(!input.length)return vectorInit(space,item,"new","");
+  const literal=!path.qualifier&&!path.args.some(a=>a.length)?
+    space.containers.literal(path.segments,want,!input.length):undefined;
+  if(!literal&&!vectorMacroPath(space,path))return;
+  ensure(literal||!want||native(want)&&want.name==="Vec"&&!want.borrow,"unexpected vec! target");
+  const item=literal?want!.args[0].args[0]:want?.args[0];
+  if(!input.length)return literal?value(want!,literal+"<"+space.spelling(item!)+">()"):vectorInit(space,item,"new","");
   for(let i=0;i<input.length;i++){
     if(["(","[","{"].includes(input[i])){i=groupEnd(input,i)-1;continue;}
     if(input[i]!==";")continue;
+    ensure(!literal,"unsupported smallvec! repetition");
     const first=expr(parse(input.slice(0,i)),out,item),next:Row=[];
     const count=expr(parse(input.slice(i+1)),next,usize);
     ensure(!next.length,"vec! repeat setup would change evaluation order");
@@ -242,5 +245,6 @@ export function vectorMacro(space:BodyValues,x:Extract<Expr,{kind:"macro"}>,out:
     values.push(v);
   }
   ensure(values.length,"invalid vec! list");
-  return value(term("Vec",item??values[0].type),"["+values.map(v=>v.ts).join(", ")+"]");
+  const list=values.map(v=>v.ts).join(", ");
+  return literal?value(want!,literal+"("+list+")"):value(term("Vec",item??values[0].type),"["+list+"]");
 }

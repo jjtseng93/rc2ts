@@ -94,3 +94,26 @@ export function arrayIteration(owner:RecordScope,rows:readonly Declaration[],bor
   }
   return true;
 }
+
+// A literal is a list of expressions evaluated once, from left to right.
+// In the selected package both storage branches push that same list.
+// Keep the repetition form out of this path: it additionally requires Clone.
+type Macro=NonNullable<ReturnType<RecordScope["macro"]>>;
+export function arrayLiteral(m:Macro,empty:boolean){
+  const [one,zero,repeat,list]=m.rules;
+  if(m.attribute||m.rules.length!==4||one.pattern.join(" ")!=="@ one $ x : expr"||
+    one.expansion.join("")!=="1usize"||zero.pattern.length||
+    zero.expansion.join(" ")!=="$ crate :: SmallVec :: new ( )")return false;
+  if(empty)return true;
+  const vec=m.owner.macro(["alloc","vec"]);
+  if(vec?.name!=="vec"||vec.attribute||vec.owner.local||vec.owner.registry||
+    !["alloc","alloc::macros"].includes(vec.owner.id))return false;
+  if(repeat.pattern.join(" ")!=="$ elem : expr ; $ n : expr"||
+    list.pattern.join(" ")!=="$ ( $ x : expr ) , + $ ( , ) ?")return false;
+  const body=list.expansion,count=body[2],out=body[body.indexOf("mut")+1];
+  return identifierToken(count)&&identifierToken(out)&&count!==out&&body.join(" ")===
+    "{ let "+count+" = 0usize $ ( + $ crate :: smallvec ! ( @ one $ x ) ) + ; "+
+    "let mut "+out+" = $ crate :: SmallVec :: new ( ) ; if "+count+" < = "+out+" . inline_size ( ) "+
+    "{ $ ( "+out+" . push ( $ x ) ; ) * "+out+" } else "+
+    "{ $ crate :: SmallVec :: from_vec ( $ crate :: alloc :: vec ! [ $ ( $ x , ) + ] ) } }";
+}

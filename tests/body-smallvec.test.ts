@@ -110,7 +110,7 @@ pub mod ops {
 pub mod option { pub enum Option<T>{None,Some(T)} }
 pub mod default { pub trait Default {fn default()->Self;} }
 `);
-  crate(join(system,"alloc"),"alloc","pub mod vec {pub struct Vec<T>(T);}");
+  crate(join(system,"alloc"),"alloc","pub mod vec {pub struct Vec<T>(T);} #[macro_export]macro_rules! vec { ($($x:expr),*)=>{[$($x,)*].into()} }");
   crate(join(system,"std"),"std",`
 pub mod prelude { pub mod rust_2024 {pub use alloc::vec::Vec;pub use core::option::Option;pub use core::default::Default;} }
 `,'[dependencies]\ncore={path="../core"}\nalloc={path="../alloc"}');
@@ -269,3 +269,68 @@ test("flat_map advances the inner cursor lazily and skips empty rows",()=>{
   expect(it.next()).toBe(4);
   expect(it.collect()).toEqual([5,6,7]);
 });
+
+const literals=library.replace("extern crate alloc;","pub extern crate alloc;").replace(
+  "pub fn len(&self)","pub fn inline_size(&self)->usize{B::size()} pub fn len(&self)")+`
+#[macro_export]
+macro_rules! smallvec {
+    (@one $x:expr) => (1usize);
+    () => ($crate::SmallVec::new());
+    ($elem:expr; $n:expr) => ({$crate::SmallVec::from_elem($elem,$n)});
+    ($($x:expr),+$(,)?) => ({
+        let count = 0usize $(+ $crate::smallvec!(@one $x))+;
+        let mut vec = $crate::SmallVec::new();
+        if count <= vec.inline_size() {
+            $(vec.push($x);)*
+            vec
+        } else {
+            $crate::SmallVec::from_vec($crate::alloc::vec![$($x,)+])
+        }
+    });
+}
+`;
+const makeRows=`
+use smallvec::{SmallVec as Rows,smallvec as row};
+pub fn create(next:fn()->i32)->Rows<[i32;2]>{row![next(),next(),next(),]}
+pub fn empty()->Rows<[i32;2]>{row![]}
+pub fn words<'a>(name:&'a str)->Rows<[&'a str;1]>{row![name,"end"]}
+`;
+test("aliased smallvec literals evaluate their inputs once across the inline count",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-smallvec-literal-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,target,emit}=setup(dir,makeRows,arch,literals);
+      const code=emit();
+      expect(code).toContain("smallvec_items as row");
+      expect(code).toContain("row(next(), next(), next())");
+      await Bun.write(target,code);
+      await index.writePaths(new Map([[file,code]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {create,empty,words} from "./src/caller";
+let count=0;
+function next(){return ++count;}
+console.log(create(next).join(","),count,empty().length);
+console.log(words("開頭").join(","));
+`);
+      expect(auditProbe(dir,target,cfg).causes).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const command of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(command,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("1,2,3 3 0\n開頭,end\n");
+      }
+    }
+    for(const model of [
+      literals.replace("1usize","0usize"),
+      literals.replace("vec.push($x);","vec.push($x);vec.push($x);"),
+      literals.replace("pub fn inline_size","fn inline_size"),
+      literals.replace("pub fn from_vec","fn from_vec"),
+    ])expect(setup(dir,makeRows,"arm64",model).emit).toThrow(SyntaxError);
+    for(const input of [
+      makeRows.replace("row![]","row![false]"),
+      makeRows.replace("row![]","row![1;3]"),
+      makeRows.replace("row![next(),next(),next(),]","other![next()]"),
+    ])expect(setup(dir,input,"arm64",literals).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},45000);

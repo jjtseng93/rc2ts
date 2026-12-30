@@ -10,6 +10,7 @@ export type NamedCases<F> = import("./compat").Cases<F,{[K in keyof F]:K},"kind"
 declare const indexType:unique symbol;
 export type IndexVec<I,T> = T[] & {readonly [indexType]?:(index:I)=>I};
 export type SmallVec<A extends [unknown,number]> = A[0][];
+export function smallvec_items<T>(...items:T[]):T[]{return items;}
 // The supported operations expose a growable sequence. The inline array
 // length remains part of the type. Capacity/layout queries need a different
 // representation and are rejected by the reader.
