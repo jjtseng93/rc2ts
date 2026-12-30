@@ -53,8 +53,17 @@ export function formatMessage(space:StandardBindings,pattern:string,explicit:Val
   const {args,values}=writeArgs(space,pattern,explicit,locals);
   if(!args.length)return JSON.stringify(formatLayout(pattern).fields[0]);
   if(!args.some(v=>v.type.def)){
-    const {slots,specs}=formatLayout(pattern);
+    const {slots,specs,fields}=formatLayout(pattern);
     const sequential=slots.every((n,i)=>i===n&&!specs[i]);
+    // A capture-only template reads each scalar once, in format order.
+    // Keep repeated slots, positional expressions and custom formatting
+    // on the checked runtime path, where evaluation order is explicit.
+    if(sequential&&!explicit.length&&values.every(v=>/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(v))){
+      const literal=(s:string)=>JSON.stringify(s).slice(1,-1).replaceAll("`","\\`").replaceAll("${","\\${");
+      let code="`"+literal(fields[0]);
+      for(let i=0;i<values.length;i++)code+="${"+values[i]+"}"+literal(fields[i+1]);
+      return code+"`";
+    }
     return (sequential?space.helper("format_str"):space.useNative("format_args"))+
       "("+[JSON.stringify(pattern),...values].join(", ")+")";
   }

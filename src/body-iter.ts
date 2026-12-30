@@ -19,6 +19,16 @@ const scalar=(t:Term)=>builtIn(t)&&(primitive(t.name)||t.name==="String");
 const copy=(t:Term)=>t.borrow==="shared"||!t.borrow&&scalar(t)&&t.name!=="String"&&t.name!=="str";
 const clone=(t:Term)=>copy(t)||!t.borrow&&builtIn(t)&&t.name==="String";
 const option=(t:Term)=>term("Option",payload(t));
+// Keep cmp::Ordering distinct from both integers and atomic::Ordering.
+const ordering=term("core.cmp.Ordering");
+const optionView=Symbol("Option method view");
+type Optional=Value&{[optionView]?:string};
+const ord=(t:Term)=>builtIn(t)&&!t.pointee&&t.borrow!=="mut"&&
+  (integer(t.name)||t.name==="bool"||t.name==="char"||text(t));
+function comparator(space:BodyValues,t:Term){
+  ensure(ord(t),"unresolved Ord");
+  return text(t)||t.name==="char"?space.helper("cmp_str"):"";
+}
 function sameRefs(a:Term,b:Term):boolean{
   return a.borrow===b.borrow&&(!a.pointee&&!b.pointee||!!a.pointee&&!!b.pointee&&sameRefs(a.pointee,b.pointee))
     &&a.args.length===b.args.length&&a.args.every((v,i)=>sameRefs(v,b.args[i]));
@@ -94,6 +104,11 @@ function vector(c:Call){
   switch(name){
     case "iter":case "iter_mut":case "into_iter":
       c.arity(0);
+      // Reuse an imported sequence view for shared vector iteration.
+      // Result items have a distinct short-circuiting cursor.
+      if(name==="iter"&&t.name==="Vec"&&item.name!=="Result"&&space.helpers.has("seq")){
+        return cursor(sourceItem(t,name),space.helper("seq")+"("+ts+").iter()",true);
+      }
       if(name==="into_iter")ensure(!c.input.write||t.borrow,"E0507 cannot move out of Deref");
       return fromArray(space,name==="iter_mut"?{...c.input,ts:c.mut()}:c.input,name);
     case "split":case "chunks":case "windows":{
@@ -144,6 +159,13 @@ function vector(c:Call){
     case "reverse":c.arity(0);ts=c.mut();return value(unit,"void "+ts+".reverse()");
     case "swap":
       c.arity(2);return mutate(unit,c.arg(0,usize).ts,c.arg(1,usize).ts);
+    case "sort_by":case "sort_unstable_by":{
+      c.arity(1);
+      const receiver=c.mut(),ref=borrowed(item,"shared");
+      const f=c.callback(0,[ref,ref],ordering);
+      payload(item);
+      return value(unit,space.helper("seq")+"("+receiver+")."+name+"("+f.ts+")");
+    }
     case "sort":case "sort_unstable":{
       c.arity(0);
       ensure(builtIn(item)&&(integer(item.name)||["bool","char","String","str"].includes(item.name)),"unresolved Ord");
@@ -317,11 +339,13 @@ function character(c:Call){
 
 function optional(c:Call){
   const {input:{type:t,ts},name,space,want}=c,item=payload(t.args[0]);
-  const wrap=()=>space.helper("Option")+"("+ts+").";
+  const direct=(c.input as Optional)[optionView];
+  const view=direct&&ts===direct+".value"?direct:undefined;
+  const wrap=()=>view?view+".":space.helper("Option")+"("+ts+").";
   switch(name){
     case "is_some":case "is_none":
       c.arity(0);return value(bool,"("+ts+(name==="is_some"?" !==":" ===")+" null)");
-    case "unwrap":c.arity(0);return value(payload(item),space.helper("unwrapOption")+"("+ts+")");
+    case "unwrap":c.arity(0);return value(payload(item),view?view+".unwrap()":space.helper("unwrapOption")+"("+ts+")");
     case "as_ref":c.arity(0);return value(option(borrowed(item,"shared")),ts);
     case "as_deref":{
       c.arity(0);
@@ -557,6 +581,16 @@ function iterator(c:Call){
       ts=c.mut();return value(option(item),call());
     case "next":c.arity(0);ts=c.mut();return value(option(item),call());
     case "last":c.arity(0);return value(option(item),call());
+    case "min":case "max":case "min_by":case "max_by":{
+      const by=name.endsWith("_by");
+      c.arity(by?1:0);
+      const ref=borrowed(item,"shared");
+      const cmp=by?c.callback(0,[ref,ref],ordering).ts:comparator(space,item);
+      const view=cmp&&!by?ts+"."+name+"_by("+cmp+")":call(cmp);
+      const v:Optional=value(option(item),view+".value");
+      v[optionView]=view;
+      return v;
+    }
     case "nth":c.arity(1);ts=c.mut();return value(option(item),call(c.arg(0,usize).ts));
     case "count":c.arity(0);return value(usize,call());
     case "collect":return collected(c,item);
@@ -622,6 +656,11 @@ export function iteratorMethod(space:BodyValues,input:Value,name:string,args:Exp
   if(t!==input.type)input={...input,type:t};
   if(!builtIn(t))return;
   const c=new Call(space,input,name,args,typeArgs,out,want,expr,vars);
+  if(name==="cmp"&&ord(t)&&(text(t)||t.name==="char")){
+    c.arity(1);
+    const other=c.arg(0,borrowed(plain(t),"shared"));
+    return value(ordering,space.helper("cmp_str")+"("+input.ts+", "+other.ts+")");
+  }
   if(sequence(t))return vector(c);
   if(text(t))return strings(c);
   if(t.name==="Iterator"){

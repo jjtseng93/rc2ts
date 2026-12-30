@@ -8131,3 +8131,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 * 辨識 alloc 中真正的 `BTreeMap`，與既有有序鍵共用 Bun Map 及 UTF-8 位元組比較。保留插入時舊值、刪除、借用、依序遍歷及反向走訪。只對已確認可排序的純量鍵啟用，不因 Idx 或 Hash 推定有 Ord。
 * 直接接在 `Vec::into_iter` 或有序集合條目後的收集可交給原生陣列。繫結成變數、已消耗或經過 adapter 的迭代器按目前位置繼續。混合程式一開始有 5 個 AOT causes，分清 bigint、bool 的比較及兩種輸入後歸零，不用額外複製原陣列。
 * `tests/body-ordered.test.ts` 以私用區、漢字與非 BMP 字元檢查順序，含游標交錯使用的兩種 cfg、JIT 及 Native AOT。相關 10 份測試共 32 項通過。三份集合測試使用本地建立的最小宣告樹，不依賴相鄰的 Rust checkout。
+
+### 排序、極值和具名 tuple 解構
+
+* `for` 和回呼的簡單 tuple 可在參數位置解構。複合模式保留原本的暫存與檢查。`sort_by`、`sort_unstable_by` 及 `min/max` 系列保留 Rust 的同值選擇和空集合行為，字串沿用 UTF-8 比較。
+* `tests/body-sort.test.ts` 實際從 GCC 建置工具的 `utils.rs` 取得 `show_help_with_indent`，具名匯入一併計算為 60.33%。原檔未改動，獨立依賴不計入整檔成功。相關 8 份測試共 34 項通過，混合入口和編譯核心 AOT 均為 0 causes。另以 `.unwrap().1` 直接索引極值 tuple 的探測仍有 checked-element，未列為通過。

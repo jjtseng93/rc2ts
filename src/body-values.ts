@@ -226,6 +226,7 @@ export abstract class BodyValues{
     const args=t.args.map(a=>this.spelling(a));
     if(t.container)return this.containers.reference(t.container)+types(args);
     if(t.binding||t.def)return ident(n)+types(args);
+    if(n==="core.cmp.Ordering")return "-1 | 0 | 1";
     if(n==="()")return "void";
     if(n==="!")return "never";
     if(n==="tuple")return "["+args.join(", ")+"]";

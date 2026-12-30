@@ -9,7 +9,7 @@ export type MatchBinding<T>=MatchValue<T>&{node:BindingPattern;source:string};
 type Cases={key:string;values:string[]};
 export type MatchArm<T>={
   condition:string;bindings:Map<string,MatchBinding<T>>;declarations:string[];
-  case?:{key:string;value:string};cases?:Cases;failure?:string;
+  case?:{key:string;value:string};cases?:Cases;failure?:string;tuple?:string;
 };
 export type MatchPlan<T>={setup:string[];arms:MatchArm<T>[]};
 // Omitting fields denotes a unit constructor. Zero and [] respectively
@@ -122,7 +122,10 @@ function compact(lines:string[],parts:Part[]){
   }
   const lhs=tuple?"["+fields.join(", ")+"]":"{ "+fields.join(", ")+" }";
   const code=(mutable?"let ":"const ")+lhs+" = "+base+";";
-  if(code.length<size)lines.splice(0,lines.length,code);
+  // A single elision, as in (_, value), retains the checked tuple shape
+  // without a separate, dynamically indexed access in the native build.
+  if(code.length<size||tuple&&fields.length===parts.length+1)lines.splice(0,lines.length,code);
+  if(tuple)return {base,lhs};
 }
 
 export function matchPattern<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>):MatchPlan<T>{
@@ -313,9 +316,10 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
       }
       bindings.set(name,{node,source:failure?bound.ts:source.ts,ts:bound.ts,type:bound.type,mutable:bound.mutable});
     }
-    if(ops.compact)compact(declarations,parts);
+    const direct=ops.compact?compact(declarations,parts):undefined;
+    const tuple=direct?.base===value.ts&&parts.length===bindings.size?direct.lhs:undefined;
     const cases=ops.guarded?undefined:b.cases;
-    return {condition:condition(b),bindings,declarations,cases,failure,
+    return {condition:condition(b),bindings,declarations,cases,failure,tuple,
       case:cases?.values.length===1?{key:cases.key,value:cases.values[0]}:undefined};
   });
   for(const arm of arms.slice(1))for(const [name,b] of arm.bindings){

@@ -229,6 +229,20 @@ export class BodyExpressions{
     for(const [name,v] of arm.bindings)this.bind(name,v);
     return arm.declarations;
   }
+  // A direct tuple of plain bindings can be received in place. Nested
+  // patterns and aliases still need the stable temporary in the body.
+  private parameter(p:Pattern,init:Value,prologue:Row){
+    if(p.kind!=="tuple"){
+      if(p.kind!=="wild")prologue.push(...this.pattern(p,init));
+      return init.ts;
+    }
+    const plan=matchPattern(p,init,this.ops()),arm=plan.arms[0];
+    ensure(plan.arms.length===1&&arm.condition==="true","refutable parameter pattern");
+    const declarations=this.install(arm);
+    if(!plan.setup.length&&arm.tuple)return arm.tuple;
+    prologue.push(...plan.setup,...declarations);
+    return init.ts;
+  }
   pattern(p:Pattern,init:Value,annotation?:Term){
     if(p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned){
       const id=this.local(p.name);
@@ -575,8 +589,7 @@ export class BodyExpressions{
         n=sub.local(binding.name);
         sub.bind(binding.name,value(ty,n,binding.mutable||ty.borrow==="mut"));
       }else{
-        n=sub.fresh();
-        if(binding.kind!=="wild")prologue.push(...sub.pattern(binding,value(ty,n,ty.borrow==="mut")));
+        n=sub.parameter(binding,value(ty,sub.fresh(),ty.borrow==="mut"),prologue);
       }
       types.push(ty);
       return n+(p.annotation?": "+this.space.spelling(ty):"");
@@ -593,7 +606,7 @@ export class BodyExpressions{
       ty=v.type;
       code=out.length?brace([...out,"return "+v.ts+";"]):v.ts.startsWith("{")?"("+v.ts+")":v.ts;
     }
-    const params=args.length===1&&!args[0].includes(":")&&!x.result?args[0]:"("+args.join(", ")+")";
+    const params=args.length===1&&!args[0].includes(":")&&!args[0].startsWith("[")&&!x.result?args[0]:"("+args.join(", ")+")";
     const arrow=params+(x.result?": "+this.space.spelling(ty):"")+" => "+code;
     const output=term("fn",...types,ty);
     if(!snapshots.size)return value(output,arrow);
@@ -939,9 +952,9 @@ export class BodyExpressions{
         const borrow=cursor?undefined:source.borrow;
         const element=borrow?borrowed(item,borrow):item;
         ensure(borrow!=="mut"||!scalar(item.name),"mutable iteration needs a scalar place");
-        const id=p.kind==="binding"&&!p.byRef&&!p.sub?child.local(p.name):child.fresh();
+        let id=p.kind==="binding"&&!p.byRef&&!p.sub?child.local(p.name):child.fresh();
         if(p.kind==="binding"&&!p.byRef&&!p.sub)child.bind(p.name,value(element,id,p.mutable));
-        else prologue.push(...child.pattern(p,value(element,id)));
+        else id=child.parameter(p,value(element,id),prologue);
         header="for (let "+id+" of "+v.ts+")";
       }
     }
@@ -1011,7 +1024,8 @@ export class BodyExpressions{
     const result=this.expr(x,lines,tail?this.expected():undefined,false,tail&&!this.tail?"return":"statement");
     if(tail&&this.tail&&result.type.name!=="!")this.tail.type??=result.type;
     const prefix=!tail?"":this.tail?.name?this.tail.name+" = ":this.expected()?.name!=="()"? "return ":"";
-    lines.push(prefix+(!prefix&&result.ts.startsWith("{")?"("+result.ts+")":result.ts)+";");
+    const body=!prefix&&result.type.name==="()"&&result.ts.startsWith("void ")?result.ts.slice(5):result.ts;
+    lines.push(prefix+(!prefix&&body.startsWith("{")?"("+body+")":body)+";");
     return lines;
   }
   // Let a collector identify its target before filling the holes from

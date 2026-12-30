@@ -1,5 +1,15 @@
 import type {Chars,Result} from "./compat";
 import {text} from "./host-text";
+import {Option} from "./std-checked";
+
+// Borrow the backing array for the duration of the method call.
+class Slice<T extends {}>{
+  constructor(private readonly items:T[]){}
+  iter(){return new Iter(this.items);}
+  sort_by(compare:(a:T,b:T)=>number){this.items.sort(compare);}
+  sort_unstable_by(compare:(a:T,b:T)=>number){this.items.sort(compare);}
+}
+export function seq<T extends {}>(items:T[]){return new Slice(items);}
 // Keep the Some payload separate from the array returned by a successful
 // collect_result. Both are Rust Result objects with the same public fields.
 class Present<T extends {}>{
@@ -61,6 +71,31 @@ export abstract class Cursor<T extends {}> implements Iterable<T>{
     let last:T|null=null;
     for(let v=this.next();v!==null;v=this.next())last=v;
     return last;
+  }
+  // Rust min keeps the first equal item, max the last.
+  min(this:Cursor<T & (number|bigint|boolean)>){
+    let best=this.next();
+    if(best!==null)for(let v=this.next();v!==null;v=this.next()){
+      if(typeof v==="bigint"&&typeof best==="bigint"?v<best:Number(v)<Number(best))best=v;
+    }
+    return Option<T>(best);
+  }
+  max(this:Cursor<T & (number|bigint|boolean)>){
+    let best=this.next();
+    if(best!==null)for(let v=this.next();v!==null;v=this.next()){
+      if(typeof v==="bigint"&&typeof best==="bigint"?v>=best:Number(v)>=Number(best))best=v;
+    }
+    return Option<T>(best);
+  }
+  min_by(compare:(a:T,b:T)=>number){
+    let best=this.next();
+    if(best!==null)for(let v=this.next();v!==null;v=this.next())if(compare(best,v)>0)best=v;
+    return Option<T>(best);
+  }
+  max_by(compare:(a:T,b:T)=>number){
+    let best=this.next();
+    if(best!==null)for(let v=this.next();v!==null;v=this.next())if(compare(best,v)<=0)best=v;
+    return Option<T>(best);
   }
   nth(n:number){
     for(let i=0;i<n;i++)if(this.next()===null)return null;

@@ -299,7 +299,7 @@ export class BodyEmitter {
     const names:Row=[],iter:Row=[],stdio:Row=[];
     for(const k of this.space.helpers){
       if(k==="print"||k==="eprint"){stdio.push(k);continue;}
-      const list=["Iter","utf8","ok_or","ok_or_else","IterView","Iterator","IntoIterator",
+      const list=["Iter","seq","utf8","ok_or","ok_or_else","IterView","Iterator","IntoIterator",
         "DoubleEndedIterator","ExactSizeIterator"].includes(k)?iter:names;
       list.push((this.space.helperValues.has(k)?"":"type ")+k);
     }
