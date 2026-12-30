@@ -7754,3 +7754,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [TS](src/text-program.ts) 和 [LLVM](src/file-program.ts) 以 Unicode 純量比較字元區間、開閉端點及 `|` 替代模式。`char as u8` 取碼位的低 8 位元。[UTF-8 走訪](src/file-chars-llvm.ts) 逐次前進目前字元的位元組數，`chars().map(f).collect()` 回傳字串時不必建立字元向量。Bun 側以 `for...of` 走訪字元。在 TS 測試函式內亦可用數字區間的 `map`、`all` 及完整字串切片。
 - [rot-13](https://github.com/rust-rosetta/rust-rosetta/blob/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks/rot-13/src/main.rs) 保留兩個測試函式，原始分數 66.50%，核心與產物均為 AOT 0 causes。兩版 CLI 的三種輸出相同，LLVM 驗證後印出 `Encoded: Qb lbh ybir nccyrf?`。一開始為驗證單一字元用 `Array.from` 建立陣列，整合版本出現大量 AOT 警告。改以碼位判斷 UTF-16 長度，釘住輸入陣列型別，警告歸零。
 - [自建案例](tests/char-tools.test.ts) 按官方 rustc 驗證第一個字母位移後仍保留組合記號。額外將命令列可傳入的 1,112,063 個非 NUL 純量分成 54 批，Bun、TS AOT、LLVM `-O0`、`-O2` 共 216 次比對無差異。
+
+## 2026-12-31 · 沒有資料的 enum 成員和混合模式
+
+- **已解決**　[octet 的 InputKind](https://github.com/oddurs/octet/blob/04ef02b09247de6382554565b8b36979cd18f161/src/main.rs#L819-L830) 全部四個成員都沒有附帶資料。原本的[布局讀取器](src/source-groups.ts) 硬性要求每個成員都有括號。現在區分 `A`、`B()` 和 `C {}`，單態化也保留這個區別。兩路在所有分支共用模式檢查，能發現錯誤的欄位、重複綁定、參數個數及缺漏分支。
+- [來源輸出](src/source-program.ts) 對單純的無資料列舉保留 `enum`。有資料的成員採用具名聯合型別，依成員解構。把 tuple 直接傳入解構參數，消除了選中該分支才出現的 AOT `builtin-property`。[LLVM](src/aggregate.ts) 沿用已知建構式的欄位投影，仍未處理任意執行期變動的 discriminant。
+- 原始 `InputKind` 宣告相似度 82.00%，搭配獨立的四路匹配入口為 64.56%，兩者均 0 causes。原 `octet` 入口已通過該宣告，仍有其他未支援的項目，未計為完整 CLI。[自建案例](tests/enum-tools.test.ts) 逐一測試四種成員，分數 60.96% 至 63.58%，AOT 0 causes。含布局、Phase 4、Phase 5 的 20 項測試，262 次斷言通過。

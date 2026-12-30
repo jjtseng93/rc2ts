@@ -3,7 +3,7 @@ import {lowerFileProgram} from "./file-program";
 import {Specializer,hasGenericItems} from "./generics";
 import {build_scope_drops,record_operands_moved} from "../output/rustc_mir_build/src/builder/scope.partial";
 import {ValueScope} from "./mir-scopes";
-import {Groups,RecordLayouts,fieldIndex,boundary,split} from "./source-groups";
+import {Groups,RecordLayouts,RecordDef,fieldIndex,boundary,split,variantBindings} from "./source-groups";
 import {LayoutData,Size} from "./layout";
 import {decodeRustString} from "./unescape";
 
@@ -134,7 +134,7 @@ class Aggregates extends RecordLayouts {
     q.text=p.text;
     const ref=this.refs.get(p);
     if(ref)this.refs.set(q,ref);
-    else if(!p.fields.size&&p.text===undefined){
+    else if(!p.variant&&!p.fields.size&&p.text===undefined){
       this.code+="let "+(mut?"mut ":"")+name+" = "+p.name+";\n";
     }
     for(const [key,field] of p.fields){
@@ -298,6 +298,16 @@ class Aggregates extends RecordLayouts {
     const variant=owner&&rhs[1]==="::"?rhs[2]:"";
     const def=variant?owner?.variants.get(variant):owner;
     if(variant&&!def)throw SyntaxError("unknown variant "+variant);
+    if(variant&&def instanceof RecordDef){
+      if(!def.payload){
+        if(rhs.length!==3)throw SyntaxError("expected unit constructor");
+        const p=new LocalPlace(name,owner!.name,mut);
+        p.variant=variant;
+        p.copy=owner!.copy;
+        return p;
+      }
+      if(!rhs[3]?.startsWith(def.payload))throw SyntaxError("missing variant payload");
+    }
     const group=variant?rhs[3]:def?rhs[1]:rhs[0];
     const tuple=group.startsWith("(")&&this.g.body(group).includes(",");
     if(def||tuple){
@@ -340,38 +350,35 @@ class Aggregates extends RecordLayouts {
     const def=this.defs.get(value.type);
     if(!def||!def.variants.size)throw TypeError("enum match");
     const covered=new Set<string>();
-    let chosen:string[]|undefined,wild=false;
+    let chosen:string[]|undefined,wild=false,bindings=new Map<string,string>();
     for(const arm of split(arms)){
       const arrow=arm.indexOf("=>");
       if(arrow<1)throw SyntaxError("match arm");
+      let current:Map<string,string>|undefined;
       if(arm[0]==="_")wild=true;
       else{
         if(arm[1]!=="::"||![value.type,"Self"].includes(arm[0])||!def.variants.has(arm[2]))
           throw SyntaxError("variant pattern");
         covered.add(arm[2]);
+        current=variantBindings(this.g,def.variants.get(arm[2])!,arm.slice(3,arrow));
       }
-      if(!chosen&&(wild||arm[2]===value.variant))chosen=arm;
+      if(!chosen&&(wild||arm[2]===value.variant)){
+        chosen=arm;
+        if(current)bindings=current;
+      }
     }
     if(!chosen||!wild&&covered.size!==def.variants.size)throw SyntaxError("E0004 non-exhaustive match");
     const saved=this.locals;
     this.locals=new Map<string,LocalPlace>();
     for(const [key,local] of saved)this.locals.set(key,local);
     const arrow=chosen.indexOf("=>");
-    if(chosen[0]!=="_"){
-      const group=chosen[3];
-      const fields=arrow===3?[]:split(this.g.body(group));
-      if(fields.length!==value.fields.size)throw SyntaxError("variant arity");
-      let index=0;
-      for(const part of fields){
-        const field=value.field(group.startsWith("{")?part[0]:String(index++));
-        const name=part[1]===":"?part[2]:part[0];
-        if(name==="_")continue;
-        if(borrowed&&!this.refs.has(field)){
-          const ref=new LocalPlace(name,"ref");
-          this.refs.set(ref,field);
-          this.locals.set(name,ref);
-        }else this.locals.set(name,field);
-      }
+    for(const [name,key] of bindings){
+      const field=value.field(key);
+      if(borrowed&&!this.refs.has(field)){
+        const ref=new LocalPlace(name,"ref");
+        this.refs.set(ref,field);
+        this.locals.set(name,ref);
+      }else this.locals.set(name,field);
     }
     const result=this.expr(chosen.slice(arrow+1));
     this.locals=saved;

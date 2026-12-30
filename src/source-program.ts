@@ -1,7 +1,7 @@
 import {wideMatches} from "./host-wide-match";
 import {parameter} from "./item-syntax";
 import {recordInitializer,updateLiteral} from "./record-syntax";
-import {Groups,boundary,split} from "./source-groups";
+import {Groups,boundary,split,RecordDef,variantBindings} from "./source-groups";
 import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude,writePrelude} from "./argument-prelude";
 import {decodeRustString} from "./unescape";
@@ -40,6 +40,11 @@ class Scope {
   constructor(parent?:Scope){
     if(parent){this.cells=parent.cells;this.vars=new Map(parent.vars);this.unsafe=parent.unsafe;}
   }
+}
+
+function unitEnum(def:RecordDef){
+  for(const variant of def.variants.values())if(variant.payload)return false;
+  return true;
 }
 
 export class SourceProgram extends SourceItems{
@@ -644,7 +649,8 @@ export class SourceProgram extends SourceItems{
         throw SyntaxError("E0507 move out of static "+rhs[0]);
       v.type=owner.type;
       const code=this.name(s,rhs[0]);
-      if(this.defs.get(v.type)?.copy)return "{..."+code+"}";
+      const def=this.defs.get(v.type);
+      if(def?.copy)return def.variants.size&&unitEnum(def)?code:"{..."+code+"}";
       if(this.records.has(v.type)){owner.moved=true;drops.push(key);}
       return code;
     }
@@ -653,6 +659,13 @@ export class SourceProgram extends SourceItems{
       v.type=record.name;
       drops.push(key);
       if(record.kind==="enum"&&record.generics.length)return this.variant(s,v,rhs,annotation);
+      if(record.kind==="enum"&&!record.methods.length){
+        if(annotation.length&&annotation.join("")!==record.name)throw SyntaxError("E0308 enum type");
+        // A variable annotation alone narrows a known constructor to its
+        // current alternative. Widen the initializer for all match arms.
+        const code=this.expr(s,rhs);
+        return unitEnum(this.defs.get(record.name)!)?code+" as "+record.name:"<"+record.name+">"+code;
+      }
       if(record.kind==="struct"&&!record.methods.length&&!record.generics.length)v.annotation=record.name;
       if(record.generics.length&&rhs[1].startsWith("{")){
         const def=this.defs.get(record.name)!;
@@ -698,6 +711,30 @@ export class SourceProgram extends SourceItems{
     if(!record)throw SyntaxError("unknown constructor "+name);
     if(record.kind==="enum"){
       const tag=ident(row[++end]);
+      if(!record.generics.length&&!record.methods.length){
+        const def=this.defs.get(name)!,variant=def.variants.get(tag);
+        if(!variant)throw SyntaxError("unknown variant "+tag);
+        let data="true";
+        if(!variant.payload){
+          if(row[end+1]?.startsWith("(")||row[end+1]?.startsWith("{"))throw SyntaxError("expected unit constructor");
+          if(unitEnum(def))return {code:name+"."+tag,end};
+        }else{
+          const group=row[++end];
+          if(!group?.startsWith(variant.payload))throw SyntaxError("missing variant payload");
+          const body=this.g.body(group);
+          if(variant.payload==="{"){
+            const fields=recordInitializer(body,variant.fields.keys());
+            if(fields.base||fields.remaining.size)throw SyntaxError("invalid variant fields");
+            const members=fields.fields.map(({key,value,shorthand})=>shorthand?this.name(s,key):ident(key)+": "+this.expr(s,value));
+            data="{ "+members.join(", ")+" }";
+          }else{
+            const fields=parts(body,true).map(p=>this.expr(s,p));
+            if(fields.length!==variant.fields.size)throw SyntaxError("variant arity");
+            data=fields.length===1?fields[0]:"["+fields.join(", ")+"]";
+          }
+        }
+        return {code:"{ "+tag+": "+data+" }",end};
+      }
       const payload=row[end+1]?.startsWith("(")?this.g.body(row[++end]):undefined;
       const code=record.generics.length?(payload?"{"+tag+": "+this.expr(s,payload)+"}":this.nullable.has(name)?"null":"{"+tag+": true}"):
         name+"."+tag+"("+parts(payload??[]).map(p=>this.expr(s,p)).join(", ")+")";
@@ -883,15 +920,46 @@ export class SourceProgram extends SourceItems{
     if(!item)throw SyntaxError("unknown match type");
     const variants=parts(item.body);
     const arms=parts(this.g.body(row[2]));
+    const def=item.generics.length?undefined:this.defs.get(item.name);
     const seen=new Set<string>();
     const cases=arms.map(arm=>{
       const arrow=arm.indexOf("=>");
       const body=arm.slice(arrow+1);
       if(arm[0]==="_")return {test:"",code:this.expr(s,body)};
       const tag=ident(arm[2]);
-      const variant=variants.find(v=>v[0]===tag);
-      if(!variant||arm[0]!==item.name)throw SyntaxError("E0308 match arm");
+      if(arm[0]!==item.name||arm[1]!=="::"||arrow<3)throw SyntaxError("E0308 match arm");
       seen.add(tag);
+      if(def){
+        const variant=def.variants.get(tag);
+        if(!variant)throw SyntaxError("unknown variant "+tag);
+        const bindings=variantBindings(this.g,variant,arm.slice(3,arrow));
+        const inner=new Scope(s),names=new Map<string,string>();
+        for(const [name,key] of bindings){
+          names.set(key,ident(name));
+          inner.vars.set(name,{type:variant.fields.get(key)![0]});
+        }
+        const test=unitEnum(def)?value+" === "+item.name+"."+tag:JSON.stringify(tag)+" in "+value;
+        let code=this.expr(inner,body);
+        if(!names.size)return {test,code};
+        // Keep the source's pattern and local names inside the narrowed
+        // branch. A single tuple field returned directly needs no closure.
+        let pattern:string;
+        if(variant.payload==="{"){
+          pattern="{ "+Array.from(names,([field,id])=>field===id?id:ident(field)+": "+id).join(", ")+" }";
+        }else if(variant.fields.size===1){
+          if(body.length===1&&bindings.has(body[0]))return {test,code:value+"."+tag};
+          pattern=names.get("0")!;
+        }else{
+          pattern="["+Array.from(variant.fields.keys(),k=>names.get(k)??"").join(", ")+"]";
+          // Passing the tuple itself keeps Bun's iterator and field
+          // access separate, including when this is the selected arm.
+          return {test,code:"(("+pattern+") => "+code+")("+value+"."+tag+")"};
+        }
+        code="(({ "+tag+": "+pattern+" }) => "+code+")("+value+")";
+        return {test,code};
+      }
+      const variant=variants.find(v=>v[0]===tag);
+      if(!variant)throw SyntaxError("E0308 match arm");
       const test=JSON.stringify(tag)+" in "+value;
       if(!variant[1])return {test,code:this.expr(s,body)};
       const key=ident(this.g.body(arm[3])[0]);
@@ -924,7 +992,24 @@ export class SourceProgram extends SourceItems{
     return impls[0];
   }
   private enumeration(item:Item){
-    if(!item.generics.length)return this.recursiveEnum(item);
+    if(!item.generics.length){
+      if(item.methods.length)return this.recursiveEnum(item);
+      const def=this.defs.get(item.name)!,prefix=item.vis==="pub"?"export ":"";
+      if(!def.variants.size)throw SyntaxError("uninhabited enum");
+      if(unitEnum(def)){
+        this.outputs.push(prefix+"enum "+item.name+" "+braces([...def.variants.keys()].map(n=>ident(n)+",")));
+        return;
+      }
+      const cases:string[]=[];
+      for(const [tag,variant] of def.variants){
+        const named=variant.payload==="{";
+        const fields=Array.from(variant.fields,([key,t])=>(named?ident(key)+": ":"")+this.type(t));
+        const ty=!variant.payload?"true":named?"{ "+fields.join(", ")+" }":fields.length===1?fields[0]:"["+fields.join(", ")+"]";
+        cases.push("{ "+ident(tag)+": "+ty+" }");
+      }
+      this.outputs.push(prefix+"type "+item.name+" = "+cases.join(" | ")+";");
+      return;
+    }
     const nullable=this.impls.some(impl=>impl.methods.some(m=>m.result[0]===item.name&&m.result.includes("Self")));
     if(nullable)this.nullable.add(item.name);
     const variants=parts(item.body).map(([name,group])=>group?"{"+ident(name)+": "+this.type(this.g.body(group))+"}":nullable?"null":"{"+ident(name)+": true}");

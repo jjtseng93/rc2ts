@@ -1,5 +1,7 @@
 import {tokenize,FrontmatterAllowed} from "../output/rustc_lexer/src/lib";
 import {LayoutCx,LayoutTy,ReprOptions,IntRepr,Integer,Size} from "./layout";
+import {identifierToken} from "./rust-tokens";
+import {metadataAttribute} from "./item-attributes";
 // Keep balanced groups as opaque handles in the parent list. Rust's lexer
 // gives byte lengths, so indexing the JavaScript string would split Unicode.
 export class Groups {
@@ -118,11 +120,39 @@ export function split(list:string[],sep=","){
 }
 export class RecordDef {
   variants=new Map<string,RecordDef>();
+  payload="";
   fields=new Map<string,string[]>();
   methods=new Map<string,string[]>();
   copy=false;
   repr=new ReprOptions();
   constructor(readonly name:string){}
+}
+// A unit variant has no payload delimiter. Empty tuple and record variants
+// also have no fields, but still require () and {} at the use site.
+export function variantBindings(g:Groups,def:RecordDef,pattern:string[]){
+  if(!(g instanceof Groups)||!(def instanceof RecordDef)||!Array.isArray(pattern))throw TypeError("expected variant pattern");
+  const bindings=new Map<string,string>();
+  if(!def.payload){
+    if(pattern.length)throw SyntaxError("expected unit variant");
+    return bindings;
+  }
+  if(pattern.length!==1||!pattern[0].startsWith(def.payload))throw SyntaxError("expected variant payload");
+  const named=def.payload==="{",seen=new Set<string>();
+  let rest=false;
+  for(const part of split(g.body(pattern[0]))){
+    if(rest)throw SyntaxError("expected final ..");
+    if(named&&part.length===1&&part[0]===".."){rest=true;continue;}
+    const key=named?part[0]:String(seen.size);
+    const rename=named&&part[1]===":",name=part[rename?2:0];
+    if(!def.fields.has(key)||seen.has(key)||part.length!==(rename?3:1)||!identifierToken(name))
+      throw SyntaxError("invalid variant field "+key);
+    seen.add(key);
+    if(name==="_")continue;
+    if(bindings.has(name))throw SyntaxError("duplicate binding "+name);
+    bindings.set(name,key);
+  }
+  if(!rest&&seen.size!==def.fields.size)throw SyntaxError("variant arity");
+  return bindings;
 }
 export function addField(def:RecordDef,field:string[],id:string){
   if(field[0]==="pub")field.shift();
@@ -206,9 +236,17 @@ export class RecordLayouts {
     this.defs.set(name,def);
     for(const field of fields??split(this.g.body(id))){
       if(isEnum){
-        if(field.length!==2)throw SyntaxError("expected enum payload");
-        const child=this.declarePayload(field[0],field[1]);
-        def.variants.set(field[0],child);
+        let at=0;
+        while(field[at]==="#"&&field[at+1]?.startsWith("[")&&metadataAttribute(this.g.flat(this.g.body(field[at+1])),"member"))at+=2;
+        const name=field[at++],group=field[at];
+        if(!identifierToken(name)||name==="__proto__"||def.variants.has(name))throw SyntaxError("invalid or duplicate variant "+name);
+        if(group&&(field.length!==at+1||!group.startsWith("(")&&!group.startsWith("{")))throw SyntaxError("expected enum payload");
+        const child=new RecordDef(name);
+        if(group){
+          child.payload=group[0];
+          for(const part of split(this.g.body(group)))addField(child,part,group);
+        }
+        def.variants.set(name,child);
         continue;
       }
       addField(def,field,id);
@@ -228,10 +266,5 @@ export class RecordLayouts {
         def.repr=new ReprOptions(c,align,pack,int);
       }else throw SyntaxError("unsupported attribute "+kind);
     }
-  }
-  declarePayload(name:string,id:string){
-    const child=new RecordDef(name);
-    for(const field of split(this.g.body(id)))addField(child,field,id);
-    return child;
   }
 }

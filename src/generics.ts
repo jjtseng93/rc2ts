@@ -51,6 +51,7 @@ class GenericExpr {
 class GenericItem {
   fields=new Map<string,Ty>();
   variants=new Map<string,Ty[]>();
+  units=new Set<string>();
   constructor(readonly kind:string,readonly identText:string,readonly gen:Generics,
     readonly body:Tokens,readonly params=new Map<string,Ty>(),readonly attrs:Tokens=[]){}
 }
@@ -201,6 +202,7 @@ export class Specializer {
         for(const field of parts(body)){
           if(kind==="enum"){
             const types=field[1]?this.types(parts(this.g.body(field[1]))):[];
+            if(!field[1])item.units.add(field[0]);
             item.variants.set(field[0],types);
           }else if(field[1]===":")item.fields.set(field[0],this.type(field.slice(2)));
           else item.fields.set(String(item.fields.size),this.type(field));
@@ -248,7 +250,7 @@ export class Specializer {
     for(const field of item.fields.keys()){const ty=item.fields.get(field)!;fields.push([field,":",this.concrete(this.normalize(ty,env))]);}
     for(const variant of item.variants.keys()){const args=item.variants.get(variant)!;
       const types:Tokens[]=[];for(const a of args)types.push([this.concrete(this.normalize(a,env))]);
-      fields.push([variant,this.node("(",join(types))]);
+      fields.push(item.units.has(variant)?[variant]:[variant,this.node("(",join(types))]);
     }
     for(const attr of item.attrs)this.output.push(attr);
     this.output.push(item.kind,name,this.node("{",join(fields)));
@@ -303,6 +305,7 @@ export class Specializer {
     const formals:Ty[]=[],values:GenericExpr[]=[],rows:Tokens[]=[];
     const payload=variant?item.variants.get(variant):undefined;
     if(variant&&!payload)throw TypeError("E0599 unknown variant "+variant);
+    if(variant&&item.units.has(variant)===!!group)throw TypeError("wrong variant constructor "+variant);
     const named=group?.startsWith("{");
     if(group)for(const part of parts(this.g.body(group))){
       const key=named?part[0]:String(formals.length);
@@ -317,7 +320,7 @@ export class Specializer {
     const {ty}=this.infer(item,explicit,formals,values,expected);
     const name=this.concrete(ty);
     const code=variant?[name,"::",variant]:[name];
-    code.push(this.node(named?"{":"(",join(rows)));
+    if(group||!variant)code.push(this.node(named?"{":"(",join(rows)));
     return new GenericExpr(code,ty);
   }
   schedule(key:string,item:GenericItem,env:Env,result:Ty){
