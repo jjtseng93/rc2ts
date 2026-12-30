@@ -9,13 +9,15 @@ export function orderedOperations(row:Row){
   for(let i=1;i<row.length;i++){
     if(row[i]==="Ord"&&row[i-1]===":"||row[i]==="swap"&&row[i-1]==="."&&row[i+1]?.startsWith("("))return true;
     if(row[i]==="mut"&&row[i-1]==="&"){
-      if(row[i+1]?.startsWith("["))return true;
+      // A fixed-size array reference such as &mut [u8; N] is not a
+      // slice parameter. Only the single-element grammar is handled.
+      if(row[i+1]==="["?row[i+3]==="]":row[i+1]?.startsWith("["))return true;
       borrowed=true;
     }
     if(row[i]==="["&&row[i-1]==="=")literal=true;
   }
   // A binary using a sibling crate sees only the call and the literal.
-  return borrowed&&literal&&row.includes("use");
+  return borrowed&&literal&&row.includes("use")&&row.includes("main");
 }
 
 export function orderParameter(params:Row[],predicates:Row[]=[]){

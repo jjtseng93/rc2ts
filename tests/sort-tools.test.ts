@@ -6,6 +6,14 @@ import {checkPackage,checkTool,compiler,ok} from "./tool-outputs";
 import {buildProbe} from "./native-audit";
 import {translate} from "../src/translate";
 import {lowerAggregates} from "../src/aggregate";
+import {orderedOperations} from "../src/ordered-slices";
+import {rustTokens} from "../src/rust";
+
+test("only numeric slice signatures and array drivers opt into ordered translation",()=>{
+  expect(orderedOperations(rustTokens("use a::b; type B = [u8; 8]; fn write(dst: &mut [u8; 8]) {}"))).toBeFalse();
+  expect(orderedOperations(rustTokens("fn reverse(dst: &mut [u8]) {}"))).toBeTrue();
+  expect(orderedOperations(rustTokens("use a::b; fn main(){ let mut x = [2, 1]; b(&mut x); }"))).toBeTrue();
+});
 
 const library=`fn earlier<Key: Ord>(items: &[Key], left: usize, right: usize) -> bool {
     items[left] < items[right]

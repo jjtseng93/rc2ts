@@ -10345,7 +10345,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return {files:active.size, scopes:seen.size, records, outside, included:[...included].sort(), targets:testRoots.map(t=>({kind:t.target,entry:relative(root,t.entry),fragments:t.fragments?.map(f=>relative(root,f))}))};
   }
 
-  async function writePaths(outputs: ReadonlyMap<string,string>, incremental = false) {
+  async function writePaths(outputs: ReadonlyMap<string,string>, incremental = false, active?: Set<string>) {
     if (!managed) return;
     const paths = new Map<string,string>();
     const aliases=new Map<string,ModuleAlias>();
@@ -11022,6 +11022,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     } : undefined;
     const json = {$comment:marker,compilerOptions:{paths:Object.fromEntries(entries)},rc2ts};
     await Bun.write(config, JSON.stringify(json,null,2) + "\n");
+    if(active)for(const path of paths.values())active.add(resolve(out,path));
   }
   function includesFile(file:string) {
     if (!selected.size) return true;

@@ -19,7 +19,7 @@ import type { AuditTargets } from "../src/audit-targets";
 import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
 import { cacheSource } from "../src/cache-sources";
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { translateFile, translateTree } from "../src/main";
@@ -2735,6 +2735,26 @@ pub fn reached_recursion_limit(result: &MethodAutoderefStepsResult<'_>) -> bool 
     }
   }
 },120000);
+
+test("full regeneration retains active auxiliary files and removes obsolete projections",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items;",
+    "library/src/items.rs":"pub struct CandidateStep<'a> { pub number: usize, hidden: bool } pub struct MethodAutoderefStepsResult<'a> { pub steps: &'a [CandidateStep<'a>] }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":"pub use renamed::items::{CandidateStep as SelectedStep, MethodAutoderefStepsResult};",
+  },async(src,out)=>{
+    await translateTree(src,out);
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const file=join(out,paths["type:library::items::{CandidateStep as SelectedStep,MethodAutoderefStepsResult}"][0]);
+    utimesSync(file,1000,1000);
+    await translateTree(src,out);
+    expect(statSync(file).mtimeMs).toBe(1000000);
+    await Bun.write(join(src,"app/src/lib.rs"),"pub enum AnotherDirection { Forward, Backward, Left, Right }");
+    await translateTree(src,out);
+    expect(existsSync(file)).toBeFalse();
+  });
+});
 
 test("type projections preserve aliases, reject value constructors and retire stale groups",async()=>{
   const input="pub use renamed::items::{CandidateStep as SelectedStep, MethodAutoderefStepsResult};";

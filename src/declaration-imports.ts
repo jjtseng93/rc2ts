@@ -119,7 +119,7 @@ export function generatedImports(out:string,prefix:string) {
           throw new SyntaxError("輔助模組內容衝突 "+spec);
         result=previous;
       }
-      await Bun.write(path,result);
+      if(previous!==result)await Bun.write(path,result);
       paths.set(spec,mapped);
     }
     return users.size ? Object.fromEntries([...users].sort(([a],[b])=>a.localeCompare(b))) : undefined;

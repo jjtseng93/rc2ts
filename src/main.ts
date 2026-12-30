@@ -75,6 +75,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   const keepGoing=typeof mode==="function"||!!mode?.keepGoing;
   const errors: string[] = [];
   const files = new Set<string>();
+  const auxiliary = new Set<string>();
   const dirs = new Set<string>();
   const docs = new Set<string>();
   const partial = !!sources?.targets.crateRoots?.length;
@@ -208,7 +209,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
         if (!dirs.has(path) && !readdirSync(full).length) rmdirSync(full);
       } else if (dir === errorCodes && entry.isFile() && errorCodeDoc.test(entry.name)) {
         if (!docs.has(path)) unlinkSync(full);
-      } else if (entry.isFile() && path.endsWith(".ts") && !files.has(path)) {
+      } else if (entry.isFile() && path.endsWith(".ts") && !files.has(path) && !auxiliary.has(resolve(full))) {
         if ((await Bun.file(full).text()).startsWith(header)) unlinkSync(full);
       }
     }
@@ -249,8 +250,9 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   }
   await Promise.all(writes);
   for (const doc of docs) copyFileSync(join(source, doc), join(dest, doc));
+  // Keep live projections in place while another build imports the tree.
+  await modules.writePaths(outputs,partial,auxiliary);
   if (!partial) await prune("");
-  await modules.writePaths(outputs,partial);
   if(audit)for(const entry of accepted)audit(entry);
   return { written: files.size, errors };
 }
