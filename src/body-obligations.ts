@@ -23,6 +23,7 @@ const standard=new Map([
 ]);
 function same(a:Term,b:Term):boolean{
   if(a===b)return true;
+  if(a.word!==b.word)return false;
   if(a.binding||b.binding){
     if(!b.binding||!sameBinding(a.binding,b.binding))return false;
   }else if(a.name!==b.name||!!a.parameter!==!!b.parameter||!!a.region!==!!b.region||a.length!==b.length)return false;

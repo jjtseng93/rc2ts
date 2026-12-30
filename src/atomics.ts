@@ -34,12 +34,13 @@ function unsigned(value:number | bigint):bigint {
 }
 
 export class AtomicU64 {
-  private constructor(private readonly cells:BigUint64Array) {}
+  private constructor(private readonly cells:BigUint64Array,private readonly shared:SharedArrayBuffer) {}
 
   static new(value:number | bigint):AtomicU64 {
-    const cells=new BigUint64Array(sharedAtomicBuffer(8));
+    const shared=sharedAtomicBuffer(8);
+    const cells=new BigUint64Array(shared);
     Atomics.store(cells,0,unsigned(value));
-    return new AtomicU64(cells);
+    return new AtomicU64(cells,shared);
   }
 
   static from(value:number | bigint):AtomicU64 {
@@ -48,13 +49,14 @@ export class AtomicU64 {
 
   // Workers share the backing memory, not the JS class instance.
   static fromShared(buffer:SharedArrayBuffer):AtomicU64 {
-    if (!(buffer instanceof SharedArrayBuffer) || buffer.byteLength!==8)
-      throw new RangeError("AtomicU64 requires eight shared bytes");
-    return new AtomicU64(new BigUint64Array(buffer,0,1));
+    if (!(buffer instanceof SharedArrayBuffer))throw new RangeError("AtomicU64 requires shared memory");
+    const view=new BigUint64Array(buffer);
+    if(view.length!==1)throw new RangeError("AtomicU64 requires eight shared bytes");
+    return new AtomicU64(view,buffer);
   }
 
   sharedBuffer():SharedArrayBuffer {
-    return this.cells.buffer as SharedArrayBuffer;
+    return this.shared;
   }
 
   load(order:Ordering):bigint {
@@ -71,6 +73,17 @@ export class AtomicU64 {
 
   fetch_add(value:number | bigint,_order:Ordering):bigint {
     return Atomics.add(this.cells,0,unsigned(value));
+  }
+
+  fetch_sub(value:number | bigint,_order:Ordering):bigint {
+    return Atomics.sub(this.cells,0,unsigned(value));
+  }
+
+  compare_exchange(current:bigint,next:bigint,_success:Ordering,failure:Ordering):import("./compat").Result<bigint,bigint> {
+    if(failure!==Ordering.Relaxed&&failure!==Ordering.Acquire&&failure!==Ordering.SeqCst)
+      throw new RangeError("invalid compare_exchange failure order");
+    const prior=Atomics.compareExchange(this.cells,0,unsigned(current),unsigned(next));
+    return prior===current?{ok:true,value:prior}:{ok:false,error:prior};
   }
 
   // Always perform the read-modify-write, even if the existing value wins.

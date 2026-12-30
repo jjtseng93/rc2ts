@@ -24,7 +24,7 @@ function checked(v:Value,t?:Term){
 function spelled(shape:Shape){
   return shape.form==="struct"?shape.fields.map(f=>f.name):shape.form==="tuple"?shape.fields.length:undefined;
 }
-function parseArg(r:Row){
+export function parseArg(r:Row){
   const s=new BodyReader(r).read();
   ensure(s.length===1&&s[0].kind==="expr"&&!s[0].semi,"expected a macro expression");
   return s[0].value;

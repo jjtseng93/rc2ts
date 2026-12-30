@@ -13,6 +13,8 @@ export type Definition=StructItem|EnumItem|TraitItem|TypeItem;
 export type Term={
   name:string;args:Term[];def?:Definition;binding?:RecordBinding;
   region?:boolean;parameter?:boolean;borrow?:"mut"|"shared";pointee?:Term;length?:number;
+  // Exact machine word, distinct from both ordinary usize and explicit u64.
+  word?:true;
 };
 export type Value={type:Term;ts:string;mutable?:boolean};
 export type Variables=Map<string,Term>;
@@ -27,13 +29,14 @@ export const plain=(t:Term):Term=>t.pointee??(t.borrow?{...t,borrow:undefined}:t
 export const borrowed=(t:Term,borrow:"mut"|"shared"):Term=>t.borrow?{...t,borrow,pointee:t}:{...t,borrow};
 export function same(a:Term,b:Term):boolean{
   if(a===b)return true;
+  if(a.word!==b.word)return false;
   if(a.binding||b.binding){
     if(a.binding?.owner!==b.binding?.owner||a.binding?.name!==b.binding?.name)return false;
   }else if(a.name!==b.name||a.parameter!==b.parameter||a.length!==b.length)return false;
   return a.args.length===b.args.length&&a.args.every((p,i)=>same(p,b.args[i]));
 }
 export function show(t:Term):string{
-  return (t.borrow==="mut"?"&mut ":t.borrow?"&":"")+t.name+types(t.args.map(show));
+  return (t.borrow==="mut"?"&mut ":t.borrow?"&":"")+(t.word?"usize":t.name)+types(t.args.map(show));
 }
 export function compatible(found:Term,expected:Term){
   if(found.name==="!")return;

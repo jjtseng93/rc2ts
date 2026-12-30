@@ -231,10 +231,35 @@ function readItems(input:Row,options:BodyDeclarationOptions,nested:boolean){
     const start=visibility(tokens,attributes(tokens,i).end).end;
     const end=itemEnd(tokens,start);
     requireGrammar(end>start,"missing item");
-    const docs:Row=[];
-    for(let k=i;k<end;k++)if(notes.has(k))docs.push(...notes.get(k)!);
     const item=declaration(tokens.slice(i,end));
-    if(!nested||!options.member||options.member(item))items.push(readItem(item,docs,options));
+    if(!nested||!options.member||options.member(item)){
+      const d=readItem(item,[],options);
+      let k=i;
+      const attach=(target:Row,until:number)=>{
+        for(;k<until;k++){
+          const comments=notes.get(k);
+          if(comments)target.push(...comments);
+        }
+      };
+      // Item boundaries come from the comment-free grammar. Associate
+      // the original comments *after* parsing so the row used for method
+      // identity remains identical to the indexed, comment-free row.
+      if(notes.size&&!options.member&&(d.kind==="impl"||d.kind==="extern"||d.kind==="trait"&&!d.alias)){
+        let pos=end-1,depth=1;
+        while(depth&&pos>i){
+          const word=tokens[--pos];
+          if(word==="}")depth++;
+          else if(word==="{")depth--;
+        }
+        attach(d.notes,pos+1);
+        for(const member of d.items){
+          while(tokens[k]===";")attach(d.notes,k+1);
+          attach(member.notes,k+member.row.length);
+        }
+      }
+      attach(d.notes,end);
+      items.push(d);
+    }
     i=end;
   }
   return items;

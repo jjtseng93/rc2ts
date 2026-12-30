@@ -5,6 +5,9 @@ import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
 import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
+import {StandardBindings} from "./body-standard-bindings";
+import {StandardExpressions} from "./body-standard-expressions";
+import {StandardImpls} from "./body-trait-impls";
 import {ensure} from "./body-inputs";
 import {metadataAttribute,attributeError,attributeComment} from "./item-attributes";
 import {types} from "./receiver-types";
@@ -16,10 +19,10 @@ import type {ResolveUse,Visibility} from "./use";
 function exported(vis:Visibility){
   return !!vis&&vis!=="self"&&vis!=="in self";
 }
-function comments(item:Item){
+function comments(item:Item,checked:(attr:Row)=>boolean){
   const lines=item.notes.map(line=>line.replace(/\r$/,"").replace(/[\r\u2028\u2029]/g,"$&//"));
   for(const attr of item.attrs){
-    if(!metadataAttribute(attr))throw attributeError(attr);
+    if(!checked(attr))throw attributeError(attr);
     lines.push(attributeComment(["#","[",...attr,"]"]));
   }
   return lines;
@@ -48,11 +51,18 @@ export class BodyEmitter {
   }
   private validate(d:Item){
     this.visibility(d.vis);
-    this.docs.set(d,comments(d));
+    this.docs.set(d,comments(d,a=>this.attribute(d,a)));
     ensure(!d.modifiers.length||d.kind==="fn"&&d.modifiers.join("")==="const","unsupported modifier "+d.modifiers.join(" "));
   }
+  protected attribute(d:Item,a:Row){return metadataAttribute(a);}
+  protected members(d:ImplItem,on:Term,vars:Variables){
+    ensure(!d.trait,"trait implementation required "+d.trait?.row.join(""));
+    return d.items;
+  }
+  protected generated(d:StructItem,methods:Row){return methods;}
+  protected ordered(){return this.items;}
   private methodSet(d:ImplItem){
-    ensure(!d.trait&&!d.negative&&!d.vis,"trait implementation required "+d.trait?.row.join(""));
+    ensure(!d.negative&&!d.vis,"negative or public impl");
     const params=constraints(d),vars=variables(d);
     const on=this.space.resolve(d.self,vars);
     ensure((on.def?.kind==="struct"||on.def?.kind==="enum")&&!on.binding&&!on.borrow,"expected local receiver "+show(on));
@@ -62,8 +72,8 @@ export class BodyEmitter {
     vars.set("Self",on);
     const methods=this.space.methods.get(on.name)??{on,vars,items:new Map<string,Signature>()};
     this.space.methods.set(on.name,methods);
-    for(const item of d.items){
-      this.validate(item);
+    for(const item of d.items)this.validate(item);
+    for(const item of this.members(d,on,vars)){
       ensure(item.kind==="fn","unsupported associated item "+item.kind);
       ensure(!methods.items.has(item.name),"duplicate method "+item.name);
       methods.items.set(item.name,this.space.signature(item,vars));
@@ -139,7 +149,11 @@ export class BodyEmitter {
     self.def=d;
     vars.set("Self",self);
     if(d.kind==="enum"&&methods.length)ensure(!this.space.used.has("Object"),"shadowed Object");
-    return renderData(d,{exported:exported(d.vis),params,args:params,methods,field:f=>{
+    return renderData(d,{exported:exported(d.vis),params,args:params,methods:d.kind==="struct"?this.generated(d,methods):methods,
+      methodNotes:name=>{
+        const fn=ms?.items.get(name)?.fn;
+        return fn?this.docs.get(fn)??[]:[];
+      },field:f=>{
       this.visibility(f.vis);
       return this.space.spelling(this.space.resolve(f.type,vars));
     }});
@@ -178,7 +192,7 @@ export class BodyEmitter {
         this.constants.add(d.name);
         return pref+"const "+ident(d.name)+": "+this.space.spelling(t)+" = "+v.ts+";";
       }
-      case "impl":return d.items.flatMap(m=>this.docs.get(m)!).join("\n");
+      case "impl":return d.items.flatMap(m=>m.kind==="fn"?[]:this.docs.get(m)!).join("\n");
       default:throw SyntaxError("unsupported declaration "+d.kind);
     }
   }
@@ -186,7 +200,7 @@ export class BodyEmitter {
     ensure(this.items.some(i=>i.kind==="fn"||i.kind==="impl"&&i.items.some(m=>m.kind==="fn")),"no function bodies");
     for(const d of this.items)this.collect(d);
     const output:Row=[];
-    for(const d of this.items){
+    for(const d of this.ordered()){
       const ts=this.render(d);
       const code=[...this.docs.get(d)!,ts].join("\n").trimEnd();
       if(code)output.push(code);
@@ -203,6 +217,19 @@ export class BodyEmitter {
     return output.join("\n\n")+"\n";
   }
 }
+export class StandardEmitter extends BodyEmitter {
+  readonly impls:StandardImpls;
+  constructor(items:Item[],ctx:RecordIndex,opts:BodyOptions){
+    const bindings=new StandardBindings(ctx,items,opts.cfg);
+    super(items,ctx,opts,bindings);
+    this.impls=new StandardImpls(bindings);
+  }
+  protected override expressions(vars:Variables,result:Term){return new StandardExpressions(this.impls.space,vars,result);}
+  protected override attribute(d:Item,a:Row){return this.impls.attribute(d,a);}
+  protected override members(d:ImplItem,on:Term,vars:Variables){return this.impls.members(d,on,vars);}
+  protected override generated(d:StructItem,methods:Row){return this.impls.generated(d,methods);}
+  protected override ordered(){return this.impls.ordered();}
+}
 export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={}){
-  return new BodyEmitter(bodyDeclarations(row),ctx,options).run();
+  return new StandardEmitter(bodyDeclarations(row),ctx,options).run();
 }

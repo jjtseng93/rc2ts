@@ -72,6 +72,15 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
   if(assign)ensure(lhs.mutable,"E0594 cannot assign to immutable binding "+left);
   const expr=(sign:string,ty:Term=t,a=left,b=right)=>value(assign?unit:ty,a+" "+sign+(assign?"=":"")+" "+b);
   if(!arith)return expr("");
+  // An atomic machine word must retain every bit when it leaves the cell.
+  // Preserve checked arithmetic only on this separate bigint representation.
+  if(t.word&&["<<",">>","+","-","*"].includes(arith)){
+    ensure(rhs.type.word,"word operation on a different integer type");
+    if(assign)ensure(/^[\w$]+(?:\.[\w$]+)*$/.test(left),"unsupported compound assignment place");
+    const ts=arith==="<<"||arith===">>"?"usize."+(arith==="<<"?"shl":"shr")+"("+left+", "+right+")":
+      "usize.check("+left+" "+arith+" "+right+")";
+    return assign?value(unit,left+" = "+ts):value(t,ts);
+  }
   if(op==="&&"||op==="||"){
     ensure(n==="bool","expected bool operands");
     return expr(op);

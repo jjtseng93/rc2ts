@@ -7859,3 +7859,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [約束檢查](src/body-obligations.ts) 在引數推導後比對實際 receiver 和公開泛型介面。以原始模組判斷 trait、impl、where 條件及生命週期，檢查必要成員的存在與形狀。未支援的高階量詞、未驗證的關聯型別、循環或有歧義的實作會阻擋這條翻譯路徑。此處僅驗證呼叫所需的證據，沒有替上游做完整 trait 型別檢查。
 - 雙架構抽樣 880 個已解析的非靜態方法，提供確實實作對應 trait 的 `Ty` 時，可投影數由 859 增至 873。[測試](tests/body-obligations.test.ts) 含實際 rustc 型別、同名不同來源、遺漏方法及壽期不符。整組函式本體測試 69 項、1,067 次斷言通過，嚴格型別檢查通過。可投影方法單獨統計。
+
+## 2026-12-31 · 標準 trait、關聯常數與原子計數器
+
+- [標準 trait](src/body-trait-impls.ts) 先核對來源、必要方法與簽章，再由原有函式本體翻譯器產生方法。保留方法文件、`Self::Target`、`impl Fn`、按次取值的關聯常數、可變區域副本及可證明的純量衍生實作。僅在有正確寬度及原子操作能力的目標與標準庫宣告下採用 64 位元原子字。一般 `usize` 的翻譯不受影響。
+- [原子操作](src/atomics.ts) 由 SharedArrayBuffer 和 Atomics 執行。保留失敗時觀察到的值、重試、溢位、無效排序和除錯斷言。格式化沿用 [Rust 字串轉義](src/host-numbers.ts)。[正反例](tests/body-standard.test.ts) 包含兩個共享同一記憶體的物件、一次可重現的交換失敗、回呼條件、中文及 emoji。單檔及整合呼叫端 0 causes，JIT 與 Native 一致。額外試驗將多個不同函式送到同一動態回呼位置仍可能觸發 `many-functions`，未宣稱任意外部呼叫端皆為零。
+- 雙架構各新增 [counters.rs](compiler/rustc_thread_pool/src/sleep/counters.rs) [整檔](output/rustc_thread_pool/src/sleep/counters.ts) 61.89%。1,143／2,277，原始分達標 1,142，既有人工核准 1，無流失。兩棵輸出各 2,522 檔通過嚴格型別檢查。已重新產生 `output/`，重測實際產物及編譯核心各 0 causes。

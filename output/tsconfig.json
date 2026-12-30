@@ -149,6 +149,9 @@
       "@rc2ts/args": [
         "./../src/host-args.ts"
       ],
+      "@rc2ts/atomic-words": [
+        "./../src/host-atomic-words.ts"
+      ],
       "@rc2ts/bit_set": [
         "./../src/bit_set.ts"
       ],
@@ -42510,6 +42513,7 @@
       "./rustc_target/src/spec/targets/xtensa_esp32s2_none_elf.ts",
       "./rustc_target/src/spec/targets/xtensa_esp32s3_espidf.ts",
       "./rustc_target/src/spec/targets/xtensa_esp32s3_none_elf.ts",
+      "./rustc_thread_pool/src/sleep/counters.ts",
       "./rustc_thread_pool/src/unwind.ts",
       "./rustc_trait_selection/src/diagnostics/note_and_explain.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/different_lifetimes.ts",
@@ -42969,6 +42973,9 @@
     ],
     "stdioRuntimeUsers": [
       "./rustc_driver_impl/src/print.ts"
+    ],
+    "atomicWordRuntimeUsers": [
+      "./rustc_thread_pool/src/sleep/counters.ts"
     ],
     "hashRuntimeUsers": [
       "./rustc_data_structures/src/fx.ts"

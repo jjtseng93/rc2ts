@@ -1,0 +1,128 @@
+import {BodyExpressions,parseArg} from "./body-expressions";
+import {StandardBindings,word} from "./body-standard-bindings";
+import {ensure} from "./body-inputs";
+import {rustLiteral} from "./body-operators";
+import {term,value,unit,bool,str,plain,ident,same,type Value,type Term,type Variables} from "./body-values";
+import {parts,type Row} from "./item-syntax";
+import type {Pattern} from "./body-pattern";
+import type {Expr,Path} from "./body-syntax";
+import {stringToken} from "./record-code";
+
+const order=term("Ordering"),atomic=term("AtomicUsize");
+const formatter=term("std.fmt.Formatter"),builder=term("std.fmt.DebugStruct"),written=term("std.fmt.Result");
+const basic=(t:Term)=>native(t)&&(t.word||t.name==="String"||t.name==="str"||t.name==="bool");
+const clean=(p:Path)=>!p.qualifier&&p.args.every(a=>!a.length);
+const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter;
+export class StandardExpressions extends BodyExpressions{
+  constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
+  protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
+  protected override available(id:string){
+    return super.available(id)&&!["usize","std","Ord","format","debug_assert_failed"].includes(id);
+  }
+  override pattern(p:Pattern,init:Value,annotation?:Term){
+    // A new Copy binding owns its own scalar fields, even if the source
+    // is a field projection that will outlive the new local.
+    if(p.kind==="binding"&&!p.byRef&&!init.type.borrow&&!init.type.binding&&this.space.derives.get(init.type.name)?.has("Copy")&&
+      (p.mutable||[...this.locals.values()].some(v=>v.ts===init.ts||init.ts.startsWith(v.ts+"."))&&!init.ts.endsWith(")"))){
+      init={...init,ts:init.ts+".clone()"};
+    }
+    return super.pattern(p,init,annotation);
+  }
+  protected override path(p:Path,want?:Term):Value{
+    const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
+    if(clean(p)&&ns.length){
+      const key=ns.join("::");
+      if(this.space.wide&&key==="usize"&&this.space.ctx.scope.primitive(key)&&["MAX","MIN"].includes(name))
+        return value(word,this.space.useNative("usize")+"."+name);
+      if(this.space.native.has("Ordering")&&this.space.runtime(ns)==="std::sync::atomic::Ordering"){
+        ensure(["Relaxed","Acquire","Release","AcqRel","SeqCst"].includes(name),"invalid memory ordering");
+        return value(order,this.space.useNative("Ordering")+"."+name);
+      }
+      const owner=key==="Self"?this.vars.get(key)?.name:key;
+      const t=owner&&this.space.constantsOf.get(owner)?.get(name);
+      if(owner&&t)return value(t,ident(owner)+"."+name);
+    }
+    return super.path(p,want);
+  }
+  protected override call(p:Path,args:Expr[],out:Row,want?:Term):Value{
+    const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!,key=ns.join("::"),scope=this.space.ctx.scope;
+    if(this.space.wide&&clean(p)&&ns.length){
+      if(name==="new"&&this.space.runtime(ns)==="std::sync::atomic::AtomicUsize"){
+        ensure(args.length===1,"expected atomic value");
+        return value(atomic,this.space.useNative("AtomicUsize")+".new("+this.expr(args[0],out,word).ts+")");
+      }
+      if(key==="Ord"&&scope.prelude(key)&&!scope.find(ns)&&["min","max"].includes(name)){
+        ensure(args.length===2,"Ord argument count");
+        return value(word,this.space.useNative("Ord")+"."+name+"("+args.map(a=>this.expr(a,out,word).ts).join(", ")+")");
+      }
+    }
+    return super.call(p,args,out,want);
+  }
+  protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
+    const {ts,type:t}=input;
+    if(!typeArgs.length){
+      const call=(result:Term,...params:Term[])=>{
+        ensure(args.length===params.length,"incorrect argument count for "+name);
+        return value(result,ts+"."+name+"("+args.map((a,i)=>this.expr(a,out,params[i]).ts).join(", ")+")");
+      };
+      if(native(t)&&same(t,atomic)){
+        if(name==="load")return call(word,order);
+        if(name==="store")return call(unit,word,order);
+        if(["fetch_add","fetch_sub","fetch_min","fetch_max"].includes(name))return call(word,word,order);
+        if(name==="compare_exchange")return call(term("Result",word,word),word,word,order,order);
+      }
+      if(t.word&&["wrapping_add","wrapping_mul"].includes(name)){
+        ensure(args.length===1,"invalid wrapping operation");
+        return value(word,this.space.useNative("usize")+"."+name+"("+ts+", "+this.expr(args[0],out,word).ts+")");
+      }
+      if(name==="clone"&&!args.length&&this.space.derives.get(t.name)?.has("Clone"))return call(plain(t));
+      if(same(t,formatter)&&name==="debug_struct"){
+        ensure(t.borrow==="mut","mutable formatter required");
+        return call(builder,str);
+      }
+      if(same(t,builder)){
+        if(name==="finish")return call(written);
+        if(name==="field"){
+          ensure(args.length===2,"debug field arity");
+          const label=this.expr(args[0],out,str),v=this.expr(args[1],out);
+          ensure(v.type.borrow&&basic(v.type),"unsupported debug field type");
+          return value(builder,ts+".field("+label.ts+", "+v.ts+")");
+        }
+      }
+    }
+    return super.method(input,name,args,typeArgs,out,want);
+  }
+  protected override macro(x:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
+    const scope=this.space.ctx.scope,key=x.path.segments.join("::");
+    if(!["debug_assert","format"].includes(key))return super.macro(x,out,want);
+    ensure(clean(x.path)&&scope.prelude(key)&&!scope.macro(x.path.segments),"shadowed standard macro "+key);
+    const items=parts(x.input,true).map(parseArg);
+    const condition=key==="debug_assert"&&items.length?this.expr(items.shift()!,out,bool):undefined;
+    const msg=items.shift();
+    const text=msg?.kind==="literal"?stringToken(msg.token):undefined;
+    ensure(text!==undefined,"format literal required");
+    const holes=text.match(/\{(?::\?|:0[1-9][0-9]?x)?\}/g)??[];
+    ensure(!/[{}]/.test(text.replace(/\{(?::\?|:0[1-9][0-9]?x)?\}/g,""))&&holes.length===items.length,
+      "unsupported format arguments");
+    const args=[JSON.stringify(text)];
+    const setup:Row=[];
+    for(const [i,a] of items.entries()){
+      const v=this.expr(a,setup),hole=holes[i];
+      ensure(hole==="{}"?basic(v.type):hole==="{:?}"?this.space.debugging.has(v.type.name):v.type.word,"incorrect formatting type");
+      args.push(v.ts);
+    }
+    ensure(!setup.length,"nonlocal formatting argument");
+    const list="("+args.join(", ")+")";
+    if(key==="format")return value(term("String"),this.space.useNative("format")+list);
+    ensure(condition&&this.space.cfg.has("debug_assertions"),"expected debug assertion configuration");
+    return value(unit,"("+condition.ts+" ? undefined : "+this.space.useNative("debug_assert_failed")+list+")");
+  }
+  protected override evaluate(x:Expr,out:Row,want?:Term):Value{
+    if(x.kind==="literal"&&this.space.wide&&(want?.word||x.token.endsWith("usize"))){
+      const n=rustLiteral(x.token.replace(/usize$/,""),word);
+      ensure(n.type.name==="u64"&&!x.token.endsWith("u64"),"invalid usize literal");
+      return value(word,n.ts);
+    }
+    return super.evaluate(x,out,want);
+  }
+}

@@ -35,6 +35,10 @@ export class Word {
     if(n<0n||n>=BigInt(this.BITS))throw RangeError("attempt to shift left with overflow");
     return this.cast(x<<n);
   }
+  shr(x:bigint,n:bigint){
+    if(n<0n||n>=BigInt(this.BITS))throw RangeError("attempt to shift right with overflow");
+    return this.check(x)>>n;
+  }
   wrapping_shl(x:bigint,n:bigint){return this.cast(x<<(n&BigInt(this.BITS-1)));}
   to_le_bytes(value:bigint){
     let n=this.check(value);

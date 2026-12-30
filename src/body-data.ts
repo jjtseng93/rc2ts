@@ -16,21 +16,23 @@ export type DataOptions={
   // Checked TS class methods, including 'static' for associated functions.
   // A mixed enum method has an explicit this: Name<T> receiver.
   methods:string[];
+  methodNotes?:(name:string)=>string[];
   discriminant?:(item:Case)=>string;
 };
 type Slot={name:string;type:string};
-type Method={name:string;code:string;associated:boolean};
+type Method={name:string;code:string;associated:boolean;docs:string};
 
 function methodsOf(opts:DataOptions){
   const names=new Set<string>();
   return opts.methods.map(source=>{
     const code=source.trim();
-    const m=/^(static\s+)?([\p{ID_Start}_$][\p{ID_Continue}$]*)\s*[(<]/u.exec(code);
+    const m=/^(static\s+(?:get\s+)?)?([\p{ID_Start}_$][\p{ID_Continue}$]*)\s*[(<]/u.exec(code);
     ensure(m,"expected a method declaration");
     const name=m[2],associated=!!m[1];
     ensure(name!=="__proto__"&&!names.has(name),"duplicate or reserved method "+name);
     names.add(name);
-    return {name,code,associated};
+    const notes=opts.methodNotes?.(name);
+    return {name,code,associated,docs:notes?.length?notes.join("\n")+"\n":""};
   });
 }
 function slots(s:Shape,opts:DataOptions,methods:Method[],variant=false){
@@ -63,7 +65,7 @@ function structure(d:StructItem,opts:DataOptions,methods:Method[],prefix:string,
     body.push(...fields.map(f=>slot(f)+";"));
     body.push(block("constructor(fields: "+record(fields)+")",fields.map(f=>"this."+f.name+" = fields."+f.name+";")));
   }
-  body.push(...methods.map(m=>m.code));
+  body.push(...methods.map(m=>m.docs+m.code));
   return block(prefix+"class "+head,body);
 }
 
@@ -97,7 +99,7 @@ function numeric(d:EnumItem,opts:DataOptions,methods:Method[],prefix:string,name
   return prefix+"type "+name+" = "+values.join(" | ")+";\n"+block(prefix+"const "+name+" =",body)+" as const;";
 }
 function associated(methods:Method[]){
-  return methods.filter(m=>m.associated).map(m=>m.code.replace(/^static\s+/,"")+",");
+  return methods.filter(m=>m.associated).map(m=>m.docs+m.code.replace(/^static\s+/,"")+",");
 }
 function mixed(d:EnumItem,opts:DataOptions,methods:Method[],prefix:string,name:string){
   const receivers=methods.filter(m=>!m.associated);
@@ -135,7 +137,7 @@ function mixed(d:EnumItem,opts:DataOptions,methods:Method[],prefix:string,name:s
   const union=indent(cases.join("\n| "));
   const lines=[prefix+"type "+name+opts.params+" ="+(receivers.length?" "+base+opts.args+" & (":"")+
     "\n"+union+(receivers.length?"\n)":"")+";"];
-  if(receivers.length)lines.push(block("class "+base+opts.params,receivers.map(m=>m.code)));
+  if(receivers.length)lines.push(block("class "+base+opts.params,receivers.map(m=>m.docs+m.code)));
   lines.push(block(prefix+"const "+name+" =",[...body,...associated(methods)])+" as const;");
   return lines.join("\n");
 }
