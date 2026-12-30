@@ -2,6 +2,7 @@ import checkedSource from "./std-checked" with {type:"text"};
 import strSource from "./std-str" with {type:"text"};
 import memSource from "./std-mem" with {type:"text"};
 import printSource from "./std-print" with {type:"text"};
+import writeSource from "./std-write" with {type:"text"};
 import argsSource from "./std-args" with {type:"text"};
 import fileSource from "./std-file" with {type:"text"};
 import utf8Source from "./std-file-bytes" with {type:"text"};
@@ -21,7 +22,7 @@ export const resultPrelude=embedded(resultSource).replace(/^import .*\n/,"");
 export const whitespacePrelude=embedded(whitespaceSource);
 export function withoutNativeLibrary(ts:string){
   for(const body of [argumentPrelude,strPrelude,memPrelude,printPrelude,checkedPrelude,
-    filePrelude,linesPrelude,resultPrelude,whitespacePrelude])ts=ts.replace(body,"");
+    writePrelude,filePrelude,linesPrelude,resultPrelude,whitespacePrelude])ts=ts.replace(body,"");
   return ts;
 }
 
@@ -29,5 +30,6 @@ export function argumentCall(type:string,index:string,fallback:string){
   const access=type==="&str"||type==="str"?"as_deref()":'and_then(s => s.parse("'+type+'").ok())';
   return "$std.env.args().nth("+index+")."+access+".unwrap_or("+fallback+")";
 }
-export const printPrelude=String(printSource).replace("export {};","").trim();
+export const printPrelude=embedded(printSource);
+export const writePrelude=embedded(writeSource).replace(/^import .* from "\.\/std-print";\n/m,"");
 export const memPrelude=String(memSource).replace("export {};","").trim();

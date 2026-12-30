@@ -7697,3 +7697,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - **Native AOT 已恢復 0 causes**　把解析 TOML 的動態物件直接帶入編譯器會影響整個呼叫圖。改由 CLI 提供型別明確的來源讀取函式，並在 Unicode 對照表建置處固定 `TextEncoder` 的呼叫型別。編譯器核心和[自行提供函式庫的測試入口](tests/file-library-aot.ts) 均通過。相似度仍按上方原始兩份 Rust 與 TS 計算，沒有排除使用者的匯入或函式。
 - **驗證**　[minigrep 測試](tests/minigrep.test.ts) 比對 JIT 與獨立編譯器產生的 TS、MIR、LLVM IR，並用 LLVM 19 的 `llvm-as`、`opt -passes=verify` 和 Clang 檢查。另用官方 rustc 作參考，18 組輸入在四象限與 QEMU x86-64 共 90 次比對，stdout、stderr 和結束碼相同。[Android 隔離驗收](tests/release-android.sh) 另行核對兩個容器的套件依賴及實際輸出。
 - **範圍**　目前只處理文字工具需要的同套件公開函式和部分型別，仍缺一般跨 crate 型別解析、完整標準庫和所有權檢查。LLVM 端讀取整個檔案，借用的文字與暫存配置保留到程式結束，大檔案和大量大小寫轉換會增加記憶體用量。
+
+## 2026-12-31 · CLI 工具的參數和無換行輸出
+
+- **入口判斷已修正**　原先只有讀全檔的程式才進入文字工具的解析路徑，單獨使用 `env::args().collect()` 或 `process::exit` 會在 `use` 或名稱解析時失敗。現在[兩條路徑共用詞法判斷](src/file-imports.ts)，保留舊的 `nth` 純量最佳化。缺少方法或索引型別不合會指出操作。
+- **參數和迭代**　[TS](src/text-expressions.ts) 與 [LLVM](src/file-slices-llvm.ts) 支援參數向量、取值、半開區間切片、`join`、`iter().enumerate()` 和數值範圍。LLVM 以字串切片共享原始位元組，拼接前先計算總長度。TS 以 `$iter(...).enumerate()` 保留呼叫順序，這個 echo 的原始相似度從 58.29% 升至 64.29%。
+- **同步輸出**　未等候的 `Bun.write` 遇到隨後的 `exit` 可能丟失大筆輸出。改用 Bun 內建 [writeSync](src/std-write.ts) 按 UTF-8 位元組補完部分寫入，標準輸出與錯誤輸出分流。LLVM 沿用 `write_slice`。以包含 NUL、CRLF、emoji 的大檔驗證，保留末行無換行的原文。
+- [四象限測試](tests/cli-tools.test.ts) 比對三種 echo、參數迴圈、yes、直接呼叫 `std::process::exit(0/1)` 和 cat。原始分數達 60%，TS 產物及編譯器核心均為 AOT 0 causes。另測 `use std::process; fn main(){ process::exit(1); }` 可正確退出，原始 55.17%，未列入達標清單，未變更計分規則。

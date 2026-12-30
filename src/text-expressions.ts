@@ -44,6 +44,7 @@ export abstract class TextExpressions {
 
   private print(locals:Locals,name:string,group:string){
     const [format,...params]=parts(this.items.g.body(group),true);
+    if(!format&&!name.endsWith("ln"))throw SyntaxError("missing format string for "+name+"!");
     const pattern=format?.length===1?stringToken(format[0]):undefined;
     if(pattern===undefined&&format)throw SyntaxError("expected literal format string");
     const args:Row=[];
@@ -61,6 +62,7 @@ export abstract class TextExpressions {
     });
     if(index!==params.length)throw SyntaxError("unused format argument");
     this.items.native.add("print");
+    if(!name.endsWith("ln"))this.items.native.add("write");
     return value(unit,name+"("+[JSON.stringify(fmt),...args].join(", ")+")");
   }
   private call(locals:Locals,path:Row,group:string):TextValue{
@@ -120,7 +122,21 @@ export abstract class TextExpressions {
       if(name==="expect")return call(type.args[0],[str]);
       if(name==="is_ok"||name==="is_err")return call("bool");
     }
-    if(own==="Lines"&&name==="enumerate")return call("Enumerated");
+    if((own==="Lines"||own==="Iter")&&name==="enumerate")return call(ref("Enumerated",type.args));
+    if(own==="Args"||own==="Vec"||own==="[]"){
+      const elem=own==="Args"?ref("string"):type.args[0];
+      const list=own==="Args"?code+".collect()":code;
+      if(name==="iter"||name==="into_iter"||name==="enumerate"){
+        arity(key,args,0);
+        const iter="$iter("+list+")";
+        return name==="enumerate"?value(ref("Enumerated",[elem]),iter+".enumerate()"):value(ref("Iter",[elem]),iter);
+      }
+      if(name==="skip"){
+        checkArgs(key,args,[ref("usize")]);
+        return value(ref("[]",[elem]),list+".slice("+args[0].code+")");
+      }
+      if(name==="join"&&stringType(elem))return call("string",[str]);
+    }
     if((own==="Lines"||own==="Words")&&name==="count")return call("usize");
     if(own==="Vec"&&name==="push"){
       if(!owner.mutable)throw SyntaxError("E0596 push through immutable binding");
@@ -185,7 +201,7 @@ export abstract class TextExpressions {
   expr(locals:Locals,row:Row):TextValue{
     if(!row.length)throw SyntaxError("expected an expression");
     const head=row[0],g=this.items.g;
-    if(row[1]==="!"&&row.length===3&&(head==="println"||head==="eprintln"))return this.print(locals,head,row[2]);
+    if(row[1]==="!"&&row.length===3&&["print","eprint","println","eprintln"].includes(head))return this.print(locals,head,row[2]);
     if(head==="if"){
       const at=row.findIndex(t=>t.startsWith("{"));
       if(at<2||row[at+1]!=="else"||at+3!==row.length)throw SyntaxError("expected if expression with else");
@@ -219,10 +235,18 @@ export abstract class TextExpressions {
     while(at<row.length){
       if(row[at].startsWith("[")){
         if(!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");
-        const index=this.expr(locals,g.body(row[at++]));
-        requireType(index.type,ref("usize"));
+        const sub=g.body(row[at++]),range=sub.indexOf("..");
+        const index=(part:Row)=>{
+          const v=this.expr(locals,part);
+          requireType(v.type,ref("usize"));
+          return v.code;
+        };
         this.items.native.add("file");
-        input=value(input.type.args[0],"$at("+input.code+", "+index.code+")");
+        if(range>=0){
+          const start=range?index(sub.slice(0,range)):"0";
+          const end=range+1<sub.length?", "+index(sub.slice(range+1)):"";
+          input=value(ref("[]",input.type.args),"$slice("+input.code+", "+start+end+")");
+        }else input=value(input.type.args[0],"$at("+input.code+", "+index(sub)+")");
         continue;
       }
       if(row[at++]!==".")throw SyntaxError("unexpected token "+row[at-1]);

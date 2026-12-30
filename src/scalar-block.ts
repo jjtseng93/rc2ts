@@ -5,6 +5,7 @@ import {decodeRustString} from "./unescape";
 import {floatValue} from "./float-literal";
 import displayFloat from "./display-float";
 import displaySource from "./display-float" with {type:"text"};
+import {printPrelude,writePrelude} from "./argument-prelude";
 
 // Scalar expressions shared by declarations, calls, assignments, macro
 // arguments and tail expressions. Never splice unparsed Rust into JavaScript.
@@ -474,6 +475,11 @@ function render(tokens:string[],start:number,options:Options){
     const log=stderr?"console.error":"console.log";
     if(panics&&!values.length){
       emit("throw new globalThis.Error("+JSON.stringify(parts[0])+")");
+    }else if(!newline&&!panics){
+      helpers.add(printPrelude);
+      helpers.add(writePrelude);
+      const pattern=parts.map(p=>p.replace(/[{}]/g,"$&$&")).join("{}");
+      emit(macro+"("+[JSON.stringify(pattern),...values].join(", ")+")");
     }else if(newline && (!values.length || !text.includes("%"))){
       // Bun's %s converts primitives without JS debug quoting. A percent
       // from Rust text must never become a Bun format directive.
@@ -482,7 +488,7 @@ function render(tokens:string[],start:number,options:Options){
       const escape=(str:string)=>JSON.stringify(str).slice(1,-1).replace(/[\x60$]/g,"\\$&");
       let template=escape(parts[0]);
       for(let i=0;i<values.length;i++)template+="${"+values[i]+"}"+escape(parts[i+1]);
-      const call=panics?"throw new globalThis.Error":newline?log:stderr?"process.stderr.write":"process.stdout.write";
+      const call=panics?"throw new globalThis.Error":log;
       emit(call+"(\x60"+template+"\x60)");
     }
   }

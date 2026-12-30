@@ -3,7 +3,7 @@ import {parameter} from "./item-syntax";
 import {recordInitializer,updateLiteral} from "./record-syntax";
 import {Groups,boundary,split} from "./source-groups";
 import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
-import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude} from "./argument-prelude";
+import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude,writePrelude} from "./argument-prelude";
 import {decodeRustString} from "./unescape";
 import {typedIntegerText} from "./package-constants";
 import {integerDivision} from "./scalar-block";
@@ -149,8 +149,14 @@ export class SourceProgram extends SourceItems{
     }
     return base+".slice("+lo+(hi?", "+hi:"")+")";
   }
-  private print(s:Scope,group:string){
+  private writing=false;
+  private print(s:Scope,group:string,name:string){
+    if(!name.endsWith("ln"))this.writing=true;
     const [format,...params]=parts(this.g.body(group));
+    if(!format&&name.endsWith("ln")){
+      this.printing=true;
+      return name+'("")';
+    }
     if(!format?.[0]?.startsWith('"'))throw SyntaxError("expected format string");
     const text=decodeRustString(format[0].slice(1,-1));
     const args:string[]=[];
@@ -164,7 +170,7 @@ export class SourceProgram extends SourceItems{
     });
     if(n!==params.length)throw SyntaxError("unused format argument");
     this.printing=true;
-    return "println("+[JSON.stringify(fmt),...args].join(", ")+")";
+    return name+"("+[JSON.stringify(fmt),...args].join(", ")+")";
   }
   // Infer a closure's format parameter from the cast at its use site.
   // Every concrete call must still supply a checked, immutable string.
@@ -214,7 +220,7 @@ export class SourceProgram extends SourceItems{
       if(!from)throw SyntaxError("unknown type of cast operand");
       return this.host.integer(this.expr(s,arg),from,row.at(-1)!,index);
     }
-    if(row[0]==="println"&&row[1]==="!")return this.print(s,row[2]);
+    if(row[1]==="!"&&["println","print","eprintln","eprint"].includes(row[0]))return this.print(s,row[2],row[0]);
     if(row[0]==="match")return this.match(s,row);
     const out:string[]=[];
     // Calls, subscripts and parentheses are grouped by the lexer. Finish a
@@ -1018,6 +1024,7 @@ export class SourceProgram extends SourceItems{
       this.runtime.readers.size?argumentPrelude:"",
       this.stringAPI?strPrelude:"",
       this.printing?printPrelude:"",
+      this.writing?writePrelude:"",
       this.layouts.size?memPrelude:"",
       ...this.outputs
     ];

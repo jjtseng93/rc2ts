@@ -1,0 +1,127 @@
+// The vector stores borrowed string slices. A subslice shares the slots,
+// but has no spare capacity, so growing it cannot overwrite its neighbour.
+export function fileSlicesLLVM(prefix:string) {
+  const fn='@"crate::'+prefix;
+  return `
+define internal i64 ${fn}args"() {
+entry:
+  %n = call i64 ${fn}argc"()
+  %v = call i64 ${fn}vec_new"()
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %read ]
+  %done = icmp eq i64 %i, %n
+  br i1 %done, label %end, label %read
+read:
+  %s = call %slice ${fn}arg"(i64 %i)
+  call void ${fn}vec_push"(i64 %v, %slice %s)
+  %next = add i64 %i, 1
+  br label %loop
+end:
+  ret i64 %v
+}
+
+define internal i64 ${fn}vec_slice"(i64 %handle, i64 %lo, i64 %hi) {
+  %len = call i64 ${fn}vec_len"(i64 %handle)
+  %ordered = icmp ule i64 %lo, %hi
+  %inside = icmp ule i64 %hi, %len
+  %valid = and i1 %ordered, %inside
+  br i1 %valid, label %view, label %invalid
+invalid:
+  call void @io.fail(%slice zeroinitializer, %slice { ptr @io.index, i64 44 })
+  unreachable
+view:
+  %v = inttoptr i64 %handle to ptr
+  %data = getelementptr %io.vec, ptr %v, i32 0, i32 2
+  %base = load ptr, ptr %data
+  %p = getelementptr %slice, ptr %base, i64 %lo
+  %n = sub i64 %hi, %lo
+  %a = insertvalue %io.vec poison, i64 %n, 0
+  %b = insertvalue %io.vec %a, i64 %n, 1
+  %c = insertvalue %io.vec %b, ptr %p, 2
+  %new = call i64 ${fn}vec_new"()
+  %result = inttoptr i64 %new to ptr
+  store %io.vec %c, ptr %result
+  ret i64 %new
+}
+
+define internal i64 ${fn}vec_from"(i64 %v, i64 %lo) {
+  %len = call i64 ${fn}vec_len"(i64 %v)
+  %r = call i64 ${fn}vec_slice"(i64 %v, i64 %lo, i64 %len)
+  ret i64 %r
+}
+
+define internal i64 ${fn}vec_skip"(i64 %v, i64 %lo) {
+  %len = call i64 ${fn}vec_len"(i64 %v)
+  %past = icmp ugt i64 %lo, %len
+  %at = select i1 %past, i64 %len, i64 %lo
+  %r = call i64 ${fn}vec_slice"(i64 %v, i64 %at, i64 %len)
+  ret i64 %r
+}
+
+; Avoid quadratic string concatenation. Check all sizes before copying.
+define internal i64 @io.add(i64 %a, i64 %b) {
+  %sum = add i64 %a, %b
+  %overflow = icmp ult i64 %sum, %a
+  br i1 %overflow, label %oom, label %ok
+oom:
+  call void @io.fail(%slice zeroinitializer, %slice { ptr @io.oom, i64 18 })
+  unreachable
+ok:
+  ret i64 %sum
+}
+
+define internal i64 @io.copy(ptr %dest, i64 %at, %slice %s) {
+  %src = extractvalue %slice %s, 0
+  %n = extractvalue %slice %s, 1
+  %p = getelementptr i8, ptr %dest, i64 %at
+  call ptr @memcpy(ptr %p, ptr %src, i64 %n)
+  %next = add i64 %at, %n
+  ret i64 %next
+}
+
+define internal %slice ${fn}vec_join"(i64 %v, %slice %separator) {
+entry:
+  %len = call i64 ${fn}vec_len"(i64 %v)
+  %width = extractvalue %slice %separator, 1
+  br label %measure
+measure:
+  %i = phi i64 [ 0, %entry ], [ %step, %count ]
+  %size = phi i64 [ 0, %entry ], [ %sum, %count ]
+  %done = icmp eq i64 %i, %len
+  br i1 %done, label %reserve, label %count
+count:
+  %s = call %slice ${fn}vec_get"(i64 %v, i64 %i)
+  %n = extractvalue %slice %s, 1
+  %first = icmp eq i64 %i, 0
+  %pad = select i1 %first, i64 0, i64 %width
+  %added = call i64 @io.add(i64 %size, i64 %n)
+  %sum = call i64 @io.add(i64 %added, i64 %pad)
+  %step = add i64 %i, 1
+  br label %measure
+reserve:
+  %buf = call ptr @io.alloc(i64 %size)
+  br label %write
+write:
+  %j = phi i64 [ 0, %reserve ], [ %next, %append ]
+  %at = phi i64 [ 0, %reserve ], [ %end, %append ]
+  %finish = icmp eq i64 %j, %len
+  br i1 %finish, label %return, label %check
+check:
+  %start = icmp eq i64 %j, 0
+  br i1 %start, label %append, label %separate
+separate:
+  %after = call i64 @io.copy(ptr %buf, i64 %at, %slice %separator)
+  br label %append
+append:
+  %pos = phi i64 [ %at, %check ], [ %after, %separate ]
+  %item = call %slice ${fn}vec_get"(i64 %v, i64 %j)
+  %end = call i64 @io.copy(ptr %buf, i64 %pos, %slice %item)
+  %next = add i64 %j, 1
+  br label %write
+return:
+  %out = call %slice @io.slice(ptr %buf, i64 0, i64 %size)
+  ret %slice %out
+}
+`;
+}

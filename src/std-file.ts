@@ -25,6 +25,10 @@ export function $at<T>(items: readonly T[], i: number): T {
     if (!(i >= 0 && i < items.length)) return $panic("index out of bounds: the len is " + items.length + " but the index is " + i);
     return items[i];
 }
+export function $slice<T>(items: readonly T[], start: number, end = items.length): T[] {
+    if (!(start >= 0 && start <= end && end <= items.length)) return $panic("slice index out of bounds");
+    return items.slice(start, end);
+}
 const $FileResult = $resultType();
 type $File<T> = InstanceType<typeof $FileResult<T, string>>;
 export function $io<T>(result: $File<T>): $File<T> {

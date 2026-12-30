@@ -4,7 +4,7 @@ import {identifierToken} from "./rust";
 import {parts,ident,type Row,type Item} from "./source-items";
 import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
 import {numeric,requireType,textItems,tsType,type TextItems,type Peer,type FunctionInfo} from "./text-items";
-import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude} from "./argument-prelude";
+import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude} from "./argument-prelude";
 
 const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
 const unit=ref("void");
@@ -81,18 +81,28 @@ class TextFunction extends TextExpressions {
     const inner=new Map(locals),arg=row.slice(i+1,at),body=g.body(row[at]);
     if(row[i]==="for"){
       if(arg[1]!=="in")throw SyntaxError("expected for pattern in iterator");
+      const range=arg.indexOf("..",2);
+      if(range>=0){
+        const start=this.expr(locals,arg.slice(2,range)),end=this.expr(locals,arg.slice(range+1));
+        if(!numeric(start.type))throw SyntaxError("expected numeric range");
+        requireType(end.type,start.type);
+        const id=this.bind(inner,arg[0],start.type.name==="number"?end.type:start.type);
+        return {code:"for (const "+id+" of $range("+start.code+", "+end.code+")) "+this.block(inner,body,unit),end:at+1};
+      }
       const iter=this.expr(locals,arg.slice(2));
       let variable:string;
       if(iter.type.name==="Enumerated"&&arg[0].startsWith("(")){
         const tuple=g.body(arg[0]);
         if(tuple.length!==3||tuple[1]!==",")throw SyntaxError("expected index and value");
-        variable="["+this.bind(inner,tuple[0],ref("usize"))+", "+this.bind(inner,tuple[2],ref("str"))+"]";
+        variable="["+this.bind(inner,tuple[0],ref("usize"))+", "+this.bind(inner,tuple[2],iter.type.args[0]??ref("str"))+"]";
       }else{
-        const element=iter.type.name==="Lines"?ref("str"):iter.type.name==="Vec"?iter.type.args[0]:undefined;
+        const element=iter.type.name==="Lines"?ref("str"):iter.type.name==="Args"?ref("string"):
+          iter.type.name==="Vec"||iter.type.name==="[]"||iter.type.name==="Iter"?iter.type.args[0]:undefined;
         if(!element)throw SyntaxError("unsupported for iterator");
         variable=this.bind(inner,arg[0],element);
       }
-      return {code:"for (const "+variable+" of "+iter.code+") "+this.block(inner,body,unit),end:at+1};
+      const iterable=iter.type.name==="Args"?iter.code+".collect()":iter.code;
+      return {code:"for (const "+variable+" of "+iterable+") "+this.block(inner,body,unit),end:at+1};
     }
     let condition:string,prefix="";
     if(arg[0]==="let"){
@@ -199,6 +209,7 @@ function render(items:TextItems,embedded=false){
 function prelude(native:Set<string>){
   return [native.has("file")||native.has("result")?filePrelude:"",linesPrelude,
     native.has("result")?resultPrelude:"",native.has("print")?printPrelude:"",
+    native.has("write")?writePrelude:"",
     native.has("whitespace")?whitespacePrelude:""].filter(Boolean).join("\n\n")+"\n\n";
 }
 

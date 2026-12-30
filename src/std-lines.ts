@@ -1,6 +1,18 @@
 export type str = string;
 export type Vec<T> = T[];
 export const Vec = {new<T = str>(): Vec<T> { return []; }};
+export function $iter<T>(items:readonly T[]){
+    return {
+        *[Symbol.iterator](){ for(const item of items)yield item; },
+        *enumerate(){
+            let i=0;
+            for(const item of items)yield [i++,item] as const;
+        }
+    };
+}
+export function* $range(start:number,end:number){
+    for(let i=start;i<end;i++)yield i;
+}
 
 // Rust lines() strips CR only as part of CRLF. A lone CR is data, and
 // the final LF doesn't introduce an additional empty line.

@@ -7,6 +7,22 @@ export function standardFilePath(path:string){
   return modules.has(path)||functions.has(path);
 }
 
+// Match tokens, not substrings of comments or string literals. Keep the
+// scalar nth(..).and_then(..) / as_deref() path for numeric CLI options.
+export function textOperations(row:string[]){
+  for(let i=0;i<row.length;i++){
+    const t=row[i];
+    if(t==="read_to_string")return true;
+    if((t==="exit"||t==="args")&&row[i+1]==="as")return true;
+    if(t==="exit"&&row[i+1]?.startsWith("(")&&row[i-1]!=="fn")return true;
+    if(t==="args"&&row[i+1]?.startsWith("(")&&row[i-1]!=="fn"){
+      const at=i+(row[i+1]==="("?3:2);
+      if(row[at]!=="."||row[at+1]!=="nth")return true;
+    }
+  }
+  return false;
+}
+
 // Both the source translator and the target compiler resolve grouped and
 // aliased imports with the project's Rust use-tree parser.
 export function fileImports(g:Groups){

@@ -523,12 +523,13 @@ class Aggregates extends RecordLayouts {
 }
 
 export function lowerAggregates(source:string,dispatch=new ProgramRuntime(),filename=""){
-  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait")&&!source.includes("args")&&!source.includes("read_to_string"))return source;
+  const textSyntax=source.includes("args")||source.includes("exit")||source.includes("read_to_string");
+  if(!source.includes("main")||!textSyntax&&!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait"))return source;
   const groups=new Groups(source);
   const root=groups.root;
   const entry=root.indexOf("main");
   if(root[entry-1]!=="fn"||!root[entry+2]?.startsWith("{")||groups.body(root[entry+1]).length)return source;
-  if(source.includes("read_to_string")){
+  if(textSyntax){
     const text=lowerFileProgram(groups,source,dispatch,filename);
     if(text!==undefined)return text;
   }

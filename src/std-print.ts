@@ -1,6 +1,6 @@
 // Formatting support for scalar {} slots. Scan the format only once so
 // braces and percent signs in arguments are always literal.
-function $format(format:string, args:(string|number|boolean)[]){
+export function $format(format:string, args:(string|number|boolean)[]){
     let line="", slot=0, start=0;
     for(let i=0;i<format.length;i++){
         if(format[i]!=="{" && format[i]!=="}")continue;
@@ -17,4 +17,3 @@ function println(format:string, ...args:(string|number|boolean)[]){
 function eprintln(format:string, ...args:(string|number|boolean)[]){
     console.error($format(format,args));
 }
-export {};

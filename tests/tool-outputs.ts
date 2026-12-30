@@ -1,0 +1,61 @@
+import {expect} from "bun:test";
+import {join} from "node:path";
+import {readFileSync} from "node:fs";
+import {fileSimilarity} from "../src/similarity-review";
+import {buildProbe} from "./native-audit";
+
+const root=join(import.meta.dir,"..");
+const cli=join(root,"rustc.ts");
+const clang=Bun.which("clang")??Bun.which("clang-19");
+export type Run={
+  args:string[];out:string|Uint8Array;status?:number;err?:string;
+};
+export function ok(dir:string,command:string[]){
+  const p=Bun.spawnSync(command,{cwd:dir,timeout:120_000,stdin:"ignore"});
+  expect(p.exitCode,command.join(" ")+"\n"+p.stderr.toString()).toBe(0);
+  return p.stdout.toString();
+}
+export function compiler(dir:string){
+  ok(dir,[process.execPath,cli,"--build-aot"]);
+  return join(dir,process.platform==="win32"?"rustc.exe":"rustc");
+}
+export function checkRuns(dir:string,commands:string[][],cases:Run[]){
+  for(const run of cases){
+    for(const cmd of commands){
+      const p=Bun.spawnSync([...cmd,...run.args],{cwd:dir,timeout:30_000,stdin:"ignore"});
+      const label=cmd.join(" ")+" "+JSON.stringify(run.args);
+      expect(p.exitCode,label+"\n"+p.stderr.toString()).toBe(run.status??0);
+      expect(p.stderr,label).toEqual(Buffer.from(run.err??""));
+      expect(p.stdout,label).toEqual(Buffer.from(run.out));
+    }
+  }
+}
+
+// Build once per compiler mode. AOT of the TS *product* is an additional
+// check, independent of the standalone AOT compiler used for the second run.
+export async function checkTool(dir:string,native:string,name:string,source:string,runs:Run[]){
+  const input=join(dir,name+".rs");
+  await Bun.write(input,source);
+  const commands:string[][]=[];
+  for(const mode of ["jit","aot"]){
+    const cmd=mode==="jit"?[process.execPath,cli]:[native];
+    ok(dir,[...cmd,input,"--emit=ts,mir,llvm-ir","--out-dir",mode]);
+    const base=join(dir,mode,name);
+    commands.push([process.execPath,base+".ts"]);
+    if(clang){
+      ok(dir,[clang,"-Wno-override-module",mode==="jit"?"-O0":"-O2",base+".ll","-lm","-o",base]);
+      commands.push([base]);
+    }
+  }
+  for(const ext of ["ts","mir","ll"]){
+    const file=name+"."+ext;
+    expect(readFileSync(join(dir,"jit",file)),file).toEqual(readFileSync(join(dir,"aot",file)));
+  }
+  const ts=join(dir,"jit",name+".ts");
+  const grade=fileSimilarity(input,source,readFileSync(ts,"utf8"));
+  expect(grade.rawScore,name).toBeGreaterThanOrEqual(.60);
+  const {probe,causes,log}=buildProbe(dir,ts,null);
+  expect(causes,log).toBe(0);
+  commands.push([probe]);
+  checkRuns(dir,commands,runs);
+}
