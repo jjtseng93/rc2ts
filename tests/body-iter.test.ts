@@ -356,6 +356,9 @@ test("nullable payloads, wrong residuals and incomplete iterator targets fail cl
       "fn bad(x:Option<i32>)->Option<i32>{x.filter(|n|*n)}",
       "fn bad(x:Option<i32>)->Result<i32,u8>{let n=x.ok_or(false)?;Ok(n)}",
       "fn bad(x:Result<i32,bool>)->Result<i32,u8>{let n=x?;Ok(n)}",
+      "fn bad(x:Result<i32,bool>)->Result<i32,u8>{x?;Ok(7)}",
+      "fn bad(x:Option<i32>)->Result<i32,u8>{x?;Ok(7)}",
+      "fn bad(x:Option<i32>)->Option<i32>{let k = 1 + {x?; 2};Some(k)}",
       "fn bad(x:Result<i32,bool>)->Result<i32,u8>{x.map_err(|_|false)}",
       "fn bad(x:Result<i32,bool>)->Result<i32,bool>{x.and_then(|n|n+1)}",
       "fn bad(x:Vec<i32>)->Vec<bool>{let y:Vec<_>=x.into_iter().collect();y}",
@@ -456,6 +459,16 @@ pub fn map_error(v:Result<i32,bool>) -> Result<i32,u8>{
     let data = v.map_err(|_|12)?;
     Ok(data)
 }
+pub fn halt(v:Result<(),u8>,log:&mut Vec<i32>) -> Result<i32,u8>{
+    log.push(1);
+    v?;
+    log.push(2);
+    Ok(3)
+}
+pub fn halt_none(v:Option<i32>) -> Option<i32>{
+    v?;
+    Some(4)
+}
 pub fn propagate_unit(v:Result<(),u8>) -> Result<(),u8>{
     let _ = v?;
     Ok(())
@@ -484,6 +497,9 @@ console.log(units(Ok(undefined)).ok,units(Err(0)).ok);
 import {partial,annotated,nested,simple,direct_error,map_error,propagate_unit} from "./lib";
 console.log(JSON.stringify([partial([Ok(7)]),annotated([Err(2)]),nested([Ok(9)]),simple([1,2]),direct_error(null),map_error(Err(false))]));
 console.log(propagate_unit(Ok(undefined)).ok,propagate_unit(Err(2)).ok);
+import {halt,halt_none} from "./lib";
+const path:number[]=[];
+console.log(JSON.stringify([halt(Err(33),path),halt(Ok(undefined),path),halt_none(null),halt_none(1)]),path.join(","));
 import {remember,zero_default,inferred_chain} from "./lib";
 console.log(remember(3),remember(null),zero_default(Err(1)),zero_default(Ok(2)),JSON.stringify(inferred_chain(Err(true))));
 `;
@@ -518,6 +534,7 @@ test("typed collections, residual inference and eager and lazy fallbacks work in
           "true false",
           '[{"ok":true,"value":[7]},{"ok":false,"error":2},{"ok":true,"value":[9]},[1,2],{"ok":false,"error":27},{"ok":false,"error":12}]',
           "true false",
+          '[{"ok":false,"error":33},{"ok":true,"value":3},null,4] 1,1,2',
           '3 null 0 2 {"ok":false,"error":true}',""
         ].join("\n"));
       }

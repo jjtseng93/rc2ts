@@ -828,6 +828,10 @@ export class BodyExpressions{
       return end?[end+": "+brace(lines)]:lines;
     }
     if(x.kind==="match")return this.select(x,tail);
+    if(x.kind==="try"&&!tail){
+      this.residual(x.value,lines);
+      return lines;
+    }
     if(x.kind==="loop"){
       ensure(!tail||this.expected()?.name==="()"||x.op==="loop","unexpected loop result");
       return this.loop(x);
@@ -871,6 +875,33 @@ export class BodyExpressions{
     lines.push(prefix+(!prefix&&result.ts.startsWith("{")?"("+result.ts+")":result.ts)+";");
     return lines;
   }
+  // Let a collector identify its target before filling the holes from
+  // the iterator's actual item. A '?' also supplies the residual type.
+  private initialize(x:Expr,out:Row,context?:Term){
+    if(context&&x.kind==="call"&&x.callee.kind==="field"&&
+        ["collect","ok_or","ok_or_else","map_err"].includes(x.callee.key)){
+      const result=this.evaluate(x,out,context);
+      inferred(context,result.type);
+      return result;
+    }
+    return this.expr(x,out);
+  }
+  private residual(x:Expr,out:Row,hint?:Term):Value{
+    ensure(!this.inside.expression,"try across expression boundary");
+    const ret=this.result,context=ret.name==="Result"?term("Result",hint??term("_"),ret.args[1]):undefined;
+    const input=this.initialize(x,out,context),t=input.type;
+    ensure(!t.def&&!t.binding&&!t.parameter&&!t.borrow&&!ret.def&&!ret.binding&&!ret.parameter&&!ret.borrow&&
+      t.name===ret.name&&(t.name==="Option"||t.name==="Result"&&same(ret.args[1],t.args[1])),"unsupported try coercion");
+    const n=this.fresh();
+    out.push("let "+n+" = "+input.ts+";");
+    if(t.name==="Option"){
+      ensure(!["Option","()"].includes(t.args[0].name),"ambiguous nullable Option");
+      out.push("if ("+n+" === null) return null;");
+      return value(t.args[0],n);
+    }
+    out.push("if (!"+n+".ok) return "+n+";");
+    return value(t.args[0],n+".value");
+  }
   private let(s:Extract<Statement,{kind:"let"}>,returned?:string):Row|(()=>Row){
     const out:Row=[],p=readPattern(s.pattern);
     const hint=s.annotation?.includes("_")?collectionHint(this.space,s.annotation,this.vars):undefined;
@@ -899,36 +930,11 @@ export class BodyExpressions{
       this.bind(p.name,value(type,name,p.mutable||type.borrow==="mut"));
       return ["let "+name+": "+this.space.spelling(type)+";",...(s.value.kind==="block"?[brace(body)]:body)];
     }
-    // Let a collector identify its target before filling the holes from
-    // the iterator's actual item. A '?' also supplies the residual type.
-    const init=(x:Expr,context?:Term)=>{
-      if(context&&x.kind==="call"&&x.callee.kind==="field"&&
-          ["collect","ok_or","ok_or_else","map_err"].includes(x.callee.key)){
-        const result=this.evaluate(x,out,context);
-        inferred(context,result.type);
-        return result;
-      }
-      return this.expr(x,out);
-    };
     let v:Value;
     if(s.value.kind==="try"){
-      ensure(!this.inside.expression,"try across expression boundary");
-      const ret=this.result,context=ret.name==="Result"?term("Result",hint??want??term("_"),ret.args[1]):undefined;
-      const input=init(s.value.value,context),t=input.type;
-      ensure(!t.def&&!t.binding&&!t.parameter&&!t.borrow&&!ret.def&&!ret.binding&&!ret.parameter&&!ret.borrow&&
-        t.name===ret.name&&(t.name==="Option"||t.name==="Result"&&same(ret.args[1],t.args[1])),"unsupported try coercion");
-      const n=this.fresh();
-      out.push("let "+n+" = "+input.ts+";");
-      if(t.name==="Option"){
-        ensure(!["Option","()"].includes(t.args[0].name),"ambiguous nullable Option");
-        out.push("if ("+n+" === null) return null;");
-        v=value(t.args[0],n);
-      }else{
-        out.push("if (!"+n+".ok) return "+n+";");
-        v=value(t.args[0],n+".value");
-      }
+      v=this.residual(s.value.value,out,hint??want);
       checked(v,want);
-    }else v=hint?init(s.value,hint):this.expr(s.value,out,want,false,"binding");
+    }else v=hint?this.initialize(s.value,out,hint):this.expr(s.value,out,want,false,"binding");
     if(hint)want=inferred(hint,v.type);
     if(v.handle==="fresh"){
       ensure(p.kind==="binding"&&!p.sub&&!p.mutable&&!p.byRef&&!p.pinned&&!s.otherwise,"invalid shared owner binding");
