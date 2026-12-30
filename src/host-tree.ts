@@ -18,6 +18,15 @@ async function mode(path:string){
   if(!st)throw Error("missing file metadata");
   return Number(Reflect.get(st,"mode"))&0o170000;
 }
+// lstat("link/") follows the link. Inspect the original path first for
+// ENOENT and ENOTDIR, then classify the final entry without its slashes.
+// A final '.' or '..' can let rm remove children before reporting failure.
+export function removalEntry(path:string){
+  let n=path.length;
+  while(n&&path[n-1]==="/")n--;
+  const target=path.slice(0,n),last=target.slice(target.lastIndexOf("/")+1);
+  return !last||last==="."||last===".."?null:target;
+}
 
 // Keep a sync operation's failure in its own Result boundary. Await each
 // step before any later command or dependent filesystem operation.
@@ -37,10 +46,16 @@ export const TreeFs={
     return Array.from(names,b=>TextDecoder.prototype.decode.call(decode,b));
   },
   async remove_dir_all(path:string){
-    const kind=await mode(path);
-    if(kind===0o120000){await Promise.try(unlinkSync,path);return;}
+    const original=await mode(path),entry=removalEntry(path);
+    if(entry===null)throw Error("directory path must name a specific entry");
+    const kind=entry===path?original:await mode(entry);
+    if(kind===0o120000){
+      if(entry!==path)throw Error("refusing a trailing slash on a symlink");
+      await Promise.try(unlinkSync,entry);
+      return;
+    }
     if(kind!==0o040000)throw Error("not a directory");
-    await Promise.try(rmSync,path,{recursive:true});
+    await Promise.try(rmSync,entry,{recursive:true});
   },
   async is_dir(path:string){return await mode(path)===0o040000;},
   async remove_file(path:string){await Promise.try(unlinkSync,path);},
