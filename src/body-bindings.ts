@@ -6,6 +6,7 @@ import {BodyInference} from "./body-inference";
 import {BodyObligations} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
+import {construction,associated,exportsValue} from "./body-providers";
 import {ensure} from "./body-inputs";
 import type {Item,Import,Field,Case} from "./body-declarations";
 import {sameBinding} from "./input-shapes";
@@ -213,6 +214,52 @@ export class BodyBindings extends BodyValues{
       put(v.methods,key,text);
     }};
   }
+  private dataProvider(t:Term,path:Row){
+    const {ctx}=this,b=t.binding;
+    ensure(b&&b.owner.local&&b.owner!==ctx.scope&&!t.borrow&&t.def?.vis&&
+      (b.kind==="enum"||b.kind==="struct")&&sameBinding(ctx.scope.find(path),b),
+      "unresolved constructor "+path.join("::"));
+    const u=this.sources.get(path[0]);
+    const source=u&&path.length===1?u.path:path;
+    if(u&&path.length===1)ensure(sameBinding(this.binding(u),b),"shadowed constructor "+path[0]);
+    ctx.verifyValueExport?.(source,b);
+    const code=ctx.load(b.owner);
+    ensure(code,"missing data provider "+id(b));
+    return {code,link:()=>{
+      const namespace=u&&path.length>1?this.namespaces.value(u,path,b):undefined;
+      const name=ident(b.name),local=namespace?namespace+"."+name:path.length===1?ident(path[0]):name;
+      ensure((!t.qualifiedName||t.qualifiedName===local)&&(!this.used.has(local)||!!u&&u.local===path[0])&&
+        (!this.dependencies.has(local)||sameBinding(this.dependencies.get(local)?.binding,b)),
+        "ambiguous constructor import "+local);
+      this.dependencies.set(local,{binding:b,name,local,path:source,namespace});
+      const v=this.surface(t);
+      v.used=true;
+      return local;
+    }};
+  }
+  override inputConstructor(t:Term,path:Row,variant?:Case){
+    const dep=this.dataProvider(t,path);
+    const form=construction(t,dep.code,variant);
+    if(form==="record"){
+      this.spelling(t);
+      return;
+    }
+    const local=dep.link();
+    return variant?local+"."+variant.name:"new "+local;
+  }
+  override inputStatic(t:Term,path:Row,key:string){
+    const actual=this.infer.method(t,key,{static:true,strict:true});
+    if(!actual)return;
+    const formal=this.infer.method(this.infer.generic(t),key,{static:true,strict:true});
+    ensure(formal&&!actual.fn.receiver&&!actual.trait&&actual.owner===t.binding?.owner&&
+       actual.fn.modifiers.every(m=>m==="const"),"unsupported associated function "+key);
+    const dep=this.dataProvider(t,path);
+    associated(t,dep.code,key,actual.args.length);
+    const signature:Signature={...actual,verify:(concrete,provided)=>{
+      this.obligations.project(t,actual,formal,concrete,provided);
+    }};
+    return {signature,local:dep.link()+"."+key};
+  }
   override inputFunction(path:Row){
     const [head]=path;
     const u=this.sources.get(head);
@@ -293,14 +340,23 @@ export class BodyBindings extends BodyValues{
       ensure(v&&v.used,"unconsumed use "+u.path.join("::"));
       if(!numeric.has(v.name))types.set(ident(key),v.name);
     }
-    for(const [local,{name}] of this.routes)if(!numeric.has(name))types.set(local,name);
+    for(const [local,{name}] of this.routes)if(!numeric.has(name)){
+      const dep=this.dependencies.get(local);
+      if(dep)ensure(this.views.get(id(dep.binding))?.name===name,"different type and value imports "+local);
+      else types.set(local,name);
+    }
     ensure(!this.globs.length||types.size||values.size||this.dependencies.size,"unresolved glob bindings");
     for(const dep of this.dependencies.values()){
-      this.ctx.verifyFunctionExport?.(dep.path,dep.binding);
+      this.ctx.verifyValueExport?.(dep.path,dep.binding);
       const code=this.ctx.load(dep.binding.owner);
-      ensure(code&&new Bun.Transpiler({loader:"ts"}).scan(code).exports.includes(dep.name),
+      ensure(code&&exportsValue(code,dep.name),
         "missing executable provider "+id(dep.binding));
       const spec=this.ctx.link(dep.binding.owner);
+      if(dep.binding.kind!=="fn"){
+        const view=this.views.get(id(dep.binding));
+        ensure(view&&!view.numeric,"missing concrete type "+dep.name);
+        view.spec=spec;
+      }
       if(dep.namespace){
         this.namespaces.link(dep.namespace,spec);
         continue;

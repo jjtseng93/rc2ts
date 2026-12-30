@@ -154,6 +154,8 @@ export abstract class BodyValues{
   abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
   abstract inputVariant(t:Term,path:Row):Case|undefined;
+  abstract inputConstructor(t:Term,path:Row,variant?:Case):string|undefined;
+  abstract inputStatic(t:Term,path:Row,key:string):{signature:Signature;local:string}|undefined;
   argument(arg:BodyArgument,vars:Variables,scope=this.ctx.scope):Term{
     if(arg.kind==="type")return this.resolve(arg.type,vars,scope);
     if(arg.kind==="lifetime"){

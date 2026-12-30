@@ -41,6 +41,7 @@ export class BodyNamespaces{
   private modules=new Map<string,{binding:RecordBinding;branch:Branch}>();
   private types=new Map<Use,Branch>();
   private values=new Map<Use,RecordScope>();
+  private concrete=new Map<Use,Set<string>>();
   private links=new Map<string,string>();
   constructor(readonly scope:RecordScope){}
   private check(u:Use,path:Row,b:RecordBinding){
@@ -56,7 +57,6 @@ export class BodyNamespaces{
   }
   type(u:Use,path:Row,b:RecordBinding,canonical:string){
     const binding=this.check(u,path,b);
-    ensure(!this.values.has(u),"type and value providers differ for "+u.local);
     const name=ident(u.path.at(-1)!);
     let root=this.modules.get(name);
     if(!root)this.modules.set(name,root={binding,branch:new Branch(name)});
@@ -67,9 +67,14 @@ export class BodyNamespaces{
   }
   value(u:Use,path:Row,b:RecordBinding){
     this.check(u,path,b);
-    ensure(!this.types.has(u)&&path.length===2&&path[1]===b.name&&
+    ensure(path.length===2&&path[1]===b.name&&
       (!this.values.has(u)||this.values.get(u)===b.owner),"unresolved namespace provider "+u.local);
     this.values.set(u,b.owner);
+    if(b.kind==="struct"||b.kind==="enum"){
+      const available=this.concrete.get(u)??new Set<string>();
+      available.add(ident(b.name));
+      this.concrete.set(u,available);
+    }
     return ident(u.local);
   }
   link(local:string,spec:string){
@@ -77,17 +82,25 @@ export class BodyNamespaces{
     this.links.set(local,spec);
   }
   publish(u:Use,types:Map<string,string>){
-    if(this.values.has(u))return true;
     const branch=this.types.get(u);
+    if(this.values.has(u)){
+      // A runtime namespace supplies a type only if we checked that very
+      // declaration on the value side. Never assume unrelated fields exist.
+      if(branch)ensure(!branch.children.size&&[...branch.fields.keys()].every(k=>this.concrete.get(u)?.has(k)),
+        "type and value providers differ for "+u.local);
+      return true;
+    }
     if(!branch)return false;
     types.set(ident(u.local),branch.name);
     return true;
   }
   declarations(reserved:Set<string>){
+    const needed=new Set(Array.from(this.types,([u,b])=>this.values.has(u)?undefined:b));
     return Array.from(this.modules,([name,root])=>{
+      if(!needed.has(root.branch))return "";
       ensure(!reserved.has(name),"projected namespace conflicts with type "+name);
       return root.branch.render();
-    });
+    }).filter(Boolean);
   }
   imports(){
     return Array.from(this.links,([local,spec])=>"import * as "+local+" from "+JSON.stringify(spec)+";");

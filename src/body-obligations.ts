@@ -206,7 +206,7 @@ export class BodyObligations{
     check(generic&&self&&receiver.binding&&sameBinding(generic.binding,receiver.binding)&&
       same(self,{...receiver,borrow:undefined,pointee:undefined}),"wrong projection receiver");
     check(actual.owner===formal.owner&&actual.signatureOwner===formal.signatureOwner&&
-      actual.fn.receiver&&formal.fn.receiver&&sameRow(actual.impl.row,formal.impl.row)&&
+      !!actual.fn.receiver===!!formal.fn.receiver&&sameRow(actual.impl.row,formal.impl.row)&&
       sameRow(actual.fn.row,formal.fn.row)&&actual.fn.params.length===formal.fn.params.length,
       "inconsistent method selection "+actual.fn.name);
     const local:Variables=new Map(),projected:Variables=new Map();

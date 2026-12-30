@@ -1,0 +1,129 @@
+// Validate the value side of a Rust type against the code we will import.
+// A type-only declaration describes a borrowed input, but it cannot supply
+// an associated function, a tuple constructor, or an enum payload factory.
+import {groupEnd,rustTokens} from "./rust";
+import {parts,close,type Row} from "./item-syntax";
+import {ensure} from "./body-inputs";
+import {ident,parameterId,type Term} from "./body-values";
+import type {Case,Shape} from "./body-declarations";
+
+type Form="class"|"record"|"enum";
+type Block={tokens:Row;start:number;stop:number;form:Form};
+type Member={at:number;static:boolean};
+export function exportsValue(ts:string,name:string){
+  try{return new Bun.Transpiler({loader:"ts"}).scan(ts).exports.includes(name);}
+  catch{return false;}
+}
+
+function parameters(row:Row,i:number){
+  if(row[i]!=="<")return {next:i,args:[]};
+  const next=close(row,i)+1;
+  return {next,args:parts(row.slice(i+1,next-1)).map(v=>v.join(""))};
+}
+function definition(t:Term,ts:string):Block{
+  const def=t.def;
+  ensure(def&&(def.kind==="struct"||def.kind==="enum"),"expected data provider "+t.name);
+  const name=ident(def.name),expected=def.params.map(parameterId);
+  const row=rustTokens(ts,false);
+  ensure(!row.includes("`"),"unchecked provider template "+name);
+  let header=false;
+  for(let i=0;i<row.length;i++){
+    if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+    if(row[i]!=="export"||row[i+2]!==name)continue;
+    const kind=row[i+1],{next,args}=parameters(row,i+3);
+    if(kind==="class"||kind==="type")
+      ensure(args.join(",")===expected.join(","),"incorrect provider generics "+name);
+    let start:number,form:Form;
+    if(kind==="class"&&def.kind==="struct"){
+      form="class";start=next;
+    }else if(kind==="type"&&row[next]==="="){
+      if(def.kind==="enum"){header=true;continue;}
+      form="record";start=next+1;
+    }else if(header&&kind==="const"&&row[next]==="="){
+      form="enum";start=next+1;
+    }else continue;
+    ensure(row[start]==="{","unknown data provider "+name);
+    if(form!=="record")ensure(exportsValue(ts,name),
+      "missing runtime export "+name);
+    return {tokens:row,start:start+1,stop:groupEnd(row,start)-1,form};
+  }
+  throw SyntaxError("missing data provider "+name);
+}
+function member(block:Block,key:string):Member|undefined{
+  const {tokens:r,start,stop,form}=block;
+  for(let i=start;i<stop;i++){
+    if(["(","[","{"].includes(r[i])){i=groupEnd(r,i)-1;continue;}
+    if(r[i]!==key)continue;
+    const isStatic=r[i-1]==="static";
+    const prev=i-(isStatic?2:1);
+    if(prev!==start-1&&(form==="enum"?r[prev]!==",":![";","}"].includes(r[prev])))continue;
+    return {at:i,static:isStatic};
+  }
+}
+function argsOf(block:Block,at:number){
+  const r=block.tokens,i=parameters(r,at+1).next;
+  ensure(r[i]==="(","unverified callable "+r[at]);
+  const next=groupEnd(r,i);
+  return {args:parts(r.slice(i+1,next-1)),next};
+}
+function fields(shape:Shape,rows:Row[],prefix=false){
+  ensure(rows.length===shape.fields.length&&rows.every((r,i)=>{
+    const n=shape.form==="tuple"?"_"+i:shape.fields[i].name;
+    return (!prefix||r[0]==="public")&&r[+prefix]===n&&r[+prefix+1]===":"&&r.length>+prefix+2;
+  }),"incorrect data provider fields");
+}
+function argumentsFor(block:Block,at:number,shape:Shape){
+  const {args,next}=argsOf(block,at);
+  if(shape.form==="tuple")fields(shape,args,block.form==="class");
+  else{
+    const a=args[0];
+    ensure(args.length===1&&a[0]==="fields"&&a[1]===":"&&a[2]==="{"&&groupEnd(a,2)===a.length,
+      "invalid constructor argument");
+    fields(shape,parts(a.slice(3,-1)));
+  }
+  return next;
+}
+
+export function construction(t:Term,ts:string,variant?:Case):Form{
+  const b=definition(t,ts),r=b.tokens,d=t.def!;
+  if(variant){
+    ensure(d.kind==="enum"&&d.cases.includes(variant)&&b.form==="enum","expected a payload enum "+t.name);
+    const slot=member(b,variant.name);
+    ensure(slot&&!slot.static,"missing enum variant "+variant.name);
+    if(variant.form==="unit"){
+      ensure(r[slot.at+1]===":","missing unit value "+variant.name);
+    }else{
+      const next=argumentsFor(b,slot.at,variant);
+      ensure(r[next]===":"&&r[next+1]===ident(d.name)&&r[parameters(r,next+2).next]==="{",
+        "missing enum constructor body "+variant.name);
+    }
+  }else{
+    ensure(d.kind==="struct","expected struct "+t.name);
+    if(b.form==="record"){
+      ensure(d.form==="struct","no constructor value "+d.name);
+      fields(d,parts(r.slice(b.start,b.stop)));
+    }else{
+      const slot=member(b,"constructor");
+      if(d.form==="unit")ensure(!slot,"unexpected unit constructor "+t.name);
+      else ensure(slot&&!slot.static&&r[argumentsFor(b,slot.at,d)]==="{","missing constructor "+t.name);
+    }
+  }
+  return b.form;
+}
+
+export function associated(t:Term,ts:string,key:string,arity:number){
+  const b=definition(t,ts),slot=member(b,key);
+  ensure(slot&&(b.form==="enum"||b.form==="class"&&slot.static),"missing static method "+t.name+"::"+key);
+  const {args,next}=argsOf(b,slot.at);
+  ensure(args.length===arity,"incorrect static method arity "+key);
+  const r=b.tokens;
+  let i=next;
+  if(r[i]===":"){
+    for(i++;i<b.stop&&r[i]!=="{";i++){
+      ensure(![";",","].includes(r[i]),"missing method body "+key);
+      if(["(","["].includes(r[i]))i=groupEnd(r,i)-1;
+      if(r[i]==="<")i=close(r,i);
+    }
+  }
+  ensure(i<b.stop&&r[i]==="{","no implementation of "+key);
+}

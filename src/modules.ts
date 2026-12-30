@@ -7396,15 +7396,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
-      verifyFunctionExport(path,binding){
+      verifyValueExport(path,binding){
         const scope=scopeAt([]);
         const item=receiverType(scope,path.map(identifierName));
-        if(!item||!visible(item,scope)||item.variant||item.def.kind!=="fn"||
+        const kind=binding.kind==="fn"?"函式":"型別";
+        if(!item||!visible(item,scope)||item.variant||item.def.kind!==binding.kind||
            item.def.name!==binding.name||item.def.owner!==originals.get(binding.owner))
-          throw new BindingConflict("無法確認函式來源 "+path.join("::"));
+          throw new BindingConflict("無法確認"+kind+"來源 "+path.join("::"));
         if(item.via!==item.def.owner){
           const code=load(item.via.file);
-          if(!code)throw new BindingConflict("無法確認函式轉送 "+path.join("::"));
+          if(!code)throw new BindingConflict("無法確認"+kind+"轉送 "+path.join("::"));
           verifiedProvider(item,code,path.join("::"),true);
         }
       },

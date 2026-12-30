@@ -49,7 +49,7 @@ export type RecordIndex={
   env:ReadonlyMap<string,string>;
   load:(scope:RecordScope)=>string|undefined;
   verifyTypeParameters?:(binding:RecordBinding,parameters:Row)=>void;
-  verifyFunctionExport?:(path:Row,binding:RecordBinding)=>void;
+  verifyValueExport?:(path:Row,binding:RecordBinding)=>void;
   recordExport?:(scope:RecordScope,name:string,header:string)=>boolean;
   testExport:(scope:RecordScope,name:string,header:string)=>boolean;
   provide:(scope:RecordScope,key:string,ts:string,spec?:string,directory?:boolean,shared?:import("./declaration-imports").Shared)=>string;

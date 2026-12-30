@@ -105,7 +105,9 @@ export class BodyExpressions{
       ensure(self,"Self outside impl");
       return self;
     }
-    if(want?.name===name&&!p.args.some(a=>a.length))return want;
+    if(want?.name===name&&!p.args.some(a=>a.length))return plain(want);
+    if(want?.binding&&want.qualifiedName===p.segments.map(ident).join(".")&&!p.args.some(a=>a.length))
+      return plain(want);
     return this.space.named(p.segments,p.args.flat().map(a=>this.space.annotation(a,this.vars)),this.vars);
   }
   private patternPath(p:Path,t:Term):MatchPath|undefined{
@@ -203,17 +205,23 @@ export class BodyExpressions{
       ensure(want?.name==="Option","missing Option target");
       return value(want,this.space.helper(key));
     }
-    if(p.segments.length>1){
+    if(p.segments.length>1&&this.space.ctx.scope.find(p.segments)?.kind!=="struct"){
       const type=this.findType({segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)},want);
       const id=p.segments.at(-1)!;
-      if(type.binding)ensure(unitEnum(type)&&this.space.inputVariant(type,p.segments),"external constructor required "+key);
-      const v=variant(type,id);
+      const v=type.binding?this.space.inputVariant(type,p.segments):variant(type,id);
       ensure(v?.form==="unit","unresolved constant "+key);
+      if(type.binding&&!unitEnum(type)){
+        const ctor=this.space.inputConstructor(type,p.segments.slice(0,-1),v);
+        ensure(ctor,"missing unit variant "+key);
+        return value(type,ctor);
+      }
       return value(type,ident(type.name)+"."+id);
     }
     const type=this.findType(p,want);
-    ensure(!type.binding&&type.def?.kind==="struct"&&type.def.form==="unit","unresolved name "+key);
-    return value(type,"new "+ident(type.name)+"()");
+    ensure(type.def?.kind==="struct"&&type.def.form==="unit","unresolved name "+key);
+    const ctor=type.binding?this.space.inputConstructor(type,p.segments):"new "+ident(type.name);
+    ensure(ctor,"missing unit struct "+key);
+    return value(type,ctor+"()");
   }
   protected arguments(fn:Signature,args:Expr[],out:Row,want?:Term,concrete:Variables=new Map()){
     ensure(fn.args.length===args.length,"E0061 argument count for "+fn.fn.name);
@@ -265,21 +273,27 @@ export class BodyExpressions{
       return value(t,this.space.helper(key)+"("+arg.ts+")");
     }
     let type:Term,variantName:string|undefined;
-    if(names.length>1){
+    if(names.length>1&&this.space.ctx.scope.find(names)?.kind!=="struct"){
       type=this.findType({segments:names.slice(0,-1),args:p.args.slice(0,-1)},want);
-      const method=this.space.methods.get(type.name)?.items.get(n);
+      const remote=type.binding&&!variant(type,n)?this.space.inputStatic(type,names.slice(0,-1),n):undefined;
+      const method=type.binding?remote?.signature:this.space.methods.get(type.name)?.items.get(n);
       if(method){
-        ensure(!method.fn.receiver&&!fish.length,"expected associated function "+key);
-        const a=this.arguments(method,args,out,want,argumentsOf(type));
-        return value(a.result,ident(type.name)+"."+n+a.args);
+        ensure(!method.fn.receiver&&(!fish.length||method.fn.params.length===fish.length),"expected associated function "+key);
+        const params=remote?new Map<string,Term>():argumentsOf(type);
+        fish.forEach((t,i)=>params.set(parameterId(method.fn.params[i]),t));
+        const a=this.arguments(method,args,out,want,params);
+        const explicit=fish.length?types([...type.args,...fish].map(v=>this.space.spelling(v))):"";
+        return value(a.result,(remote?.local??ident(type.name)+"."+n)+explicit+a.args);
       }
       variantName=n;
     }else type=this.findType(p,want);
-    ensure(!type.binding,"external tuple constructor required "+key);
-    const shape=variantName?variant(type,variantName):type.def?.kind==="struct"?type.def:undefined;
+    const selected=variantName?(type.binding?this.space.inputVariant(type,names):variant(type,variantName)):undefined;
+    const shape=variantName?selected:type.def?.kind==="struct"?type.def:undefined;
     ensure(shape?.form==="tuple"&&shape.fields.length===args.length,"tuple constructor "+key);
     const list=args.map((v,i)=>this.expr(v,out,this.space.field(type,String(i),shape.fields).type).ts);
-    const ctor=variantName?ident(type.name)+"."+variantName:"new "+ident(type.name);
+    const ctor=type.binding?this.space.inputConstructor(type,variantName?names.slice(0,-1):names,selected):
+      variantName?ident(type.name)+"."+variantName:"new "+ident(type.name);
+    ensure(ctor,"missing tuple constructor "+key);
     return value(type,ctor+"("+list.join(", ")+")");
   }
   protected method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
@@ -303,10 +317,11 @@ export class BodyExpressions{
   private record(x:Extract<Expr,{kind:"struct"}>,out:Row,want?:Term){
     ensure(!x.defaults,"default record fields");
     const p=x.path,n=p.segments.at(-1)!;
-    const choice=p.segments.length>1&&want?.def?.kind==="enum";
+    const choice=p.segments.length>1&&(want?.def?.kind==="enum"&&this.space.ctx.scope.find(p.segments)?.kind!=="struct"||
+      this.space.local.get(p.segments.slice(0,-1).join("::"))?.kind==="enum"||this.space.ctx.scope.variant(p.segments));
     const t=this.findType(choice?{segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)}:p,want);
-    const def=choice?variant(t,n):t.def?.kind==="struct"?t.def:undefined;
-    ensure(!t.binding,"external record requires a constructor "+n);
+    const selected=choice?(t.binding?this.space.inputVariant(t,p.segments):variant(t,n)):undefined;
+    const def=choice?selected:t.def?.kind==="struct"?t.def:undefined;
     ensure(def&&def.form==="struct","expected a record "+n);
     const assigned=new Set<string>();
     const fields=x.fields.map(f=>{
@@ -327,6 +342,11 @@ export class BodyExpressions{
       fields.unshift("..."+rest.ts);
     }else ensure(assigned.size===def.fields.length,"incomplete "+n);
     const init="{ "+fields.join(", ")+" }";
+    if(t.binding){
+      if(x.base)for(const f of def.fields)this.space.field(t,f.name,def.fields);
+      const ctor=this.space.inputConstructor(t,choice?p.segments.slice(0,-1):p.segments,selected);
+      return value(t,ctor?ctor+"("+init+")":init);
+    }
     const constructor=this.space.methods.has(t.name);
     return value(t,choice?ident(t.name)+"."+n+"("+init+")":constructor?"new "+ident(t.name)+"("+init+")":init);
   }
