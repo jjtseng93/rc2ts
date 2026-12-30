@@ -7942,3 +7942,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [型別識別](src/body-containers.ts) 從已配置的標準庫與套件宣告取得型別身分，逐一核對 `Cell`、`RefCell`、`Arc`、`Rc`、`ThinVec` 所需的方法與簽章。標準庫與私有 registry 來源未提供時保留錯誤。沒有將所有同名型別當成標準庫。
 - [操作](src/body-container-calls.ts) 沿用既有相容層。`using` 依所在的運算式或區塊釋放 handle 與借用，保留相同物件的身份。拒絕借用逃逸、無證據的複製及可變性衝突。
 - 上游 29 份 API 簽章驗證通過。[測試](tests/body-containers.test.ts) 及相關 7 檔 28 項、499 次斷言、嚴格型別及編譯核心 AOT 通過。當次隔離取樣有 21 份清除第一個阻礙，整檔數不變。
+
+## 2026-12-31 · 路徑與 OS 字串
+
+- [路徑呼叫](src/body-path.ts) 依標準庫身分處理 `Path`、`PathBuf`、`OsStr` 與 `OsString` 的別名、欄位及泛型容器。`rustc_ast::Path` 等同名型別沿用其自身宣告。[原生實作](src/std-path-values.ts) 重用 `$Path`、`join_path`、`BuildPath` 等，處理 Unix 上由有效 UTF‑8 建構的路徑，保留內部斜線、相對元件和 emoji。未支援 Windows 路徑語意或含非 UTF‑8 位元組的 OS 字串。
+- 91 份候選中 390 個路徑阻礙已轉變，76 處可單獨輸出，分布 34 檔。[路徑測試](tests/body-path.test.ts) 及相關 7 個檔案共 31 項、595 次斷言通過，25 函式合成組 66.23%，雙架構模組與入口皆為 0 causes，編譯核心和專案型別檢查通過。

@@ -70,7 +70,7 @@ export class StandardExpressions extends BodyExpressions{
         return value(word,this.space.useNative("Ord")+"."+name+"("+args.map(a=>this.expr(a,out,word).ts).join(", ")+")");
       }
     }
-    return super.call(p,args,out,want);
+    return this.space.paths.call(p,this.vars,args,out,(x,o,t)=>this.expr(x,o,t))??super.call(p,args,out,want);
   }
   protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {ts,type:t}=input;
@@ -123,7 +123,8 @@ export class StandardExpressions extends BodyExpressions{
         }
       }
     }
-    return super.method(input,name,args,typeArgs,out,want);
+    return this.space.paths.method(input,name,args,typeArgs,want,(x,o,t)=>this.expr(x,o,t))??
+      super.method(input,name,args,typeArgs,out,want);
   }
   protected override macro(x:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
     const scope=this.space.ctx.scope,key=x.path.segments.join("::");
@@ -164,6 +165,6 @@ export class StandardExpressions extends BodyExpressions{
       ensure(n.type.name==="u64"&&!x.token.endsWith("u64"),"invalid usize literal");
       return value(word,n.ts);
     }
-    return super.evaluate(x,out,want);
+    return this.space.paths.coerce(super.evaluate(x,out,want),want);
   }
 }

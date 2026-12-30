@@ -128,6 +128,13 @@ function checkConversion(b:RecordBinding,trait:Definition){
 
 export class BodyInference{
   readonly catalog:BodyCatalog;
+  // Optional native types must be resolved identically in a local signature,
+  // an input field and a generic argument sent back to the source catalog.
+  runtime?:{
+    external(b:RecordBinding,args:Term[]):Term|undefined;
+    syntax(t:Term,from:RecordScope):BodyType|undefined;
+    projection(t:Term):string|undefined;
+  };
   private readonly defaults=new Set<Definition>();
   // Instantiation retains the original row of a supplied argument. Its
   // Term therefore survives an identically named generic in the callee.
@@ -185,9 +192,13 @@ export class BodyInference{
       type={kind:"fn",unsafe:false,variadic:false,binders:[],params,result,
         row:["fn","(",...comma(params.map(a=>a.row)),")","->",...result.row]};
     }else{
-      check(primitive.test(t.name)&&!t.args.length||prelude.get(t.name)===t.args.length,
-        "missing nominal binding "+t.name);
-      type=namedBodyType(t.name,t.args.map(a=>this.encode(a,from)));
+      const runtime=this.runtime?.syntax(t,from);
+      if(runtime)type=runtime;
+      else{
+        check(primitive.test(t.name)&&!t.args.length||prelude.get(t.name)===t.args.length,
+          "missing nominal binding "+t.name);
+        type=namedBodyType(t.name,t.args.map(a=>this.encode(a,from)));
+      }
     }
     this.supplied.set(type.row,t);
     return this.catalog.substitute(type,new Map(),t.binding?.owner??t.container?.source.owner??from);
@@ -290,6 +301,8 @@ export class BodyInference{
         const actuals=args.map(a=>this.argument(a,vars,scope));
         if(prelude.has(name)&&scope.prelude(name))return standard(name,actuals);
         const b=scope.find(p.segments);
+        const runtime=b&&this.runtime?.external(b,actuals);
+        if(runtime)return runtime;
         check(b&&["struct","enum","union","type","trait"].includes(b.kind),"unresolved type "+name);
         return this.external(b,actuals,scope);
       }
