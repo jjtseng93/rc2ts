@@ -2,6 +2,10 @@ import type { TuplePattern } from "./tuple-enum";
 import type { IndexConstant } from "./index-type";
 import { groupEnd, identifierName, identifierToken } from "./rust-tokens";
 
+// A later renderer may understand more syntax. It must never erase a
+// contradiction already established by the shared module resolver.
+export class BindingConflict extends SyntaxError {}
+
 // Keep the Rust path until name resolution. A glob imports names into scope,
 // whereas a grouped self imports the module under its own name.
 export type Visibility = "" | "pub" | "crate" | "super" | "self" | `in ${string}`;

@@ -19,7 +19,7 @@ type Surface={
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
   variants?:Map<Case,Map<string,string>>;
 };
-type Link={binding:RecordBinding;name:string;local:string;namespace?:string};
+type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row};
 const standard=(t:Term)=>/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64)|Vec|Option|Result)$/.test(t.name);
 function put(map:Map<string,string>,name:string,text:string){
   ensure(!map.has(name)||map.get(name)===text,"inconsistent use of "+name);
@@ -211,7 +211,7 @@ export class BodyBindings extends BodyValues{
     const name=ident(b.name),local=namespace?namespace+"."+name:path.length===1?ident(head):name;
     const prior=this.dependencies.get(local);
     ensure((!prior||sameBinding(prior.binding,b))&&(!this.used.has(local)||u&&local===head),"duplicate function import "+local);
-    this.dependencies.set(local,{binding:b,name,local,namespace});
+    this.dependencies.set(local,{binding:b,name,local,namespace,path:path.length===1&&u?u.path:path});
     return {signature,local};
   }
   private declarations(){
@@ -244,6 +244,15 @@ export class BodyBindings extends BodyValues{
   }
   publish(){
     const types=new Map<string,string>(),values=new Map<string,string[]>();
+    // A snippet may have a different set of imports than the enclosing
+    // file. Never borrow an unqualified name from a glob absent here.
+    const active=this.ctx.scope.globs?.();
+    if(active){
+      const paths=new Set(this.globs.map(u=>u.path.join("::")));
+      const original=new Set(active.map(p=>p.join("::")));
+      ensure(paths.size===original.size&&[...original].every(p=>paths.has(p)),
+        "glob imports do not match the indexed Rust scope");
+    }
     const numeric=new Set<string>();
     for(const v of this.views.values())if(v.used&&v.def.params.length)
       this.ctx.verifyTypeParameters?.(v.binding,v.def.params.map(parameterId));
@@ -271,6 +280,7 @@ export class BodyBindings extends BodyValues{
     for(const [local,{name}] of this.routes)if(!numeric.has(name))types.set(local,name);
     ensure(!this.globs.length||types.size||values.size||this.dependencies.size,"unresolved glob bindings");
     for(const dep of this.dependencies.values()){
+      this.ctx.verifyFunctionExport?.(dep.path,dep.binding);
       const code=this.ctx.load(dep.binding.owner);
       ensure(code&&new Bun.Transpiler({loader:"ts"}).scan(code).exports.includes(dep.name),
         "missing executable provider "+id(dep.binding));

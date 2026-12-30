@@ -57,7 +57,7 @@ import { type Rule, type RuleUse, importRules, expandImports, builtinMacroKinds,
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
+import { BindingConflict, bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
 import {linkedSpecifier} from "./linked-schema";
 import {bitSetSpecifier} from "./bit-set-contract";
 import { matchesTraitType, translateItems } from "./items";
@@ -2388,7 +2388,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             : base.def.kind==="macro" ? base : companionImport(scope,u,base);
           if (!macro || !visible(macro,scope)) continue;
           if (selected && (!glob || selected!==macro.def))
-            throw new SyntaxError((glob ? "萬用匯入名稱衝突 " : "重複名稱 ")+name);
+            throw new BindingConflict((glob ? "萬用匯入名稱衝突 " : "重複名稱 ")+name);
           selected=macro.def;
         }
         if (selected) return selected;
@@ -2586,7 +2586,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const path=new Set([key]);
         prefixPasses.set(path,pass);
         const verified=lookupName(route.scope,route.name,path,true);
-        if (!verified || !sameBinding(verified,route.item)) throw new SyntaxError("萬用匯入名稱衝突 "+route.name);
+        if (!verified || !sameBinding(verified,route.item)) throw new BindingConflict("萬用匯入名稱衝突 "+route.name);
         if (widerBinding(route.item,verified)) {
           route.item=verified;
           changed=true;
@@ -2658,7 +2658,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const item=owner && lookup(owner,name,seen,"macro");
       if (!item || !visible(item,scope)) continue;
       const binding=globBinding(scope,name,u.vis,item);
-      if (selected && !sameBinding(selected,binding)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+      if (selected && !sameBinding(selected,binding)) throw new BindingConflict("萬用匯入名稱衝突 "+name);
       if (!selected || widerBinding(selected,binding)) selected=binding;
     }
     return selected;
@@ -2691,7 +2691,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // Two modules named parse do not make a unique parse() ambiguous.
   function selectGlob(names:ImportNames,name:string,prefix:boolean) {
     const slot=prefix ? "type" : names.value ? "value" : names.type ? "type" : "macro";
-    if (names.conflicts?.has(slot)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+    if (names.conflicts?.has(slot)) throw new BindingConflict("萬用匯入名稱衝突 "+name);
     return names[slot];
   }
   function externalPrefix(scope:Scope,name:string){
@@ -3459,6 +3459,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(!found?.variant||found.def.kind!=="enum"||!visible(found,scope))return;
         return {owner:recordScope(found.def.owner),name:found.def.name,variant:found.variant};
       },
+      globs:()=>scope.uses.filter(u=>u.glob).map(u=>u.path),
       find(path){
         const found=receiverType(scope,path.map(identifierName));
         if(!found||found.variant||!visible(found,scope))return;
@@ -4375,7 +4376,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       const minimum=parameters.length-defaults.size;
       if (arities && [...arities].some(arity=>arity<minimum || arity>parameters.length))
-        throw new SyntaxError("無法確認套件型別參數 "+item.name);
+        throw new BindingConflict("無法確認套件型別參數 "+item.name);
       const path=rustPath(provider,def.name).split("::").slice(1);
       const route=rustPath(via).split("::").slice(1);
       // Module names occur only in path strings. Reserve TS binding checks
@@ -4589,17 +4590,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // Check every Rust pub use and its emitted TS edge. Never follow
         // a filename supplied by the generated text itself.
         if (visited.has(via) || via.inline.length || via.crate.sourceRoot!==root)
-          throw new SyntaxError(error);
+          throw new BindingConflict(error);
         visited.add(via);
         const link=forwardingLink(via,exported,item.def,provider,aliases,load,runtime);
         if (!link || link.via.inline.length)
-          throw new SyntaxError(error);
+          throw new BindingConflict(error);
         via=link.via;
         exported=link.name;
         provider=load(via.file) ?? "";
       }
       if (item.def.kind==="fn" && (!provider || !hasExport(provider,item.def,load)))
-        throw new SyntaxError(error);
+        throw new BindingConflict(error);
       return provider;
     }
     function checkForwardedFunction(item:Resolved,code?:string) {
@@ -4783,7 +4784,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const lifetimes=directives.lifetimeUses?.get(local);
         if (!parameters || arities.size!==1 || !arities.has(parameters.length) ||
             (lifetimes ? lifetimes.size!==1 || !lifetimes.has(def.lifetimes ?? 0) : !!def.lifetimes)) {
-          throw new SyntaxError("無法確認型別參數 "+local);
+          throw new BindingConflict("無法確認型別參數 "+local);
         }
         const fields=publicFields(def);
         for (const field of directives.fieldReads?.get(local) ?? []) {
@@ -5020,7 +5021,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const runtime=projection.mixed && projectableUnit(item.def);
           if ((!runtime && !projectableType(item.def)) || origin!==rustPath(item.def.owner) ||
               projection.names.get(exportName)!==item.def.name)
-            throw new SyntaxError("型別轉送與來源不符 "+exportName);
+            throw new BindingConflict("型別轉送與來源不符 "+exportName);
           if (!vis && !runtime) {
             const arities=directives.typeUses?.get(rustName);
             if (!arities) throw new SyntaxError("轉送項目只有型別 "+rustName);
@@ -5254,7 +5255,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (!projection || !projection.mixed) continue;
             if (!bindings.every(item=>projection.names.get(item.name)===item.def.name &&
                 (projection.relative ? rustPath(child,projection.origin) : projection.origin)===rustPath(item.def.owner)))
-              throw new SyntaxError("群組轉送與來源不符 "+route);
+              throw new BindingConflict("群組轉送與來源不符 "+route);
             // A sibling shadowing any member makes the child namespace
             // unsuitable even when the consumer asks for only a subset.
             if (![...projection.names.keys()].every(name=>{
@@ -6036,7 +6037,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           for (const [alias,{via,members}] of projected) {
             if (names.has(alias) || (alias!==u.local && explicit.has(alias)))
-              throw new SyntaxError("列舉命名空間名稱衝突 "+alias);
+              throw new BindingConflict("列舉命名空間名稱衝突 "+alias);
             names.add(alias);
             const owner=members.values().next().value!.def.owner;
             const types=alias===rootAlias ? typeModule?.spec : undefined;
@@ -6065,7 +6066,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (u.enumNamespace) {
           const spec=dependencyNamespaces.get(u) ?? rustPath(item.via).replaceAll("::","/");
           if (namespaces.get(u.local)===spec) continue;
-          if (namespaces.has(u.local) || names.has(u.local)) throw new SyntaxError("列舉命名空間名稱衝突 "+u.local);
+          if (namespaces.has(u.local) || names.has(u.local)) throw new BindingConflict("列舉命名空間名稱衝突 "+u.local);
           namespaces.set(u.local,spec);
           names.add(u.local);
           declarations.push("import * as "+u.local+" from "+JSON.stringify(spec)+";");
@@ -6281,7 +6282,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const [name, {item:binding, vis}] of globs) {
         if (ambiguous.has(name)) {
           if (scope.references.has(name) || directives.globReferences?.has(name))
-            throw new SyntaxError("萬用匯入名稱衝突 " + name);
+            throw new BindingConflict("萬用匯入名稱衝突 " + name);
           continue;
         }
         // Forward only requested private bindings after Rust has settled
@@ -6538,7 +6539,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const source=imported(scope,u);
         const found=source?.def.module && member(source,name,new Set());
         if (!found || !visible(found,scope)) continue;
-        if (item && !sameBinding(item,found)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+        if (item && !sameBinding(item,found)) throw new BindingConflict("萬用匯入名稱衝突 "+name);
         item=found;
       }
       return item;
@@ -7265,7 +7266,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           methods.add(accessor+"(): { "+method+"(span: "+source(value)+", message: string): void };");
         }
       }
-      if (!context || imports.has(namespace) || imports.size!==2) throw new SyntaxError("查詢匯入名稱衝突");
+      if (!context || imports.has(namespace) || imports.size!==2) throw new BindingConflict("查詢匯入名稱衝突");
       imports.add(namespace);
       types.add("export type "+ctx+" = "+source(context)+" & { "+[...methods].join(" ")+" };");
       types.add("export namespace "+namespace+" { type "+kind+" = "+source(table)+" & { "+slots.join(" ")+" } }");
@@ -7395,6 +7396,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
+      verifyFunctionExport(path,binding){
+        const scope=scopeAt([]);
+        const item=receiverType(scope,path.map(identifierName));
+        if(!item||!visible(item,scope)||item.variant||item.def.kind!=="fn"||
+           item.def.name!==binding.name||item.def.owner!==originals.get(binding.owner))
+          throw new BindingConflict("無法確認函式來源 "+path.join("::"));
+        if(item.via!==item.def.owner){
+          const code=load(item.via.file);
+          if(!code)throw new BindingConflict("無法確認函式轉送 "+path.join("::"));
+          verifiedProvider(item,code,path.join("::"),true);
+        }
+      },
       verifyTypeParameters(binding,parameters){
         const {owner,name}=binding;
         if(!parameters.length||!owner.local||owner.file===file)return;
@@ -7857,7 +7870,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const alias=[moduleName(scope,first),...path.slice(1,last)].join("__");
           const modules=enumModules.get(first) ?? new Map<string,EnumView>();
           const view:EnumView=modules.get(alias) ?? {via:item.via,members:new Map()};
-          if (view.via!==item.via) throw new SyntaxError("列舉命名空間名稱衝突 "+alias);
+          if (view.via!==item.via) throw new BindingConflict("列舉命名空間名稱衝突 "+alias);
           view.members.set(path[last],{def,variant:forwarded});
           modules.set(alias,view);
           enumModules.set(first,modules);
@@ -8778,7 +8791,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const args=(def.payloadRegions??[]).map(id=>"$"+id).concat(def.parameters);
         const header="export type "+def.name+"<"+args.join(", ")+"> = ";
         if(!hasExport(provider,def,load)||!recordHeader(provider,header))
-          throw SyntaxError("無法確認泛型列舉 "+name);
+          throw new BindingConflict("無法確認泛型列舉 "+name);
         return {regions:def.lifetimes??0,types:def.parameters.length};
       }
       if (!def.recordRegions) return;
@@ -8788,7 +8801,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const types=def.parameters??[];
       const params=def.recordRegions.map(id=>"$"+id);
       const header="export interface "+def.name+"<"+[...params,...types].join(", ")+"> {";
-      if (!recordHeader(provider,header)) throw new SyntaxError("無法確認結構生命週期 "+name);
+      if (!recordHeader(provider,header)) throw new BindingConflict("無法確認結構生命週期 "+name);
       return {regions:params.length,types:types.length};
     }
     resolveItems.regionType=(name,nested,regions,args,binding)=>{

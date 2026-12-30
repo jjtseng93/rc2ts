@@ -37,7 +37,7 @@ import {SourceProgram} from "./source-program";
 import {hostModule} from "./host-module";
 import {cEntry} from "./c-entry";
 import { resolve } from "node:path";
-import type { ResolveUse } from "./use";
+import { BindingConflict,type ResolveUse } from "./use";
 import { modulePath } from "./modules";
 import { configuredItems, hostCfg, importHeader, rustTokens } from "./rust";
 import { InactiveCfgError, translateItems } from "./items";
@@ -308,7 +308,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   try{
     return comments+translateItems(source,path,resolveUse,input,declarations,undefined,dispatch);
   }catch(error){
-    if(!(error instanceof SyntaxError)||error instanceof InactiveCfgError||!resolveUse?.recordIndex||
+    if(!(error instanceof SyntaxError)||error instanceof InactiveCfgError||error instanceof BindingConflict||!resolveUse?.recordIndex||
        declarations||!input.includes("fn"))throw error;
     // Try the structured grammar against the original declarations, never
     // against partially emitted TS. Preserve the earlier diagnostic if both

@@ -172,6 +172,7 @@ export class BodyExpressions{
   }
   protected path(p:Path,want?:Term):Value{
     const key=p.segments.join("::");
+    ensure(p.segments.length===1||!this.locals.has(p.segments[0]),"shadowed namespace "+p.segments[0]);
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
     const local=this.locals.get(identifierName(key));
     if(local)return local;
@@ -214,6 +215,7 @@ export class BodyExpressions{
   }
   protected call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const names=p.segments,key=names.join("::"),n=names.at(-1)!;
+    ensure(names.length===1||!this.locals.has(names[0]),"shadowed callable namespace "+names[0]);
     const fish=p.args.at(-1)!.map(a=>this.space.annotation(a,this.vars));
     ensure(!p.qualifier,"qualified call "+key);
     const local=this.locals.get(key);

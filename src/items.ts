@@ -430,7 +430,7 @@ import {decodeRustString} from "./unescape";
 import { literalArms, unitEnum } from "./unit-enum";
 import { scalarBlock, scalarName, scalarSignature, type ScalarSignature } from "./scalar-block";
 import { itemEnd, stringItemEnd, constSliceElement, configuredItems, groupEnd, hostCfg, identifierName, identifierToken, rustTokens, tsName } from "./rust";
-import { bootstrapUse, readDirective, publicTupleField, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
+import { BindingConflict, bootstrapUse, readDirective, publicTupleField, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
 
 // Resolve forward references such as TokenKind::Literal.kind before rendering.
 function enumLayouts(tokens: string[]) {
@@ -1483,12 +1483,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (!binding.enumNamespace && directives.uses.some(u=>!u.glob && u.local===binding.local &&
           u.path.join("::")===binding.path.join("::"))) return resolved;
       const prior=implicit.get(binding.local);
-      if (prior && prior.path.join("::")!==binding.path.join("::")) throw new SyntaxError("隱含匯入名稱衝突 "+binding.local);
+      if (prior && prior.path.join("::")!==binding.path.join("::")) throw new BindingConflict("隱含匯入名稱衝突 "+binding.local);
       if (!binding.enumNamespace && binding.path.length>1 && binding.local.includes("__") && tokens.includes(binding.local))
-        throw new SyntaxError("套件命名空間名稱衝突 "+binding.local);
+        throw new BindingConflict("套件命名空間名稱衝突 "+binding.local);
       if (binding.enumNamespace && (bindings.has(binding.local) ||
           tokens.some((token,i)=>token===binding.local && tokens[i+1]!=="::")))
-        throw new SyntaxError("列舉命名空間名稱衝突 "+binding.local);
+        throw new BindingConflict("列舉命名空間名稱衝突 "+binding.local);
       implicit.set(binding.enumNamespace ? binding.path.join("::") : binding.local,binding);
     }
     return resolved;
@@ -1513,7 +1513,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (typeParams.has(name) || !/^[A-Za-z_]\w*$/.test(name)) return false;
     const binding=resolveUse.implicitType?.(name,nested,trait);
     if (!binding) return false;
-    if (implicit.has(name)) throw new SyntaxError("隱含匯入名稱衝突 "+name);
+    if (implicit.has(name)) throw new BindingConflict("隱含匯入名稱衝突 "+name);
     implicit.set(name,binding);
     implicitTypes.add(name);
     bindings.add(name);
@@ -1652,7 +1652,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return name+"<"+[...params,...args].join(", ")+">";
   }
   function recordType(name:string,shape:{regions:number;types:number},regions:string[],args:string[]){
-    if(regions.length&&regions.length!==shape.regions)throw SyntaxError("無法確認結構生命週期 "+name);
+    if(regions.length&&regions.length!==shape.regions)throw new BindingConflict("無法確認結構生命週期 "+name);
     if(args.length!==shape.types)throw SyntaxError("結構泛型參數數量不符 "+name);
     // Only elided, anonymous and static uses need a placeholder. Keep
     // lifetime parameters required in the struct's own declaration.
@@ -1942,7 +1942,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         for (let i=start;i<pos;i++) erasedPositions.add(i);
         if ((namespace && bindings.has(namespace)) || typeParams.has(namespace ?? parts[0])) throw new SyntaxError("套件型別名稱衝突 "+(namespace ?? parts[0]));
         const {args,regions}=typeArguments(parts.join("::"),ref.packageType.lifetimes);
-        if (args.length<ref.packageType.minimum || args.length>arity) throw new SyntaxError("無法確認套件型別參數 "+parts.join("::"));
+        if (args.length<ref.packageType.minimum || args.length>arity) throw new BindingConflict("無法確認套件型別參數 "+parts.join("::"));
         if (namespace && !ref.packageType.compiler && regions.length && aliasBody) {
           const member=ref.packageType.qualified?.member??ref.name.slice(namespace.length+1);
           return withRegions("import("+JSON.stringify(spec)+")."+member,regions,args);
@@ -2141,12 +2141,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const locals=blockVariants.get(frame);
       if (!locals?.has(name)) continue;
       const bound=locals.get(name);
-      if (!bound) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+      if (!bound) throw new BindingConflict("萬用匯入名稱衝突 "+name);
       return bound;
     }
     if (!imported.has(name)) return;
     const owner=imported.get(name);
-    if (!owner) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+    if (!owner) throw new BindingConflict("萬用匯入名稱衝突 "+name);
     return {name:owner,alias:owner};
   }
   function variantOwner(name:string) {
@@ -2496,7 +2496,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const namespace=paramType.includes(".") ? paramType.split(".")[0] : undefined;
         if ((binding || globs || namespace) && resolveUse.unitVariants?.(paramType,nested,binding,globs)) {
           if (locals.has(value) || (namespace && (paramsByName.has(namespace) || locals.has(namespace))))
-            throw new SyntaxError("列舉方法的匯入可能被遮蔽 "+paramType);
+            throw new BindingConflict("列舉方法的匯入可能被遮蔽 "+paramType);
           sequence("(",")");
           const calls=directives.enumCalls ??= new Map<string,Set<string>>();
           const methods=calls.get(paramType) ?? new Set<string>();
@@ -6547,7 +6547,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const ref=resolveUse.implPath?.(path,nested,inherent ? "inherent" : kind);
     if (!ref) throw new SyntaxError("需要模組解析器 "+path.join("::"));
     if (args.length!==ref.arity || regions.length!==ref.lifetimes)
-      throw new SyntaxError("無法確認型別參數 "+path.join("::"));
+      throw new BindingConflict("無法確認型別參數 "+path.join("::"));
     if (inherent) throw new SyntaxError("尚未支援跨模組固有實作 "+path.join("::"));
     let name=path.at(-1)!;
     if (ref.local) {
@@ -6559,7 +6559,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       else {
         if (bindings.has(name) || implicit.has(name) || tokens.some((t,i)=>t===name && tokens[i-1]!=="::"))
           name="$"+path.filter(Boolean).join("$");
-        if (implicit.has(name)) throw new SyntaxError("隱含匯入名稱衝突 "+name);
+        if (implicit.has(name)) throw new BindingConflict("隱含匯入名稱衝突 "+name);
         implicit.set(name,{path,local:name,vis:"",glob:false});
         inline.set(name,tsName(name));
       }
@@ -7005,7 +7005,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   for (const binding of implicit.values()) {
     const spec=packageNamespaces.get(binding.local);
     if (!spec) continue;
-    if (!binding.enumNamespace) throw new SyntaxError("套件命名空間名稱衝突 "+binding.local);
+    if (!binding.enumNamespace) throw new BindingConflict("套件命名空間名稱衝突 "+binding.local);
     directives.packageNamespaces=packageNamespaces;
     prelude.delete("import type * as "+binding.local+" from "+JSON.stringify(spec)+";");
   }
