@@ -7958,3 +7958,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [迭代器約束](src/body-iterator-bounds.ts) 核對標準庫來源、關聯型別 `Item`、引用層次和公開的方向與長度能力。支援具體項目的 `impl Iterator`、`impl IntoIterator`、`DoubleEndedIterator`、`ExactSizeIterator` 與命名泛型的 `where` 子句。對可能與 `None` 混淆的 payload、無法驗證的額外 bounds、隱藏游標能力與改變原有 `I` 回傳型別的轉換仍會拒絕。
 - 一個 `IntoIterator` 參數交替收到陣列與惰性游標時，先在函式內判斷來源的版本單檔 0 causes，混合入口 115 causes。改為呼叫端依已知型別用 `IntoIterator.from` 或 `IntoIterator.cursor`，共用 [原生游標](src/std-iter.ts)，保留 `.into_iter()`，不預讀後續元素。僅出現在跨檔 `.d.ts` 的 `import(...)` 也會產生 tsconfig 別名。
 - [雙架構邊界測試](tests/body-iterator-bounds.test.ts) 同時驗證模組、混合入口、部分消耗與重複呼叫。含相關測試兩輪 28 項／654 次斷言、17 項／305 次斷言，JIT 與 Native AOT 輸出相同且 0 causes，5,248 檔通過嚴格型別檢查。合成的短函式組原始相似度只有 42.84%，不列入整檔成果。
+
+## 2026-12-31 · 標準庫 I/O 和作業系統錯誤
+
+- [呼叫端](src/body-io.ts) 驗證 std 各路徑和別名，沿用 [路徑型別](src/std-path-values.ts)、`$pathCall`、`$Metadata` 和 `$decodeUTF8`。[Bun 同步 I/O](src/std-io-values.ts) 以具名介面承接 `io::Result`、`ErrorKind`、`env::{var,var_os,current_dir,temp_dir}`、檔案與目錄操作。`try_exists` 區分找不到和其他系統錯誤，保留原始 errno。文字解碼遇到無效 UTF‑8 會回報 `InvalidData`，位元組讀取保留原始內容。只支援 Unix 上可表示為 UTF‑8 的路徑與環境字串。
+- 118 個候選中 90 個初始阻擋降到 58 個，7 檔共 18 處可以單獨輸出。17 個短函式合成組相似度 58.51%，未列入完成率。[測試](tests/body-io.test.ts) 連同路徑、既有主機 API、迭代器等共 24 項、570 次斷言，原生編譯的模組、入口和核心均 0 causes，5,252 檔嚴格型別通過。

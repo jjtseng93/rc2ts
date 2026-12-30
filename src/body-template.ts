@@ -13,6 +13,10 @@ export function displayTemplate(pattern:string,values:Value[],locals:ReadonlyMap
     const v=token==="{}"?values[next++]:name&&locals.get(name);
     ensure(v&&(token==="{}"||!v.mutable||next===values.length),"missing or mutable format argument "+token);
     const t=v.type;
+    if(!t.def&&!t.binding&&!t.parameter&&(t.name==="std.io.Error"||t.name==="std.env.VarError")){
+      args.push(v.ts+".to_string()");
+      continue;
+    }
     ensure(!t.binding&&!t.def&&!t.parameter&&(integer(t.name)||["char","bool","str","String","std.path.Display","std.borrow.CowStr"].includes(t.name)),
       "unresolved Display for "+t.name);
     args.push(t.name==="String"&&t.borrow==="mut"?v.ts+".text":v.ts);

@@ -4,6 +4,7 @@ import {BodyBindings} from "./body-bindings";
 import {bindCallables,callType} from "./body-callables";
 import {iterationType} from "./body-iterator-bounds";
 import {PathValues} from "./body-path";
+import {IoValues} from "./body-io";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
 import {term,ident,parameterId,type Variables,type Term} from "./body-values";
@@ -18,13 +19,19 @@ export const word:Term={...term("u64"),word:true};
 export class StandardBindings extends BodyBindings{
   readonly native=new Map<string,string>();
   readonly paths:PathValues;
+  readonly io:IoValues;
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
   readonly debugging=new Set<string>();
   constructor(ctx:RecordIndex,items:Item[],readonly cfg:ReadonlySet<string>=new Set()){
     super(ctx,items);
     this.paths=new PathValues(this,cfg);
-    this.infer.runtime=this.paths;
+    this.io=new IoValues(this,cfg);
+    this.infer.runtime={
+      external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args),
+      projection:t=>this.paths.projection(t)??this.io.projection(t),
+      syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from),
+    };
   }
   get wide(){return this.native.has("AtomicUsize");}
   useNative(key:string){
@@ -65,7 +72,7 @@ export class StandardBindings extends BodyBindings{
     const scope=this.ctx.scope;
     super.register({...d,uses:d.uses.filter(u=>{
       if(u.vis||u.glob||u.extern||u.local==="_")return true;
-      if(this.paths.register(u))return false;
+      if(this.paths.register(u)||this.io.register(u))return false;
       const key=u.path.at(-1)!;
       if(!natives.has(key)||this.runtime(u.path)!==natives.get(key))return true;
       const b=scope.find(u.path);
@@ -80,7 +87,12 @@ export class StandardBindings extends BodyBindings{
   }
   override named(path:Row,args:Term[],vars:Variables,scope=this.ctx.scope):Term{
     if(this.wide&&path.join("::")==="usize"&&!args.length&&!vars.has("usize")&&scope.primitive("usize"))return word;
-    return this.paths.named(path,args,vars,scope)??super.named(path,args,vars,scope);
+    const id=path.join("::");
+    if(!vars.has(id)&&!(scope===this.ctx.scope&&this.local.has(id))){
+      const b=scope.find(path),t=b&&this.infer.runtime?.external(b,args);
+      if(t)return t;
+    }
+    return super.named(path,args,vars,scope);
   }
   override external(...input:Parameters<BodyBindings["external"]>):Term{
     const [b,,args]=input;
@@ -116,12 +128,14 @@ export class StandardBindings extends BodyBindings{
       if(natives.has(t.name))return this.useNative(t.name);
       if(t.name.startsWith("std.fmt."))return this.useNative("std")+t.name.slice(3);
     }
-    return this.paths.spelling(t)??super.spelling(t);
+    return this.paths.spelling(t)??this.io.spelling(t)??super.spelling(t);
   }
   override publish(){
     const lines=super.publish();
     const paths=this.paths.publish();
     if(paths)lines.unshift(paths);
+    const io=this.io.publish();
+    if(io)lines.unshift(io);
     if(this.native.size){
       const imports=Array.from(this.native,([k,v])=>(k==="std"?"type ":"")+k+(v===k?"":" as "+v));
       lines.unshift('import { '+imports.join(", ")+' } from "@rc2ts/atomic-words";');

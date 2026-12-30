@@ -94,6 +94,7 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
     return expr(op);
   }
   if(["==","!=","<=",">=","<",">"].includes(op)){
+    if(n==="std.io.ErrorKind"&&!t.binding&&!t.def&&!t.parameter&&(op==="=="||op==="!="))return expr(op+"=",bool);
     ensure(numeric(n)||["str","String","char","bool"].includes(n),"expected scalar comparison "+n);
     if(op==="=="||op==="!=")return expr(op+"=",bool);
     if(n==="char")return expr(op,bool,"("+left+").codePointAt(0)!","("+right+").codePointAt(0)!");

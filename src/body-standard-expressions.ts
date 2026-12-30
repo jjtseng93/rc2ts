@@ -9,6 +9,7 @@ import type {Pattern} from "./body-pattern";
 import type {Expr,Path} from "./body-syntax";
 import {displayTemplate} from "./body-template";
 import {stringToken} from "./record-code";
+import type {MatchOps} from "./body-match";
 
 const order=term("Ordering"),atomic=term("AtomicUsize");
 const formatter=term("std.fmt.Formatter"),builder=term("std.fmt.DebugStruct"),written=term("std.fmt.Result");
@@ -30,7 +31,18 @@ export class StandardExpressions extends BodyExpressions{
     }
     return super.pattern(p,init,annotation);
   }
+  override ops():MatchOps<Term>{
+    const ops=super.ops();
+    return {...ops,resolve:(p,t)=>{
+      const v=this.space.io.constant(p,this.vars);
+      if(!v)return ops.resolve(p,t);
+      ensure(same(t,v.type),"mismatched I/O pattern");
+      return {kind:"constant",ts:v.ts};
+    }};
+  }
   protected override path(p:Path,want?:Term):Value{
+    const special=this.space.io.constant(p,this.vars);
+    if(special)return special;
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
     if(clean(p)&&ns.length){
       const key=ns.join("::");
@@ -70,7 +82,12 @@ export class StandardExpressions extends BodyExpressions{
         return value(word,this.space.useNative("Ord")+"."+name+"("+args.map(a=>this.expr(a,out,word).ts).join(", ")+")");
       }
     }
-    return this.space.paths.call(p,this.vars,args,out,(x,o,t)=>this.expr(x,o,t))??super.call(p,args,out,want);
+    if(!this.locals.has(p.segments[0])){
+      const emit=(x:Expr,o:Row,t?:Term)=>this.expr(x,o,t);
+      const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit);
+      if(native)return native;
+    }
+    return super.call(p,args,out,want);
   }
   protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {ts,type:t}=input;
@@ -124,7 +141,7 @@ export class StandardExpressions extends BodyExpressions{
       }
     }
     return this.space.paths.method(input,name,args,typeArgs,want,(x,o,t)=>this.expr(x,o,t))??
-      super.method(input,name,args,typeArgs,out,want);
+      this.space.io.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??super.method(input,name,args,typeArgs,out,want);
   }
   protected override macro(x:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
     const scope=this.space.ctx.scope,key=x.path.segments.join("::");

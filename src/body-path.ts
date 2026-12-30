@@ -20,10 +20,10 @@ const library=new Map([
 ]);
 const keys=new Map(Array.from(library.values(),t=>[t.name,t.name.split(".").at(-1)!]));
 const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter&&!t.region;
-const accepts=(t:Term)=>native(t)&&(keys.has(t.name)||t.name==="String"||t.name==="str");
+export const acceptsPath=(t:Term)=>native(t)&&(keys.has(t.name)||t.name==="String"||t.name==="str");
 const buffer=(t:Term)=>t.name===buf.name||t.name===owned.name;
 const target=(t:Term)=>t.name===buf.name?path:t.name===owned.name?os:undefined;
-const argument=(v:Value)=>v.type.name==="String"&&v.type.borrow==="mut"?v.ts+".text":v.ts;
+export const pathArgument=(v:Value)=>v.type.name==="String"&&v.type.borrow==="mut"?v.ts+".text":v.ts;
 type Evaluate=(x:Expr,out:Row,want?:Term)=>Value;
 function known(b?:RecordBinding){
   if(b?.external&&(b.kind==="struct"||b.kind==="external"))return library.get(b.external);
@@ -116,8 +116,8 @@ export class PathValues{
     ensure(args.length===1&&(buffer(t)?op==="from":op==="new"),"invalid path constructor");
     if(op==="from")this.trait("From");
     const v=expr(args[0],out);
-    ensure(accepts(v.type)&&(op==="from"?v.type.borrow!=="mut":!!v.type.borrow),"invalid argument to "+id+"."+op);
-    return value(buffer(t)?t:shared(t),id+"."+op+"("+argument(v)+")");
+    ensure(acceptsPath(v.type)&&(op==="from"?v.type.borrow!=="mut":!!v.type.borrow),"invalid argument to "+id+"."+op);
+    return value(buffer(t)?t:shared(t),id+"."+op+"("+pathArgument(v)+")");
   }
   method(input:Value,name:string,args:Expr[],types:Row[],want:Term|undefined,expr:Evaluate){
     const {type:t,ts}=input;
@@ -134,18 +134,18 @@ export class PathValues{
       }
       return;
     }
-    if(!accepts(t))return;
+    if(!acceptsPath(t))return;
     if(name==="into"&&want&&native(want)&&buffer(want)&&!want.borrow){
       zero();
       this.trait("Into");
       ensure(t.borrow!=="mut"&&(!input.write||!!t.borrow),"invalid path conversion");
-      return value(want,this.use(want)+".from("+argument(input)+")");
+      return value(want,this.use(want)+".from("+pathArgument(input)+")");
     }
     if(name==="as_ref"&&want?.borrow==="shared"&&native(want)&&(want.name===path.name||want.name===os.name)){
       zero();
       this.trait("AsRef");
       if(t.name===want.name||target(t)?.name===want.name)return value(want,ts);
-      return value(want,this.use(want)+".new("+argument(input)+")");
+      return value(want,this.use(want)+".new("+pathArgument(input)+")");
     }
     if(!keys.has(t.name))return;
     const call=(result:Term,count=0,mut=false)=>{
@@ -155,8 +155,8 @@ export class PathValues{
       let arg="";
       if(count){
         const setup:Row=[],v=expr(args[0],setup);
-        ensure(!setup.length&&accepts(v.type),"invalid path argument to "+name);
-        arg=argument(v);
+        ensure(!setup.length&&acceptsPath(v.type),"invalid path argument to "+name);
+        arg=pathArgument(v);
       }
       return value(result,receiver+"."+name+"("+arg+")");
     };

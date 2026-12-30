@@ -1,0 +1,197 @@
+// Resolve aliases before lowering std::fs, std::env and std::io. A local
+// module with the same spelling never provides a native operation.
+import {ensure} from "./body-inputs";
+import {sameBinding} from "./input-shapes";
+import {parseBodyType} from "./body-type";
+import {acceptsPath,pathArgument} from "./body-path";
+import {IoKind} from "./io-kind";
+import {bool,borrowed,ident,str,term,unit,value,type BodyValues,type Term,type Value,type Variables} from "./body-values";
+import type {Row} from "./item-syntax";
+import type {RecordBinding,RecordScope} from "./record-index";
+import type {Use} from "./use";
+import type {Expr,Path} from "./body-syntax";
+
+// A method is callable only on an actual host result. Passing the value
+// through a user function erases these methods from its Rust contract.
+const direct=Symbol("native I/O result");
+type Direct=Value&{[direct]?:true};
+function host(t:Term,ts:string):Direct{
+  const v:Direct=value(t,ts);
+  if(t.name==="Result")v[direct]=true;
+  return v;
+}
+const error=term("std.io.Error"),kind=term("std.io.ErrorKind"),envError=term("std.env.VarError");
+const meta=term("std.fs.Metadata"),permissions=term("std.fs.Permissions");
+const buf=term("std.path.PathBuf"),os=term("std.ffi.OsString"),string=term("String");
+const result=(ok:Term,err=error)=>term("Result",ok,err);
+const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter&&!t.region;
+const isError=(t:Term)=>native(t)&&(t.name===error.name||t.name===envError.name);
+const classes=new Map([["IoError",error],["IoKind",kind],["VarError",envError],["Metadata",meta],["Permissions",permissions]]);
+const keys=new Map(Array.from(classes,([key,t])=>[t.name,key]));
+const functions=new Map<string,Term>([
+  ["fs::metadata",result(meta)],["fs::symlink_metadata",result(meta)],["fs::exists",result(bool)],
+  ["fs::read",result(term("Vec",term("u8")))],["fs::read_to_string",result(string)],
+  ["fs::remove_file",result(unit)],["fs::create_dir",result(unit)],["fs::remove_dir",result(unit)],
+  ["env::var",result(string,envError)],["env::var_os",term("Option",os)],
+  ["env::current_dir",result(buf)],["env::temp_dir",buf],
+]);
+const exported=new Map<string,string>([
+  ["std::io","io"],["std::fs","fs"],["std::env","env"],
+  ["std::io::Result","IoResult"],["core::io::error::Result","IoResult"],
+  ["std::io::Error","IoError"],["core::io::error::Error","IoError"],
+  ["std::io::ErrorKind","IoKind"],["core::io::error::ErrorKind","IoKind"],
+  ["std::env::VarError","VarError"],["std::fs::Metadata","Metadata"],["std::fs::Permissions","Permissions"],
+]);
+for(const key of functions.keys())exported.set("std::"+key,key==="env::var"?"env_var":key.split("::")[1]);
+function keyOf(b?:RecordBinding){
+  if(b?.external&&(b.kind==="external"||!b.owner.local))return exported.get(b.external);
+}
+type Evaluate=(x:Expr,out:Row,want?:Term)=>Value;
+
+export class IoValues{
+  private readonly names=new Map<string,string>();
+  constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
+  private unix(){ensure(this.cfg.has("unix")&&!this.cfg.has("windows"),"expected Unix I/O target");}
+  private use(key:string){
+    this.unix();
+    const local=this.names.get(key);
+    if(local)return local;
+    ensure(!this.space.used.has(key),"shadowed I/O helper "+key);
+    this.space.used.add(key);
+    this.names.set(key,key);
+    return key;
+  }
+  register(u:Use){
+    if(u.vis||u.glob||u.extern||u.local==="_")return false;
+    const scope=this.space.ctx.scope,b=scope.find(u.path),key=keyOf(b);
+    if(!key)return false;
+    this.unix();
+    const local=scope.find([u.local]);
+    ensure(b&&sameBinding(local,b)&&keyOf(local)===key&&!this.names.has(key)&&!this.space.local.has(u.local),
+      "invalid I/O import "+u.local);
+    this.names.set(key,ident(u.local));
+    return true;
+  }
+  external(b:RecordBinding,args:Term[]){
+    const key=keyOf(b);
+    if(key==="IoResult"){
+      this.unix();
+      ensure(args.length===1,"expected an io::Result payload");
+      return result(args[0]);
+    }
+    const t=key&&classes.get(key);
+    if(!t)return;
+    this.unix();
+    ensure(!args.length,"unexpected I/O type arguments");
+    return t;
+  }
+  syntax(t:Term,from:RecordScope){
+    if(!native(t)||!keys.has(t.name))return;
+    const parts=t.name.split(".");
+    ensure(!t.args.length&&keyOf(from.find(parts))===keys.get(t.name),"unverified standard I/O argument");
+    return parseBodyType(parts.flatMap((p,i)=>i?["::",p]:[p]));
+  }
+  projection(t:Term){
+    if(!native(t)||!keys.has(t.name))return;
+    this.spelling(t);
+    return 'import("@rc2ts/io-values").'+keys.get(t.name);
+  }
+  spelling(t:Term):string|undefined{
+    if(!native(t))return;
+    if(t.name==="Result"&&t.args.length===2&&native(t.args[1])&&t.args[1].name===error.name&&!t.args[1].borrow)
+      return (this.names.get("IoResult")??this.use("io")+".Result")+"<"+this.space.spelling(t.args[0])+">";
+    const key=keys.get(t.name);
+    if(!key)return;
+    if(key==="IoError"||key==="IoKind")return this.names.get(key)??this.use("io")+"."+t.name.slice(7);
+    return this.use(key);
+  }
+  publish(){
+    if(!this.names.size)return;
+    const imports=Array.from(this.names,([key,id])=>(key==="IoResult"?"type ":"")+key+(key===id?"":" as "+id));
+    return 'import { '+imports.join(", ")+' } from "@rc2ts/io-values";';
+  }
+  constant(p:Path,vars:Variables){
+    if(p.segments.length<2||p.qualifier||p.args.some(a=>a.length))return;
+    const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
+    if(vars.has(ns.join("::"))||keyOf(this.space.ctx.scope.find(ns))!=="IoKind")return;
+    ensure(name!=="Uncategorized"&&typeof Reflect.get(IoKind,name)==="number","invalid io::ErrorKind "+name);
+    return value(kind,this.spelling(kind)+"."+name);
+  }
+  private fn(key:string){
+    const [ns,name]=key.split("::");
+    return this.names.get(exported.get("std::"+key)!)??this.use(ns)+"."+name;
+  }
+  call(p:Path,vars:Variables,args:Expr[],out:Row,expr:Evaluate){
+    if(p.qualifier||p.args.some(a=>a.length))return;
+    const scope=this.space.ctx.scope,op=p.segments.at(-1)!,ns=p.segments.slice(0,-1);
+    if((op==="new"||op==="other")&&ns.length&&!vars.has(ns.join("::"))&&keyOf(scope.find(ns))==="IoError"){
+      ensure(args.length===(op==="new"?2:1),"invalid io::Error constructor");
+      const prefix=op==="new"?expr(args[0],out,kind).ts+", ":"";
+      const setup:Row=[],msg=expr(args.at(-1)!,setup);
+      ensure(!setup.length&&native(msg.type)&&["String","str"].includes(msg.type.name),"expected a string error message");
+      return value(error,this.spelling(error)+"."+op+"("+prefix+pathArgument(msg)+")");
+    }
+    const b=scope.find(p.segments);
+    if(!b||!keyOf(b))return;
+    const key=b.external!.slice(5),r=functions.get(key);
+    if(!r)return;
+    const empty=key==="env::current_dir"||key==="env::temp_dir";
+    ensure(args.length===(empty?0:1),"incorrect argument count for "+key);
+    let arg="";
+    if(!empty){
+      const v=expr(args[0],out);
+      ensure(acceptsPath(v.type),"expected a path argument for "+key);
+      arg=pathArgument(v);
+    }
+    return host(r,this.fn(key)+"("+arg+")");
+  }
+  method(input:Value,name:string,args:Expr[],types:Row[],expr:Evaluate){
+    const {type:t,ts}=input;
+    if(types.length||!native(t))return;
+    if((input as Direct)[direct]){
+      const [ok,err]=t.args;
+      const apply=(r:Term,param?:Term)=>{
+        ensure(args.length===Number(!!param),"invalid I/O result arguments");
+        const setup:Row=[];
+        const arg=param?expr(args[0],setup,param).ts:"";
+        ensure(!setup.length,"nonlocal I/O argument");
+        return value(r,ts+"."+name+"("+arg+")");
+      };
+      if(name==="unwrap")return apply(ok);
+      if(name==="expect")return apply(ok,borrowed(str,"shared"));
+      if(name==="is_err"||name==="is_ok")return apply(bool);
+      if(name==="unwrap_or")return apply(ok,ok);
+      if(name==="unwrap_or_default"&&ok.name==="String"&&!args.length)return value(ok,ts+'.unwrap_or("")');
+      if(name==="unwrap_or_else")return apply(ok,term("fn",err,ok));
+      if(name==="is_err_and")return apply(bool,term("fn",err,bool));
+    }
+    if(t.name==="Result"&&isError(t.args[1])&&(name==="unwrap"||name==="expect")){
+      ensure(args.length===Number(name==="expect"),"invalid I/O result arguments");
+      const setup:Row=[];
+      const msg=name==="unwrap"?'"called Result::unwrap() on an Err value"':expr(args[0],setup,borrowed(str,"shared")).ts;
+      ensure(!setup.length,"nonlocal I/O message");
+      const fail=this.use("failIo");
+      return value(t.args[0],"(($r$: "+this.space.spelling(t)+", $msg$: string) => $r$.ok ? $r$.value : "+
+        fail+"($r$.error, $msg$))("+ts+", "+msg+")");
+    }
+    if(args.length)return;
+    const call=(r:Term)=>value(r,ts+"."+name+"()");
+    if(isError(t)&&name==="to_string")return call(string);
+    if(t.name===error.name){
+      if(name==="kind")return call(kind);
+      if(name==="raw_os_error")return call(term("Option",term("i32")));
+    }
+    if(t.name===meta.name){
+      if(name==="is_dir"||name==="is_file")return call(bool);
+      if(name==="permissions")return call(permissions);
+      if(name==="len")return call(term("u64"));
+    }
+    if(t.name===permissions.name&&name==="readonly")return call(bool);
+    if(t.name===buf.name||t.name==="std.path.Path"){
+      if(name==="metadata"||name==="symlink_metadata"||name==="try_exists"){
+        const key="fs::"+(name==="try_exists"?"exists":name);
+        return host(functions.get(key)!,this.fn(key)+"("+ts+")");
+      }
+    }
+  }
+}

@@ -4,8 +4,8 @@ import {$Path} from "./std-path";
 import {join_path} from "./host-tree";
 import {BuildPath} from "./host-build";
 
-type Input=string|Path|OsStr;
-function text(value:Input){
+export type Input=string|Path|OsStr;
+export function text(value:Input){
   const s=typeof value==="string"?value:value.text;
   if(!s.isWellFormed())throw TypeError("invalid UTF-8 path");
   return s;
