@@ -35,11 +35,14 @@ function unitEnum(t:Term){
 function variant(t:Term,name:string):Case|undefined{
   return t.def?.kind==="enum"?t.def.cases.find(c=>c.name===name):undefined;
 }
+type Destination={name?:string;type?:Term};
 export class BodyExpressions{
   readonly locals=new Map<string,Value>();
   readonly names=new Set<string>();
   readonly counter={next:0};
   readonly inside={loop:0,expression:false};
+  private tail?:Destination;
+  private returning?:Destination;
   constructor(readonly space:BodyValues,readonly vars:Variables,readonly result:Term){}
   protected create(result:Term){return new BodyExpressions(this.space,this.vars,result);}
   protected fork(result=this.result){
@@ -48,7 +51,12 @@ export class BodyExpressions{
     for(const name of this.names)branch.names.add(name);
     branch.inside.loop=this.inside.loop;
     branch.inside.expression=this.inside.expression;
+    branch.tail=this.tail;
+    branch.returning=this.returning;
     return branch;
+  }
+  private expected(){
+    return this.tail?this.tail.type:this.result;
   }
   fresh(){
     let id:string;
@@ -344,6 +352,8 @@ export class BodyExpressions{
     const ret=fn?.args.at(-1);
     const result=x.result?this.space.annotation(x.result,this.vars):ret?.name==="_"?undefined:ret;
     const sub=this.fork(result??unit);
+    sub.tail=undefined;
+    sub.returning=undefined;
     sub.inside.loop=0;
     sub.inside.expression=false;
     const types:Term[]=[],prologue:Row=[];
@@ -365,9 +375,11 @@ export class BodyExpressions{
     });
     const out=prologue;
     let ty:Term,code:string;
-    if(x.body.kind==="block"&&result){
-      ty=result;
+    if(x.body.kind==="block"){
+      ensure(!x.body.modifier&&!x.body.label,"modified closure block");
+      if(!result)sub.returning=sub.tail={};
       code=brace([...out,...sub.statements(x.body.statements,true)]);
+      ty=result??sub.tail?.type??unit;
     }else{
       const v=sub.expr(x.body,out,result);
       ty=v.type;
@@ -461,11 +473,12 @@ export class BodyExpressions{
       case "macro":return this.macro(x,out,want);
       case "closure":return this.closure(x,want);
       case "if":case "block":case "match":{
-        ensure(want&&want.name!=="()","expected annotated branch result");
-        const body=this.fork(want);
+        const body=this.fork();
+        body.tail={type:want};
         body.inside.expression=true;
         body.inside.loop=0;
-        return value(want,"(() => "+brace(body.control(x,true))+")()");
+        const code=brace(body.control(x,true));
+        return value(body.tail.type??unit,"(() => "+code+")()");
       }
       default:throw SyntaxError("unsupported expression "+x.kind);
     }
@@ -513,7 +526,7 @@ export class BodyExpressions{
       ensure(complete||!required.size&&(!!t.def||t.name==="bool"||t.name==="Result"),"non-exhaustive match");
       const lines=groups.map(({arm,lines})=>{
         const labels=arm.cases?arm.cases.values.map(v=>"case "+v+":").join("\n"):"default:";
-        if(!tail||this.result.name==="()")lines.push("break;");
+        if(!tail||this.expected()?.name==="()"||this.tail?.name)lines.push("break;");
         return labels+" "+brace(lines);
       });
       out.push("switch ("+key+") "+brace(lines));
@@ -530,7 +543,7 @@ export class BodyExpressions{
     }
     ensure(complete,"match needs exhaustive alternatives");
     if(groups.some(g=>g.guard)){
-      ensure(tail&&this.result.name!=="()","guarded nonterminal match");
+      ensure(tail&&this.expected()?.name!=="()"&&!this.tail?.name,"guarded nonterminal match");
       for(const g of groups)out.push(g.arm.condition==="true"?brace(g.lines):"if ("+g.arm.condition+") "+brace(g.lines));
     }else{
       out.push(groups.map(g=>(g.arm.condition==="true"?"":"if ("+g.arm.condition+") ")+brace(g.lines)).join(" else "));
@@ -586,7 +599,7 @@ export class BodyExpressions{
     }
     if(x.kind==="if"){
       const sub=this.fork(),c=this.condition(x.test,sub,lines);
-      ensure(!tail||this.result.name==="()"||x.no,"expected an else expression");
+      ensure(!tail||this.expected()?.name==="()"||x.no,"expected an else expression");
       let code="if ("+c.condition+") "+brace([...c.decls,...sub.control(x.yes,tail)]);
       if(x.no){
         const alt=this.fork().control(x.no,tail);
@@ -597,29 +610,62 @@ export class BodyExpressions{
     }
     if(x.kind==="match")return this.select(x,tail);
     if(x.kind==="loop"){
-      ensure(!tail||this.result.name==="()"||x.op==="loop","unexpected loop result");
+      ensure(!tail||this.expected()?.name==="()"||x.op==="loop","unexpected loop result");
       return this.loop(x);
     }
     if(x.kind==="jump"){
       ensure(!x.label,"labelled jump");
       if(x.op==="return"){
         ensure(!this.inside.expression,"return across expression boundary");
+        if(this.tail?.name){
+          // A return nested in a let initializer still exits the Rust
+          // function. Its type need not match the local being initialized.
+          const branch=this.fork();
+          branch.tail=this.returning;
+          return branch.control(x,false);
+        }
+        if(this.tail){
+          if(!x.value){
+            if(this.tail.type)compatible(unit,this.tail.type);
+            this.tail.type=unit;
+            return ["return;"];
+          }
+          const body=this.control(x.value,true);
+          if(this.tail.type?.name==="()")body.push("return;");
+          return body;
+        }
         if(!x.value){compatible(unit,this.result);return ["return;"];}
-        if(x.value.kind==="if"||x.value.kind==="match"||x.value.kind==="block")return this.control(x.value,true);
+        if(x.value.kind==="if"||x.value.kind==="match"||x.value.kind==="block"){
+          const body=this.control(x.value,true);
+          if(this.result.name==="()")body.push("return;");
+          return body;
+        }
         const result=this.expr(x.value,lines,this.result);
         return [...lines,"return "+result.ts+";"];
       }
       ensure(this.inside.loop&&!x.value&&(x.op==="break"||x.op==="continue"),"invalid jump");
       return [x.op+";"];
     }
-    const result=this.expr(x,lines,tail?this.result:undefined);
-    const prefix=tail&&this.result.name!=="()"? "return ":"";
+    const result=this.expr(x,lines,tail?this.expected():undefined);
+    if(tail&&this.tail&&result.type.name!=="!")this.tail.type??=result.type;
+    const prefix=!tail?"":this.tail?.name?this.tail.name+" = ":this.expected()?.name!=="()"? "return ":"";
     lines.push(prefix+(!prefix&&result.ts.startsWith("{")?"("+result.ts+")":result.ts)+";");
     return lines;
   }
   private let(s:Extract<Statement,{kind:"let"}>){
     const out:Row=[],p=readPattern(s.pattern),want=s.annotation?this.space.annotation(s.annotation,this.vars):undefined;
     ensure(s.value,"uninitialized local");
+    if(!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned&&
+        (s.value.kind==="if"||s.value.kind==="match"||s.value.kind==="block")){
+      const branch=this.fork(),name=this.local(p.name);
+      branch.names.add(name);
+      branch.tail={name,type:want};
+      const body=branch.control(s.value,true);
+      const type=branch.tail.type;
+      ensure(type&&type.name!=="()","expected value for "+p.name);
+      this.bind(p.name,value(type,name,p.mutable||type.borrow==="mut"));
+      return ["let "+name+": "+this.space.spelling(type)+";",...(s.value.kind==="block"?[brace(body)]:body)];
+    }
     let v:Value;
     if(s.value.kind==="try"){
       ensure(!this.inside.expression,"try across expression boundary");
@@ -646,9 +692,11 @@ export class BodyExpressions{
   }
   statements(list:Statement[],terminal:boolean){
     const lines:Row=[];
-    if(terminal&&this.result.name!=="()"){
+    if(terminal&&this.expected()?.name!=="()"){
       const tail=list.at(-1);
-      ensure(tail?.kind==="expr"&&(!tail.semi||diverges(tail.value)),"missing function return");
+      if(!this.expected()&&this.tail&&!this.tail.name&&(!tail||tail.kind!=="expr"||tail.semi&&!diverges(tail.value)))
+        this.tail.type=unit;
+      else ensure(tail?.kind==="expr"&&(!tail.semi||diverges(tail.value)),"missing function return");
     }
     for(const [i,s] of list.entries()){
       ensure(!s.attrs.length,"attributed statement");

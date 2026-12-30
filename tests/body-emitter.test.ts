@@ -114,7 +114,7 @@ test("a missing body, incompatible binding, or unchecked attribute fails the who
     for(const s of [
       "fn gone();", "fn wrong()->i32{false}", "fn nope(){missing();}",
       "fn bad(x:&mut i32){*x=2;}", "fn bad(x:i32){x=1;}",
-      "fn bad(a:i32)->bool{let v: i32=if a>0{return true}else{0}; v>0}",
+      "fn bad(a:i32)->bool{let v: i32=if a>0{return 1i32}else{0}; v>0}",
       "fn bad(a:bool)->i32 { match a { true=>1, } }",
       "fn bad(a:i32)->i32 { apply(a, |x| false) }",
       "fn bad(a:i32)->i32 { let (x,y)=a; x+y }",
@@ -163,4 +163,57 @@ pub fn count_selected_pairs(first: &[i32], second: &[i32], lower_bound: i32, upp
     expect((await translateTree(src,out)).written).toBe(0);
     expect(await Bun.file(target).exists()).toBeFalse();
   }finally{rmSync(root,{recursive:true,force:true});}
+},30000);
+
+test("a branch initializer infers one type and still returns from the enclosing function",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-branch-"));
+  const source=`
+pub fn compute(start: i32, readings: &[i32], override_value: Option<i32>) -> i32 {
+    let previous = if start < 0 {
+        return -1;
+    } else {
+        let start = start + 1;
+        start
+    };
+    let chosen = match override_value {
+        Some(value) => value,
+        None => previous,
+    };
+    let mut sum = 0;
+    for v in readings {
+        let step = if *v == 0 { continue; } else { *v };
+        sum += step;
+    }
+    sum + chosen
+}
+pub fn early_exit(a: i32) -> bool {
+    let v: i32 = if a > 0 { return true } else { 0 };
+    v > 0
+}
+`;
+  try{
+    const {ts,idx,out,file,target}=fixture(dir,source);
+    expect(ts).toContain("let previous: i32;");
+    expect(ts).toContain("let chosen: i32;");
+    expect(ts).toContain("return true;");
+    expect(ts).not.toContain("=>");
+    const cfg=join(out,"tsconfig.json");
+    await Bun.write(target,ts);
+    await idx.writePaths(new Map([[file,ts]]));
+    const entry=join(out,"main.ts");
+    await Bun.write(entry,`import {compute,early_exit} from "./src/lib";
+console.log(compute(-1,[2,3],null), compute(3,[11,0,4],null), compute(10,[-9],7), early_exit(9), early_exit(-2));`);
+    const {probe,causes,log}=buildProbe(dir,entry,cfg);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,entry],[probe]]){
+      const r=Bun.spawnSync(cmd,{cwd:out});
+      expect(r.exitCode,r.stderr.toString()).toBe(0);
+      expect(r.stdout.toString()).toBe("-1 19 -2 true false\n");
+    }
+    for(const bad of [
+      source.replace("None => previous","None => false"),
+      source.replace("return -1;","return false;"),
+      source.replace("Some(value) => value,",""),
+    ])expect(()=>fixture(dir,bad)).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
 },30000);
