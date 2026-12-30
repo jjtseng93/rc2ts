@@ -239,6 +239,9 @@
       "@rc2ts/gimli": [
         "./../src/host-gimli.ts"
       ],
+      "@rc2ts/hash": [
+        "./../src/host-hash.ts"
+      ],
       "@rc2ts/hasher": [
         "./../src/host-stable-hash.ts"
       ],
@@ -2018,11 +2021,29 @@
       "rustc_data_structures::flat_map_in_place::FlatMapInPlaceVec": [
         "./rustc_data_structures/src/flat_map_in_place.ts"
       ],
+      "rustc_data_structures::fx": [
+        "./rustc_data_structures/src/fx.ts"
+      ],
       "rustc_data_structures::fx::{FxIndexMap}": [
         "./rustc_data_structures/src/fx.FxIndexMap_tables.ts"
       ],
-      "rustc_data_structures::fx::FxIndexMap": [
+      "rustc_data_structures::fx::@FxIndexMap": [
         "./rustc_data_structures/src/fx.FxIndexMap.ts"
+      ],
+      "rustc_data_structures::fx::FxIndexMap": [
+        "./rustc_data_structures/src/fx.ts"
+      ],
+      "rustc_data_structures::fx::FxIndexSet": [
+        "./rustc_data_structures/src/fx.ts"
+      ],
+      "rustc_data_structures::fx::IndexEntry": [
+        "./rustc_data_structures/src/fx.ts"
+      ],
+      "rustc_data_structures::fx::IndexOccupiedEntry": [
+        "./rustc_data_structures/src/fx.ts"
+      ],
+      "rustc_data_structures::fx::StdEntry": [
+        "./rustc_data_structures/src/fx.ts"
       ],
       "rustc_data_structures::graph::dominators": [
         "./rustc_data_structures/src/graph/dominators/mod.ts"
@@ -6830,12 +6851,6 @@
       "type:rustc_crate_store::cstore::ForeignModule::@input": [
         "./rustc_crate_store/src/cstore.ForeignModule.input.d.ts"
       ],
-      "type:rustc_data_structures::fx::FxIndexMap": [
-        "./rustc_data_structures/src/fx.types.d.ts"
-      ],
-      "type:rustc_data_structures::fx::FxIndexSet": [
-        "./rustc_data_structures/src/fx.types.d.ts"
-      ],
       "type:rustc_data_structures::graph::dominators::@inputs": [
         "./rustc_data_structures/src/graph/dominators/@mod.d.ts"
       ],
@@ -9907,7 +9922,6 @@
         "type:rustc_middle::ty::context::TyCtxt::@input"
       ],
       "./rustc_middle/src/middle/dependency_format.ts": [
-        "type:rustc_data_structures::fx::FxIndexMap",
         "type:rustc_hir::def_id::CrateNum",
         "type:rustc_index::IndexVec"
       ],
@@ -9938,8 +9952,6 @@
         "type:rustc_ast::ast::Item",
         "type:rustc_ast::ast::ItemKind",
         "type:rustc_attr_ir::data_structures::StrippedCfgItem",
-        "type:rustc_data_structures::fx::FxIndexMap",
-        "type:rustc_data_structures::fx::FxIndexSet",
         "type:rustc_data_structures::unord::UnordMap",
         "type:rustc_data_structures::unord::UnordSet",
         "type:rustc_hir::def::MacroKinds",
@@ -20883,14 +20895,14 @@
         {
           "module": "types/rustc_data_structures/fx",
           "pkg": "compiler",
-          "source": "type:rustc_data_structures::fx::FxIndexMap",
+          "source": "rustc_data_structures::fx::FxIndexMap",
           "name": "FxIndexMap",
           "local": "FxIndexMap"
         },
         {
           "module": "types/rustc_data_structures/fx",
           "pkg": "compiler",
-          "source": "type:rustc_data_structures::fx::FxIndexSet",
+          "source": "rustc_data_structures::fx::FxIndexSet",
           "name": "FxIndexSet",
           "local": "FxIndexSet"
         },
@@ -36583,7 +36595,7 @@
       ],
       "./rustc_attr_ir/src/canonical_symbols.ts": [
         "rustc_attr_ir/canonical_symbols/@map",
-        "rustc_data_structures::fx::FxIndexMap"
+        "rustc_data_structures::fx::@FxIndexMap"
       ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "rustc_data_structures::fx::{FxIndexMap}",
@@ -42957,6 +42969,9 @@
     ],
     "stdioRuntimeUsers": [
       "./rustc_driver_impl/src/print.ts"
+    ],
+    "hashRuntimeUsers": [
+      "./rustc_data_structures/src/fx.ts"
     ],
     "stableHashRuntimeUsers": [
       "./rustc_data_structures/src/stable_hash/tests.ts",

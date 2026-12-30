@@ -1,0 +1,152 @@
+// Native keys need compatible Rust Eq and JS identity. As for the existing
+// Map/Set projections, the consumer checks that before translating a lookup.
+// Construction does not inspect any key. The explicit hasher remains available
+// for callers that need the hash itself, independently of native map storage.
+// See LICENSE-RUST/rustc-hash-2.1.4 for the upstream license.
+export type {ident} from "./host-fragments";
+
+type Bytes=readonly number[]|Uint8Array;
+const mask=0xffff_ffff_ffff_ffffn;
+function word(n:number|bigint){
+  if(typeof n==="number"&&!Number.isSafeInteger(n))throw RangeError("use bigint for an exact 64-bit word");
+  return BigInt(n);
+}
+function little(bytes:Bytes,offset:number,width:number){
+  let value=0n;
+  for(let i=offset+width-1;i>=offset;i--)value=value<<8n|BigInt(bytes[i]);
+  return value;
+}
+function mix(x:bigint,y:bigint){
+  const product=x*y;
+  return (product&mask)^(product>>64n);
+}
+
+// The 64-bit fast-wide-multiply branch of rustc-hash. Never read beyond
+// the supplied slice. The final 16-byte window can overlap the last block.
+function hashBytes(bytes:Bytes){
+  const n=bytes.length;
+  let left=0x243f6a8885a308d3n,right=0x13198a2e03707344n;
+  if(n>=8){
+    for(let i=0;i+16<n;i+=16){
+      const next=mix(left^little(bytes,i,8),0xa4093822299f31d0n^little(bytes,i+8,8));
+      left=right;
+      right=next;
+    }
+    left^=little(bytes,n<=16?0:n-16,8);
+    right^=little(bytes,n-8,8);
+  }else if(n>=4){
+    left^=little(bytes,0,4);
+    right^=little(bytes,n-4,4);
+  }else if(n){
+    left^=BigInt(bytes[0]);
+    right^=BigInt((bytes[n-1]<<8)|bytes[n>>1]);
+  }
+  return mix(left,right)^BigInt(n);
+}
+
+export class FxHasher {
+  private constructor(private state:bigint){}
+  static default(){return new FxHasher(0n);}
+  static with_seed(seed:number|bigint){return new FxHasher(word(seed)&mask);}
+  clone(){return new FxHasher(this.state);}
+  private add(value:bigint){this.state=((this.state+value)*0xf1357aea2e62a9c5n)&mask;}
+  write(bytes:Bytes){this.add(hashBytes(bytes));}
+  write_u8(i:number){this.add(BigInt(i&255));}
+  write_u16(i:number){this.add(BigInt(i&65535));}
+  write_u32(i:number){this.add(BigInt(i>>>0));}
+  write_u64(i:bigint){this.add(i);}
+  write_u128(i:bigint){this.add(i&mask);this.add(i>>64n);}
+  write_usize(i:number|bigint){this.add(word(i));}
+  write_i8(i:number){this.write_u8(i);}
+  write_i16(i:number){this.write_u16(i);}
+  write_i32(i:number){this.write_u32(i);}
+  write_i64(i:bigint){this.write_u64(i);}
+  write_i128(i:bigint){this.write_u128(i);}
+  write_isize(i:number|bigint){this.write_usize(i);}
+  write_str(s:string){this.write(Buffer.from(s));this.write_u8(255);}
+  write_length_prefix(n:number|bigint){this.write_usize(n);}
+  finish(){return ((this.state<<26n)&mask)|(this.state>>38n);}
+}
+class Builder {
+  default(){return this;}
+  clone(){return this;}
+  build_hasher(){return FxHasher.default();}
+}
+export type FxBuildHasher=Builder;
+export const FxBuildHasher=new Builder();
+
+class Stored<V>{constructor(readonly value:V){}}
+class NativeMap<K,V,S>{
+  private readonly data=new Map<K,Stored<V>>();
+  constructor(private readonly builder:S){}
+  hasher(){return this.builder;}
+  len(){return this.data.size;}
+  is_empty(){return this.data.size===0;}
+  clear(){this.data.clear();}
+  get(key:K){return this.data.get(key)??null;}
+  contains_key(key:K){return this.data.has(key);}
+  insert(key:K,value:V){
+    const old=this.get(key);
+    this.data.set(key,new Stored(value));
+    return old;
+  }
+  get_index(index:number):[K,V]|null{
+    let i=0;
+    for(const [key,value] of this.data)if(i++===index)return [key,value.value];
+    return null;
+  }
+}
+class NativeSet<T,S>{
+  private readonly data=new Set<T>();
+  constructor(private readonly builder:S){}
+  hasher(){return this.builder;}
+  len(){return this.data.size;}
+  is_empty(){return this.data.size===0;}
+  clear(){this.data.clear();}
+  contains(value:T){return this.data.has(value);}
+  insert(value:T){
+    const size=this.data.size;
+    this.data.add(value);
+    return size!==this.data.size;
+  }
+  get_full_mut2(value:T):[number,T]|null{
+    let i=0;
+    for(const item of this.data){if(item===value)return [i,item];i++;}
+    return null;
+  }
+  get_index_mut2(index:number){
+    let i=0;
+    for(const item of this.data)if(i++===index)return item;
+    return null;
+  }
+  retain2(keep:(item:T)=>boolean){for(const item of this.data)if(!keep(item))this.data.delete(item);}
+}
+export type FxHashMap<K,V>=NativeMap<K,V,FxBuildHasher>;
+export const FxHashMap=class {static with_hasher<K,V>(builder:FxBuildHasher){return new NativeMap<K,V,FxBuildHasher>(builder);}};
+export type FxHashSet<T>=NativeSet<T,FxBuildHasher>;
+export const FxHashSet=class {static with_hasher<T>(builder:FxBuildHasher){return new NativeSet<T,FxBuildHasher>(builder);}};
+
+// Entries occur in type aliases. Keep the distinction between an occupied
+// slot and a borrowed vacant key, including the original borrowing lifetime.
+declare const loan:unique symbol;
+interface Borrowed<$a,K>{readonly [loan]?:$a;key():K;}
+interface Occupied<$a,K,V> extends Borrowed<$a,K>{get():V;insert(value:V):V;}
+interface Vacant<$a,K,V> extends Borrowed<$a,K>{insert(value:V):V;into_key():K;}
+export namespace std.collections.hash_map {
+  export type Entry<$a,K,V>={Occupied:Occupied<$a,K,V>&{remove():V}}|{Vacant:Vacant<$a,K,V>};
+}
+export interface MutableValues<T>{
+  get_full_mut2(value:T):[number,T]|null;
+  get_index_mut2(index:number):T|null;
+  retain2(keep:(item:T)=>boolean):void;
+}
+export namespace indexmap {
+  export namespace map {
+    export interface OccupiedEntry<$a,K,V> extends Occupied<$a,K,V>{index():number;swap_remove():V;shift_remove():V;}
+    export type Entry<$a,K,V>={Occupied:OccupiedEntry<$a,K,V>}|{Vacant:Vacant<$a,K,V>&{index():number}};
+  }
+  export type IndexMap<K,V,S>=NativeMap<K,V,S>;
+  export const IndexMap=class {static with_hasher<K,V,S>(builder:S){return new NativeMap<K,V,S>(builder);}};
+  export type IndexSet<T,S>=NativeSet<T,S>;
+  export const IndexSet=class {static with_hasher<T,S>(builder:S){return new NativeSet<T,S>(builder);}};
+}

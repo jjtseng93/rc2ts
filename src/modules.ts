@@ -106,6 +106,7 @@ const namedRuntimes=[
   {key:"sessionRuntimeUsers",spec:"@rc2ts/session",entry:"session.ts"},
   {key:"printRuntimeUsers",spec:"@rc2ts/print",entry:"host-print.ts"},
   {key:"stdioRuntimeUsers",spec:"@rc2ts/stdio",entry:"host-stdio.ts"},
+  {key:"hashRuntimeUsers",spec:"@rc2ts/hash",entry:"host-hash.ts"},
   {key:"stableHashRuntimeUsers",spec:"@rc2ts/hasher",entry:"host-stable-hash.ts"},
   {key:"toolchainRuntimeUsers",spec:"@rc2ts/toolchain",entry:"host-toolchain.ts"},
   {key:"relocationRuntimeUsers",spec:"@rc2ts/relocation",entry:"host-relocation.ts"},
@@ -7488,6 +7489,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw SyntaxError("unsupported type import "+path.join("::"));
         const id=rustPath(owner,def.name);
         if(def.kind==="trait"&&def.vis==="pub"&&item.vis==="pub")return accessorTrait(def);
+        if(def.kind==="type"&&def.vis==="pub"&&item.vis==="pub"&&item.via===owner&&
+           def.parameters?.length&&!def.lifetimes&&publicScope(owner)){
+          const code=load(owner.file,owner.file===file?"type-only":undefined);
+          if(code!==undefined){
+            // A generic alias and a same-named static factory can coexist.
+            // Check the TS type declaration itself. Ignore template bodies
+            // following it, but never match an export inside a transcriber.
+            const header="export type "+def.name+"<"+def.parameters.join(", ")+"> = ";
+            const at=code.indexOf(header),end=code.indexOf(";",at);
+            if(at>=0&&end>at&&recordHeader(code.slice(0,end+1),header)){
+              register(resolve(file),id,owner.file);
+              const module="types/"+rustPath(owner).replaceAll("::","/");
+              externalTypes.request(resolve(file),{module,pkg:"compiler",source:id,name:def.name,local:item.name});
+              return module;
+            }
+          }
+        }
         if(def.kind==="enum"&&!def.unitOnly&&def.vis==="pub"&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
           const local=recordScope(owner),b=local.find([def.name]);
           const header=b?.owner===local&&b.name===def.name&&recursiveChoiceHeader(b);

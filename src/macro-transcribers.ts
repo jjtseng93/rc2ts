@@ -349,3 +349,35 @@ export function localExpressionArms(source:string,key:string,body:Row){
   return "function "+typeName(key)+"("+params.join(",")+"){\n"+
     "    if($"+second.args[n].name+"===undefined)return "+first.code+"\n    return "+second.code+"\n}\n";
 }
+
+// A fixed-arity rule can mix literal type and identifier fragments. As
+// with expressionTranscribers, pass the defining crate separately. The
+// caller supplies already parsed fragment strings, including any nested
+// type arguments. Do not split them at invocation time.
+export function fixedTranscriber(source:string,row:Row){
+  const offsets:number[]=[],t=rustTokens(source,false,offsets),a=attributes(row);
+  const key=typeName(row[a.end+2]);
+  requireSyntax(a.attrs.length===1&&a.attrs[0].join("")==="macro_export"&&
+    row[a.end]==="macro_rules"&&row[a.end+1]==="!"&&row[a.end+3]==="{"&&row[a.end+4]==="(");
+  const hits=t.flatMap((word,i)=>word===key&&t[i-1]==="!"&&t[i-2]==="macro_rules"?[i-2-a.end]:[]);
+  requireSyntax(hits.length===1&&hits[0]>=0&&row.every((x,i)=>t[hits[0]+i]===x));
+  const start=hits[0]+a.end+3,end=groupEnd(t,start),arrow=groupEnd(t,start+1);
+  requireSyntax(end===hits[0]+row.length&&t[arrow]==="=>"&&t[arrow+1]==="{");
+  const stop=groupEnd(t,arrow+1);
+  requireSyntax(stop+Number(t[stop]===";")===end-1);
+  const c=new MethodSyntax(t.slice(start+2,arrow-1)),args:Capture[]=[],names=new Set(["crate"]);
+  while(c.rest().length){
+    if(args.length)c.need(",");
+    c.need("$");
+    const name=c.take();
+    c.need(":");
+    const kind=c.take();
+    requireSyntax(identifierToken(name)&&name!=="_"&&!name.startsWith("r#")&&!names.has(name)&&
+      (kind==="ty"||kind==="ident"));
+    names.add(name);
+    args.push({name,many:false,kind:kind==="ident"?kind:undefined});
+  }
+  const value=transcribe(source,t,offsets,arrow+2,stop-1,{derive:false,exported:true,args});
+  requireSyntax(value.code.startsWith(" =>"));
+  return [...value.remarks,"export const "+key+" = "+value.signature+value.code+";"];
+}

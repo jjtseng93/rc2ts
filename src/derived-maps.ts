@@ -73,7 +73,9 @@ export function derivedMaps({items,groups,notes}:Plan,ctx:RecordIndex,resolve:Re
         consumed.delete(u.local)&&!reserved.includes(u.local),"dependency "+u.local);
       let path:string;
       if(u.local===M){
-        path=ctx.provide(alias.owner,alias.name,'export { SymbolIndexMap as '+alias.name+' } from "@rc2ts/compat";\n',alias.owner.id+'::'+alias.name);
+        // This view implements Copy for symbol keys. Leave the original
+        // public path to the full, general-purpose collection provider.
+        path=ctx.provide(alias.owner,alias.name,'export { SymbolIndexMap as '+alias.name+' } from "@rc2ts/compat";\n',alias.owner.id+'::@'+alias.name);
       }else if(u.local===K||u.local===D)path=ctx.contractExport(u.path,b);
       else{
         const macro=resolve.deriveType?.(u,group);

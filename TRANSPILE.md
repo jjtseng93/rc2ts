@@ -7838,3 +7838,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [輸入與匯入](src/body-bindings.ts) 共用原始模組索引，依引用的欄位及方法建立泛型物件的輸入介面。保留具名 `use` 的原始名稱與別名。跨檔自由函式必須能載入實際模組，且 Bun 可在 TS 中找到值匯出。只找到簽章、空模組或同名型別均不足以建立連結。
 - [測試](tests/body-bindings.test.ts) 在兩個架構套用同一組跨檔讀值、條件判斷、可變方法及具名函式別名。JIT、Native 實際輸出一致，單檔和呼叫端各為 0 causes。另驗證不可存取的欄位、尚未證明的 impl 約束和錯誤引數會被拒絕。共 13 項測試、199 次斷言以及嚴格型別檢查通過。
+
+## 2026-12-31 · 集合別名、具名再匯出與建構器
+
+- [集合模組](src/collection-aliases.ts) 核對鎖定的 rustc-hash 和 indexmap 來源、具名再匯出、泛型別名、行內模組與建構器。[巨集](src/macro-transcribers.ts) 保留固定 `ident`、`ty` 參數和 `$crate`。[主機端集合](src/host-hash.ts) 以 Bun 的 Map、Set 儲存鍵值，實作所選 64 位元版本的 FxHasher。使用方仍須核對 Rust 鍵的相等性和 JS 身分相等是否相容。可變值與 Entry 族只提供這份來源需要的介面。直接繼承 Map／Set 的試作有 34 個 AOT causes，採組合後歸零。
+- **已解決**　專供符號鍵及複製語意的投影和新公開別名重名，改用 `::@FxIndexMap` 區分。一般型別投影須核對實際匯出的泛型參數，不能把同名的值或巨集字串當成型別。保留 [canonical_symbols.rs](compiler/rustc_attr_ir/src/canonical_symbols.rs) 60.00%、[resolve.rs](compiler/rustc_middle/src/middle/resolve.rs) 61.74%。
+- [fx.rs](compiler/rustc_data_structures/src/fx.rs) [整檔輸出](output/rustc_data_structures/src/fx.ts) 65.75%。兩個架構各 1,142／2,277，新增一份，既有零流失，1,141 份原始分達標，另有先前核准的一份。新增與有差異的整檔均為 0 causes，跨檔集合呼叫及編譯器核心各為 0。已重新產生 `output/`。[測試](tests/collection-aliases.test.ts) 自建最小標準庫索引及依賴來源，另用實際本機 registry 重測，兩者各 3 項、62 次斷言通過。

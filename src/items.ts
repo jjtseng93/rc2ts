@@ -202,6 +202,7 @@ import {inherentBodies} from "./inherent-module";
 import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
 import {macroFunctions} from "./macro-functions";
+import {collectionAliases} from "./collection-aliases";
 import {templateModule} from "./template-module";
 import {levelRecords} from "./level-records";
 import {enumFamilies} from "./abi-family";
@@ -642,6 +643,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const mixedMacros=macroFunctions(source,tokens,resolveUse.recordIndex,text=>
       translateItems(text,compatPath,resolveUse,rustTokens(text,"docs"),declarations,concrete,virtuals));
     if(mixedMacros)return mixedMacros;
+    const aliases=collectionAliases(source,tokens,resolveUse.recordIndex,resolveUse.cfg??hostCfg());
+    if(aliases)return aliases;
     const expectations=expectationTable(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(expectations)return expectations;
     const pairs=pairModule(tokens,resolveUse.recordIndex);
