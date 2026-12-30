@@ -1,6 +1,6 @@
 // Operators are checked on Rust terms, before choosing the JS operator.
 // A suffix affects coercions even when the JS value itself is a number.
-import {decodeRustString} from "./unescape";
+import {decodeRustBytes,decodeRustString} from "./unescape";
 import {stringToken} from "./record-code";
 import {ensure} from "./body-inputs";
 import {big,bool,integer,numeric,term,same,str,unit,value,type Term,type Value} from "./body-values";
@@ -10,7 +10,7 @@ export function rustLiteral(token:string,expected?:Term,negative=false):Value{
   if(text!==undefined&&!negative)return value({...str,borrow:"shared"},JSON.stringify(text));
   if(!negative&&(token==="true"||token==="false"))return value(bool,token);
   if(!negative&&/^(?:b)?'/.test(token)){
-    const bytes=token.startsWith("b"),ch=decodeRustString(token.slice(bytes?2:1,-1));
+    const bytes=token.startsWith("b"),ch=bytes?decodeRustBytes(token.slice(2,-1)):decodeRustString(token.slice(1,-1));
     const cp=ch.codePointAt(0);
     ensure(cp!==undefined&&String.fromCodePoint(cp)===ch&&(!bytes||cp<256),"invalid scalar literal");
     return bytes?value(term("u8"),String(cp)):value(term("char"),JSON.stringify(ch));

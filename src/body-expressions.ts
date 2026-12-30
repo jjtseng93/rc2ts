@@ -33,6 +33,7 @@ function nested(base:Value,next:Value,render:(s:string)=>string):Value{
 const scalar=(s:string)=>["char","bool","str","String"].includes(s)||numeric(s);
 function coerceSlice(v:Value,t:Term){
   const a=v.type;
+  if(t.name==="array"&&a.name==="array")ensure(!a.borrow||t.borrow,"borrowed array is not an owned array");
   if(t.name==="slice"&&t.borrow&&!t.def&&!t.binding&&!t.parameter&&a.borrow&&!a.pointee&&
       !a.def&&!a.binding&&!a.parameter&&(a.name==="Vec"||a.name==="array")){
     ensure(t.borrow!=="mut"||a.borrow==="mut","immutable slice source");
@@ -662,7 +663,9 @@ export class BodyExpressions{
         if(x.op==="-"&&x.value.kind==="literal")return rustLiteral(x.value.token,want,true);
         const address=x.op==="&"||x.op==="& mut";
         const temporary=address&&(x.value.kind==="call"||x.value.kind==="macro");
-        const context=temporary&&want?.borrow&&want.name==="Vec"?plain(want):undefined;
+        const context=temporary&&want?.borrow&&want.name==="Vec"?plain(want):
+          address&&x.value.kind==="array"&&want?.borrow&&want.name==="slice"?
+            {...term("array",want.args[0]),length:x.value.items.length}:undefined;
         const v=this.expr(x.value,out,context,address||x.op==="*"),type=v.type;
         if(x.op==="&"||x.op==="& mut"){
           ensure(!v.lease,"borrowed guard projection escapes");

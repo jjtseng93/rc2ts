@@ -1,3 +1,4 @@
+import {byteLiteral} from "./body-utf8";
 import {cowView} from "./body-cow";
 import {BodyExpressions,parseArg} from "./body-expressions";
 import {standardMacro} from "./body-assertions";
@@ -101,7 +102,7 @@ export class StandardExpressions extends BodyExpressions{
     if(!this.locals.has(p.segments[0])){
       const emit=(x:Expr,o:Row,t?:Term)=>this.expr(x,o,t);
       const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit)??
-        this.space.cow.call(p,this.vars,args,out,want,emit)??this.space.indices.call(p,this.vars,args,out,want,emit);
+        this.space.cow.call(p,this.vars,args,out,want,emit)??this.space.utf8.call(p,this.vars,args,out,emit)??this.space.indices.call(p,this.vars,args,out,want,emit);
       if(native)return native;
     }
     return super.call(p,args,out,want);
@@ -183,7 +184,8 @@ export class StandardExpressions extends BodyExpressions{
         ensure(!debug&&!this.space.debugging.has(t.name)&&!this.space.displaying.has(t.name),"ambiguous or unavailable fmt trait");
       }
     }
-    const special=this.space.cow.method(input,name,args,typeArgs,want);
+    const special=this.space.cow.method(input,name,args,typeArgs,want)??
+      this.space.utf8.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t));
     if(special)return special;
     const view=cowView(input);
     if(view)return this.method(view,name,args,typeArgs,out,want);
@@ -241,6 +243,10 @@ export class StandardExpressions extends BodyExpressions{
     return value(unit,"("+condition.ts+" ? undefined : "+this.space.useNative("debug_assert_failed")+list+")");
   }
   protected override evaluate(x:Expr,out:Row,want?:Term):Value{
+    if(x.kind==="literal"&&x.token.startsWith("b")){
+      const bytes=byteLiteral(x.token);
+      if(bytes)return bytes;
+    }
     if(x.kind==="literal"&&this.space.wide&&(want?.word||x.token.endsWith("usize"))){
       const n=rustLiteral(x.token.replace(/usize$/,""),word);
       ensure(n.type.name==="u64"&&!x.token.endsWith("u64"),"invalid usize literal");

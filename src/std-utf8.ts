@@ -8,8 +8,13 @@ export class Utf8Error {
   constructor(private valid:number,private length:number|null){}
   valid_up_to(){return this.valid;}
   error_len(){return this.length;}
+  to_string(){
+    return this.length===null?"incomplete utf-8 byte sequence from index "+this.valid:
+      "invalid utf-8 sequence of "+this.length+" bytes from index "+this.valid;
+  }
+  toString(){return this.to_string();}
 }
-function malformed(bytes:Uint8Array):Utf8Error{
+export function malformed(bytes:Uint8Array):Utf8Error{
   for(let i=0;i<bytes.length;){
     const lead=bytes[i];
     if(lead<0x80){i++;continue;}

@@ -8029,3 +8029,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [委派](src/delegate-lint.ts) 核對原 MirLint 名稱、生命週期、兩個實參和可執行的跨模組實作，再由共用抽象類別和實際的參數型別接合。型別宣告、空函式、錯誤順序或缺少本體的輸入均拒絕。`sanity_check.rs` 尚缺被呼叫端，繼續列為未通過。
 - [測試](tests/delegate-lint.test.ts) 在兩個 cfg 實作直接呼叫和經過 lint 入口的比較。停用得到 0 診斷、0 次分析，啟用得到 3 診斷、1 次分析，JIT 與 Native 相同。兩個相關檔案共 5 項、165 次斷言。單檔和混合入口 0 causes。
 - 前一批兩個設定全樹各 1,144 檔 AOT 通過。重新掃描各 2,277 檔，既有產物無變化，新增 `rustc_mir_transform/src/post_drop_elaboration.rs` 60.4046%，0 causes。兩邊均為 1,145 檔，含一份先前人工核准的對照。兩個輸出各 2,531 個 TS 型別檢查通過，ARM64 由 `--keep-going` 重建。
+
+## 2026-12-31 · UTF‑8 與原始位元組之間的轉換
+
+- [轉換](src/body-utf8.ts) 及[執行期](src/std-utf8-values.ts) 重用標準 UTF‑8 解碼器與錯誤位置計算，提供 `str::from_utf8`、`String::from_utf8`、兩種 lossy 轉換與 `into_bytes`。校驗失敗可取回原向量，合法的 lossy 轉換保留借用，替代字元只用於明確要求 lossy 的呼叫。位元組字面值經由原有 Rust escape 解析。
+- [測試](tests/body-utf8.test.ts) 涵蓋 11 種不合法編碼、UTF‑8 錯誤邊界、emoji、BOM、NUL，以及子程序輸出。短測試片段為 59.32%，僅作行為驗證。整合後 10 個測試檔案共 29 項、918 次斷言，雙設定模組及混合入口、核心 0 causes。全專案 5,280 檔嚴格型別通過。
