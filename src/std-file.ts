@@ -1,17 +1,30 @@
 import {$fileBytes, $decodeUTF8} from "./std-file-bytes";
+import {$quoted} from "./std-debug";
+// Keep Display text available to user handlers. Only a Result escaping
+// through main uses the optional preformatted Debug representation.
+export function $errorDebug(reason:string):string{
+    const at=reason.lastIndexOf(" (os error ");
+    let message=JSON.stringify(reason);
+    if(at>=0&&reason.endsWith(")")){
+        const code=Number(reason.slice(at+11,-1));
+        const kind=code===2?"NotFound":code===13?"PermissionDenied":code===20?"NotADirectory":code===21?"IsADirectory":"Uncategorized";
+        message="Os { code: "+code+", kind: "+kind+", message: "+JSON.stringify(reason.slice(0,at))+" }";
+    }else if(reason==="stream did not contain valid UTF-8"){
+        message="Error { kind: InvalidData, message: "+message+" }";
+    }
+    return message;
+}
 // Native file results keep a separate storage shape from user-defined
 // results. AOT can then distinguish a decoded string from a user record.
 export function $resultType() {
     return class Result<T, E> {
-        constructor(readonly value: T | undefined, readonly error: E | null) {}
+        constructor(readonly value: T | undefined, readonly error: E | null, readonly debug?:string) {}
         is_ok() { return this.error === null; }
         is_err() { return this.error !== null; }
         err() { return this.error; }
         try(): T {
-            // The supported error payloads at a binary entry are strings.
-            // Keep panics (Error objects) distinct from propagated errors.
             if(!(this instanceof Result))throw TypeError("expected Result");
-            if(this.error!==null)throw String(this.error);
+            if(this.error!==null)throw this.debug??$errorDebug(String(this.error));
             return this.value!;
         }
         unwrap(): T {
@@ -77,6 +90,14 @@ export const std = {
             *[Symbol.iterator]() {
                 const args = Array.from(Bun.argv, $argument);
                 for (let i = 1; i < args.length; i++) yield args[i];
+            },
+            nth(index:number) {
+                const at=index+1,raw=Reflect.get(Bun.argv,at);
+                const value=typeof raw==="string"?$argument(raw,at):undefined;
+                return {ok_or(message:string){
+                    return value===undefined?new $FileResult<string,string>(undefined,message,$quoted(message)):
+                        new $FileResult<string,string>(value,null);
+                }};
             },
             collect() {
                 const args = Array.from(Bun.argv, $argument);

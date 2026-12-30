@@ -167,7 +167,7 @@ define internal %slice @"crate::${prefix}byte_char"(i64 %value) {
 
 // A main returning Result<(), E> uses Debug when the error escapes.
 // Keep each Result's Display payload intact for programs handling it locally.
-export function fileTerminationLLVM(prefix:string) {
+export function fileTerminationLLVM(prefix:string,floats=false,quote=false) {
   const fn='@"crate::'+prefix;
   let constants="",cases="",labels="",id=0;
   function write(ascii:string){
@@ -175,10 +175,21 @@ export function fileTerminationLLVM(prefix:string) {
     constants+=name+' = private constant ['+ascii.length+' x i8] c"'+ascii.replaceAll('"','\\22')+'"\n';
     return '  call void @write_slice(i32 2, %slice { ptr '+name+', i64 '+ascii.length+' })\n';
   }
+  function stringError(){
+    if(quote)return '  %escaped = call %slice '+fn+'quoted"(%slice %reason)\n  call void @write_slice(i32 2, %slice %escaped)\n';
+    return write('"')+"  call void @write_slice(i32 2, %slice %reason)\n"+write('"');
+  }
   for(const code of [2,13,20,21]){
     const kind=code===2?"NotFound":code===13?"PermissionDenied":code===20?"NotADirectory":"IsADirectory";
     cases+="    i64 "+code+", label %os"+code+"\n";
     labels+="os"+code+":\n"+write('Os { code: '+code+', kind: '+kind+', message: "')+"  br label %os\n";
+  }
+  // Negative error codes distinguish ParseFloatError from positive
+  // errno values and from ordinary text with the same Display message.
+  if(floats){
+    cases+="    i64 -1, label %empty\n    i64 -2, label %bad_float\n";
+    labels+="empty:\n"+write("ParseFloatError { kind: Empty }")+"  br label %finish\n"+
+      "bad_float:\n"+write("ParseFloatError { kind: Invalid }")+"  br label %finish\n";
   }
   const code=`
 define internal void ${fn}report"(i64 %handle) {
@@ -209,8 +220,7 @@ ${write('Error { kind: InvalidData, message: "')}  call void @write_slice(i32 2,
 suffix:
 ${write('" }')}  br label %finish
 string:
-${write('"')}  call void @write_slice(i32 2, %slice %reason)
-${write('"')}  br label %finish
+${stringError()}  br label %finish
 finish:
   call void @write_slice(i32 2, %slice { ptr @io.newline, i64 1 })
   call void ${fn}exit"(i32 1)

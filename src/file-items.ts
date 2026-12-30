@@ -22,7 +22,7 @@ export function need(ok:unknown,message:string):asserts ok{
 }
 export function abi(ty:string){
   if(ty==="PathBuf"||ty===pathRef||ty==="Bytes")return str;
-  return ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty==="()"?ty:size;
+  return ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty==="f64"||ty==="()"?ty:size;
 }
 export class FileFunction {
   readonly nested=new Map<string,FileFunction>();
@@ -105,7 +105,7 @@ export class FileItems {
       if(this.imports.get(head)==="std::fs::File")return "File";
       if(head==="u8")return "u8";
       if(head==="String"||head==="str"||head==="char")return str;
-      if(head==="usize"||head==="i32"||head==="u32"||head==="bool"||this.defs.has(head))return head;
+      if(head==="usize"||head==="i32"||head==="u32"||head==="f64"||head==="bool"||this.defs.has(head))return head;
       if(head.startsWith("(")){
         const inner=this.g.body(head);
         if(!inner.length)return "()";

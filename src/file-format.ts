@@ -2,6 +2,16 @@ import {Groups,split} from "./source-groups";
 import {identifierToken} from "./rust-tokens";
 import {decodeRustString,decodeRustBytes} from "./unescape";
 
+// An unsuffixed integer remains an integer even when the other operand
+// is f64. Ignore Rust digit separators and avoid JS legacy octal literals.
+export function decimalFloat(token:string){
+  if(!/^\d/.test(token)||!/[.eE]|f64$/.test(token))return;
+  if(!/^\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?_*\d[\d_]*)?(?:f64)?$/.test(token))return;
+  const text=token.replace(/f64$/,"").replaceAll("_","").replace(/^0+(?=\d)/,"");
+  if(!Number.isFinite(Number(text)))throw SyntaxError("out of range f64 literal");
+  return text;
+}
+
 // Parse once while translating. A byte loop should never reparse its
 // format string or call printf per digit.
 export class HexWrite {

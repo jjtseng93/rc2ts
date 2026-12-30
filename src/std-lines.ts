@@ -4,6 +4,7 @@ export type usize = number;
 export type u32 = number;
 export type u8 = number;
 export type i32 = number;
+export type f64 = number;
 export type bool = boolean;
 export function char(byte:number){return String.fromCodePoint(byte);}
 export function u8(c:char){return c.codePointAt(0)!&255;}

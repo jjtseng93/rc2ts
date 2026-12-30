@@ -1,5 +1,6 @@
 import {fileValuesLLVM,fileRecordsLLVM} from "./file-values-llvm";
-import {fileSlicesLLVM,scalarVectorsLLVM} from "./file-slices-llvm";
+import {fileSlicesLLVM,requiredArgLLVM,scalarVectorsLLVM} from "./file-slices-llvm";
+import {fileFloatLLVM} from "./file-float-llvm";
 import {fileQueueLLVM} from "./file-queue-llvm";
 import {parseSizeLLVM,debugLLVM} from "./file-debug-llvm";
 import {filePathLLVM} from "./file-path-llvm";
@@ -151,13 +152,17 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
     if(features.has("canonicalize")||features.has("is_relative")||features.has("metadata"))
       support+=filePathLLVM(files,dispatch.targetOS,dispatch.targetArch);
     support+=scalarVectorsLLVM(files,features);
-    if(features.has("queue_new"))support+=fileQueueLLVM(files);
+    if(features.has("queue_new"))support+=fileQueueLLVM(files,header.includes("declare void @llvm.memset.p0.i64("));
     if(features.has("parse_size"))support+=parseSizeLLVM(files);
-    if(features.has("vec_debug")||features.has("quoted"))support+=debugLLVM(files);
+    if(features.has("arg_required"))support+=requiredArgLLVM(files);
+    if(features.has("parse_f64")||features.has("ok_f64")||features.has("f64_value")||features.has("expect_f64"))
+      support+=fileFloatLLVM(files,features.has("parse_f64"),header.includes("declare double @strtod("));
+    const quote=features.has("arg_required")&&features.has("report");
+    if(features.has("vec_debug")||features.has("quoted")||quote)support+=debugLLVM(files);
     support+=features.has("file_open")?fileReaderLLVM(files,dispatch.targetOS):
       "define internal void @io.close_readers() { ret void }\n";
     if(features.has("read_line"))support+=readLineLLVM(files);
-    if(features.has("report"))support+=fileTerminationLLVM(files);
+    if(features.has("report"))support+=fileTerminationLLVM(files,features.has("parse_f64"),quote);
     if(features.has("byte_char"))support+=byteCharLLVM(files);
   }
   return header+code+runtime+support+dispatch.entry()+mainBody(files);

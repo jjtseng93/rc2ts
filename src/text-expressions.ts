@@ -1,7 +1,7 @@
 import {ref,type Ref,typeText} from "./record-schema";
 import {stringToken} from "./record-code";
 import {recordInitializer,updateLiteral} from "./record-syntax";
-import {byteString,hexWrite} from "./file-format";
+import {byteString,decimalFloat,hexWrite} from "./file-format";
 import {ident,parts,close,type Row} from "./source-items";
 import {identifierName,identifierToken} from "./rust";
 import {integerDivision} from "./scalar-block";
@@ -44,6 +44,7 @@ export function pathAt(row:Row,at=0){
 export abstract class TextExpressions {
   constructor(readonly items:TextItems,readonly fn:FunctionInfo){}
   abstract closure(locals:Locals,row:Row,input:Ref,result:Ref):string;
+  abstract propagate(input:TextValue,out?:Row):TextValue;
 
   mapExpr(locals:Locals,row:Row,input:Ref){
     const {name,body}=mapClosure(this.items.g,row),child=new Map(locals);
@@ -63,11 +64,23 @@ export abstract class TextExpressions {
       if(token==="{{"||token==="}}")return token;
       const debug=key?.endsWith(":?");
       if(debug)key=key.slice(0,-2);
+      const fixed=/^([^:]*):([1-9]\d*)?\.(\d+)$/.exec(key??"");
+      if(fixed)key=fixed[1];
       if(key===undefined||key&&!identifierToken(key))throw SyntaxError("unsupported format slot "+token);
       const p=key?[key]:params[index++];
       if(!p)throw SyntaxError("missing argument to "+name);
       const arg=this.expr(locals,p);
       const display=arg.type.name==="Box"?arg.type.args[0]:arg.type;
+      if(display.name==="f64"&&!debug){
+        this.items.native.add("float");
+        if(fixed){
+          const width=Number(fixed[2]??0),precision=Number(fixed[3]);
+          if(precision>100||width>65535)throw SyntaxError("unsupported floating-point width or precision");
+          args.push("$fixed("+arg.code+", "+precision+(width?", "+width:"")+")");
+        }else args.push("$displayFloat("+arg.code+", false)");
+        return "{}";
+      }
+      if(fixed)throw SyntaxError("expected f64 for "+token);
       if(debug&&(stringType(display)||display.name==="Vec"||display.name==="[]")){
         this.items.native.add("debug");
         args.push((stringType(display)?"$quoted":"$debug")+"("+arg.code+")");
@@ -218,12 +231,20 @@ export abstract class TextExpressions {
         return call(vector);
       }
     }
+    if(name==="parse"&&stringType(type)&&annotation?.name==="f64"){
+      arity(name,args,0);
+      this.items.native.add("file");
+      this.items.native.add("parseFloat");
+      return value(result(annotation),"$parseF64("+code+")");
+    }
     if(name==="parse"&&stringType(type)&&(!annotation||annotation.name==="usize")){
       arity(name,args,0);
       this.items.native.add("file");
       return value(result(ref("usize")),"$parseSize("+code+")");
     }
     if(annotation)throw SyntaxError("unexpected method type arguments");
+    if(own==="Args"&&name==="nth")return call("Nth",[ref("usize")]);
+    if(own==="Nth"&&name==="ok_or")return call(result(ref("string")),[str]);
     if(numeric(type)&&(name==="max"||name==="min")){
       checkArgs(key,args,[type]);
       return value(type,"Math."+name+"("+code+", "+args[0].code+")");
@@ -343,6 +364,8 @@ export abstract class TextExpressions {
     if(first==="true"||first==="false")return {input:value("bool",first),at:1};
     const integer=/^(\d[\d_]*)(i32|u32|usize|u8)?$/.exec(first);
     if(integer)return {input:value(integer[2]??"number",integer[1].replaceAll("_","")),at:1};
+    const decimal=decimalFloat(first);
+    if(decimal!==undefined)return {input:value("f64",decimal),at:1};
     if(first.startsWith("(")){
       const body=g.body(first);
       if(!body.length)return {input:value(unit,"undefined"),at:1};
@@ -417,7 +440,7 @@ export abstract class TextExpressions {
     if(path.length!==1||!local)throw SyntaxError("unresolved name "+path.join("::"));
     return {input:local,at};
   }
-  expr(locals:Locals,row:Row,hint?:Ref):TextValue{
+  expr(locals:Locals,row:Row,hint?:Ref,out?:Row):TextValue{
     if(!row.length)throw SyntaxError("expected an expression");
     const head=row[0],g=this.items.g;
     if(head==="write"&&row[1]==="!"&&row.length===3){
@@ -429,12 +452,6 @@ export abstract class TextExpressions {
       if(fmt.prefix||fmt.suffix)args.push(JSON.stringify(fmt.prefix));
       if(fmt.suffix)args.push(JSON.stringify(fmt.suffix));
       return value(unit,this.items.writeBinding+"("+args.join(", ")+")");
-    }
-    if(row.at(-1)==="?"&&this.fn.item.name==="main"&&!this.fn.owner){
-      const result=this.expr(locals,row.slice(0,-1));
-      if(this.fn.result.name!=="Result"||result.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
-      requireType(result.type.args[1],this.fn.result.args[1]);
-      return value(result.type.args[0],result.code+".try()");
     }
     if(row[1]==="!"&&row.length===3&&["print","eprint","println","eprintln","format"].includes(head))return this.print(locals,head,row[2]);
     if(head==="if"){
@@ -451,9 +468,9 @@ export abstract class TextExpressions {
       const left=this.expr(locals,row.slice(0,op)),right=this.expr(locals,row.slice(op+1));
       requireType(right.type,left.type);
       if(rank<2)requireType(left.type,ref("bool"));
-      if(rank>2&&!numeric(left.type))throw SyntaxError("expected numeric operands");
+      if(rank>2&&!numeric(left.type)&&left.type.name!=="f64")throw SyntaxError("expected numeric operands");
       const sign=row[op];
-      if(sign==="/"){
+      if(sign==="/"&&left.type.name!=="f64"){
         if(right.code==="0")throw SyntaxError("整數除數不可為零");
         return value(left.type,integerDivision(left.code,right.code,/^[1-9]\d*$/.test(right.code)));
       }
@@ -478,6 +495,7 @@ export abstract class TextExpressions {
     }
     if(head==="-"){
       const rhs=this.expr(locals,row.slice(1));
+      if(rhs.type.name==="f64")return value("f64","-"+rhs.code);
       requireType(rhs.type,ref("i32"));
       return value(ref("i32"),"-"+rhs.code);
     }
@@ -488,6 +506,11 @@ export abstract class TextExpressions {
     }
     let {input,at}=this.primary(locals,row,hint);
     while(at<row.length){
+      if(row[at]==="?"){
+        input=this.propagate(input,out);
+        at++;
+        continue;
+      }
       if(row[at].startsWith("[")){
         const text=stringType(input.type);
         if(!text&&!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");
@@ -537,7 +560,7 @@ export abstract class TextExpressions {
         const end=close(row,at+1);
         annotation=this.items.readType(row.slice(at+2,end));
         at=end+1;
-      }
+      }else if(key==="parse"&&hint?.name==="f64")annotation=hint;
       if(input.type.name==="Chars"&&key==="collect"&&annotation?.name==="Vec"&&annotation.args[0].name==="char"&&
         row[at]?.startsWith("(")&&!g.body(row[at]).length&&row[at+1]?.startsWith("[")&&!g.body(row[at+1]).includes("..")){
         // A single indexed character needs no materialized Vec<char>.

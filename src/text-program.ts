@@ -4,10 +4,11 @@ import {identifierToken} from "./rust";
 import {parts,ident,type Row,type Item} from "./source-items";
 import {firstPush,matchArms} from "./item-syntax";
 import {charRanges} from "./file-format";
-import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
+import {type Locals,type TextValue,value,TextExpressions,pathAt} from "./text-expressions";
 import {numeric,requireType,textItems,tsType,methodName,localFunction,type TextItems,type Peer,type FunctionInfo} from "./text-items";
 import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude,readerPrelude} from "./argument-prelude";
 import {dequePrelude,debugPrelude,pathPrelude,strPrelude,ioPrelude,bytesPrelude,assertPrelude,allocPrelude} from "./argument-prelude";
+import {floatPrelude,parseFloatPrelude} from "./argument-prelude";
 import type {ToolUnit} from "./tool-modules";
 
 const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
@@ -53,6 +54,15 @@ function effects(items:TextItems){
 
 class TextFunction extends TextExpressions {
   private counter=0;
+  propagate(init:TextValue,out?:Row){
+    if(this.fn.result.name!=="Result"||init.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
+    requireType(init.type.args[1],this.fn.result.args[1]);
+    if(this.fn.item.name==="main"&&!this.fn.owner)return value(init.type.args[0],init.code+".try()");
+    if(!out)throw SyntaxError("expected a Result initializer");
+    const key="$"+this.counter++;
+    out.push("let "+key+" = "+init.code+";","if ("+key+".error !== null) return $residual("+key+");");
+    return value(init.type.args[0],key+".unwrap()");
+  }
   private bind(locals:Locals,name:string,type:Ref,mutable=false){
     name=ident(name);
     let out=name;
@@ -75,27 +85,15 @@ class TextFunction extends TextExpressions {
     const eq=row.indexOf("="),mut=row[1]==="mut",at=mut?2:1;
     if(eq<=at||eq!==at+1&&row[at+1]!==":")throw SyntaxError("expected let binding");
     let declared=eq===at+1?undefined:this.items.readType(row.slice(at+2,eq),this.fn.owner);
-    const propagate=row.at(-1)==="?";
-    const rhs=row.slice(eq+1,propagate?-1:undefined);
-    if(row[at]==="_"&&rhs[0]==="write"&&rhs[1]==="!"&&rhs.length===3&&!declared&&!propagate){
+    const rhs=row.slice(eq+1);
+    if(row[at]==="_"&&rhs[0]==="write"&&rhs[1]==="!"&&rhs.length===3&&!declared){
       out.push(this.expr(locals,rhs).code+";");
       return;
     }
     const pushed=declared?undefined:firstPush(this.items.g,rhs,row[at],body,end);
     const hint=pushed&&(!identifierToken(pushed[0])||locals.has(pushed[0])||pushed[0]==="true"||pushed[0]==="false")?
       ref("Vec",[this.expr(locals,pushed).type]):declared;
-    let init=this.expr(locals,rhs,hint);
-    if(propagate){
-      if(this.fn.result.name!=="Result"||init.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
-      requireType(init.type.args[1],this.fn.result.args[1]);
-      if(this.fn.item.name==="main"&&!this.fn.owner){
-        init=value(init.type.args[0],init.code+".try()");
-      }else{
-        const key="$"+this.counter++;
-        out.push("let "+key+" = "+init.code+";","if ("+key+".error !== null) return Err("+key+".error);");
-        init=value(init.type.args[0],key+".unwrap()");
-      }
-    }
+    const init=this.expr(locals,rhs,hint,out);
     // An immutable Vec<u8> read from a file can keep Bun's byte storage.
     // Subsequent borrows therefore stay zero-copy.
     if(declared?.name==="Vec"&&declared.args[0].name==="u8"&&init.type.name==="[]"&&init.type.args[0].name==="u8")
@@ -277,7 +275,7 @@ class TextFunction extends TextExpressions {
       else if(["+=","-=","="].includes(stmt[1])||stmt[1]==="."&&["+=","-=","="].includes(stmt[3])){
         const op=stmt[1]==="."?3:1;
         const local=this.expr(locals,stmt.slice(0,op));
-        if(!local.mutable||stmt[op]!=="="&&!numeric(local.type))throw SyntaxError("E0384 expected mutable binding");
+        if(!local.mutable||stmt[op]!=="="&&!numeric(local.type)&&local.type.name!=="f64")throw SyntaxError("E0384 expected mutable binding");
         const rhs=this.expr(locals,stmt.slice(op+1),local.type);
         requireType(rhs.type,local.type);
         out.push(local.code+" "+stmt[op]+" "+rhs.code+";");
@@ -357,7 +355,8 @@ function prelude(native:Set<string>){
     native.has("alloc")?allocPrelude:"",native.has("reader")?readerPrelude:"",
     native.has("bytes")?bytesPrelude:"",native.has("assert")?assertPrelude:"",
     native.has("path")?pathPrelude:"",native.has("slice")?strPrelude:"",
-    native.has("deque")?dequePrelude:"",native.has("debug")?debugPrelude:"",
+    native.has("deque")?dequePrelude:"",native.has("debug")&&!native.has("env")?debugPrelude:"",
+    native.has("parseFloat")?parseFloatPrelude:"",native.has("float")?floatPrelude:"",
     native.has("result")?resultPrelude:"",native.has("print")?printPrelude:"",
     native.has("write")?writePrelude:"",
     native.has("whitespace")?whitespacePrelude:""].filter(Boolean).join("\n\n")+"\n\n";

@@ -1,7 +1,7 @@
 // VecDeque<String> uses a ring of owned slots. Reuse each slot's byte
 // allocation across rotations. Rust's reader can overwrite its buffer as
 // soon as push_back returns. Popping an unused value allocates nothing.
-export function fileQueueLLVM(prefix:string){
+export function fileQueueLLVM(prefix:string,hasMemset=false){
   const fn='@"crate::'+prefix;
   return `
 %io.queue = type { i64, i64, ptr, i64 }
@@ -23,7 +23,7 @@ define internal i64 ${fn}queue_new"(i64 %hint) {
   ret i64 %handle
 }
 
-declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
+${hasMemset?"":"declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)"}
 
 define internal ptr @io.slot_at(ptr %p, i64 %index) {
   %q = load %io.queue, ptr %p

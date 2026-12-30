@@ -196,7 +196,7 @@ export function fileRecordsLLVM(prefix:string,records:Map<string,string[]>){
     const fn='@"crate::'+prefix+key;
     const fields:string[]=[],params:string[]=[];
     for(const ty of types){
-      const llvm=ty==="&str"?"%slice":ty==="bool"?"i1":ty==="usize"?"i64":"i32";
+      const llvm=ty==="&str"?"%slice":ty==="bool"?"i1":ty==="usize"?"i64":ty==="f64"?"double":"i32";
       params.push(llvm+" %v"+fields.length);
       fields.push(llvm);
     }

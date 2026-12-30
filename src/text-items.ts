@@ -24,7 +24,7 @@ export function localFunction(fn:FunctionInfo|undefined,name:string):FunctionInf
 export function methodName(item:Item){return item.name.replace(/^\$/,"");}
 export type TestGroup={name:string;items:Item[]};
 export type Peer={name:string;items:TextItems;spec?:string};
-const primitives=new Set(["str","bool","String","Vec","Ok","Err","Result","Box","usize","i32","u32","std"]);
+const primitives=new Set(["str","bool","String","Vec","Ok","Err","Result","Box","usize","i32","u32","f64","std"]);
 
 export const stringType=(t:Ref)=>t.name==="str"||t.name==="string"||t.name==="char";
 export const numeric=(t:Ref)=>["usize","i32","u32","u8","number"].includes(t.name);
@@ -281,7 +281,7 @@ export class TextItems extends SourceItems {
       if(name==="char")return ref("char");
       const imported=this.importedTypes.get(name);
       if(imported&&imported!=="Error")return ref(imported);
-      if(name==="str"||name==="bool"||numeric(ref(name))||this.records.has(name)||this.importedTypes.has(name))return ref(name);
+      if(name==="str"||name==="bool"||name==="f64"||numeric(ref(name))||this.records.has(name)||this.importedTypes.has(name))return ref(name);
     }
     if(row[1]==="<"&&close(row,1)===row.length-1){
       const args=parts(row.slice(2,-1)).map(p=>this.readType(p,owner));

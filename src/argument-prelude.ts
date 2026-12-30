@@ -16,6 +16,9 @@ import bytesSource from "./std-bytes" with {type:"text"};
 import assertSource from "./std-assert" with {type:"text"};
 import allocSource from "./std-alloc" with {type:"text"};
 import whitespaceSource from "./std-whitespace" with {type:"text"};
+import fixedSource from "./std-fixed" with {type:"text"};
+import parseFloatSource from "./std-parse-float" with {type:"text"};
+import displaySource from "./display-float" with {type:"text"};
 
 // Only the native library body is exempt from the caller similarity gate.
 export const checkedPrelude=String(checkedSource).replace(/^export /gm,"").trim();
@@ -23,25 +26,28 @@ export const argumentPrelude=String(argsSource).replace("export default $std;","
 
 export const strPrelude=String(strSource).replace("export default $str;","").trim();
 const embedded=(text:string)=>String(text).replace(/^export /gm,"").trim();
-export const filePrelude=embedded(utf8Source)+"\n"+embedded(fileSource).replace(/^import .*\n/,"");
+export const debugPrelude=embedded(debugSource);
+const fileLibrary=embedded(utf8Source)+"\n"+embedded(fileSource).replace(/^import .*\n/gm,"");
+export const filePrelude=debugPrelude+"\n"+fileLibrary;
 // A module using only slices, local files or process exit needs no second
 // env.args closure. The full CLI prelude and this subset are both exact
 // extracts of the native library, with no changes to user imports.
-export const ioPrelude=filePrelude.replace(/    env: \{[\s\S]*?    process: \{exit/,"    process: {exit");
+export const ioPrelude=fileLibrary.replace(/    env: \{[\s\S]*?    process: \{exit/,"    process: {exit");
 export const linesPrelude=embedded(linesSource);
 export const resultPrelude=embedded(resultSource).replace(/^import .*\n/,"");
 export const readerPrelude=embedded(readerSource).replace(/^import .* from "\.\/std-[^"]+";\n/gm,"");
 export const dequePrelude=embedded(dequeSource);
-export const debugPrelude=embedded(debugSource);
 export const pathPrelude=embedded(pathSource).replace(/^import .* from "\.\/std-[^"]+";\n/gm,"");
 export const bytesPrelude=embedded(bytesSource).replace(/^import .*\n/,"");
 export const assertPrelude=embedded(assertSource);
 export const allocPrelude=embedded(allocSource).replace(/^import .*\n/,"");
 export const whitespacePrelude=embedded(whitespaceSource);
+export const floatPrelude=embedded(fixedSource)+"\n"+String(displaySource).replace("export default function","function").trim();
+export const parseFloatPrelude=embedded(parseFloatSource).replace(/^import .*\n/,"").trim();
 export function withoutNativeLibrary(ts:string){
   for(const body of [argumentPrelude,strPrelude,memPrelude,printPrelude,checkedPrelude,
     writePrelude,filePrelude,ioPrelude,linesPrelude,resultPrelude,readerPrelude,whitespacePrelude,dequePrelude,debugPrelude,pathPrelude,
-    bytesPrelude,assertPrelude,allocPrelude])ts=ts.replace(body,"");
+    bytesPrelude,assertPrelude,allocPrelude,floatPrelude,parseFloatPrelude])ts=ts.replace(body,"");
   return ts;
 }
 

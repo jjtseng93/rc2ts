@@ -1,3 +1,22 @@
+// A fresh args().nth(index).ok_or(message) distinguishes a missing
+// argument from an empty string before attempting to index the vector.
+export function requiredArgLLVM(prefix:string) {
+  const fn='@"crate::'+prefix;
+  return `
+define internal i64 ${fn}arg_required"(i64 %v, i64 %index, %slice %message) {
+  %n = call i64 ${fn}vec_len"(i64 %v)
+  %present = icmp ult i64 %index, %n
+  br i1 %present, label %read, label %missing
+read:
+  %arg = call %slice ${fn}vec_get"(i64 %v, i64 %index)
+  %result = call i64 ${fn}ok_text"(%slice %arg)
+  ret i64 %result
+missing:
+  %error = call i64 ${fn}err"(%slice %message)
+  ret i64 %error
+}
+`;
+}
 // The vector stores borrowed string slices. A subslice shares the slots,
 // but has no spare capacity, so growing it cannot overwrite its neighbour.
 export function fileSlicesLLVM(prefix:string) {

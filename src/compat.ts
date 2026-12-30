@@ -1,3 +1,4 @@
+import {$fixed} from "./std-fixed";
 export {span} from "./host-spans";
 import {split_once} from "./host-numbers";
 export {is_ascii_alphabetic} from "./host-numbers";
@@ -897,17 +898,7 @@ export function format(pattern:str,value:number|string,second?:string):str {
     return String(value);
   }
   const precision=Number(pattern.slice(dot+2,-1));
-  if(Number.isNaN(value))return "NaN";
-  const sign=value<0||Object.is(value,-0)?"-":"",x=Math.abs(value);
-  if(!Number.isFinite(x))return sign+"inf";
-  if(x>=1e21)return sign+BigInt(x).toString()+(precision?"."+"0".repeat(precision):"");
-  let digits=x.toFixed(precision);
-  // toFixed rounds an exact tie upwards. Multiplying by 2^p is exact.
-  // Since 5^p is 1 modulo 4, a remainder of 0.5 modulo 2 identifies
-  // precisely the ties whose lower decimal neighbour is even.
-  if((x*2**precision)%2===0.5)
-    digits=digits.slice(0,-1)+String.fromCharCode(digits.charCodeAt(digits.length-1)-1);
-  return sign+digits;
+  return $fixed(value,precision);
 }
 
 // Searching for an ASCII delimiter never needs a copy of the whole remaining

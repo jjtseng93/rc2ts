@@ -7766,3 +7766,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - **已解決**　[check-that-file-exists](https://github.com/rust-rosetta/rust-rosetta/blob/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks/check-that-file-exists/src/main.rs) 的實際用法是 `Path::new`、`exists` 和 `display`。這次也補了 `std::fs::metadata`、`path.metadata()`、`is_file`、`is_dir` 以及具名與別名匯入。Bun 以 [statSync](src/std-path.ts) 跟隨符號連結，LLVM 沿用[各目標的 stat](src/file-path-llvm.ts)。中繼資料保存讀取當下的種類，每次路徑查詢則重新取得。尚未涵蓋權限、時間戳及所有檔案屬性。
 - [map 閉包](src/iterator-map.ts) 接受單一運算式與 `|&x|` 參數。切片迭代按需套用，提早離開不再執行後續副作用。[獨立測試](tests/path-tools.test.ts) 包含跨模組查詢、目錄、失效連結、NUL、空字串、Unicode 和錯誤型別。
 - 未修改的 Rosetta 入口相似度 73.00%，AOT 0 causes。兩個版本的 TS、MIR、IR 一致，六種檔案狀態共 30 次執行和官方 rustc 一致。與字元、模組整合後 4 項測試、357 次斷言通過。
+
+## 2026-12-31 · 命令列浮點數及連續的問號運算子
+
+- **已解決**　[temperature-conversion](https://github.com/rust-rosetta/rust-rosetta/blob/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks/temperature-conversion/src/main.rs) 的 `env::args().nth(1).ok_or(... )?.parse()?` 可讀取 `f64`。在失敗時立即傳遞原本的錯誤，缺少、空白和格式無效的參數會產生不同訊息。主機解析用 [Number](src/std-parse-float.ts)，[LLVM](src/file-float-llvm.ts) 使用受字元集合和結尾檢查約束的 `strtod`，防止自動接受空白與十六進位格式。
+- [固定精度](src/std-fixed.ts) 和原有 fmt 相容層共用十進位捨入。保留負零、無窮大及 NaN，精確中點取最接近的偶數。工具路徑的 `f64` 支援欄寬和小數位數，尚未涵蓋全部格式指令或任意型別的 `FromStr`。
+- 未更動上游程式，相似度 69.59%，AOT 0 causes，JIT 和 AOT 編譯器輸出的 TS、MIR、LLVM IR 逐位元組一致。含邊界值及隨機樣本的 1,245 次比對都與官方 rustc 相符。[獨立測試](tests/float-tools.test.ts) 含 `.125` 類中點及錯誤訊息的跳脫，和字元及路徑功能合併驗證共 3 項測試、406 次斷言通過。
