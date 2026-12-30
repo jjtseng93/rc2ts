@@ -3,6 +3,7 @@
 import type {Term,Variables,Signature,Definition} from "./body-values";
 import {callType} from "./body-callables";
 import {iterationType} from "./body-iterator-bounds";
+import {associatedFields} from "./body-associated-fields";
 import {BodyCatalog,namedBodyType,type BodySubstitutions} from "./body-catalog";
 import type {BodyType,BodyArgument,BodyParam} from "./body-type";
 import {bodyDeclaration,type Field,type FnItem,type ImplItem} from "./body-declarations";
@@ -348,7 +349,12 @@ export class BodyInference{
       const field=fields.find(f=>f.name===key);
       if(!field)return;
       const owner=r.binding.owner;
-      const ast=this.catalog.substitute(field.type,r.substitutions,owner);
+      const substitutions=new Map(r.substitutions);
+      if(field.type.row.includes("::")){
+        for(const [name,selected] of associatedFields(this,t,r,field.type))
+          substitutions.set(name,{scope:owner,argument:this.encode(selected,owner)});
+      }
+      const ast=this.catalog.substitute(field.type,substitutions,owner);
       return {name,owner,field,type:this.resolve(ast,vars,owner)};
     }
     const f=this.catalog.field(r,key,from,strict);

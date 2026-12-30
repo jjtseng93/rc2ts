@@ -170,7 +170,9 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
     need(Number.isSafeInteger(length)&&(rest<0?fixed===length:fixed<=length),"wrong tuple pattern arity");
     let arms=one();
     for(const [i,p] of ps.entries()){
-      if(i===rest)continue;
+      // '_' in a selected enum case neither reads nor binds the payload.
+      // Its position still contributes to the arity check above.
+      if(i===rest||kind==="variant"&&p.kind==="wild")continue;
       const index=rest>=0&&i>rest?length-ps.length+i:i;
       arms=combine(arms,walk(p,field(v,index,path,kind)));
     }
@@ -231,6 +233,7 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
         need(remaining?remaining.delete(name):typeof fields==="number"&&/^(0|[1-9]\d*)$/.test(name)&&Number(name)<fields,
           "unknown field "+name);
         count--;
+        if(r.kind==="variant"&&f.pattern.kind==="wild")continue;
         arms=combine(arms,walk(f.pattern,field(v,key,path),f.shorthand));
       }
       need(p.rest||count===0,"incomplete struct pattern");

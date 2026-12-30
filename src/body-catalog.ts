@@ -182,7 +182,7 @@ class Instantiate{
       if(expansion&&!expansion.includes("!"))return this.type(parseBodyType(expansion));
     }
     const p=plainPath(t);
-    const key=p&&p.segments.length===2&&p.segments[0]==="Self"&&!p.args[1].length?p.segments.join("::"):variable(t);
+    const key=p&&p.segments.length===2&&!p.args[1].length?p.segments.join("::"):variable(t);
     const ref=key&&this.env.get(key);
     if(ref)return this.insert(ref);
     return this.mark(this.node(t),this.origins.get(t)??this.scope);

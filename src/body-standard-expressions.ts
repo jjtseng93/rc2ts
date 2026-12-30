@@ -56,7 +56,7 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override path(p:Path,want?:Term):Value{
     const special=this.space.io.constant(p,this.vars)??this.space.indices.constant(p,this.vars)??
-      (this.locals.has(p.segments[0])?undefined:this.space.interned.constant(p)??this.space.hashes.constant(p,this.vars));
+      (this.shadowed(p)?undefined:this.space.interned.constant(p)??this.space.hashes.constant(p,this.vars));
     if(special)return special;
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
     if(clean(p)&&ns.length){
@@ -110,7 +110,7 @@ export class StandardExpressions extends BodyExpressions{
         return value(word,this.space.useNative("Ord")+"."+name+"("+args.map(a=>this.expr(a,out,word).ts).join(", ")+")");
       }
     }
-    if(!this.locals.has(p.segments[0])){
+    if(!this.shadowed(p)){
       const emit=(x:Expr,o:Row,t?:Term)=>this.expr(x,o,t);
       const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit)??
         this.space.cow.call(p,this.vars,args,out,want,emit)??this.space.utf8.call(p,this.vars,args,out,emit)??this.space.indices.call(p,this.vars,args,out,want,emit)??

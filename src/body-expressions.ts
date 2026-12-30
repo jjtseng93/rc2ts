@@ -177,7 +177,9 @@ export class BodyExpressions{
       }
       if((t.name===name||name==="Self"&&this.vars.get(name)?.name===t.name)&&t.def?.kind==="struct")
         return {kind:"struct",fields:spelled(t.def)};
-      ensure(!this.space.ctx.scope.find(names),"unhandled pattern binding "+name);
+      const prior=this.space.ctx.scope.find(names);
+      ensure(!prior||prior.kind==="mod"||prior.kind==="type"||prior.kind==="trait"||prior.kind==="enum",
+        "unhandled pattern binding "+name);
       return;
     }
     const en=this.findType({segments:names.slice(0,-1),args:p.args.slice(0,-1)},t);
@@ -245,9 +247,16 @@ export class BodyExpressions{
     ensure(plan.arms.length===1&&plan.arms[0].condition==="true","refutable local pattern");
     return [...plan.setup,...this.install(plan.arms[0])];
   }
+  // A local variable occupies the Rust value namespace. A module with
+  // the same name is still visible in a qualified path. Only use it when
+  // the local's emitted JS binding does not shadow the actual import.
+  protected shadowed(p:Path){
+    const name=p.segments[0],local=this.locals.get(name);
+    return !!local&&(p.segments.length===1||local.ts===ident(name)||this.space.ctx.scope.find([name])?.kind!=="mod");
+  }
   protected path(p:Path,want?:Term):Value{
     const key=p.segments.join("::");
-    ensure(p.segments.length===1||!this.locals.has(p.segments[0]),"shadowed namespace "+p.segments[0]);
+    ensure(p.segments.length===1||!this.shadowed(p),"shadowed namespace "+p.segments[0]);
     const none=noneValue(this.space,this.vars,p,want);
     if(none)return none;
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
@@ -340,7 +349,7 @@ export class BodyExpressions{
   }
   protected call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const names=p.segments,key=names.join("::"),n=names.at(-1)!;
-    ensure(names.length===1||!this.locals.has(names[0]),"shadowed callable namespace "+names[0]);
+    ensure(names.length===1||!this.shadowed(p),"shadowed callable namespace "+names[0]);
     const standard=construct(this.space,this.vars,p,args,out,want,(x,o,t)=>this.expr(x,o,t));
     if(standard)return standard;
     const fish=p.args.at(-1)!.map(a=>this.space.annotation(a,this.vars));

@@ -68,7 +68,7 @@ function rebase(t:Term,receiver:Term,generic:Term):Term{
 function constrained(g:Generics){
   return g.predicates.length!==0||g.params.some(p=>p.kind==="const"||p.bounds.length!==0);
 }
-function requiredMembers(trait:RecordBinding,definition:Definition,impl:ImplItem){
+export function requiredMembers(trait:RecordBinding,definition:Definition,impl:ImplItem){
   check(definition.kind==="trait"&&!definition.alias,"expected trait "+trait.name);
   const required=definition.items.filter(m=>m.kind==="fn"?m.row.at(-1)===";":
     m.kind==="type"?!m.target:m.kind==="const"?!m.row.includes("="):true);
