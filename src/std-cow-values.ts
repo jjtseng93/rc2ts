@@ -7,6 +7,7 @@ class Text<K extends Tag>{
   as_ref(){return this._0;}
   into_owned(){return this._0;}
   clone(){return this;}
+  is_empty(){return this._0.length===0;}
   len(){return Buffer.byteLength(this._0);}
 }
 export const Cow={
@@ -20,6 +21,7 @@ class Bytes<K extends Tag,A extends readonly number[]>{
   as_ref():readonly number[]{return this._0;}
   into_owned(){return this.owned??this._0.slice();}
   clone(){return this.owned?Bytes.Owned(this.owned.slice()):this;}
+  is_empty(){return this._0.length===0;}
   len(){return this._0.length;}
 }
 export {Bytes as ByteCow};

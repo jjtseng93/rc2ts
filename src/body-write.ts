@@ -1,4 +1,5 @@
 import type {StandardBindings} from "./body-standard-bindings";
+import {interpolate} from "./body-template";
 import {cowTarget} from "./body-cow";
 import {ensure} from "./body-inputs";
 import {integer,same,term,unit,type Value,type Term} from "./body-values";
@@ -50,6 +51,8 @@ function writeArgs(space:StandardBindings,pattern:string,explicit:Value[],locals
   return {args,values};
 }
 export function formatMessage(space:StandardBindings,pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
+  const native=space.debugValues.template(pattern,explicit,locals);
+  if(native!==undefined)return native;
   const {args,values}=writeArgs(space,pattern,explicit,locals);
   if(!args.length)return JSON.stringify(formatLayout(pattern).fields[0]);
   if(!args.some(v=>v.type.def)){
@@ -59,10 +62,7 @@ export function formatMessage(space:StandardBindings,pattern:string,explicit:Val
     // Keep repeated slots, positional expressions and custom formatting
     // on the checked runtime path, where evaluation order is explicit.
     if(sequential&&!explicit.length&&values.every(v=>/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(v))){
-      const literal=(s:string)=>JSON.stringify(s).slice(1,-1).replaceAll("`","\\`").replaceAll("${","\\${");
-      let code="`"+literal(fields[0]);
-      for(let i=0;i<values.length;i++)code+="${"+values[i]+"}"+literal(fields[i+1]);
-      return code+"`";
+      return interpolate(fields,values);
     }
     return (sequential?space.helper("format_str"):space.useNative("format_args"))+
       "("+[JSON.stringify(pattern),...values].join(", ")+")";

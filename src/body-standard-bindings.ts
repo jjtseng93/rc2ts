@@ -1,12 +1,13 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
+import {DebugValues} from "./body-debug-values";
 import {BodyBindings} from "./body-bindings";
 import {bindDefaults,standardBounds} from "./body-bound-default";
 import {BodyTracing} from "./body-tracing";
 import {BodyTraits} from "./body-traits";
 import {bindCallables,callType} from "./body-callables";
 import {iterationType,iteratorObject} from "./body-iterator-bounds";
-import {PathValues} from "./body-path";
+import {PathValues,pathBound} from "./body-path";
 import {HashValues} from "./body-hash";
 import {NonZeroValues} from "./body-nonzero";
 import {IndexValues} from "./body-indexed";
@@ -38,6 +39,7 @@ export class StandardBindings extends BodyBindings{
   readonly nonzero=new NonZeroValues(this);
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
+  readonly debugValues=new DebugValues(this);
   readonly debugging=new Set<string>();
   readonly displaying=new Set<string>();
   readonly fmtImports=new Map<string,string>();
@@ -110,6 +112,7 @@ export class StandardBindings extends BodyBindings{
     this.indices.constrain(sig);
     bindCallables(sig,this);
     bindDefaults(sig,this);
+    this.debugValues.constrain(sig);
     if(sig.defaults?.size)this.defaultInputs.set(sig.vars,sig.defaults);
     return sig;
   }
@@ -198,6 +201,8 @@ export class StandardBindings extends BodyBindings{
     return this.io.field(input[0],input[1])??super.field(...input);
   }
   override spelling(t:Term):string{
+    if(t.name==="slice"&&t.borrow==="shared"&&pathBound(t.args[0]))
+      return "readonly "+this.spelling(t.args[0])+"[]";
     if(t.word)return this.useNative("usize");
     if(same(t,written.args[1])&&this.fmtImports.has("fmt"))return this.fmtImports.get("fmt")+".Error";
     if(same(t,written)||same(t,formatter)){
@@ -223,13 +228,17 @@ export class StandardBindings extends BodyBindings{
     if(utf8)lines.unshift(utf8);
     const cow=this.cow.publish();
     if(cow)lines.unshift(cow);
+    const debug=this.debugValues.publish();
+    if(debug)lines.unshift(debug);
     const io=this.io.publish();
     if(io)lines.unshift(io);
     if(this.native.size||this.fmtImports.size){
       const imports=Array.from(this.native,([k,v])=>(k==="std"?"type ":"")+k+(v===k?"":" as "+v));
-      for(const [k,v] of this.fmtImports)if(this.native.get(k)!==v)
+      for(const [k,v] of this.fmtImports)if(this.native.get(k)!==v){
+        if(k==="Debug"&&this.debugValues.imported&&!this.formatFns.size&&!this.debugging.size)continue;
         imports.push("type "+k+(k===v?"":" as "+v));
-      lines.unshift('import { '+imports.join(", ")+' } from "@rc2ts/atomic-words";');
+      }
+      if(imports.length)lines.unshift('import { '+imports.join(", ")+' } from "@rc2ts/atomic-words";');
     }
     return lines;
   }

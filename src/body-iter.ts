@@ -21,8 +21,18 @@ const clone=(t:Term)=>copy(t)||!t.borrow&&builtIn(t)&&t.name==="String";
 const option=(t:Term)=>term("Option",payload(t));
 // Keep cmp::Ordering distinct from both integers and atomic::Ordering.
 const ordering=term("core.cmp.Ordering");
+const sliceView=Symbol("borrowed slice");
+type SliceValue=Value&{[sliceView]?:{receiver:string;source:string;collect?:string}};
 const optionView=Symbol("Option method view");
-type Optional=Value&{[optionView]?:string};
+type Optional=Value&{[optionView]?:string|false};
+// Cursor results are bare nullable elements. Boxing those values at the
+// same call sites as ordinary Options obscures the cursor receiver in AOT.
+function pulled(item:Term,ts:string):Optional{
+  return {...value(option(item),ts),[optionView]:false};
+}
+function optionMethod(item:Term,view:string):Optional{
+  return {...value(option(item),view+".value"),[optionView]:view};
+}
 const ord=(t:Term)=>builtIn(t)&&!t.pointee&&t.borrow!=="mut"&&
   (integer(t.name)||t.name==="bool"||t.name==="char"||text(t));
 function comparator(space:BodyValues,t:Term){
@@ -345,7 +355,10 @@ function optional(c:Call){
   switch(name){
     case "is_some":case "is_none":
       c.arity(0);return value(bool,"("+ts+(name==="is_some"?" !==":" ===")+" null)");
-    case "unwrap":c.arity(0);return value(payload(item),view?view+".unwrap()":space.helper("unwrapOption")+"("+ts+")");
+    case "unwrap":{
+      c.arity(0);
+      return value(payload(item),view||direct!==false&&space.helpers.has("Option")?wrap()+"unwrap()":space.helper("unwrapOption")+"("+ts+")");
+    }
     case "as_ref":c.arity(0);return value(option(borrowed(item,"shared")),ts);
     case "as_deref":{
       c.arity(0);
@@ -407,12 +420,17 @@ function optional(c:Call){
     }
     case "unwrap_or_default":{
       c.arity(0);
+      if(view&&item.name==="String"&&!item.borrow&&builtIn(item))return value(item,view+".unwrap_or_default()");
       return value(item,"("+ts+" ?? "+defaultValue(item)+")");
     }
     case "map":{
       c.arity(1);
       const f=c.callback(0,[payload(item)],expected(want,"Option"));
-      return value(option(f.output),wrap()+"map("+f.ts+").value");
+      // A borrowed payload in a local can stay narrowed through the call.
+      // A compound receiver and a constructed callback must still run once.
+      if(item.borrow==="shared"&&c.args[0].kind==="closure"&&/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(ts))
+        return optionMethod(f.output,space.helper("Option")+"("+ts+" === null ? null : ("+f.ts+")("+ts+"))");
+      return optionMethod(f.output,wrap()+"map("+f.ts+")");
     }
     case "and_then":{
       c.arity(1);
@@ -510,7 +528,8 @@ function fromArray(space:BodyValues,v:Value,name:string){
   const snapshot=name==="into_iter"&&v.type.name==="array"&&!v.type.borrow&&copy(item);
   const cls=space.helper("Iter");
   const ctor=builtIn(item)&&item.name==="Result"?cls+".results":"new "+cls;
-  const result=cursor(item,ctor+"("+v.ts+(snapshot?".slice()":"")+")",true);
+  const result:SliceValue=cursor(item,ctor+"("+v.ts+(snapshot?".slice()":"")+")",true);
+  if(name==="iter"&&item.name!=="Result")result[sliceView]={receiver:result.ts,source:cls+".slice("+v.ts+")"};
   if(name==="into_iter"&&v.type.name==="Vec"&&!v.type.borrow)result.intoItems=v.ts;
   return result;
 }
@@ -545,7 +564,11 @@ function collected(c:Call,item:Term){
   const specialized=space.collect?.(target,item,c.input);
   if(specialized)return specialized;
   ensure(builtIn(target),"unknown collect target");
-  if(target.name==="Vec")return value(inferred(target,term("Vec",item)),c.input.intoItems??ts+".collect()");
+  if(target.name==="Vec"){
+    const source=(c.input as SliceValue)[sliceView];
+    const direct=source?.receiver===ts?source.collect:undefined;
+    return value(inferred(target,term("Vec",item)),direct??c.input.intoItems??ts+".collect()");
+  }
   if(target.name==="Result"){
     ensure(builtIn(item)&&item.name==="Result"&&!item.borrow,"expected a Result iterator");
     const [ok,err]=item.args,values=term("Vec",ok);
@@ -572,26 +595,24 @@ function iterator(c:Call){
     }
     case "peek":
       c.arity(0);ts=c.mut();ensure(peek,"expected a Peekable");
-      return value(option(borrowed(item,"shared")),call());
+      return pulled(borrowed(item,"shared"),call());
     case "len":c.arity(0);ensure(exactSize,"unknown iterator length");return value(usize,call());
     case "rev":case "next_back":
       c.arity(0);
       ensure(doubleEnded,"missing double-ended cursor");
       if(name==="rev")return cursor(item,call(),true,exactSize);
-      ts=c.mut();return value(option(item),call());
-    case "next":c.arity(0);ts=c.mut();return value(option(item),call());
-    case "last":c.arity(0);return value(option(item),call());
+      ts=c.mut();return pulled(item,call());
+    case "next":c.arity(0);ts=c.mut();return pulled(item,call());
+    case "last":c.arity(0);return pulled(item,call());
     case "min":case "max":case "min_by":case "max_by":{
       const by=name.endsWith("_by");
       c.arity(by?1:0);
       const ref=borrowed(item,"shared");
       const cmp=by?c.callback(0,[ref,ref],ordering).ts:comparator(space,item);
       const view=cmp&&!by?ts+"."+name+"_by("+cmp+")":call(cmp);
-      const v:Optional=value(option(item),view+".value");
-      v[optionView]=view;
-      return v;
+      return optionMethod(item,view);
     }
-    case "nth":c.arity(1);ts=c.mut();return value(option(item),call(c.arg(0,usize).ts));
+    case "nth":c.arity(1);ts=c.mut();return pulled(item,call(c.arg(0,usize).ts));
     case "count":c.arity(0);return value(usize,call());
     case "collect":return collected(c,item);
     case "cloned":case "copied":{
@@ -608,11 +629,16 @@ function iterator(c:Call){
       if(name==="map"){
         // TS otherwise widens an inferred tuple from a callback to T[].
         const tuple=f.output.name==="tuple"&&builtIn(f.output);
-        return cursor(f.output,tuple?ts+".map<"+space.spelling(f.output)+">("+f.ts+")":call(f.ts));
+        const method=(tuple?".map<"+space.spelling(f.output)+">":".map")+"("+f.ts+")";
+        const mapped:SliceValue=cursor(f.output,ts+method);
+        const source=(c.input as SliceValue)[sliceView];
+        if(source&&ts===source.receiver&&!source.collect&&c.args[0].kind==="closure")
+          mapped[sliceView]={receiver:mapped.ts,source:source.source,collect:source.source+method+".collect()"};
+        return mapped;
       }
       ensure(builtIn(f.output)&&f.output.name==="Option","expected optional callback in "+name);
       const t=payload(f.output.args[0]);
-      return name==="find_map"?value(option(t),call(f.ts)):cursor(t,call(f.ts));
+      return name==="find_map"?pulled(t,call(f.ts)):cursor(t,call(f.ts));
     }
     case "flat_map":{
       c.arity(1);
@@ -624,7 +650,7 @@ function iterator(c:Call){
       c.arity(1);
       if(name==="find")ts=c.mut();
       const f=c.callback(0,[borrowed(item,"shared")],bool);
-      return name==="find"?value(option(item),call(f.ts)):cursor(item,call(f.ts));
+      return name==="find"?pulled(item,call(f.ts)):cursor(item,call(f.ts));
     }
     case "all":case "any":case "position":{
       c.arity(1);ts=c.mut();

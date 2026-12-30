@@ -6,6 +6,13 @@ import {cowTarget} from "./body-cow";
 import {ensure} from "./body-inputs";
 import {integer,type Value} from "./body-values";
 
+export function interpolate(fields:string[],values:string[]){
+  const literal=(s:string)=>JSON.stringify(s).slice(1,-1).replaceAll("`","\\`").replaceAll("${","\\${");
+  let code="`"+literal(fields[0]);
+  for(let i=0;i<values.length;i++)code+="${"+values[i]+"}"+literal(fields[i+1]);
+  return code+"`";
+}
+
 export function displayTemplate(pattern:string,values:Value[],locals:ReadonlyMap<string,Value>){
   let next=0;
   const args=[JSON.stringify(pattern)];

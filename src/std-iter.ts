@@ -176,7 +176,19 @@ class ResultItems<T extends {}> extends ArrayCursor<T>{
     return {ok:true,value:values};
   }
 }
+// A shared array followed immediately by map(...).collect::<Vec<_>>()
+// needs no intermediate cursor. Keep the callback lazy until collect.
+// Escaping and partially consumed adapters still use MapCursor.
+class SliceSource<T extends {}>{
+  constructor(private readonly items:readonly T[]){}
+  map<U extends {}>(fn:(item:T)=>U){return new MappedSlice(this.items,fn);}
+}
+class MappedSlice<T extends {},U extends {}>{
+  constructor(private readonly items:readonly T[],private readonly fn:(item:T)=>U){}
+  collect(){return this.items.map(this.fn);}
+}
 export class Iter<T extends {}> extends ArrayCursor<T>{
+  static slice<T extends {}>(items:readonly T[]){return new SliceSource(items);}
   // Slice collection only copies the unread range. Calling each concrete
   // collector directly keeps native Bun from merging unrelated next() calls.
   override collect(){

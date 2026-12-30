@@ -860,10 +860,22 @@ export class BodyExpressions{
   private condition(test:Expr,inner:BodyExpressions,out:Row){
     if(test.kind!=="bind")return {condition:this.expr(test,out,bool).ts,decls:[]};
     const v=this.expr(test.value,out);
-    const result=matchPattern(readPattern(test.pattern),v,inner.ops());
+    const p=readPattern(test.pattern),ops=inner.ops(),result=matchPattern(p,v,ops);
     ensure(result.arms.length===1,"branching let condition");
-    out.push(...result.setup);
     const arm=result.arms[0];
+    // In if let Some(x) = x a stable immutable local already narrows
+    // to the payload. Give its shadow the checked Rust binding type.
+    if(!v.mutable&&!v.handle&&!v.lease&&v.type.name==="Option"&&test.value.kind==="path"&&
+        test.value.path.segments.length===1&&p.kind==="ctor"&&p.items.length===1&&
+        p.items[0].kind==="binding"&&!p.items[0].sub&&!p.items[0].byRef&&!p.items[0].mutable&&
+        ops.resolve(p.path,v.type)?.kind==="some"){
+      const name=identifierName(p.items[0].name),binding=arm.bindings.get(name);
+      if(binding&&!binding.mutable&&test.value.path.segments[0]===name&&this.locals.get(name)?.ts===v.ts){
+        inner.bind(name,value(binding.type,v.ts,false));
+        return {condition:v.ts+" !== null",decls:[]};
+      }
+    }
+    out.push(...result.setup);
     return {condition:arm.condition,decls:inner.install(arm)};
   }
   // Enter the next scope only after a successful test. Temporary values and

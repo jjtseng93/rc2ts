@@ -246,25 +246,28 @@ export class StandardExpressions extends BodyExpressions{
     const msg=items.shift();
     const text=msg?.kind==="literal"?stringToken(msg.token):undefined;
     ensure(text!==undefined,"format literal required");
+    const setup:Row=[];
+    const expressions=items.map(a=>this.expr(a,setup));
+    ensure(!setup.length,"nonlocal formatting argument");
+    if(key==="format"){
+      const native=this.space.debugValues.template(text,expressions,this.locals);
+      if(native!==undefined)return value(term("String"),native);
+    }
     if(key==="format"&&!text.includes("{:")){
-      const pre:Row=[];
-      const ts=displayTemplate(text,items.map(a=>this.expr(a,pre)),this.locals);
-      ensure(!pre.length,"nonlocal formatting argument");
+      const ts=displayTemplate(text,expressions,this.locals);
       return value(term("String"),this.space.helper("format_str")+ts);
     }
     const holes=text.match(/\{(?::\?|:0[1-9][0-9]?x)?\}/g)??[];
     ensure(!/[{}]/.test(text.replace(/\{(?::\?|:0[1-9][0-9]?x)?\}/g,""))&&holes.length===items.length,
       "unsupported format arguments");
     const args=[JSON.stringify(text)];
-    const setup:Row=[];
-    for(const [i,a] of items.entries()){
-      const v=this.expr(a,setup),hole=holes[i];
+    for(const [i,v] of expressions.entries()){
+      const hole=holes[i];
       ensure(hole==="{}"?basic(v.type):hole==="{:?}"?this.space.debugging.has(v.type.name):v.type.word,"incorrect formatting type");
       if(hole==="{:?}"&&!v.type.binding&&this.space.derives.get(v.type.name)?.has("Debug")){
         args.push(derivedCall(this.space,"debug",v.type,v.ts));
       }else args.push(v.ts);
     }
-    ensure(!setup.length,"nonlocal formatting argument");
     const list="("+args.join(", ")+")";
     if(key==="format")return value(term("String"),this.space.useNative("format")+list);
     ensure(condition&&this.space.cfg.has("debug_assertions"),"expected debug assertion configuration");

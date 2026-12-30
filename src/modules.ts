@@ -109,6 +109,7 @@ const namedRuntimes=[
   {key:"stdioRuntimeUsers",spec:"@rc2ts/stdio",entry:"host-stdio.ts"},
   {key:"atomicWordRuntimeUsers",spec:"@rc2ts/atomic-words",entry:"host-atomic-words.ts"},
   {key:"pathValueRuntimeUsers",spec:"@rc2ts/path-values",entry:"std-path-values.ts"},
+  {key:"debugValueRuntimeUsers",spec:"@rc2ts/debug-values",entry:"std-debug-values.ts"},
   {key:"ioValueRuntimeUsers",spec:"@rc2ts/io-values",entry:"std-io-values.ts"},
   {key:"processValueRuntimeUsers",spec:"@rc2ts/process-values",entry:"std-process-values.ts"},
   {key:"cowValueRuntimeUsers",spec:"@rc2ts/cow-values",entry:"std-cow-values.ts"},

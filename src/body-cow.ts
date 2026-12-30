@@ -165,6 +165,7 @@ export class CowValues{
     if(!target||args.length)return;
     ensure(name!=="to_mut","Cow::to_mut requires a mutable variant slot");
     if(name==="len")return value(term("usize"),input.ts+".len()");
+    if(name==="is_empty")return value(term("bool"),input.ts+".is_empty()");
     if(name==="as_ref"){
       this.trait("AsRef");
       return cowView(input);

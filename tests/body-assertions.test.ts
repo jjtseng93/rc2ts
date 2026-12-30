@@ -64,7 +64,7 @@ test("standard failures, lazy assertion fields and ordered output work together"
       const {ts,dest,index,file,out}=fixture(dir,source,arch);
       expect(ts).toContain("return unreachable(");
       expect(ts).toContain('assert_ne(y, 5)');
-      expect(ts).toContain('panic(format_str("missing {label}", label))');
+      expect(ts).toContain('panic(`missing ${label}`)');
       await Bun.write(dest,ts);
       await index.writePaths(new Map([[file,ts]]));
       const entry=join(out,"main.ts"),config=join(out,"tsconfig.json");

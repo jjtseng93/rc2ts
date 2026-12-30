@@ -1,5 +1,6 @@
 // Unix paths constructed from valid UTF-8. Only checked text enters this
 // representation, so to_str() is always Some and lossy conversion is exact.
+import {$quoted} from "./std-debug";
 import {$Path} from "./std-path";
 import {join_path} from "./host-tree";
 import {BuildPath} from "./host-build";
@@ -47,6 +48,7 @@ export class OsStr{
   protected constructor(protected raw:string){}
   static new(source:Input){return new OsStr(text(source));}
   get text(){return this.raw;}
+  debug(){return $quoted(this.raw);}
   eq(other:OsStr){return this.raw===other.raw;}
   to_str():string|null{return this.raw;}
   to_string_lossy(){return this.raw;}
@@ -69,6 +71,7 @@ export class Path{
   protected constructor(protected raw:string){}
   static new(source:Input){return new Path(text(source));}
   get text(){return this.raw;}
+  debug(){return $quoted(this.raw);}
   eq(other:Path){
     const left=components(this.raw),right=components(other.raw);
     return left.length===right.length&&left.every((part,i)=>part===right[i]);

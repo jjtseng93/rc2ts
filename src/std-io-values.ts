@@ -2,6 +2,7 @@
 // paths are Unix text checked by std-path-values. Keep byte reads separate
 // from UTF-8 reads so invalid data never becomes a replacement character.
 import {OkValue,type Result} from "./compat";
+import {$quoted} from "./std-debug";
 import {IoKind} from "./io-kind";
 export {IoKind};
 import {readFileSync,statSync,lstatSync,unlinkSync,mkdirSync,rmdirSync} from "node:fs";
@@ -60,6 +61,13 @@ export class IoError{
   }
   kind(){return this.category;}
   raw_os_error(){return this.raw;}
+  debug(){
+    const kind=String(Reflect.get(IoKind,this.category));
+    if(this.raw===null)return "Custom { kind: "+kind+", error: "+$quoted(this.message)+" }";
+    const suffix=" (os error "+this.raw+")";
+    const text=this.message.endsWith(suffix)?this.message.slice(0,-suffix.length):this.message;
+    return "Os { code: "+this.raw+", kind: "+kind+", message: "+$quoted(text)+" }";
+  }
   to_string(){return this.message;}
   toString(){return this.message;}
 }
