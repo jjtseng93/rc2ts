@@ -1,7 +1,7 @@
 // The derive builds one branch per payload. Capture suggestion formatting
 // before moving plain arguments, and use a fresh argument map for each
 // Subdiagnostic so that equal names in the parent and child remain distinct.
-import {FluentResource,type InlineExpression,type Pattern} from "./host-fluent-tree";
+import {FluentResource,type InlineExpression,type Pattern} from "./host-fluent-syntax";
 import type {DiagnosticSchema,Field,Payload,RecordLayout,Rule} from "./diagnostic-schema";
 import type {Row} from "./item-syntax";
 import {signature} from "./lint-handler";
