@@ -7760,3 +7760,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - **已解決**　[octet 的 InputKind](https://github.com/oddurs/octet/blob/04ef02b09247de6382554565b8b36979cd18f161/src/main.rs#L819-L830) 全部四個成員都沒有附帶資料。原本的[布局讀取器](src/source-groups.ts) 硬性要求每個成員都有括號。現在區分 `A`、`B()` 和 `C {}`，單態化也保留這個區別。兩路在所有分支共用模式檢查，能發現錯誤的欄位、重複綁定、參數個數及缺漏分支。
 - [來源輸出](src/source-program.ts) 對單純的無資料列舉保留 `enum`。有資料的成員採用具名聯合型別，依成員解構。把 tuple 直接傳入解構參數，消除了選中該分支才出現的 AOT `builtin-property`。[LLVM](src/aggregate.ts) 沿用已知建構式的欄位投影，仍未處理任意執行期變動的 discriminant。
 - 原始 `InputKind` 宣告相似度 82.00%，搭配獨立的四路匹配入口為 64.56%，兩者均 0 causes。原 `octet` 入口已通過該宣告，仍有其他未支援的項目，未計為完整 CLI。[自建案例](tests/enum-tools.test.ts) 逐一測試四種成員，分數 60.96% 至 63.58%，AOT 0 causes。含布局、Phase 4、Phase 5 的 20 項測試，262 次斷言通過。
+
+## 2026-12-31 · Path 和檔案中繼資料
+
+- **已解決**　[check-that-file-exists](https://github.com/rust-rosetta/rust-rosetta/blob/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks/check-that-file-exists/src/main.rs) 的實際用法是 `Path::new`、`exists` 和 `display`。這次也補了 `std::fs::metadata`、`path.metadata()`、`is_file`、`is_dir` 以及具名與別名匯入。Bun 以 [statSync](src/std-path.ts) 跟隨符號連結，LLVM 沿用[各目標的 stat](src/file-path-llvm.ts)。中繼資料保存讀取當下的種類，每次路徑查詢則重新取得。尚未涵蓋權限、時間戳及所有檔案屬性。
+- [map 閉包](src/iterator-map.ts) 接受單一運算式與 `|&x|` 參數。切片迭代按需套用，提早離開不再執行後續副作用。[獨立測試](tests/path-tools.test.ts) 包含跨模組查詢、目錄、失效連結、NUL、空字串、Unicode 和錯誤型別。
+- 未修改的 Rosetta 入口相似度 73.00%，AOT 0 causes。兩個版本的 TS、MIR、IR 一致，六種檔案狀態共 30 次執行和官方 rustc 一致。與字元、模組整合後 4 項測試、357 次斷言通過。

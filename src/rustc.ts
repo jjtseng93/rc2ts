@@ -148,7 +148,7 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
        features.has("char_next")||features.has("char_code"))
       support+=fileCharsLLVM(files);
     if(features.has("buffer")||features.has("format_number"))support+=fileBufferLLVM(files);
-    if(features.has("canonicalize")||features.has("is_relative")||features.has("is_file")||features.has("metadata"))
+    if(features.has("canonicalize")||features.has("is_relative")||features.has("metadata"))
       support+=filePathLLVM(files,dispatch.targetOS,dispatch.targetArch);
     support+=scalarVectorsLLVM(files,features);
     if(features.has("queue_new"))support+=fileQueueLLVM(files);

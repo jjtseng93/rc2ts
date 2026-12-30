@@ -76,16 +76,15 @@ read:
   ret i64 %out
 }
 
-define internal i1 ${fn}is_file"(%slice %path) {
-  %meta = call i64 ${fn}metadata"(%slice %path)
+define internal i1 ${fn}is_kind"(i64 %meta, i64 %expected) {
   %ok = call i1 ${fn}is_ok"(i64 %meta)
   br i1 %ok, label %test, label %missing
 missing:
   ret i1 false
 test:
   %kind = call i64 ${fn}value"(i64 %meta)
-  %regular = icmp eq i64 %kind, 32768
-  ret i1 %regular
+  %matches = icmp eq i64 %kind, %expected
+  ret i1 %matches
 }
 `;
 }

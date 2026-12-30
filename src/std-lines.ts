@@ -19,6 +19,15 @@ export const Vec = {
 export function $iter<T>(items:readonly T[]){
     return {
         *[Symbol.iterator](){ for(const item of items)yield item; },
+        map<U>(f:(item:T)=>U){
+            return {
+                *[Symbol.iterator](){ for(const item of items)yield f(item); },
+                *enumerate(){
+                    let i=0;
+                    for(const item of items)yield [i++,f(item)] as const;
+                }
+            };
+        },
         *enumerate(){
             let i=0;
             for(const item of items)yield [i++,item] as const;

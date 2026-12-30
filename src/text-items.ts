@@ -170,12 +170,13 @@ export class TextItems extends SourceItems {
         continue;
       }
       const key=path.split("::").at(-1)!,parent=path.slice(0,-key.length-2);
-      if(path==="std::path::PathBuf"){
+      if(path==="std::path"||path==="std::path::Path"||path==="std::path::PathBuf"||
+         path==="std::fs::metadata"||path==="std::fs::Metadata"){
         flush();
         this.native.add("path");
         this.native.add("file");
-        this.importedTypes.set(name,"PathBuf");
-        this.imports.push("const "+name+" = $PathBuf;");
+        if(key==="Metadata"||key==="Path"||key==="PathBuf")this.importedTypes.set(name,key==="PathBuf"?key:"$"+key);
+        this.imports.push("const "+name+" = $"+key+";");
         continue;
       }
       if(path==="std::collections::VecDeque"){
@@ -260,6 +261,14 @@ export class TextItems extends SourceItems {
       return {...type,spelling:row.slice(0,5).join("").replaceAll("::",".")};
     }
     row=fileType(row,this.aliases);
+    if(row[1]==="::"){
+      const path=this.path(row.filter(t=>t!=="::"));
+      if(path==="std::path::Path"||path==="std::path::PathBuf"||path==="std::fs::Metadata"){
+        this.native.add("path");
+        this.native.add("file");
+        return ref(path==="std::path::Path"?"$Path":path==="std::path::PathBuf"?"PathBuf":"$Metadata");
+      }
+    }
     if(row.join("")==="std::error::Error")return ref("std.error.Error");
     if(row.join("")==="std::io::Error")return ref("string");
     if(row.length===1){

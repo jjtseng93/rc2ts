@@ -7,6 +7,7 @@ import {standardFilePath,fileImports,fileType,standardType} from "./file-imports
 import {FileCall,ProgramRuntime} from "./program-args";
 
 export const str="&str",size="usize",vector="Vec<&str>",deque="VecDeque<&str>";
+export const pathRef="&Path",metadata="std::fs::Metadata";
 export function vectorOf(element:string){
   if(element==="integer")element="i32";
   need(element===str||element==="i32"||element==="u32"||element===size||element==="bool"||element==="u8","unsupported vector element "+element);
@@ -20,7 +21,7 @@ export function need(ok:unknown,message:string):asserts ok{
   if(!ok)throw SyntaxError(message);
 }
 export function abi(ty:string){
-  if(ty==="PathBuf"||ty==="Bytes")return str;
+  if(ty==="PathBuf"||ty===pathRef||ty==="Bytes")return str;
   return ty===str||ty==="bool"||ty==="i32"||ty==="u32"||ty==="()"?ty:size;
 }
 export class FileFunction {
@@ -93,10 +94,15 @@ export class FileItems {
     if(row[0]==="&")row=row.slice(row[1]?.startsWith("'")?2:1);
     row=fileType(row,this.imports);
     const head=row[0];
+    if(row.length===1||row[1]==="::"){
+      const path=(this.imports.get(head)??head)+row.slice(1).join("");
+      if(path==="std::path::PathBuf")return "PathBuf";
+      if(path==="std::path::Path")return pathRef;
+      if(path===metadata)return metadata;
+    }
     if(row.length===1){
       if(head==="Self"&&owner)return owner;
       if(this.imports.get(head)==="std::fs::File")return "File";
-      if(this.imports.get(head)==="std::path::PathBuf")return "PathBuf";
       if(head==="u8")return "u8";
       if(head==="String"||head==="str"||head==="char")return str;
       if(head==="usize"||head==="i32"||head==="u32"||head==="bool"||this.defs.has(head))return head;

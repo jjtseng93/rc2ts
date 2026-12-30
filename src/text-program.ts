@@ -152,7 +152,7 @@ class TextFunction extends TextExpressions {
         variable="["+this.bind(inner,tuple[0],ref("usize"))+", "+this.bind(inner,tuple[2],iter.type.args[0]??ref("str"))+"]";
       }else{
         const element=iter.type.name==="Lines"?ref("str"):iter.type.name==="Args"?ref("string"):
-          ["Vec","[]","Iter","VecDeque","Chunks","ByteIter"].includes(iter.type.name)?iter.type.args[0]:undefined;
+          ["Vec","[]","Iter","SliceIter","VecDeque","Chunks","ByteIter"].includes(iter.type.name)?iter.type.args[0]:undefined;
         if(!element)throw SyntaxError("unsupported for iterator");
         variable=this.bind(inner,arg[0],element);
       }

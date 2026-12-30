@@ -4,7 +4,8 @@
 import {Groups,split} from "./source-groups";
 import {textOperations,standardCall} from "./file-imports";
 import {byteString,hexWrite,charRanges,CharRange} from "./file-format";
-import {FileItems,FileFunction,need,abi,str,size,vector,deque,vectorOf,elementOf} from "./file-items";
+import {FileItems,FileFunction,need,abi,str,size,vector,deque,vectorOf,elementOf,pathRef,metadata} from "./file-items";
+import {mapClosure} from "./iterator-map";
 import {binaryAt,binaryRank,close,firstPush,matchArms,MatchArm} from "./item-syntax";
 import {identifierToken} from "./rust-tokens";
 import {ProgramRuntime,FileCall} from "./program-args";
@@ -21,6 +22,9 @@ function compatible(actual:string,expected:string){
 function expectType(expr:Operand,ty:string){
   need(compatible(expr.ty,ty),"E0308 expected "+ty+", got "+expr.ty);
   return expr.code;
+}
+function pathText(expr:Operand){
+  return expr.ty===pathRef||expr.ty==="PathBuf"?expr.code:expectType(expr,str);
 }
 class FileProgram {
   private fn!:FileFunction;
@@ -70,7 +74,7 @@ class FileProgram {
     this.native("report",[size],"()");
     this.native("file_open",[str],size);
     this.native("is_relative",[str],"bool");
-    this.native("is_file",[str],"bool");
+    this.native("is_kind",[size,size],"bool");
     this.native("canonicalize",[str],size);
     this.native("metadata",[str],size);
     this.native("read_line",[size,size],size);
@@ -140,9 +144,19 @@ class FileProgram {
       args.unshift(base);
       return this.invoke(path,args,"");
     }
-    if(type==="PathBuf"&&!args.length){
-      if(name==="is_relative"||name==="is_file")return this.call(name,[text]);
-      if(name==="canonicalize")return new Operand("Result:PathBuf",this.call(name,[text]).code);
+    if(!args.length&&(type==="PathBuf"||type===pathRef||type===metadata)){
+      if(name==="is_file"||name==="is_dir"){
+        const kind=name==="is_file"?"32768usize":"16384usize";
+        if(type===metadata)return new Operand("bool","("+text+" == "+kind+")");
+        return this.call("is_kind",[this.call("metadata",[text]).code,kind]);
+      }
+      if(type!==metadata){
+        if(name==="display")return new Operand(str,text);
+        if(name==="is_relative")return this.call(name,[text]);
+        if(name==="exists")return this.call("is_ok",[this.call("metadata",[text]).code]);
+        if(name==="metadata")return new Operand("Result:"+metadata,this.call(name,[text]).code);
+        if(name==="canonicalize")return new Operand("Result:PathBuf",this.call(name,[text]).code);
+      }
     }
     if((type===size||type==="u8")&&(name==="max"||name==="min")&&args.length===1)
       return new Operand(type,this.call(name+"_size",[text,expectType(args[0],type)]).code);
@@ -156,7 +170,7 @@ class FileProgram {
         if(name==="iter"||name==="into_iter")return base;
       }
     }
-    if((type==="Bytes"||type==="Chunks")&&name==="enumerate"&&!args.length)
+    if((type==="Bytes"||type==="Chunks"||type.startsWith("Map:"))&&name==="enumerate"&&!args.length)
       return new Operand("Enumerated:"+type,text,base.step);
     if(type==="BufReader"&&name==="read_line"&&args.length===1)
       return new Operand("Result:"+size,this.call("read_line",[text,expectType(args[0],"Buffer")]).code);
@@ -261,17 +275,20 @@ class FileProgram {
     path=standardCall(path);
     if(path==="String::new"&&!args.length)return new Operand(str,'""');
     if(path==="String::from"&&args.length===1)return new Operand(str,expectType(args[0],str));
-    if(path==="std::path::PathBuf::from"&&args.length===1)return new Operand("PathBuf",expectType(args[0],str));
+    if(path==="std::path::PathBuf::from"&&args.length===1)return new Operand("PathBuf",pathText(args[0]));
+    if(path==="std::path::Path::new"&&args.length===1)return new Operand(pathRef,pathText(args[0]));
+    if(path==="std::fs::metadata"&&args.length===1)
+      return new Operand("Result:"+metadata,this.call("metadata",[pathText(args[0])]).code);
     if(path==="std::env::args"&&!args.length)return new Operand("Args",this.call("args",[]).code);
     if(path==="std::env::var"&&args.length===1)return new Operand("Env",expectType(args[0],str));
     if(path==="std::process::exit"&&args.length===1)
       return new Operand("!",this.call("exit",[expectType(args[0],"i32")]).code);
     if(path==="std::fs::read_to_string"&&args.length===1)
-      return new Operand("Result:"+str,this.call("read_to_string",[expectType(args[0],str)]).code);
+      return new Operand("Result:"+str,this.call("read_to_string",[pathText(args[0])]).code);
     if(path==="std::fs::read"&&args.length===1)
-      return new Operand("Result:Bytes",this.call("read",[expectType(args[0],str)]).code);
+      return new Operand("Result:Bytes",this.call("read",[pathText(args[0])]).code);
     if(path==="std::fs::File::open"&&args.length===1)
-      return new Operand("Result:File",this.call("file_open",[args[0].ty==="PathBuf"?args[0].code:expectType(args[0],str)]).code);
+      return new Operand("Result:File",this.call("file_open",[pathText(args[0])]).code);
     if(path==="std::io::BufReader::new"&&args.length===1)
       return new Operand("BufReader",expectType(args[0],"File"));
     if(path==="Vec::new"&&!args.length)return new Operand(elementOf(hint)?hint:vector,this.call("vec_new",[]).code);
@@ -372,6 +389,7 @@ class FileProgram {
     need(row.length,"empty file expression");
     const first=row[0];
     let i=1,base:Operand;
+    if(first==="::"&&row[1]==="std"&&row[2]==="::")return this.expr(row.slice(1),locals,hint,discard);
     if(first==="if")return this.conditional(row,locals);
     if(first==="format"&&row[1]==="!"&&row.length===3){
       const args=split(this.g.body(row[2]));
@@ -457,7 +475,7 @@ class FileProgram {
       else{
         const ty=locals.get(first);
         need(ty&&i===1,"unresolved file binding "+first);
-        base=new Operand(ty,first==="self"?this.prefix+"self":first);
+        base=new Operand(ty,locals.get("binding "+first)??(first==="self"?this.prefix+"self":first));
       }
     }
     while(i<row.length){
@@ -498,6 +516,10 @@ class FileProgram {
           base=this.call("buffer_text",[base.code]);
         if(name==="map"&&base.ty==="Chars"&&row[i]?.startsWith("(")){
           base=this.mapChars(base,this.g.body(row[i++]));
+          continue;
+        }
+        if(name==="map"&&elementOf(base.ty)&&row[i]?.startsWith("(")){
+          base=new Operand("Map:"+base.ty,base.code,row[i++]);
           continue;
         }
         if(name==="collect"&&(base.ty==="Chars"||base.ty==="MappedChars")){
@@ -558,7 +580,8 @@ class FileProgram {
     }
     const kind=enumerate?iter.ty.slice(11):iter.ty;
     const binary=kind==="Bytes"||kind==="Chunks";
-    const element=elementOf(kind);
+    const mapped=kind.startsWith("Map:");
+    const element=elementOf(mapped?kind.slice(4):kind);
     const list=iter.ty===deque||element;
     need(binary||enumerate||iter.ty==="Lines"||list,"expected a line or vector iterator");
     const names=enumerate?this.g.body(row[0]):row;
@@ -590,8 +613,20 @@ class FileProgram {
     }
     if(list){
       code+="while "+pos+" < "+this.call("vec_len",[source]).code+" { ";
+      if(mapped){
+        // Bind the closure parameter only while resolving its expression.
+        // Evaluate the map lazily, including when the for binding is '_'.
+        const args=split(this.g.body(iter.step));
+        need(args.length===1,"expected one map closure");
+        const closure=mapClosure(this.g,args[0]),child=new Map(locals),param=this.fresh();
+        child.set(closure.name,element);
+        child.set("binding "+closure.name,param);
+        const result=this.expr(closure.body,child);
+        code+="let "+param+" = "+this.get(source,element,pos).code+"; ";
+        code+=(name==="_"?"":"let "+name+" = ")+result.code+"; ";
+        nested.set(name,result.ty);
+      }else if(name!=="_")code+="let "+name+" = "+(iter.ty===deque?this.call("queue_get",[source,pos]):this.get(source,element,pos)).code+"; ";
       if(enumerate&&names[0]!=="_")code+="let "+names[0]+" = "+pos+"; ";
-      if(name!=="_")code+="let "+name+" = "+(iter.ty===deque?this.call("queue_get",[source,pos]):this.get(source,element,pos)).code+"; ";
       return code+pos+" += 1usize; "+this.block(body,nested)+" } ";
     }
     if(enumerate)code+="let mut "+index+" = 0usize; ";
@@ -792,7 +827,7 @@ class FileProgram {
         return before.join("")+"let "+name+" = "+this.call("buffer",[rhs.code]).code;
       }
       const type=hint||rhs.ty,ann=hint&&(hint===size||hint==="u32"||hint==="i32")?": "+hint:"";
-      need(this.items.defs.has(type)||this.items.tuples.has(type)||elementOf(type)||type===deque||type.startsWith("Option:")||type.startsWith("Result:")||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32"||type==="File"||type==="PathBuf"||type==="BufReader"||type==="u8"||type==="Bytes","unsupported binding "+type);
+      need(this.items.defs.has(type)||this.items.tuples.has(type)||elementOf(type)||type===deque||type.startsWith("Option:")||type.startsWith("Result:")||type===str||type==="integer"||type==="bool"||type===size||type==="u32"||type==="i32"||type==="File"||type==="PathBuf"||type===pathRef||type===metadata||type==="BufReader"||type==="u8"||type==="Bytes","unsupported binding "+type);
       locals.set(name,type);
       return before.join("")+"let "+(at===2?"mut ":"")+name+ann+" = "+rhs.code;
     }

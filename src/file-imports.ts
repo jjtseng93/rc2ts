@@ -3,13 +3,14 @@ import {readDirective,type Directives} from "./use";
 import {metadataAttribute} from "./item-attributes";
 import {functionHeader} from "./item-syntax";
 
-const modules=new Set(["std::env","std::fs","std::process","std::io"]);
-const functions=new Set(["std::env::args","std::env::var","std::fs::read_to_string","std::fs::read","std::process::exit"]);
+const modules=new Set(["std::env","std::fs","std::process","std::io","std::path"]);
+const functions=new Set(["std::env::args","std::env::var","std::fs::read_to_string","std::fs::read","std::fs::metadata","std::process::exit"]);
 export function readerPath(path:string){
   return path==="std::fs::File"||path==="std::io::BufReader"||path==="std::io::BufRead"||path==="std::io::Read";
 }
 export function standardFilePath(path:string){
-  return modules.has(path)||functions.has(path)||readerPath(path)||path==="std::collections::VecDeque"||path==="std::path::PathBuf";
+  return modules.has(path)||functions.has(path)||readerPath(path)||path==="std::collections::VecDeque"||
+    path==="std::path::PathBuf"||path==="std::path::Path"||path==="std::fs::Metadata";
 }
 
 // Match tokens, not substrings of comments or string literals. Keep the
@@ -21,6 +22,13 @@ export function textOperations(row:string[]){
     if(t==="#"&&row[i+1]==="["&&row[i+2]==="test"&&row[i+3]==="]")return true;
     if(t==="write"&&row[i+1]==="!"||t==="chunks"&&row[i-1]==="."||t==="extern"&&row[i+1]==="crate"&&row[i+2]==="alloc")return true;
     if(t==="Vec"&&(row[i+1]==="<"||row[i+1]==="::")||t==="vec"&&row[i+1]==="!")return true;
+    if(t==="path"&&row[i-1]==="::"&&row[i-2]==="std"||
+       (t==="Path"||t==="PathBuf")&&(row[i+1]==="as"||row[i+1]==="::")||
+       t==="metadata"&&(row[i-1]==="::"||row[i-1]==="."||row[i+1]==="as"||row[i+1]?.startsWith("(")&&row[i-1]!=="fn"))return true;
+    if((t==="iter"||t==="into_iter")&&row[i-1]==="."&&row[i+1]?.startsWith("(")){
+      const next=i+(row[i+1]==="("?3:2);
+      if(row[next]==="."&&row[next+1]==="map")return true;
+    }
     if(t==="read_to_string"||t==="read"&&row[i-1]==="::"&&row[i-2]==="fs"||
        t==="BufReader"||t==="VecDeque"||t==="File"&&row[i+1]==="::"&&row[i+2]==="open")return true;
     if(t==="main"&&row[i-1]==="fn"&&row[i+1]?.startsWith("(")){

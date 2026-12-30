@@ -8,6 +8,7 @@ import {integerDivision} from "./scalar-block";
 import {numeric,requireType,stringType,TextItems,tsType,localFunction,type FunctionInfo} from "./text-items";
 import {binaryAt,binaryRank} from "./item-syntax";
 import {decodeRustString} from "./unescape";
+import {mapClosure} from "./iterator-map";
 
 export type TextValue={code:string;type:Ref;mutable?:boolean;cell?:string;tuple?:TextValue[];owned?:string};
 export type Locals=Map<string,TextValue>;
@@ -25,6 +26,13 @@ function checkArgs(name:string,args:TextValue[],expected:Ref[]){
   arity(name,args,expected.length);
   args.forEach((v,i)=>requireType(v.type,expected[i]));
 }
+function pathArg(name:string,args:TextValue[]){
+  arity(name,args,1);
+  const {code,type}=args[0];
+  if(type.name==="$Path")return code+".path";
+  if(type.name!=="PathBuf")requireType(type,str);
+  return code;
+}
 export function pathAt(row:Row,at=0){
   const path:Row=[];
   if(row[at]==="::"){path.push("");at++;}
@@ -37,6 +45,13 @@ export abstract class TextExpressions {
   constructor(readonly items:TextItems,readonly fn:FunctionInfo){}
   abstract closure(locals:Locals,row:Row,input:Ref,result:Ref):string;
 
+  mapExpr(locals:Locals,row:Row,input:Ref){
+    const {name,body}=mapClosure(this.items.g,row),child=new Map(locals);
+    const arg=ident(name)+(this.items.aliases.has(name)||this.items.functions.has(name)?"$":"");
+    child.set(name,value(input,arg));
+    const result=this.expr(child,body);
+    return value(result.type,arg+" => "+result.code);
+  }
   private print(locals:Locals,name:string,group:string){
     const [format,...params]=parts(this.items.g.body(group),true);
     if(!format&&!name.endsWith("ln"))throw SyntaxError("missing format string for "+name+"!");
@@ -88,11 +103,17 @@ export abstract class TextExpressions {
       checkArgs(name,args,name==="String::new"?[]:[str]);
       return {...value("string","String("+(args[0]?.code??"")+")"),owned:args[0]?.code};
     }
-    if(name==="std::path::PathBuf::from"){
+    if(name==="std::path::PathBuf::from"||name==="std::path::Path::new"||name==="std::fs::metadata"){
       module.native.add("path");
       module.native.add("file");
-      checkArgs(name,args,[str]);
-      return value("PathBuf",(path.length===2?code:"$PathBuf.from")+"("+args[0].code+")");
+      const arg=pathArg(name,args);
+      if(name==="std::fs::metadata"){
+        const op=path.length===1?code:path.length===2?"$metadata":"$std.fs.metadata";
+        return value(result(ref("$Metadata")),op+"("+arg+")");
+      }
+      const owned=name==="std::path::PathBuf::from";
+      const op=module.aliases.has(path[0])?code:owned?"$std.path.PathBuf.from":"$std.path.Path.new";
+      return value(owned?"PathBuf":"$Path",op+"("+arg+")");
     }
     if(name==="Vec::new"){
       arity(name,args,0);
@@ -115,32 +136,27 @@ export abstract class TextExpressions {
     if(name==="std::fs::File::open"||name==="std::io::BufReader::new"){
       module.native.add("reader");
       const open=name==="std::fs::File::open";
-      const pathBuf=open&&args[0]?.type.name==="PathBuf";
-      checkArgs(name,args,[open?pathBuf?ref("PathBuf"):str:ref("$InputFile")]);
+      if(!open)checkArgs(name,args,[ref("$InputFile")]);
       const op=path.length===2?code:open?"$fs.File.open":"$Buffered.new";
-      const invoke=op+"("+args[0].code+")";
+      const invoke=op+"("+(open?pathArg(name,args):args[0].code)+")";
       return open?value(result(ref("$InputFile")),"$fd("+invoke+")"):value("$Buffered",invoke);
     }
     if(name==="std::env::args"){module.native.add("env");arity(name,args,0);return value("Args",call);}
     if(name==="std::process::exit"){checkArgs(name,args,[ref("i32")]);return value("never",call);}
     if(name==="std::env::var"){module.native.add("env");checkArgs(name,args,[str]);return value(result(ref("string")),call);}
     if(name==="std::fs::read_to_string"||name==="std::fs::read"){
-      checkArgs(name,args,[str]);
-      return value(result(name.endsWith("::read")?byteSlice:ref("string")),"$io(await "+call+")");
+      const arg=pathArg(name,args);
+      return value(result(name.endsWith("::read")?byteSlice:ref("string")),"$io(await "+code+"("+arg+"))");
     }
     throw SyntaxError("unresolved call "+name);
   }
   private method(locals:Locals,owner:TextValue,name:string,group:string,annotation?:Ref):TextValue{
     const {type,code}=owner,raw=parts(this.items.g.body(group),true);
     const own=type.name,key=own+"."+name;
-    if(own==="Range"&&name==="map"){
+    if(name==="map"&&(own==="SliceIter"||own==="Range")&&!annotation){
       arity(key,raw,1);
-      const row=raw[0];
-      if(row[0]!=="|"||row[2]!=="|"||row.length<4)throw SyntaxError("expected a single iterator argument");
-      const param=ident(row[1]),child=new Map(locals);
-      child.set(param,value(type.args[0],param));
-      const expr=this.expr(child,row.slice(3));
-      return value(ref("Mapped",[expr.type]),code+".map("+param+" => "+expr.code+")");
+      const mapped=this.mapExpr(locals,raw[0],type.args[0]);
+      return value(ref(own==="Range"?"Mapped":"Iter",[mapped.type]),code+".map("+mapped.code+")");
     }
     if(own==="Mapped"&&name==="all"){
       arity(key,raw,1);
@@ -238,10 +254,13 @@ export abstract class TextExpressions {
       this.items.native.add("bytes");
       return value(ref("Enumerated",type.args),own==="Chunks"?code+".enumerate()":"$entries("+code+")");
     }
-    if(own==="PathBuf"){
-      if(name==="is_relative"||name==="is_file"||name==="canonicalize"){
+    if(own==="$Metadata"&&(name==="is_file"||name==="is_dir"))return call("bool");
+    if(own==="PathBuf"||own==="$Path"){
+      if(["is_relative","is_file","is_dir","exists","metadata","display","canonicalize"].includes(name)){
         arity(key,args,0);
-        return value(name==="canonicalize"?result(type):"bool","Path("+code+")."+name+"()");
+        const path=own==="PathBuf"?"$Path.new("+code+")":code;
+        const resultType=name==="canonicalize"?result(ref("PathBuf")):name==="metadata"?result(ref("$Metadata")):name==="display"?str:"bool";
+        return value(resultType,path+"."+name+"()");
       }
     }
     if(own==="Chars"){
@@ -265,14 +284,14 @@ export abstract class TextExpressions {
       if(name==="expect")return call(type.args[0],[str]);
       if(name==="is_ok"||name==="is_err")return call("bool");
     }
-    if((own==="Lines"||own==="Iter")&&name==="enumerate")return call(ref("Enumerated",type.args));
+    if((own==="Lines"||own==="Iter"||own==="SliceIter")&&name==="enumerate")return call(ref("Enumerated",type.args));
     if(own==="Args"||own==="Vec"||own==="[]"){
       const elem=own==="Args"?ref("string"):type.args[0];
       const list=own==="Args"?code+".collect()":code;
       if(name==="iter"||name==="into_iter"||name==="enumerate"){
         arity(key,args,0);
         const iter="$iter("+list+")";
-        return name==="enumerate"?value(ref("Enumerated",[elem]),iter+".enumerate()"):value(ref("Iter",[elem]),iter);
+        return name==="enumerate"?value(ref("Enumerated",[elem]),iter+".enumerate()"):value(ref("SliceIter",[elem]),iter);
       }
       if(name==="skip"){
         checkArgs(key,args,[ref("usize")]);

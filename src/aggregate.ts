@@ -531,6 +531,7 @@ class Aggregates extends RecordLayouts {
 
 export function lowerAggregates(source:string,dispatch=new ProgramRuntime(),filename=""){
   const textSyntax=source.includes("args")||source.includes("exit")||source.includes("read")||
+    source.includes("path")||source.includes("metadata")||source.includes("map")||
     source.includes("Result")||source.includes("File")||source.includes("BufReader")||source.includes("Vec")||source.includes("vec")||
     source.includes("mod")||source.includes("write")||source.includes("chunks")||source.includes("alloc")||source.includes("test")||
     source.includes("chars")&&source.includes("map");
