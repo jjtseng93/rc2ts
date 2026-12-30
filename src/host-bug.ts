@@ -1,37 +1,24 @@
-// The spanless rustc_span::bug! entry point passes lazy format arguments
-// and the original Rust call site to its diagnostic hook. A handled
-// diagnostic unwinds with a marker instead of formatting the message again.
+// Primitives shared by the compiler's span and spanless diagnostics.
+// The defining Rust module owns both the hook and the unwinding decision.
 import {Debug} from "./std-debug-values";
 import {formatLayout} from "./std-format-str";
-export class ExplicitBug{}
-export type BugLocation={readonly file:string;readonly line:number;readonly column:number};
-type Emit=(span:null,args:()=>string,location:BugLocation)=>boolean;
-export class BugHandler{
-  constructor(private readonly emit:Emit|null=null){}
-  call(span:null,args:()=>string,location:BugLocation){
-    return this.emit!==null&&this.emit(span,args,location);
+import {Location} from "./host-callsite";
+export {Location};
+export type Option<T>=T|null;
+export declare namespace fmt{
+  type Arguments=()=>string;
+}
+
+// The source validates repr(packed(4)) and the single u64 field. Preserve
+// the bits without assuming anything about the referenced span interner.
+export class Span{
+  constructor(readonly bits:bigint){
+    if(typeof bits!=="bigint"||BigInt.asUintN(64,bits)!==bits)throw RangeError("expected u64 span");
   }
 }
-// Callback pointers cannot be shared across Bun worker isolates.
-function mainThread(){
-  if(!Bun.isMainThread)throw Error("function pointers cannot be shared between workers");
-}
-class Diagnostic{
-  private current=new BugHandler();
-  swap(next:BugHandler){
-    mainThread();
-    const previous=this.current;
-    this.current=next;
-    return previous;
-  }
-  report(args:()=>string,location:BugLocation){
-    mainThread();
-    return this.current.call(null,args,location);
-  }
-}
-export const EMIT_BUG_DIAGNOSTIC=new Diagnostic();
-export function bug(pattern:string,values:readonly Debug[],file:string,line:number,column:number):never{
-  const args=()=>{
+export function panic_any(value:unknown):never{throw value;}
+export function format_args(pattern:string,values:readonly Debug[]):fmt.Arguments{
+  return ()=>{
     const {fields,slots,specs}=formatLayout(pattern);
     let text=fields[0];
     for(let i=0;i<slots.length;i++){
@@ -40,6 +27,35 @@ export function bug(pattern:string,values:readonly Debug[],file:string,line:numb
     }
     return text;
   };
-  if(EMIT_BUG_DIAGNOSTIC.report(args,{file,line,column}))throw new ExplicitBug();
-  throw Error(args());
+}
+
+function mainThread(){
+  if(!Bun.isMainThread)throw Error("function pointers cannot be shared between workers");
+}
+type Handler=(span:Option<Span>,args:fmt.Arguments,location:Location)=>boolean;
+type Pointer<F>={readonly initial:F}|{readonly callback:F};
+export class AtomicRef<F extends Handler>{
+  #slot:Pointer<F>;
+  private constructor(initial:Pointer<F>){this.#slot=initial;}
+  static new<F extends Handler>(initial:F){
+    if(typeof initial!=="function")throw TypeError("expected function");
+    return new AtomicRef<F>(Object.freeze({initial}));
+  }
+  static callback<F extends Handler>(callback:F):Pointer<F>{
+    if(typeof callback!=="function")throw TypeError("expected function");
+    return Object.freeze({callback});
+  }
+  swap(next:Pointer<F>){
+    mainThread();
+    if(!Object.isFrozen(next)||typeof ("initial" in next?next.initial:next.callback)!=="function")
+      throw TypeError("expected immutable function reference");
+    const previous=this.#slot;
+    this.#slot=next;
+    return previous;
+  }
+  invoke(span:Option<Span>,args:fmt.Arguments,location:Location){
+    mainThread();
+    const ptr=this.#slot;
+    return "initial" in ptr?ptr.initial(span,args,location):ptr.callback(span,args,location);
+  }
 }

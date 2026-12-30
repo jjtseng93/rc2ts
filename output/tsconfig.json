@@ -5675,6 +5675,24 @@
       "rustc_span::fatal_error::FatalError": [
         "./rustc_span/src/fatal_error.ts"
       ],
+      "rustc_span::macros": [
+        "./rustc_span/src/macros.ts"
+      ],
+      "rustc_span::macros::bug": [
+        "./rustc_span/src/macros.ts"
+      ],
+      "rustc_span::macros::bug_impl": [
+        "./rustc_span/src/macros.ts"
+      ],
+      "rustc_span::macros::EMIT_BUG_DIAGNOSTIC": [
+        "./rustc_span/src/macros.ts"
+      ],
+      "rustc_span::macros::ExplicitBug": [
+        "./rustc_span/src/macros.ts"
+      ],
+      "rustc_span::macros::span_bug": [
+        "./rustc_span/src/macros.ts"
+      ],
       "rustc_span::profiling": [
         "./rustc_span/src/profiling.ts"
       ],
@@ -5734,6 +5752,9 @@
       ],
       "rustc_span/hygiene/@locations": [
         "./rustc_span/src/hygiene.locations.ts"
+      ],
+      "rustc_span/macros": [
+        "./rustc_span/src/macros.ts"
       ],
       "rustc_span/profiling/@imports": [
         "./rustc_span/src/profiling.imports.ts"
@@ -43486,7 +43507,8 @@
       "./rustc_thread_pool/src/sleep/counters.ts"
     ],
     "bugRuntimeUsers": [
-      "./rustc_middle/src/query/query_api.ts"
+      "./rustc_middle/src/query/query_api.ts",
+      "./rustc_span/src/macros.ts"
     ],
     "debugValueRuntimeUsers": [
       "./rustc_middle/src/query/query_api.ts"

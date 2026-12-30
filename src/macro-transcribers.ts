@@ -66,7 +66,7 @@ function quote(source:string){
   return source.replace(/\\|`|\$\{/g,"\\$&").replaceAll("\r","\\r");
 }
 
-function quoted(source:string,remarks:string[]){
+export function quoted(source:string,remarks:string[]){
   return function literal(pos:number,end:number){
     // Line comments in a transcriber are not part of the resulting token
     // stream. Keep those on the JS code, and keep /// docs on the Rust item.

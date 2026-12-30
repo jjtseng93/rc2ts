@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {macroTranscribers} from "../src/macro-transcribers";
-import {BugHandler,EMIT_BUG_DIAGNOSTIC,ExplicitBug,bug} from "../src/host-bug";
+import {AtomicRef,Location,Span,format_args} from "../src/host-bug";
 import {join} from "node:path";
 import {collectionLibrary} from "./hash-package";
 import {moduleIndex} from "../src/modules";
@@ -16,6 +16,7 @@ import {buildProbe,auditProbe} from "./native-audit";
 const root=join(import.meta.dir,"..","compiler");
 const rel="rustc_middle/src/query/query_api.rs",path=join(root,rel);
 const api=await Bun.file(path).text();
+const provider=join(root,"rustc_span/src/macros.rs"),declarations=await Bun.file(provider).text();
 const read=async(name:string)=>rustTokens(await Bun.file(join(root,name+".rs")).text());
 
 async function standardLibrary(dir:string){
@@ -104,22 +105,55 @@ console.log(emit([],[],"named"));
   ])expect(macroTranscribers(bad,rustTokens(bad)),bad).toBeUndefined();
 });
 
-test("the diagnostic callback controls lazy formatting and restores its predecessor",()=>{
+test("public token-tree transcribers preserve Rust fragments without substitution in quoted text",()=>{
+  const src=`pub macro forward {
+    () => (fallback!("empty")),
+    ($($t:tt)+) => ($crate::logging::trace!($($t)+)),
+  }
+  pub macro with_value($value:expr,$($body:tt)+){
+    $crate::run(Some($value), $($body)+, "$value \u0060\u0024{no()}")
+  }`;
+  expect(translate("/// keep \u2028throw Error()\u2029ok\n"+src)).toContain("/// keep \u2028//throw Error()\u2029//ok");
+  const entry=translate(src)+`
+console.log(forward("crate"));
+console.log(forward("crate","left, right"));
+console.log(with_value("root","a + b","&'a str"));
+`;
+  const run=Bun.spawnSync([process.execPath,"-"],{stdin:Buffer.from(entry)});
+  expect(run.exitCode,run.stderr.toString()).toBe(0);
+  expect(rustTokens(run.stdout.toString())).toEqual(rustTokens(
+    'fallback!("empty") crate::logging::trace!(left, right) root::run(Some(a + b), &\'a str, "$value \u0060\u0024{no()}")'));
+  for(const bad of [
+    src.replace("$($t:tt)+","$($t:tt)*"),
+    src.replace("$($t)+","$($other)+"),
+    src.replace("$($t)+","$($t),+"),
+    src.replace("Some($value)","$value.field"),
+    src.replace("() =>","(x) =>"),
+    src.replace("$value:expr","$value:ty"),
+    src.replace("with_value","forward"),
+    src+" pub macro invalid(){}",
+  ])expect(()=>translate(bad),bad).toThrow();
+});
+
+test("a saved function pointer keeps lazy arguments, span bits and the original call site",()=>{
   const calls:string[]=[];
   const key={debug(){calls.push("debug");return "K";}};
-  const prev=EMIT_BUG_DIAGNOSTIC.swap(new BugHandler((span,args,at)=>{
-    calls.push(at.file+":"+at.line+":"+at.column);
-    expect(span).toBeNull();
+  const source=Location.caller("x.rs",4,17),span=new Span((1n<<64n)-1n);
+  const arg=format_args("{key:?} {key:?}",[key]);
+  const hook=AtomicRef.new((_span:Span|null,_format:()=>string,_site:Location):boolean=>false);
+  const prev=hook.swap(AtomicRef.callback((value,args,location)=>{
+    calls.push(location.file()+":"+location.line()+":"+location.column());
+    expect(value?.bits).toBe(span.bits);
     return true;
   }));
-  try{
-    let caught:unknown;
-    try{bug("{key:?}",[key],"x.rs",4,17);}catch(err){caught=err;}
-    expect(caught).toBeInstanceOf(ExplicitBug);
-    expect(calls).toEqual(["x.rs:4:17"]);
-  }finally{EMIT_BUG_DIAGNOSTIC.swap(prev);}
-  expect(()=>bug("{key:?} {key:?}",[key],"x.rs",4,17)).toThrow("K K");
+  expect(hook.invoke(span,arg,source)).toBeTrue();
+  expect(calls).toEqual(["x.rs:4:17"]);
+  hook.swap(prev);
+  expect(hook.invoke(null,arg,source)).toBeFalse();
+  expect(arg()).toBe("K K");
   expect(calls).toEqual(["x.rs:4:17","debug","debug"]);
+  expect(()=>new Span(1n<<64n)).toThrow();
+  expect(()=>new Span(-1n)).toThrow();
 });
 
 test("all compiler query callback rows produce the indexed tokens and verified bug paths in JIT and AOT",async()=>{
@@ -130,19 +164,41 @@ test("all compiler query callback rows produce the indexed tokens and verified b
     for(const arch of ["arm64","x64"]){
       const out=join(dir,arch);
       const idx=moduleIndex(root,out,hostCfg(arch,"linux"),new Map(),lib);
-      const target=idx.target(path),resolver=idx.resolver(path,target,()=>undefined,true);
+      const spec=idx.target(provider),target=idx.target(path);
+      const concrete=(src:string)=>translate(src,spec,idx.resolver(provider,spec,()=>undefined,true));
+      const code=concrete(declarations);
+      const gradeProvider=fileSimilarity("rustc_span/src/macros.rs",declarations,code);
+      expect(gradeProvider.rawScore).toBeGreaterThanOrEqual(.6);
+      expect(gradeProvider.score).toBeGreaterThanOrEqual(.6);
+      expect(code).toContain("export function bug_impl(");
+      expect(code).toContain("EMIT_BUG_DIAGNOSTIC.invoke(");
+      expect(code).toContain("return false;");
+      await Bun.write(spec,code);
+      for(const bad of [
+        declarations.replace("(*EMIT_BUG_DIAGNOSTIC)","default_emit_bug_diagnostic"),
+        declarations.replace("panic_any(ExplicitBug)","panic_any(args)"),
+        declarations.replace("$($arg:tt)+","$($arg:expr)+"),
+        declarations.replace("AtomicRef::new","AtomicRef::default"),
+        declarations.replace("(*EMIT_BUG_DIAGNOSTIC)(span, args, location)","(*EMIT_BUG_DIAGNOSTIC)(None, args, location)"),
+        declarations+"pub static EXTRA:usize=0;",
+      ])expect(()=>concrete(bad)).toThrow();
+      const scope=(dependency?:string)=>idx.resolver(path,target,dep=>dep===provider?dependency:undefined,true);
+      for(const bad of [undefined,"export function bug_impl():never{throw Error()}",code.replace("return false;","return true;")])
+        expect(()=>translate(api,target,scope(bad))).toThrow();
+      const resolver=scope(code);
       const ts=translate(api,target,resolver);
       const grade=fileSimilarity(rel,api,ts);
       expect(grade.rawScore).toBeGreaterThanOrEqual(.6);
       expect(grade.score).toBeGreaterThanOrEqual(.6);
-      expect(ts).toContain('from "@rc2ts/bug"');
+      expect(ts).toContain('import { format_args, Location } from "@rc2ts/bug"');
       expect(ts).toContain("queries.reduce(");
       await Bun.write(target,ts);
-      await idx.writePaths(new Map([[path,ts]]));
+      await idx.writePaths(new Map([[provider,code],[path,ts]]));
       const config=join(out,"tsconfig.json");
       const entry=join(out,"main.ts");
       const body=`import {define_query_api,maybe_into_query_key,default_query,default_extern_query} from "./rustc_middle/src/query/query_api";
-      import {EMIT_BUG_DIAGNOSTIC,ExplicitBug,BugHandler} from "@rc2ts/bug";
+      import {EMIT_BUG_DIAGNOSTIC,ExplicitBug,bug,span_bug,bug_impl} from "rustc_span/macros";
+      import {AtomicRef,Span,format_args,Location} from "@rc2ts/bug";
       const rows:Parameters<typeof define_query_api>[0]=${JSON.stringify(rows)};
       const rest:readonly string[]=${JSON.stringify(rest)};
       const queries=define_query_api(rows,rest,"crate");
@@ -150,14 +206,21 @@ test("all compiler query callback rows produce the indexed tokens and verified b
       console.log(maybe_into_query_key("LocalDefId","crate").trim());
       console.log(maybe_into_query_key("Vec<u8>","crate").trim());
       try{default_query("probe","key")}catch(e){console.log(JSON.stringify(String(e)));}
-      const prev=EMIT_BUG_DIAGNOSTIC.swap(new BugHandler((span,format,at)=>{
-       console.log(span,at.file,at.line,at.column,format());return true;
+      const prev=EMIT_BUG_DIAGNOSTIC.swap(AtomicRef.callback((span,format,at)=>{
+        console.log(span===null?null:span.bits,at.file(),at.line(),at.column(),format());return true;
       }));
       try{default_extern_query("other","key")}catch(e){console.log(e instanceof ExplicitBug);}
+      try{bug_impl(new Span(23n),format_args("failed {n}",[7]),Location.caller("src/lib.rs",10,3));}
+      catch(e){console.log(e instanceof ExplicitBug);}
       EMIT_BUG_DIAGNOSTIC.swap(prev);
+      try{bug_impl(null,format_args("restored",[]),Location.caller("restore.rs",2,1));}
+      catch(e){console.log(String(e));}
+      console.log(JSON.stringify([bug("crate"),bug("crate",'"error"'),span_bug("crate","sp",'"error"')]));
       console.log(queries);
       `;
       await Bun.write(entry,body);
+      const module=auditProbe(dir,spec,config);
+      expect(module.causes,module.log).toBe(0);
       const audit=auditProbe(dir,target,config);
       expect(audit.causes,audit.log).toBe(0);
       const build=buildProbe(dir,entry,config);
@@ -176,7 +239,16 @@ test("all compiler query callback rows produce the indexed tokens and verified b
         const line=api.slice(0,api.lastIndexOf("bug!(")).split("\n").length;
         expect(output[4]).toStartWith("null "+rel+" "+line+' 5 `tcx.other("key")`');
         expect(output[5]).toBe("true");
-        const result=output.slice(6).join("\n");
+        expect(output[6]).toBe("23n src/lib.rs 10 3 failed 7");
+        expect(output[7]).toBe("true");
+        expect(output[8]).toBe("restored");
+        const quoted:string[]=JSON.parse(output[9]);
+        expect(quoted.map(s=>rustTokens(s))).toEqual([
+          rustTokens('bug!("impossible case reached")'),
+          rustTokens('crate::macros::bug_impl(None, std::format_args!("error"), Location::caller())'),
+          rustTokens('crate::macros::bug_impl(Some(sp), std::format_args!("error"), Location::caller())'),
+        ]);
+        const result=output.slice(10).join("\n");
         expect(result).not.toContain("' tcx");
         const actual=rustTokens(result);
         expect(actual.length).toBe(expected.length);
@@ -187,10 +259,11 @@ test("all compiler query callback rows produce the indexed tokens and verified b
 },90000);
 
 test("the compiler diagnostic hook cannot be replaced or read in another isolate",async()=>{
-  const code=`import {EMIT_BUG_DIAGNOSTIC,BugHandler,bug} from ${JSON.stringify(join(import.meta.dir,"../src/host-bug.ts"))};
+  const code=`import {AtomicRef,Location} from ${JSON.stringify(join(import.meta.dir,"../src/host-bug.ts"))};
     const errors=[];
-    try{EMIT_BUG_DIAGNOSTIC.swap(new BugHandler())}catch(e){errors.push(String(e))}
-    try{bug("message",[],"sample.rs",1,1)}catch(e){errors.push(String(e))}
+    const hook=AtomicRef.new(()=>false);
+    try{hook.swap(AtomicRef.callback(()=>true))}catch(e){errors.push(String(e))}
+    try{hook.invoke(null,()=>"message",Location.caller("sample.rs",1,1))}catch(e){errors.push(String(e))}
     postMessage(errors);`;
   const url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
   const worker=new Worker(url);

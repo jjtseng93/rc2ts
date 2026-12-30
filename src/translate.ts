@@ -1,3 +1,5 @@
+import {publicMacros} from "./macro-public";
+import {diagnosticHook} from "./macro-diagnostic";
 import {derefProgram} from "./host-deref";
 import {byteRecords} from "./byte-records";
 import {ssaClassification} from "./ssa-classification";
@@ -80,6 +82,12 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(!declarations&&tokens.includes("macro")){
+    const macros=publicMacros(source,tokens);
+    if(macros)return macros;
+    const hook=diagnosticHook(source,tokens,resolveUse?.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
+    if(hook)return hook;
+  }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&["main","DispatchFromDyn","Deref","dyn"].every(k=>tokens.includes(k))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
     if(!ready.inactive)try{return derefProgram(ready.tokens,resolveUse.recordIndex().scope);}
