@@ -7876,3 +7876,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [模組匯入](src/body-namespaces.ts) 同時核對原始路徑與區域別名。`use crate::model::{self as readings, Counter}` 保留 `model as readings, Counter` 和 `readings.Reading<T>`。投影僅包含經核對的成員。`use crate::common as math` 的 `math::in_range(...)` 經實際模組的值匯出確認後保留為 `math.in_range(...)`。同一別名若需要拼湊不同來源提供的值，仍會拒絕。
 - **已解決**　全套測試發現已有的 TS 提供端遺漏生命週期參數時，後備路徑可能改用輸入宣告而掩蓋錯誤。現在核對實際型別、介面或類別的泛型標頭，拒絕少參數與樣板文字偽造的宣告。[具名、別名與反例](tests/body-bindings.test.ts)、原泛型測試及約束檢查共 24 項、369 次斷言通過。雙架構各自驗證 JIT 和 Native、整檔與呼叫端 0 causes，嚴格型別檢查通過。
+
+## 2026-12-31 · 分檔定義固有方法
+
+- [跨檔 impl](src/body-extensions.ts) 限定同 crate 且實際索引可核對的結構或列舉。方法留在原實作模組，以明確的 `this` 接收者保留欄位、型別及內部方法呼叫。不同 impl 的泛型和壽期分開處理，拒絕錯誤歸屬、未支援的特化、私有欄位或重複方法。
+- [混合驗證](tests/body-bindings.test.ts) 使用 `Object.assign` 在呼叫端建構接收者時出現 2 個 causes，改成建構物件時直接展開方法後歸零，無須改原型。兩個目標設定的單檔、實際呼叫端與可變狀態檢查均通過。相關 19 項、357 次斷言通過。這一步尚未提高整檔數。

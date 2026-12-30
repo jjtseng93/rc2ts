@@ -5,6 +5,7 @@ import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
 import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
+import {BodyExtensions} from "./body-extensions";
 import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
 import {StandardImpls} from "./body-trait-impls";
@@ -40,6 +41,8 @@ export class BodyEmitter {
   readonly docs=new Map<Item,Row>();
   readonly constants=new Set<string>();
   readonly globals=new Set<string>();
+  private readonly extensions=new BodyExtensions();
+  private readonly emittedExtensions=new Set<string>();
   constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions,space?:BodyBindings){
     this.space=space??new BodyBindings(ctx,items);
     for(const d of items)if(d.kind==="use")this.space.register(d);
@@ -64,6 +67,10 @@ export class BodyEmitter {
     ensure(!d.negative&&!d.vis,"negative or public impl");
     const params=constraints(d),vars=variables(d);
     const on=this.space.resolve(d.self,vars);
+    if(on.binding){
+      for(const item of d.items)this.validate(item);
+      return this.extensions.collect(this.space,d,on,params,vars);
+    }
     ensure((on.def?.kind==="struct"||on.def?.kind==="enum")&&!on.binding&&!on.borrow,"expected local receiver "+show(on));
     const actual=on.def.params.map(parameterId);
     ensure(actual.length===params.length&&actual.every((k,i)=>k===params[i]&&same(on.args[i],vars.get(k)!)),
@@ -101,7 +108,7 @@ export class BodyEmitter {
     }
   }
   protected expressions(vars:Variables,result:Term){return new BodyExpressions(this.space,vars,result);}
-  protected callable(sig:Signature,on?:Term){
+  protected callable(sig:Signature,on?:Term,outer?:Row){
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
     const generic=constraints(fn);
@@ -111,7 +118,8 @@ export class BodyEmitter {
     if(on){
       if(receiver){
         ensure(!receiver.type&&(!receiver.lifetime||vars.has("$"+receiver.lifetime)),"typed or unbound receiver");
-        if(on.def?.kind==="enum")named.push("this: "+this.space.spelling(on));
+        if(outer)generic.unshift(...outer);
+        if(outer||on.def?.kind==="enum")named.push("this: "+this.space.spelling(on));
         const self=receiver.kind==="owned"?on:{...on,borrow:receiver.kind};
         expr.bind("self",value(self,"this",receiver.mutable));
       }else{
@@ -191,7 +199,18 @@ export class BodyEmitter {
         this.constants.add(d.name);
         return pref+"const "+ident(d.name)+": "+this.space.spelling(t)+" = "+v.ts+";";
       }
-      case "impl":return d.items.flatMap(m=>m.kind==="fn"?[]:this.docs.get(m)!).join("\n");
+      case "impl":{
+        const block=this.extensions.definitions.get(d);
+        if(!block)return d.items.flatMap(m=>m.kind==="fn"?[]:this.docs.get(m)!).join("\n");
+        if(this.emittedExtensions.has(block.name))return "";
+        this.emittedExtensions.add(block.name);
+        const methods:Row=[];
+        for(const group of this.extensions.definitions.values()){
+          if(group.name!==block.name)continue;
+          for(const sig of group.methods)methods.push(...this.docs.get(sig.fn)!,this.callable(sig,group.on,group.params)+",");
+        }
+        return "export const "+block.name+" = "+brace(methods)+";";
+      }
       default:throw SyntaxError("unsupported declaration "+d.kind);
     }
   }

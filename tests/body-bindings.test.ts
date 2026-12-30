@@ -266,3 +266,66 @@ console.log(filter_sample(sample,meter,3));
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("out-of-line inherent methods keep their original module, receiver and lifetime",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-external-impl-"));
+  try{
+    const model=`pub struct Window<'a,T> {
+    pub total: i32, pub minimum: i32, pub item: &'a T, hidden: bool
+}`;
+    const program=`use crate::model::Window;
+impl<'cx,T> Window<'cx,T> {
+    /// 是否已達下限 📦
+    pub fn reached_minimum(&self) -> bool { self.total >= self.minimum }
+    pub fn increase_until_full(&mut self, amount: i32) -> bool {
+        if self.reached_minimum() { return false; }
+        self.total += amount;
+        true
+    }
+}
+impl<'q,T> Window<'q,T> {
+    pub fn selected_value(&self) -> &'q T { self.item }
+}`;
+    for(const arch of ["arm64","x64"]){
+      const {index,file,out,run}=await setup(dir,program,model,arch);
+      const ts=run(undefined);
+      expect(ts).toContain("export const implWindow = {");
+      expect(ts).toContain("increase_until_full<$cx, T>(this: Window<$cx, T>, amount: i32)");
+      expect(ts).toContain("selected_value<$q, T>(this: Window<$q, T>)");
+      expect(ts).toContain("this.reached_minimum()");
+      expect(ts).not.toContain("prototype");
+      expect(ts).not.toContain("hidden");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      const view=await Bun.file(join(out,"src/@consumer.d.ts")).text();
+      expect(view).toContain("reached_minimum(): bool;");
+      expect(view).toContain("item: T;");
+      expect(view).not.toContain("hidden:");
+      await Bun.write(main,`import {implWindow} from "./src/consumer";
+const state = {total:1, minimum:5, item:"🦀", ...implWindow};
+const w=state;
+console.log(w.reached_minimum(),w.increase_until_full(5),state.total);
+console.log(w.reached_minimum(),w.increase_until_full(1),w.total,w.selected_value());`);
+      const audit=auditProbe(dir,index.target(file),cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("false true 6\ntrue false 6 🦀\n");
+      }
+    }
+    for(const src of [
+      program.replace("self.total +=","self.hidden +="),
+      program.replace("&mut self","&self"),
+      program.replace("selected_value","reached_minimum"),
+      program.replace("Window<'cx,T>","Window<'cx,i32>"),
+      program.replace("self.reached_minimum()","self.unresolved()"),
+    ]){
+      const {run}=await setup(dir,src,model);
+      expect(()=>run(undefined)).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
