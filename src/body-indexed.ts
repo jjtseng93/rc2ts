@@ -3,12 +3,13 @@
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {rustTokens} from "./rust";
+import {selfType} from "./associated-functions";
 import {indexBrand} from "./index-type";
 import {indexKind,verifiedIndex} from "./body-index-source";
 import {borrowed,compatible,id,ident,parameterId,same,term,value,
   type BodyValues,type Signature,type Term,type Value,type Variables} from "./body-values";
 import type {FnItem} from "./body-declarations";
-import type {RecordBinding} from "./record-index";
+import type {RecordBinding,RecordScope} from "./record-index";
 import type {Use} from "./use";
 import type {Expr,Path} from "./body-syntax";
 import type {Row} from "./item-syntax";
@@ -36,11 +37,48 @@ function namedKey(b:RecordBinding){
       fn eq(&self,other:&Self)->bool{self.as_u32().eq(&other.as_u32())}}`);
 }
 
+// A generated key may have ordinary Rust methods in addition to the
+// newtype expansion. Such inputs retain their nominal method surface.
+const custom=new WeakMap<RecordScope,Map<string,boolean>>();
+function hasMethods(b:RecordBinding,local:boolean){
+  let cache=custom.get(b.owner);
+  if(!cache)custom.set(b.owner,cache=new Map());
+  const key=(local?"local:":"input:")+b.name;
+  const known=cache.get(key);
+  if(known!==undefined)return known;
+  const scopes=new Set([b.owner,...b.owner.implScopes?.(b)??b.owner.implementations(b.name)]);
+  for(const owner of scopes)if(owner.local){
+    for(const d of owner.source().implementations){
+      const end=d.row.indexOf("{",d.start),head=d.row.slice(d.start,end);
+      if(end<0||!local&&head.includes("for")||!d.row.includes("fn"))continue;
+      const path=selfType(head);
+      if(!path||!sameBinding(owner.find(path),b))continue;
+      cache.set(key,true);
+      return true;
+    }
+  }
+  cache.set(key,false);
+  return false;
+}
+
 export class IndexValues{
   private readonly names=new Map<string,string>();
   private readonly keys=new Map<string,{binding:RecordBinding;local:string;value:boolean}>();
   private trait=false;
   constructor(readonly space:BodyValues){}
+  private numeric(b:RecordBinding){
+    return namedKey(b)&&!hasMethods(b,b.owner===this.space.ctx.scope);
+  }
+  ordinal(v:Value){
+    if(validKey(v.type))return v.ts;
+    const {binding:b}=v.type;
+    ensure(b&&namedKey(b)&&!v.type.borrow,"unsupported projected index");
+    const sig=this.space.inputMethod(v.type,"index",false);
+    ensure(sig?.fn.receiver?.kind==="owned"&&!sig.args.length&&!sig.fn.params.length&&
+      !sig.path&&!sig.result.borrow&&same(sig.result,usize),"unverified index accessor");
+    sig.verify?.(new Map(),[]);
+    return v.ts+".index()";
+  }
   private local(key:string){
     const known=this.names.get(key);
     if(known)return known;
@@ -67,7 +105,7 @@ export class IndexValues{
     const s=this.space.ctx.scope,b=s.find(u.path);
     if(!b)return false;
     const kind=indexKind(b);
-    if(!kind&&!namedKey(b))return false;
+    if(!kind&&!this.numeric(b))return false;
     ensure((kind==="Idx"&&u.local==="_"||sameBinding(s.find([u.local]),b))&&!this.space.local.has(u.local),
       "invalid index import "+u.local);
     if(!kind)this.key(b,false,ident(u.local));
@@ -85,10 +123,15 @@ export class IndexValues{
     const kind=indexKind(b);
     if(kind==="IndexVec"||kind==="IndexSlice"){
       verifiedIndex(b);
-      ensure(args.length===2&&validKey(args[0]),"unsupported Idx "+args[0]?.name+" for "+kind);
+      ensure(args.length===2,"invalid index arity");
+      const key=args[0];
+      if(!validKey(key)){
+        if(key.parameter||key.binding&&!namedKey(key.binding))return;
+        ensure(key.binding&&namedKey(key.binding)&&!key.borrow,"unsupported Idx "+key.name+" for "+kind);
+      }
       return {...term(b.name,...args),binding:b,indexed:kind};
     }
-    if(!namedKey(b))return;
+    if(!this.numeric(b))return;
     ensure(!args.length,"unexpected index key parameters");
     return {...term(b.name),binding:b,indexed:"Idx"};
   }
@@ -155,7 +198,7 @@ export class IndexValues{
     if(!ns.length||p.qualifier||p.args.some(a=>a.length)||vars.has(ns.join("::"))||
        !["ZERO","MAX","MAX_AS_U32"].includes(name))return;
     const b=this.space.ctx.scope.find(ns);
-    if(!b||!namedKey(b))return;
+    if(!b||!this.numeric(b))return;
     return value(name==="MAX_AS_U32"?u32:this.external(b,[])!,this.key(b,true)+"."+name);
   }
   call(p:Path,vars:Variables,args:Expr[],out:Row,want:Term|undefined,emit:Evaluate){
@@ -176,7 +219,7 @@ export class IndexValues{
       ensure(!fish.length&&want&&args.length===1,"unresolved Idx::new");
       return this.create(want,emit(args[0],out,usize).ts);
     }
-    if(namedKey(b)&&["from_u32","from_u16","from_usize","new"].includes(op)){
+    if(this.numeric(b)&&["from_u32","from_u16","from_usize","new"].includes(op)){
       ensure(!fish.length&&args.length===1,"invalid key constructor");
       const t=this.external(b,[])!;
       if(op==="new"){
@@ -237,7 +280,7 @@ export class IndexValues{
         return value(borrowed(this.external(slice,t.args)!,mut?"mut":"shared"),mut?mutable():ts,mut);
       }
       if(name==="push"&&args.length===1){
-        ensure(!key.parameter,"unknown Idx maximum");
+        ensure(validKey(key)&&!key.parameter,"unknown Idx maximum");
         const target=mutable(),arg=emit(args[0],out,item);
         ensure(!!arg.type.borrow===!!item.borrow,"invalid pushed reference");
         const max=key.binding?this.key(key.binding,true)+".MAX_AS_U32":key.name==="usize"?"Number.MAX_SAFE_INTEGER":"0xffff_ffff";
@@ -248,7 +291,7 @@ export class IndexValues{
     if(name==="get"&&args.length===1){
       const k=emit(args[0],out,key);
       ensure(!k.type.borrow&&item.name!=="Option"&&item.name!=="()","unsupported optional index");
-      return value(term("Option",borrowed(item,"shared")),"("+ts+"["+k.ts+"] ?? null)");
+      return value(term("Option",borrowed(item,"shared")),"("+ts+"["+this.ordinal(k)+"] ?? null)");
     }
   }
   sequence(input:Value,name:string){

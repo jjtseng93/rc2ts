@@ -165,6 +165,8 @@ export abstract class BodyValues{
     return this.external(binding,path,args,scope);
   }
   abstract external(binding:RecordBinding,path:Row,args:Term[],scope:RecordScope):Term;
+  indexOrdinal(key:Value){return key.ts;}
+  comparison(item:Value){return item;}
   abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
   abstract inputVariant(t:Term,path:Row):Case|undefined;

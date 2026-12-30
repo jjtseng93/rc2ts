@@ -636,7 +636,13 @@ export class BodyExpressions{
         const key=x.key;
         while(input.type.container)input=pointerTarget(input)??failField(key);
         ensure(!x.types.length,"field arguments");
-        const field=this.space.field(unboxed(input.type),key);
+        const raw=unboxed(input.type);
+        if(key==="raw"&&(raw.indexed==="IndexVec"||raw.indexed==="IndexSlice")){
+          const item=raw.args[1],view=value(term(raw.indexed==="IndexVec"?"Vec":"slice",item),input.ts);
+          view.write=()=>{throw SyntaxError("cannot replace projected raw storage");};
+          return underLease(input,view);
+        }
+        const field=this.space.field(raw,key);
         const name=field.name??key;
         const suffix=/^\d+$/.test(name)?"["+name+"]":"."+name;
         const result=value(field.type,group(x.base,input.ts)+(field.path??"")+suffix,
@@ -655,14 +661,15 @@ export class BodyExpressions{
         if(keyed){
           ensure(!i.type.borrow,"cannot index by reference");
           const item=t.args[1],mutable=input.mutable&&t.borrow!=="shared";
-          const read=(s:string)=>this.space.helper("index")+"("+s+", "+i.ts+")";
+          const ordinal=this.space.indexOrdinal(i);
+          const read=(s:string)=>this.space.helper("index")+"("+s+", "+ordinal+")";
           const slot=value(item,read(input.ts),mutable);
           slot.write=()=>{
             ensure(mutable,"cannot mutate shared indexed storage");
             return read(write(input));
           };
           if(mutable){
-            slot.assign=rhs=>this.space.helper("setIndex")+"("+rhs+", "+write(input)+", "+i.ts+")";
+            slot.assign=rhs=>this.space.helper("setIndex")+"("+rhs+", "+write(input)+", "+ordinal+")";
           }
           return underLease(input,slot);
         }
@@ -732,7 +739,10 @@ export class BodyExpressions{
           return value(assign?unit:left.type,group(x.lhs,left.ts)+" "+x.op+" "+group(x.rhs,rhs.ts));
         }
         const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"?undefined:left.type);
-        const operand=(e:Expr,v:Value)=>({...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts});
+        const operand=(e:Expr,v:Value):Value=>{
+          const item={...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts};
+          return compare?this.space.comparison(item):item;
+        };
         if(unitEnum(left.type)&&(x.op==="=="||x.op==="!=")){
           return value(bool,left.ts+" "+x.op+"= "+right.ts);
         }

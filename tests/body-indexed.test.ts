@@ -9,7 +9,11 @@ import {auditProbe,buildProbe} from "./native-audit";
 
 const source=`
 use rustc_index::{Idx,IndexVec as Rows,IndexSlice};
-use crate::keys::{RowId,OwnerId,Shelf};
+use crate::keys::{RowId,OwnerId,Shelf,Slot};
+pub fn same_slot(a:Slot,b:Slot)->bool { a==b }
+pub fn custom(slot:Slot,n:usize)->usize { slot.adjust(n) }
+pub fn by_slot(rows:&Rows<Slot,usize>,slot:Slot)->usize { rows[slot] }
+pub fn last(rows:&Rows<RowId,usize>)->Option<&usize> { rows.raw.last() }
 pub fn read(rows:&Rows<RowId,usize>,key:RowId)->usize { rows[key] }
 pub fn projected(s:&Shelf,key:RowId)->usize { s.values[key] }
 pub fn owner(rows:&IndexSlice<OwnerId,u32>,key:OwnerId)->u32 { rows[key] }
@@ -37,10 +41,18 @@ pub fn maybe(rows:&Rows<RowId,usize>,key:RowId)->Option<&usize> { rows.get(key) 
 pub fn select(rows:&Rows<RowId,usize>,n:usize)->usize { rows[RowId::from_usize(n)] }
 `;
 const entry=`
-import {read,projected,owner,store,lookup,ordinal,primitive,create,compare,as_slice,coerce,
+import {same_slot,custom,by_slot,last,read,projected,owner,store,lookup,ordinal,primitive,create,compare,as_slice,coerce,
   modify,wrap,append,appended,empty,typed,next,dimensions,count,maybe,select} from "./run";
 import {OwnerId} from "dep:sample/keys/OwnerId";
 const rows=wrap([19,27,41]),a=create(0),b=create(1),c=create(2);
+class Slot {
+  constructor(readonly ordinal:number){}
+  index(){return this.ordinal;}
+  adjust(n:number){return this.ordinal+n;}
+}
+const slot=new Slot(1);
+if(!same_slot(slot,new Slot(1))||same_slot(slot,new Slot(2)))throw Error("key equality");
+if(custom(slot,9)!==10||by_slot([8,17],slot)!==17||last(rows)!==41)throw Error("nominal key");
 if(!compare(a,a)||!compare(a,b)||compare(c,b))throw Error("compare");
 if(read(rows,b)!==27||primitive([7],0)!==7||lookup(rows,c)!==41||ordinal(b)!==1)throw Error("read");
 store(rows,b,37);
@@ -84,6 +96,8 @@ rustc_index={path="../rustc_index"}
   put("sample/src/keys.rs",`
     rustc_index::newtype_index!{#[orderable] pub struct RowId {}}
     rustc_index::newtype_index!{pub struct OwnerId {}}
+    rustc_index::newtype_index!{pub struct Slot {}}
+    impl Slot {pub fn adjust(self,n:usize)->usize { self.as_usize()+n }}
     pub struct Shelf {pub values:rustc_index::IndexVec<RowId,usize>}
   `);
   put("sample/src/run.rs",source);
@@ -104,6 +118,10 @@ test("verified rustc_index projections, key identity, mutable slices and checked
       if(previous)expect(ts).toBe(previous);
       previous=ts;
       expect(ts).toContain("IndexVec as Rows");
+      expect(ts).toContain("slot.adjust(n)");
+      expect(ts).toContain("a.index() === b.index()");
+      expect(ts).toContain("index(rows, slot.index())");
+      expect(ts).not.toContain("dep:sample/keys/Slot");
       expect(ts).toContain("index(rows, key)");
       expect(ts).toContain("setIndex(n, rows, key)");
       expect(ts).toContain("lookup<I extends Idx>");
@@ -129,6 +147,8 @@ test("verified rustc_index projections, key identity, mutable slices and checked
         "fn bad(v:&Rows<RowId,usize>){v.push(2);}",
         "fn bad(v:&Rows<RowId,usize>,k:OwnerId)->usize{lookup(v,k)}",
         "fn bad(v:&Rows<bool,u8>)->usize{v.len()}",
+        "fn bad(v:&Rows<RowId,usize>,k:Slot)->usize{v[k]}",
+        "fn bad(v:&Rows<Slot,usize>,k:RowId)->usize{v[k]}",
         "fn bad(a:OwnerId,b:OwnerId)->bool{a<b}",
       ])expect(()=>emit(source+bad)).toThrow();
     }

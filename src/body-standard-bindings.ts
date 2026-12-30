@@ -13,7 +13,7 @@ import {IoValues} from "./body-io";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
 import {written,formatter} from "./body-write";
-import {same,term,ident,parameterId,type Variables,type Term,type FieldAccess} from "./body-values";
+import {same,term,ident,parameterId,plain,value,type Value,type Variables,type Term,type FieldAccess} from "./body-values";
 import type {Import,Item,FnItem} from "./body-declarations";
 import type {BodyType} from "./body-type";
 import type {RecordIndex} from "./record-index";
@@ -59,6 +59,12 @@ export class StandardBindings extends BodyBindings{
   }
   protected override parameters(fn:FnItem,outer?:Variables){
     return this.indices.parameters(fn,super.parameters(fn,outer));
+  }
+  override indexOrdinal(key:Value){return this.indices.ordinal(key);}
+  override comparison(item:Value){
+    if(!item.type.binding?.indexType||item.type.indexed)return item;
+    const ordinal=this.indices.ordinal({...item,type:plain(item.type)});
+    return value({...item.type,indexed:"Idx"},ordinal);
   }
   override scalarCopy(t:Term){
     if(t.indexed==="Idx")return t.borrow!=="mut";
