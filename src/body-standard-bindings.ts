@@ -178,6 +178,8 @@ export class StandardBindings extends BodyBindings{
       const b=scope.find(path),t=b&&this.infer.runtime?.external(b,args);
       if(t)return t;
     }
+    const def=scope===this.ctx.scope&&!vars.has(id)&&this.local.get(id);
+    if(def&&(def.kind==="struct"||def.kind==="enum"))args=this.parametersOf.complete(def,args);
     return this.parametersOf.application(super.named(path,args,vars,scope));
   }
   override external(...input:Parameters<BodyBindings["external"]>):Term{
@@ -206,7 +208,8 @@ export class StandardBindings extends BodyBindings{
         ensure(!path||trait?.kind==="trait"&&!path.qualifier&&!path.call&&path.args.slice(0,-1).every(a=>!a.length),
           "unknown associated type qualifier");
         const slot=this.parametersOf.associated(on,t.path.segments[0],trait&&path&&{
-          trait,args:path.args.at(-1)!.map(a=>this.argument(a,vars,scope))});
+          trait,args:path.args.at(-1)!.map(a=>this.argument(a,vars,scope)),
+          path:scope===this.ctx.scope?path.segments:undefined});
         if(slot)return slot;
       }
     }

@@ -14,7 +14,7 @@ type Member={trait:RecordBinding;def:TraitItem};
 type Edge=Member&{source:RecordScope;args:BodyArgument[]};
 type Route=Member&{steps:Edge[]};
 type Applied={args:Term[];target?:Term};
-export type Qualified={trait:RecordBinding;args:Term[]};
+export type Qualified={trait:RecordBinding;args:Term[];path?:string[]};
 export const equalArguments=(a:Term[],b:Term[])=>a.length===b.length&&a.every((t,i)=>sameProjectedType(t,b[i]));
 
 export class ParentMembers{

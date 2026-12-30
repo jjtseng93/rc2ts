@@ -8338,3 +8338,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 已解決公開巨集的非空 token tree 重複、空參數分支與表達式引數。`rustc_span/src/macros.rs` 自己持有預設函式、診斷指標、`bug_impl` 及錯誤標記。查詢端具名引入相同的 `bug_impl`、延後格式化與行列資訊。原生層只保留格式、位元儲存、執行緒限制等操作。缺少真實提供端或初始化行為遭替換時拒絕。
 - arm64、x64 保留全部舊產物，各新增一份至 1,153／2,277。該檔原始相似度 60.19%，`query_api.rs` 63.35%。兩個模組各 0 causes，混合入口在 JIT、Native AOT 核對完整展開、無 span／有 span、已處理及未處理的診斷與回呼復原。舊產物仍匯入前一版函式時曾觸發型別錯誤，重建後嚴格檢查及核心 AOT 已通過。
+
+### 指定關聯型別與省略的尾端參數
+
+- 已解決具名宣告的 `D: SolverDelegate<Interner=I>`。在 TS 型別限制保留 `readonly Interner: I`，從宣告端查核每個欄位、限定 trait 與實參，呼叫 `d.cx()` 時帶回相同的 `I`。若 TypeScript 呼叫端直接傳入字串常值，可能需要指定完整泛型實參，避免常值型別比 `string` 更窄。
+- 先驗證預設型別來源，再在使用點代入先前參數。`I = <D as SolverDelegate>::Interner` 可保留為 `I = D["Interner"]`。具體實參已明寫的 `impl` 不需提早求所有預設值。循環、錯誤限定、未知關聯欄位及矛盾的型別仍拒絕。
+- `tests/body-supertraits.test.ts` 在兩種架構驗證完整呼叫端、型別檢查、JIT、Native AOT 0 causes 與負例。

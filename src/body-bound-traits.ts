@@ -26,6 +26,7 @@ type DataScope={vars:Variables;heads:Map<string,string>};
 export class ParameterTraits{
   private readonly selected=new WeakMap<object,Bound|ParameterInput>();
   private readonly dataScopes=new WeakMap<Data,DataScope>();
+  private readonly dataDefaults=new WeakMap<Data,Map<string,string>>();
   private readonly pending=new Set<Data>();
   constructor(private readonly space:StandardBindings){}
   parameters(fn:Generics,vars:Variables){
@@ -50,20 +51,20 @@ export class ParameterTraits{
       const local=trait.owner===scope;
       let api:ReturnType<typeof traitContract>|undefined;
       try{api=traitContract(def,trait.owner);}
-      catch(e){if(!(e instanceof SyntaxError)||local||provided.length!==args.length)throw e;}
-      if(!api||!local&&api.associated.size&&provided.length===args.length){
-        const input=new ParameterInput(space,trait,def,args,path.segments);
-        this.selected.set(on.traitKey={},input);
-        continue;
-      }
+      catch(e){if(!(e instanceof SyntaxError)||local)throw e;}
       const targets=new Map<string,Term>();
       for(const a of provided.slice(def.params.length)){
-        ensure(a.kind==="binding"&&!a.args.length&&api.associated.has(a.name)&&!targets.has(a.name),
+        ensure(a.kind==="binding"&&!a.args.length&&(!api||api.associated.has(a.name))&&!targets.has(a.name),
           "invalid associated binding for "+trait.name);
         const value=space.resolve(a.type,vars);
         targets.set(a.name,value);
-        vars.set(key+"::"+a.name,value);
       }
+      if(!api||!local&&targets.size<api.associated.size){
+        const input=new ParameterInput(space,trait,def,args,path.segments,on,targets);
+        this.selected.set(on.traitKey={},input);
+        continue;
+      }
+      for(const [name,value] of targets)vars.set(key+"::"+name,value);
       ensure(targets.size===api.associated.size,"unspecified associated type in "+trait.name);
       const associated=Array.from(api.associated.keys(),n=>targets.get(n)!);
       const extra=traitNeedsSelf(api)?[on,...associated]:associated;
@@ -100,6 +101,57 @@ export class ParameterTraits{
       return scope;
     }finally{this.pending.delete(d);}
   }
+  defaults(d:Data){
+    const cached=this.dataDefaults.get(d);
+    if(cached)return cached;
+    const {vars}=this.data(d);
+    ensure(!this.pending.has(d),"recursive default arguments "+d.name);
+    this.pending.add(d);
+    try{
+      const defaults=new Map<string,string>(),prior:Variables=new Map();
+      for(const p of d.params){
+        const key=parameterId(p),self=vars.get(key)!;
+        if(p.kind==="type"&&p.default){
+          const value=this.space.resolve(p.default,prior);
+          if(value===self){
+            // The equality D: Delegate<Context=I> is in force here. It
+            // verifies the slot, but the declaration's default refers to
+            // D["Context"], not to the parameter currently being defined.
+            const path=p.default.kind==="path"&&p.default.path;
+            ensure(path&&!path.call&&path.args.every(a=>!a.length),"invalid default projection "+key);
+            const origin=path.qualifier?.type;
+            const receiver=origin?origin.kind==="path"&&origin.path.segments.length===1&&origin.path.segments[0]:
+              path.segments.length===2&&path.segments[0];
+            const t=receiver&&prior.get(ident(receiver));
+            const b=t&&t.traitKey&&this.selected.get(t.traitKey),name=path.segments.at(-1)!;
+            ensure(t&&b instanceof ParameterInput&&b.targets.get(name)===self,
+              "unverified default projection "+key);
+            defaults.set(key,t.name+"["+JSON.stringify(ident(name))+"]");
+          }else{
+            if(self.traitKey)this.verify(key,this.selected.get(self.traitKey)!,new Map(vars).set(key,value));
+            defaults.set(key,this.space.spelling(value));
+          }
+        }else ensure(!defaults.size,"required parameter after default "+key);
+        prior.set(key,self);
+      }
+      this.dataDefaults.set(d,defaults);
+      return defaults;
+    }finally{this.pending.delete(d);}
+  }
+  complete(d:Data,provided:Term[]){
+    if(provided.length>=d.params.length)return provided;
+    const defaults=this.defaults(d);
+    const vars:Variables=new Map(),args=provided.slice();
+    for(const [i,p] of d.params.entries()){
+      const key=parameterId(p);
+      if(!args[i]){
+        ensure(p.kind==="type"&&p.default&&defaults.has(key),"incorrect arity for "+d.name);
+        args.push(this.space.resolve(p.default,vars));
+      }
+      vars.set(key,args[i]);
+    }
+    return args;
+  }
   application(t:Term){
     const d=t.def;
     if(!t.binding&&(d?.kind==="struct"||d?.kind==="enum")&&
@@ -119,6 +171,12 @@ export class ParameterTraits{
     const required=actual.traitKey&&this.selected.get(actual.traitKey);
     if(required){
       ensure((b instanceof ParameterInput)===(required instanceof ParameterInput),"different bound "+name);
+      if(b instanceof ParameterInput&&required instanceof ParameterInput){
+        for(const [slot,target] of b.targets){
+          const actual=required.targets.get(slot);
+          ensure(actual&&sameProjectedType(actual,substitute(target,concrete)),"different binding "+name+"::"+slot);
+        }
+      }
       const values=[...required.args,...required instanceof ParameterInput?[]:required.associated];
       ensure(sameBinding(required.trait,b.trait)&&equalArguments(values,args),"different trait argument "+name);
     }else if(b instanceof ParameterInput)throw SyntaxError("unverified concrete constraint "+b.trait.name);

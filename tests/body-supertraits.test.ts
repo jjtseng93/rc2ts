@@ -46,6 +46,44 @@ async function execute(dir:string,base:string,file:string,arch:string,source:str
   return ts;
 }
 
+test("explicit associated equality is preserved across generic calls and checked at each use",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-equality-"));
+  try{
+    const base=join(dir,"sample"),file=join(base,"src/input.rs");
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"');
+    await Bun.write(join(base,"src/lib.rs"),"pub mod input; pub mod model;");
+    await Bun.write(join(base,"src/model.rs"),model);
+    const source=`use crate::model::Reader;
+pub fn get<D:Reader<i32,Value=I>,I>(cx:&D, key:i32, _input:I)->I {cx.read(key)}
+pub fn wrap<C,I>(cx:&C,x:I)->I where C:Reader<i32,Value=I>{get(cx,3,x)}
+pub fn flag<D:Reader<i32,Value=bool>>(cx:&D)->D::Value {cx.read(1)}`;
+    await Bun.write(file,source);
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,source,`import {get,wrap,flag} from "./src/input";
+class Text {
+    declare readonly Value:string;
+    read(n:number){return "資料"+n;}
+}
+class Bit {
+    declare readonly Value:boolean;
+    read(n:number){return n===1;}
+}
+const db=new Text();
+const a:string=get(db,7,db.read(0)),b:string=wrap<Text,string>(db,"x"),c:boolean=flag(new Bit());
+console.log(a,b,c);`,"資料7 資料3 true\n");
+      expect(ts).toContain("D extends Reader<i32> & { readonly Value: I }");
+    }
+    for(const wrong of [
+      source.replace("C:Reader<i32,Value=I>","C:Reader<i32,Value=bool>"),
+      source.replace("C:Reader<i32,Value=I>","C:Reader<i32>"),
+      source.replace("Value=I","Missing=I"),
+      source.replace("Value=I","Value=I,Value=I"),
+      source.replace("Value=I","Value<bool>=I"),
+      source.replace("D::Value","i32"),
+    ])expect(()=>render(base,file,join(dir,"bad"),"arm64",wrong),wrong).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
 test("diamond inheritance substitutes declared supertrait arguments and associated bindings",async()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-inherit-"));
   try{
@@ -124,17 +162,27 @@ test("a qualified associated type must be declared directly by the named trait",
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-qualified-"));
   try{
     const base=resolve(import.meta.dir,"../compiler"),file=join(base,"rustc_next_trait_solver/src/solve/search_graph.rs");
-    const source=`use crate::delegate::SolverDelegate;
-pub fn context<D:SolverDelegate>(d:&D)-><D as SolverDelegate>::Interner {d.cx()}`;
+    const source=`use rustc_type_ir::Interner;
+use crate::delegate::SolverDelegate;
+pub fn context<D:SolverDelegate>(d:&D)-><D as SolverDelegate>::Interner {d.cx()}
+pub fn active<D,I>(d:&D, _input:I)->bool where D: SolverDelegate<Interner=I>, I: Interner {
+    d.cx().next_trait_solver_globally()
+}`;
     for(const arch of ["arm64","x64"]){
-      const ts=await execute(dir,base,file,arch,source,`import {context} from "./rustc_next_trait_solver/src/solve/search_graph";
+      const ts=await execute(dir,base,file,arch,source,`import {context,active} from "./rustc_next_trait_solver/src/solve/search_graph";
 class Db {
     declare readonly Interner:string;
     cx(){return "查詢🔍";}
 }
+class Solver {next_trait_solver_globally(){return true;}}
+class Delegate {
+    declare readonly Interner:Solver;
+    cx(){return new Solver();}
+}
 const result:string=context(new Db());
-console.log(result);`,"查詢🔍\n");
+console.log(result,active(new Delegate(),new Solver()));`,"查詢🔍 true\n");
       expect(ts).toContain('D["Interner"]');
+      expect(ts).toContain("d.cx().next_trait_solver_globally()");
     }
     for(const wrong of [source.replace("as SolverDelegate","as SolverDelegate<bool>"),
       source.replace("as SolverDelegate","as Other"),source.replace("::Interner","::Infcx")]){
@@ -197,5 +245,57 @@ console.log(text,previous,initial.tag,direct(Pair.new(db,"📖")),copy.as_ref()=
       src.replace("db.read(key)","db.read(true)"),
       src.replace("where B: Reader<i32>",""),
     ])expect(()=>render(base,file,join(dir,"bad"),"arm64",wrong),wrong).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
+test("a trailing projected default uses the earlier receiver in both the declaration and impl",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-projected-default-"));
+  try{
+    const base=join(dir,"sample"),file=join(base,"src/input.rs");
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"');
+    await Bun.write(join(base,"src/lib.rs"),"pub mod input; pub mod model;");
+    await Bun.write(join(base,"src/model.rs"),model.replace("pub trait Left","pub trait Key {fn value(&self)->i32;} pub trait Left"));
+    const source=`use crate::model::{Source,Reader,Key};
+pub struct Cursor<D, I = <D as Source<i32>>::Value>
+where D:Reader<i32,Value=I>, I:Key {
+    current:D, saved:I,
+}
+impl<D,I> Cursor<D> where D:Reader<i32,Value=I>,I:Key {
+    pub fn read(&self)->i32 {
+        self.saved.value() + self.current.read(4).value()
+    }
+}
+pub struct Count<T=i32>{pub n:T}
+pub fn value(n:Count)->i32 {n.n}
+pub fn read<D,I>(cursor:&Cursor<D>)->i32 where D:Reader<i32,Value=I>,I:Key {
+    cursor.read()
+}`;
+    await Bun.write(file,source);
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,source,`import {Cursor,read,value} from "./src/input";
+class NumberKey {
+    constructor(readonly n:number){}
+    value(){return this.n;}
+}
+class Db {
+    declare readonly Value:NumberKey;
+    read(key:number){return new NumberKey(key);}
+}
+const item:Cursor<Db>=new Cursor({current:new Db(),saved:new NumberKey(7)});
+console.log(read<Db,NumberKey>(item),value({n:13}));`,"11 13\n");
+      expect(ts).toContain('I extends Key = D["Value"]');
+      expect(ts).toContain("Cursor<D, I>");
+      expect(ts).toContain("Count<T = i32>");
+    }
+    for(const bad of [
+      source.replace("as Source<i32>","as Source<bool>"),
+      source.replace("as Source<i32>","as Reader<i32>"),
+      source.replace("::Value>","::Missing>"),
+      source.replace("<D as Source<i32>>::Value","I"),
+      source.replace("T=i32","T=Count"),
+      source.replace("T=i32","T=bool"),
+      source.replace("D:Reader<i32,Value=I>,I:Key","D:Reader<i32,Value=bool>,I:Key"),
+      source.replace("T=i32","T=i32,V"),
+    ])expect(()=>render(base,file,join(dir,"bad"),"arm64",bad),bad).toThrow(SyntaxError);
   }finally{rmSync(dir,{force:true,recursive:true});}
 },120000);

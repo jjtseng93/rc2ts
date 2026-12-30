@@ -35,12 +35,13 @@ function comments(item:Item,checked:(attr:Row)=>boolean){
   }
   return lines;
 }
-function constraints(g:Generics,sig?:Signature,vars=sig?.vars){
+function constraints(g:Generics,sig?:Signature,vars=sig?.vars,defaults?:Map<string,string>){
   ensure(!g.predicates.length||sig?.verifiedWhere,"unresolved where clause");
   return g.params.map(p=>{
     const bound=sig?.constraints?.get(parameterId(p));
     const t=vars?.get(parameterId(p));
-    ensure(p.kind!=="const"&&(!p.bounds.length||bound||t?.defaultBound||t?.staticBound||t?.traitKey)&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
+    ensure(p.kind!=="const"&&(!p.bounds.length||bound||t?.defaultBound||t?.staticBound||t?.traitKey)&&
+      (p.kind==="lifetime"||!p.default||defaults?.has(parameterId(p))),"unresolved generic "+p.name);
     return parameterId(p)+(bound?" extends "+bound:"");
   });
 }
@@ -208,9 +209,11 @@ export class BodyEmitter {
   }
   private data(d:EnumItem|StructItem){
     const scope=this.space instanceof StandardBindings?this.space.parametersOf.data(d):undefined;
+    const defaults=this.space instanceof StandardBindings?this.space.parametersOf.defaults(d):undefined;
     const vars=new Map(scope?.vars??variables(d)),ms=this.space.methods.get(d.name);
-    const names=constraints(inlineBounds(d),undefined,vars);
-    const params=types(names.map(n=>scope?.heads.has(n)?n+" extends "+scope.heads.get(n):n));
+    const names=constraints(inlineBounds(d),undefined,vars,defaults);
+    const params=types(names.map(n=>n+(scope?.heads.has(n)?" extends "+scope.heads.get(n):"")+
+      (defaults?.has(n)?" = "+defaults.get(n):"")));
     // An unused Rust lifetime in a data declaration is E0392. Avoid
     // publishing an unconstrained TS type parameter as a verified layout.
     const fields=d.kind==="enum"?d.cases.flatMap(c=>c.fields):d.fields;

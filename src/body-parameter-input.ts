@@ -5,6 +5,8 @@ import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding} from "./record-index";
 import type {FnItem,TraitItem} from "./body-declarations";
 import {ParentMembers,type Qualified} from "./body-parameter-parents";
+import {sameProjectedType} from "./body-obligations";
+import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
 import {metadataAttribute} from "./item-attributes";
 import {ident,parameterId,term,variables,type Signature,type Term,type Variables} from "./body-values";
@@ -15,12 +17,21 @@ export class ParameterInput{
   readonly head:string;
   private readonly members:ParentMembers;
   constructor(private readonly space:StandardBindings,readonly trait:RecordBinding,
-      readonly def:TraitItem,readonly args:Term[],path:string[]){
+      readonly def:TraitItem,readonly args:Term[],path:string[],on:Term,readonly targets:ReadonlyMap<string,Term>){
     ensure(trait.owner!==space.ctx.scope&&!def.alias&&!def.modifiers.length&&
       def.params.every(p=>p.kind!=="const"&&!p.attrs.length),"unverified input trait "+trait.name);
     this.members=new ParentMembers(space,{trait,def},args);
     this.view=space.parameterInput(trait,path,args);
     this.head=this.view.head;
+    if(targets.size){
+      const fields:string[]=[];
+      for(const [name,value] of targets){
+        const bound=this.associated(on,name);
+        ensure(sameProjectedType(bound,value),"inconsistent associated binding "+name);
+        fields.push("readonly "+ident(name)+": "+space.spelling(value));
+      }
+      this.head+=" & { "+fields.join("; ")+" }";
+    }
   }
   associated(on:Term,name:string,qualified?:Qualified):Term{
     const found=this.members.find(name,qualified);
@@ -28,9 +39,14 @@ export class ParameterInput{
     ensure(found&&hits?.length===1&&slot?.kind==="type"&&!slot.params.length&&!slot.predicates.length&&!slot.vis&&
       !slot.modifiers.length&&slot.attrs.every(a=>metadataAttribute(a)),"unknown or generic type member "+name);
     const {target}=on.name==="this"?found.formal:found.actual(on);
+    if(qualified?.path&&!sameBinding(qualified.trait,this.trait)&&this.space.sources.has(qualified.path[0])){
+      this.space.parameterInput(qualified.trait,qualified.path,qualified.args).associated(ident(name));
+    }
     if(target)return target;
     const field=ident(name);
     this.view.associated(field);
+    const selected=this.targets.get(name);
+    if(on.name!=="this"&&selected)return selected;
     return {...term(on.name+"["+JSON.stringify(field)+"]"),parameter:true,projection:{owner:on.name,field}};
   }
   method(t:Term,name:string):Signature|undefined{
