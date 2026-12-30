@@ -17,9 +17,10 @@ import {ensure} from "./body-inputs";
 import {stringToken} from "./record-code";
 import {metadataAttribute,attributeError,attributeComment} from "./item-attributes";
 import {types} from "./receiver-types";
-import type {RecordIndex} from "./record-index";
+import type {RecordIndex,RecordScope} from "./record-index";
 import type {Row} from "./item-syntax";
 import type {Expr} from "./body-syntax";
+import {functionProvider} from "./body-function-provider";
 import type {ResolveUse,Visibility} from "./use";
 
 function exported(vis:Visibility){
@@ -324,5 +325,11 @@ export class StandardEmitter extends BodyEmitter {
   protected override ordered(){return this.impls.ordered();}
 }
 export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={}){
-  return new StandardEmitter(bodyDeclarations(row),ctx,options).run();
+  function compile(source:Row,index:RecordIndex,active:ReadonlySet<RecordScope>):string{
+    const emitter=new StandardEmitter(bodyDeclarations(source),index,index===ctx?options:{cfg:options.cfg,
+      visibilityLimit:vis=>ensure(index.scope.accessible(index.scope,vis),"invalid provider visibility")});
+    emitter.space.projectFunction=functionProvider(index,active,compile);
+    return emitter.run();
+  }
+  return compile(row,ctx,new Set([ctx.scope]));
 }

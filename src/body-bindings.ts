@@ -10,7 +10,7 @@ import {BodyModules} from "./body-modules";
 import {BodySymbols} from "./body-symbols";
 import {construction,associated,exportsValue,freeFunction} from "./body-providers";
 import {ensure} from "./body-inputs";
-import type {Item,Import,Field,Case} from "./body-declarations";
+import type {Item,Import,Field,Case,FnItem} from "./body-declarations";
 import {sameBinding} from "./input-shapes";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import type {Use,ResolveUse} from "./use";
@@ -40,6 +40,7 @@ export class BodyBindings extends BodyValues{
   private readonly namespaces:BodyNamespaces;
   readonly modules:BodyModules;
   resolveUse?:ResolveUse;
+  projectFunction?:(binding:RecordBinding,fn:FnItem)=>string;
   readonly sources=new Map<string,Use>();
   private globs:Use[]=[];
   private variants=new Set<Use>();
@@ -387,10 +388,14 @@ export class BodyBindings extends BodyValues{
     for(const dep of this.dependencies.values()){
       this.ctx.verifyValueExport?.(dep.path,dep.binding);
       const code=this.ctx.load(dep.binding.owner);
-      ensure(code&&exportsValue(code,dep.name),
-        "missing executable provider "+id(dep.binding));
-      if(dep.fn)freeFunction(code,dep.fn);
-      const spec=this.ctx.link(dep.binding.owner);
+      let spec:string;
+      if(code===undefined&&this.projectFunction&&dep.fn&&!dep.namespace)spec=this.projectFunction(dep.binding,dep.fn);
+      else{
+        ensure(code&&exportsValue(code,dep.name),
+          "missing executable provider "+id(dep.binding));
+        if(dep.fn)freeFunction(code,dep.fn);
+        spec=this.ctx.link(dep.binding.owner);
+      }
       if(dep.binding.kind!=="fn"){
         const view=this.views.get(id(dep.binding));
         ensure(view&&!view.numeric,"missing concrete type "+dep.name);
