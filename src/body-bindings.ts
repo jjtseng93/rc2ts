@@ -20,6 +20,7 @@ import {indent} from "./record-code";
 type Surface={
   name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
+  trait?:string;
   variants?:Map<Case,Map<string,string>>;
 };
 type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row};
@@ -129,6 +130,15 @@ export class BodyBindings extends BodyValues{
       this.routes.set(name,{name:v.name,local:name});
     }
     return super.spelling(t);
+  }
+  inputTrait(b:RecordBinding,path:Row,args:Term[],associated:Term[],
+      render:(name:string,print:(t:Term)=>string)=>string){
+    const t=this.external(b,path,args),v=this.surface(t);
+    ensure(t.def?.kind==="trait"&&!this.modules.has(path[0]),"invalid input trait "+b.name);
+    const contract=render(v.name,ty=>this.internal(ty));
+    ensure(!v.trait||v.trait===contract,"inconsistent trait contract "+b.name);
+    v.trait=contract;
+    return this.spelling({...t,args:[...args,...associated]});
   }
   private internal(t:Term):string{
     const args=t.args.map(a=>this.internal(a));
@@ -301,7 +311,10 @@ export class BodyBindings extends BodyValues{
       ensure([...v.fields.keys()].every(k=>!v.methods.has(k)),"overlapping field and method "+v.name);
       const members=[...v.fields.values(),...v.methods.values()];
       if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
-      else if(v.variants){
+      else if(v.trait){
+        ensure(!members.length&&!v.variants,"overlapping trait contract "+v.name);
+        lines.push("export "+v.trait);
+      }else if(v.variants){
         const parts=[...v.variants].map(([c,f])=>"{ readonly tag: "+JSON.stringify(c.name)+"; "+
           [...f.values()].join(" ")+" }");
         const body=parts.join("\n| ");

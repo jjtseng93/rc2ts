@@ -160,10 +160,14 @@ test("standard trait identities and signatures are checked before emitting bodie
       "impl AsRef<i32> for Slot {fn as_ref(&self)->&i32{&self.0}}",
     ];
     for(const phrase of phrases)expect(await build(phrase)).toContain("class Slot");
+    const local=await build("trait Clone { fn clone(&self)->Self; }"+phrases[4]);
+    expect(local).toContain("class Slot implements Clone<Slot>");
+    expect(local).toContain("interface Clone<Self>");
+    expect(local).toContain("clone(): Self;");
     for(const phrase of [phrases[0].replace("i32>","i64>"),phrases[1].replace("self)","&self)"),
       phrases[2].replace("type Target=i32;",""),phrases[3].replace("default()","other()"),
       phrases[4].replace("&self","self"),phrases[5].replace("b:&Self","b:Self"),
-      "trait Clone { fn clone(&self)->Self; }"+phrases[4],phrases[6].replace("->&i32","->i32")]){
+      "trait Clone { fn clone(&self)->i32; }"+phrases[4],phrases[6].replace("->&i32","->i32")]){
       await expect(build(phrase)).rejects.toThrow();
     }
   }finally{rmSync(dir,{recursive:true,force:true});}

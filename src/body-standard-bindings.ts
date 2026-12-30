@@ -2,6 +2,7 @@
 // imports retain their original local names, including renamed imports.
 import {BodyBindings} from "./body-bindings";
 import {BodyTracing} from "./body-tracing";
+import {BodyTraits} from "./body-traits";
 import {bindCallables,callType} from "./body-callables";
 import {iterationType} from "./body-iterator-bounds";
 import {PathValues} from "./body-path";
@@ -20,6 +21,7 @@ const natives=new Map([["AtomicUsize",atomic+"AtomicUsize"],["Ordering",atomic+"
 export const word:Term={...term("u64"),word:true};
 export class StandardBindings extends BodyBindings{
   readonly tracing=new BodyTracing(this);
+  readonly traits=new BodyTraits(this);
   readonly native=new Map<string,string>();
   readonly paths:PathValues;
   readonly io:IoValues;

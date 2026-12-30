@@ -103,6 +103,8 @@ export class StandardImpls{
   members(d:ImplItem,on:Term,vars:Variables):Item[]{
     if(!this.first.has(on.name)&&on.def?.kind==="struct")this.first.set(on.name,d);
     if(d.trait){
+      const local=this.space.traits.members(d,on,vars);
+      if(local)return local;
       const methods=traitMethods(this.space,d,on,vars);
       if(d.trait.kind==="path"){
         const key=this.space.runtime(d.trait.path.segments);

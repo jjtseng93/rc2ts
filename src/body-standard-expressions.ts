@@ -113,6 +113,7 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {ts,type:t}=input;
+    this.space.traits.call(t,name);
     if(!typeArgs.length){
       const call=(result:Term,...params:Term[])=>{
         ensure(args.length===params.length,"incorrect argument count for "+name);

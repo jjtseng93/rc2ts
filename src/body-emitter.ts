@@ -109,7 +109,7 @@ export class BodyEmitter {
         ensure(!d.mutable&&d.init,"unsupported static or const "+d.name);
         this.space.constants.set(d.name,this.space.resolve(d.type,new Map()));
         break;
-      case "enum":case "struct":case "type":break;
+      case "enum":case "struct":case "type":case "trait":break;
       default:throw SyntaxError("unsupported module declaration "+d.kind);
     }
   }
@@ -172,6 +172,7 @@ export class BodyEmitter {
     vars.set("Self",self);
     if(d.kind==="enum"&&methods.length)ensure(!this.space.used.has("Object"),"shadowed Object");
     return renderData(d,{exported:exported(d.vis),params,args:params,methods:this.generated(d,methods),
+      interfaces:this.space instanceof StandardBindings?this.space.traits.bases(d):undefined,
       methodNotes:name=>{
         const fn=ms?.items.get(name)?.fn;
         return fn?this.docs.get(fn)??[]:[];
@@ -204,6 +205,9 @@ export class BodyEmitter {
           for(const c of d.cases)this.constants.add(d.name+"::"+c.name);
         return ts;
       }
+      case "trait":
+        ensure(this.space instanceof StandardBindings,"trait declaration needs a trait resolver");
+        return pref+this.space.traits.declaration(d);
       case "type":{
         ensure(!d.bounds.length&&d.target,"missing alias target "+d.name);
         const t=this.space.resolve(d.target,variables(d));
@@ -246,7 +250,7 @@ export class BodyEmitter {
   }
   run(){
     ensure(this.items.some(i=>i.kind==="fn"||i.kind==="impl"&&i.items.some(m=>m.kind==="fn")||
-      ["struct","enum","const","static","type"].includes(i.kind)),"no data or function declarations");
+      ["struct","enum","const","static","type","trait"].includes(i.kind)),"no data or function declarations");
     for(const d of this.items)this.collect(d);
     const output:Row=[];
     for(const d of this.ordered()){

@@ -16,6 +16,7 @@ export type DataOptions={
   // Checked TS class methods, including 'static' for associated functions.
   // A mixed enum method has an explicit this: Name<T> receiver.
   methods:string[];
+  interfaces?:string[];
   methodNotes?:(name:string)=>string[];
   discriminant?:(item:Case)=>string;
 };
@@ -66,7 +67,8 @@ function structure(d:StructItem,opts:DataOptions,methods:Method[],prefix:string,
     body.push(block("constructor(fields: "+record(fields)+")",fields.map(f=>"this."+f.name+" = fields."+f.name+";")));
   }
   body.push(...methods.map(m=>m.docs+m.code));
-  return block(prefix+"class "+head,body);
+  const traits=opts.interfaces?.length?" implements "+opts.interfaces.join(", "):"";
+  return block(prefix+"class "+head+traits,body);
 }
 
 function discriminant(c:Case,opts:DataOptions){

@@ -1,0 +1,219 @@
+// Keep the trait's lexical scope for its signature and the impl's scope
+// for the chosen arguments, associated types and executable methods.
+import type {FnItem,Generics,ImplItem,TraitItem,TypeItem} from "./body-declarations";
+import type {StandardBindings} from "./body-standard-bindings";
+import type {RecordBinding,RecordScope} from "./record-index";
+import type {BodyType} from "./body-type";
+import type {Row} from "./item-syntax";
+import {BodyInference,type InferredTerm} from "./body-inference";
+import {ident,parameterId,term,variables,type Definition,type Term,type Variables} from "./body-values";
+import {sameProjectedType,sameRow} from "./body-obligations";
+import {metadataAttribute} from "./item-attributes";
+import {types} from "./receiver-types";
+import {indent} from "./record-code";
+import {ensure} from "./body-inputs";
+import {sameBinding} from "./input-shapes";
+
+type Contract={trait:TraitItem;owner:RecordScope;associated:Map<string,TypeItem>;methods:Map<string,FnItem>};
+type Print=(t:Term)=>string;
+function parameters(d:Generics){
+  ensure(!d.predicates.length&&d.params.every(p=>p.kind!=="const"&&!p.attrs.length&&!p.bounds.length&&
+    (p.kind==="lifetime"||!p.default)),"unsupported trait bounds");
+  return d.params.map(parameterId);
+}
+function member(item:TypeItem|FnItem,body:boolean){
+  ensure(!item.vis&&!item.modifiers.length&&item.attrs.every(a=>metadataAttribute(a)),"invalid trait item "+item.name);
+  if(item.kind==="type"){
+    ensure(!parameters(item).length&&!item.bounds.length&&!!item.target===body,"invalid associated type "+item.name);
+    return;
+  }
+  ensure(item.receiver&&!item.receiver.type&&!item.variadic&&item.row.at(-1)===(body?"}":";")&&
+    item.args.every(a=>a.attrs.every(attr=>metadataAttribute(attr,"member"))),"unsupported trait method "+item.name);
+  parameters(item);
+}
+function contract(trait:TraitItem,owner:RecordScope){
+  ensure(!trait.alias&&!trait.modifiers.length&&!trait.bounds.length&&trait.attrs.every(a=>metadataAttribute(a)),
+    "unsupported supertrait or alias "+trait.name);
+  parameters(trait);
+  const associated=new Map<string,TypeItem>(),methods=new Map<string,FnItem>();
+  for(const item of trait.items){
+    ensure(item.kind==="type"||item.kind==="fn","unsupported trait member "+item.kind);
+    member(item,false);
+    if(item.kind==="type"){
+      ensure(!associated.has(item.name),"duplicate associated type "+item.name);
+      associated.set(item.name,item);
+    }else{
+      ensure(!methods.has(item.name),"duplicate trait method "+item.name);
+      methods.set(item.name,item);
+    }
+  }
+  ensure(methods.size,"trait has no executable methods");
+  return {trait,owner,associated,methods};
+}
+function lifetime(name:string|undefined,vars:Variables){
+  if(!name||name==="_")return;
+  if(name==="static")return "$static";
+  const v=vars.get("$"+name);
+  ensure(v?.region,"unbound lifetime "+name);
+  return v.name;
+}
+function equal(a:InferredTerm,b:InferredTerm):boolean{
+  if(!sameProjectedType(a,b))return false;
+  const x=a.lifetime?.name??"$_",y=b.lifetime?.name??"$_";
+  return x===y&&a.args.every((t,i)=>equal(t,b.args[i]))&&(!a.pointee||!!b.pointee&&equal(a.pointee,b.pointee));
+}
+function match(reader:BodyInference,from:RecordScope,expected:FnItem,trait:Variables,
+    actual:FnItem,implementation:Variables){
+  const args=parameters(actual),vars=variables(actual,implementation),params=new Map(trait);
+  ensure(expected.params.length===args.length&&expected.args.length===actual.args.length&&
+    actual.receiver?.kind===expected.receiver?.kind,"incorrect trait arity or receiver "+actual.name);
+  for(const [i,p] of expected.params.entries()){
+    const id=parameterId(p);
+    ensure(!params.has(id)&&p.kind===actual.params[i].kind,"incorrect method binder "+id);
+    params.set(id,vars.get(args[i])!);
+  }
+  function compare(a?:BodyType,b?:BodyType){
+    const left=reader.resolve(a,params,from),right=reader.resolve(b,vars);
+    ensure(equal(left,right),"incorrect trait signature "+actual.name);
+  }
+  ensure(lifetime(expected.receiver?.lifetime,params)===lifetime(actual.receiver?.lifetime,vars),
+    "incorrect receiver lifetime "+actual.name);
+  for(const [i,a] of expected.args.entries())compare(a.type,actual.args[i].type);
+  compare(expected.result,actual.result);
+}
+function targets(items:Map<string,TypeItem>,vars:Variables,resolve:(t:BodyType)=>Term){
+  const stack=new Set<string>();
+  function read(name:string){
+    const key="Self::"+name,ty=items.get(name)?.target;
+    if(vars.has(key))return;
+    ensure(ty&&!stack.has(name),"unresolved associated type "+key);
+    stack.add(name);
+    for(let i=0;i+2<ty.row.length;i++)if(ty.row[i]==="Self"&&ty.row[i+1]==="::")read(ty.row[i+2]);
+    vars.set(key,resolve(ty));
+    stack.delete(name);
+  }
+  for(const name of items.keys())read(name);
+}
+function binder(name:string):Term{return {...term(name),parameter:true};}
+// TS's polymorphic "this" must describe a possible subclass too. Rust's
+// Self in a method signature names the concrete implementing type.
+function needsSelf(c:Contract){
+  const uses=(t:BodyType|undefined)=>t?.row.some((v,i,row)=>v==="Self"&&row[i+1]!=="::");
+  return [...c.methods.values()].some(fn=>uses(fn.result)||fn.args.some(a=>uses(a.type)));
+}
+
+export class BodyTraits{
+  private readonly reader:BodyInference;
+  private readonly applied=new Map<Definition,string[]>();
+  private readonly methods=new WeakMap<FnItem,{binding:RecordBinding;visible:boolean}>();
+  constructor(private readonly space:StandardBindings){
+    this.reader=new BodyInference(space.ctx.scope);
+  }
+  bases(d:Definition){return this.applied.get(d);}
+  call(receiver:Term,name:string){
+    if(receiver.binding||receiver.def?.kind!=="struct")return;
+    const method=this.space.methods.get(receiver.name)?.items.get(name)?.fn;
+    const selected=method&&this.methods.get(method);
+    if(!method||!selected)return;
+    ensure(selected.visible,"trait not in scope "+selected.binding.name);
+    ensure(method.receiver?.kind!=="owned"||!receiver.borrow,"E0507 borrowed trait receiver "+name);
+  }
+  private render(c:Contract,name:string,print:Print){
+    const {trait,owner}=c,params=parameters(trait),vars=variables(trait);
+    const inner=new Set(Array.from(c.methods.values()).flatMap(parameters));
+    if(needsSelf(c)){
+      let key="Self";
+      while(params.includes(key)||this.space.used.has(key)||inner.has(key))key="$"+key;
+      params.push(key);
+      vars.set("Self",binder(key));
+    }
+    for(const id of c.associated.keys()){
+      let key=ident(id);
+      while(params.includes(key)||this.space.used.has(key)||inner.has(key))key="$"+key;
+      params.push(key);
+      vars.set("Self::"+id,binder(key));
+    }
+    const methods:Row=[];
+    for(const fn of c.methods.values()){
+      const names=new Set<string>(),env=variables(fn,vars);
+      const ty=(t?:BodyType)=>print(this.space.resolve(t,env,owner));
+      lifetime(fn.receiver?.lifetime,env);
+      const args=fn.args.map((a,i)=>{
+        const p=a.pattern;
+        ensure(p.kind==="wild"||p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned,"trait method pattern");
+        const id=p.kind==="wild"?"$"+i:ident(p.name);
+        ensure(!names.has(id),"duplicate trait parameter "+id);
+        names.add(id);
+        return id+": "+ty(a.type);
+      });
+      methods.push(...fn.notes,ident(fn.name)+types(parameters(fn))+"("+args.join(", ")+"): "+ty(fn.result)+";");
+    }
+    return "interface "+name+types(params)+" {\n"+indent(methods.join("\n"))+"\n}";
+  }
+  declaration(d:TraitItem){
+    const scope=this.space.ctx.scope;
+    const b=scope.find([d.name]);
+    ensure(b?.owner===scope&&b.kind==="trait"&&sameRow(this.reader.catalog.declaration(b).row,d.row),
+      "unverified trait "+d.name);
+    return this.render(contract(d,scope),ident(d.name),t=>this.space.spelling(t));
+  }
+  private indexed(binding:RecordBinding,d:ImplItem){
+    const item=this.reader.catalog.declaration(binding);
+    ensure(item.kind==="trait"&&binding.owner.local,"expected a local trait");
+    const scope=this.space.ctx.scope,env=variables(d);
+    const p=d.trait;
+    ensure(p?.kind==="path","expected trait path");
+    const provided=p.path.args.at(-1)!;
+    ensure(item.params.length===provided.length&&provided.every((a,i)=>a.kind===item.params[i].kind),
+      "incorrect generic arguments to "+binding.name);
+    const args=provided.map(a=>a.kind==="type"?this.reader.resolve(a.type,env):this.space.argument(a,env));
+    const receiver=this.reader.resolve(d.self,env);
+    const hit=this.reader.implementation(receiver,binding,args);
+    ensure(hit?.owner===scope&&sameRow(hit.impl.row,d.row),"unverified implementation of "+binding.name);
+    env.set("Self",receiver);
+    const params:Variables=new Map([["Self",receiver]]);
+    item.params.forEach((p,i)=>params.set(parameterId(p),args[i]));
+    return {api:contract(item,binding.owner),env,params};
+  }
+  members(d:ImplItem,on:Term,vars:Variables){
+    if(d.trait?.kind!=="path")return;
+    const p=d.trait.path,scope=this.space.ctx.scope,b=scope.find(p.segments);
+    if(b?.kind!=="trait"||!b.owner.local)return;
+    ensure(!p.qualifier&&!p.call&&p.args.slice(0,-1).every(a=>!a.length)&&on.def?.kind==="struct",
+      "unsupported trait receiver "+on.name);
+    const {api,env,params}=this.indexed(b,d);
+    const items=new Map<string,TypeItem>(),methods=new Map<string,FnItem>();
+    for(const item of d.items){
+      ensure(item.kind==="type"||item.kind==="fn","unexpected trait member");
+      member(item,true);
+      if(item.kind==="type"){
+        ensure(api.associated.has(item.name)&&!items.has(item.name),"unexpected associated type "+item.name);
+        items.set(item.name,item);
+      }else{
+        ensure(api.methods.has(item.name)&&!methods.has(item.name),"unexpected trait method "+item.name);
+        methods.set(item.name,item);
+      }
+    }
+    ensure(items.size===api.associated.size&&methods.size===api.methods.size,"incomplete implementation of "+b.name);
+    targets(items,env,t=>this.reader.resolve(t,env));
+    targets(items,vars,t=>this.space.resolve(t,vars));
+    const associated=Array.from(api.associated.keys(),n=>{
+      const key="Self::"+n;
+      params.set(key,env.get(key)!);
+      return vars.get(key)!;
+    });
+    if(needsSelf(api))associated.unshift(on);
+    const visible=p.segments.length===1||b.owner===scope||sameBinding(scope.find([b.name]),b);
+    for(const [name,fn] of methods){
+      match(this.reader,b.owner,api.methods.get(name)!,params,fn,env);
+      this.methods.set(fn,{binding:b,visible});
+    }
+    const args=p.args.at(-1)!.map(a=>this.space.argument(a,vars));
+    const head=b.owner===scope?ident(b.name)+types([...args,...associated].map(t=>this.space.spelling(t))):
+      this.space.inputTrait(b,p.segments,args,associated,(name,print)=>this.render(api,name,print));
+    const bases=this.applied.get(on.def)??[];
+    ensure(!bases.includes(head),"duplicate trait implementation "+b.name);
+    this.applied.set(on.def,[...bases,head]);
+    return [...methods.values()];
+  }
+}
