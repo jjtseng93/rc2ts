@@ -98,7 +98,10 @@ export class BodyBindings extends BodyValues{
   private view(b:RecordBinding,d:Definition){
     const key=id(b);
     let v=this.views.get(key);
-    if(v)return v;
+    if(v){
+      ensure(sameBinding(v.binding,b),"conflicting input definitions "+key);
+      return v;
+    }
     let name=ident(b.name);
     while(this.symbols.has(name)||this.local.has(name)||standard(term(name))||this.containers.has(name))name="$"+name;
     this.containers.reserve(name);

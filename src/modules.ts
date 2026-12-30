@@ -3420,6 +3420,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return source;
       },
+      // A registry input may expose methods on an instance supplied by
+      // the caller. Keep it separate from local, executable providers.
+      registryStruct(name){
+        const def=scope.names.get(name),dir=scope.crate.sourceRoot;
+        if(!packageRoots.has(dir)||scope.inline.length||scope.crate.fragments||
+           !def||def.owner!==scope||def.kind!=="struct"||def.vis!=="pub"||
+           def.generated||def.inferred||def.expansion||def.sharedName||def.foreignItem)return;
+        if(!source){
+          if(!within(dir,scope.file))return;
+          source=recordDeclarations(configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg));
+        }
+        const item=source.items.get(name);
+        if(item?.vis==="pub"&&item.row[item.start]==="struct"&&identifierName(item.row[item.start+1])===name)
+          return source;
+      },
       implementations(name){return recordImplScopes(scope,name);},
       expansion(name){
         const def=scope.names.get(name),tokens=def?.expansion?.tokens;

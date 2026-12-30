@@ -1167,7 +1167,7 @@ bun src/cache-sources.ts "$cache" "$cache/base.json" \
   --include=compiletest_rs,rustc-demangle,cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift \
   --include=cranelift-control,cranelift-srcgen,cranelift-codegen-shared,cranelift-entity,cranelift-codegen-meta \
   --include=unic-langid-macros-impl,unic-langid-macros,unic-langid-impl,colorchoice,tracing-attributes \
-  --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive,schemars,odht
+  --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive,schemars,odht,gccjit_sys
 bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --macro-env=CFG_RELEASE_CHANNEL="$(cat ../rust/src/ci/channel)" \

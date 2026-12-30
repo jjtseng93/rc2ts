@@ -23,6 +23,7 @@ export type RecordScope={
   inlineSource?:(parent:RecordScope)=>ReturnType<typeof recordDeclarations>|undefined;
   inlineParent:()=>{owner:RecordScope;group:RecordScope;name:string}|undefined;
   source:()=>ReturnType<typeof recordDeclarations>;
+  registryStruct?:(name:string)=>ReturnType<typeof recordDeclarations>|undefined;
   find:(path:Row)=>RecordBinding|undefined;
   globs?:()=>Row[];
   variant:(path:Row)=>{owner:RecordScope;name:string;variant:string}|undefined;

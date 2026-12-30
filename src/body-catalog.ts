@@ -6,8 +6,10 @@ import {parseBodyArgument,parseBodyType,type BodyArgument,type BodyBound,type Bo
   type BodyPredicate,type BodyType} from "./body-type";
 import {sameBinding} from "./input-shapes";
 import {inputRegions} from "./body-elision";
+import {metadataAttribute} from "./item-attributes";
 import {selfType} from "./associated-functions";
-import {functionHeader} from "./item-syntax";
+import {functionHeader,parts} from "./item-syntax";
+import {standardDerive} from "./body-derive-input";
 import {attributes,declaration,recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
 import {groupEnd,identifierName,identifierToken,itemEnd} from "./rust";
 import {visibility} from "./use";
@@ -73,8 +75,25 @@ function expanded(b:RecordBinding){
   if(!source){source=recordDeclarations(row);expansions.set(row,source);}
   return source;
 }
+function registry(b:RecordBinding){
+  if(!b.owner.local&&b.owner.registry&&b.kind==="struct"&&!b.external&&!b.foreignItem)
+    return b.owner.registryStruct?.(b.name);
+}
+function registryInput(item:Item,owner:RecordScope){
+  if(item.kind!=="struct"||item.vis!=="pub"||item.modifiers.length||item.predicates.length||
+     item.params.some(p=>p.kind==="const"||p.bounds.length||p.attrs.length||p.kind==="type"&&p.default))return false;
+  // Derives can contribute additional impls, but do not rewrite fields.
+  // Only direct, unmodified inherent methods are visible on these inputs.
+  return item.attrs.every(a=>metadataAttribute(a)||a[0]==="derive"&&a[1]==="("&&a.at(-1)===")"&&
+      parts(a.slice(2,-1)).every(p=>p.length===1&&standardDerive(owner,p[0])))&&
+    item.fields.every(f=>!f.default&&f.attrs.every(a=>metadataAttribute(a,"member")));
+}
 function declared(b:RecordBinding){
-  if(!b.owner.local)throw SyntaxError("non-local declaration "+b.name);
+  if(!b.owner.local){
+    const item=registry(b)?.items.get(b.name);
+    if(item)return item;
+    throw SyntaxError("non-local declaration "+b.name);
+  }
   if(b.foreignItem)return declaration(b.foreignItem.item);
   const source=b.owner.source();
   const d=source.items.get(b.name)??b.expandedDeclaration??b.expandedRecord??expanded(b)?.items.get(b.name);
@@ -333,6 +352,7 @@ function indexedItem(binding:RecordBinding,from:RecordScope,options?:BodyDeclara
   let item=cache.get(d);
   if(!item){
     item=bodyDeclaration(d,options??{signaturesOnly:true});
+    if(!canonical.owner.local&&!registryInput(item,canonical.owner))throw SyntaxError("unverified registry declaration "+binding.name);
     if(!options)cache.set(d,item);
   }
   if(item.kind!==binding.kind||!("name" in item)||item.name!==binding.name)return missing(binding.name);
@@ -394,7 +414,7 @@ export class BodyCatalog{
     if(!path)return;
     scope=this.scopeOf(t,scope);
     const binding=scope.find(path.segments);
-    if(!binding?.owner.local||!["type","struct","enum","trait","union"].includes(binding.kind))return;
+    if(!binding||!binding.owner.local&&!registry(binding)||!["type","struct","enum","trait","union"].includes(binding.kind))return;
     const definition=this.declaration(binding,scope),substitutions:Bindings=new Map();
     this.parameters(definition.params,path.args.at(-1)!,scope,binding.owner,substitutions);
     substitutions.set("Self",{scope,argument:argumentOf(t)});
@@ -459,13 +479,15 @@ export class BodyCatalog{
       for(const s of origin.implScopes?.(b)??origin.implementations(b.name))scopes.add(s);
     }
     for(const owner of scopes){
-      if(!owner.local)continue;
-      const ds=owner.source().implementations;
+      if(!b.owner.local&&(trait||owner!==b.owner))continue;
+      const ds=owner.local?owner.source().implementations:
+        owner===b.owner?registry(b)?.implementations:undefined;
+      if(!ds)continue;
       // A declarative macro can implement a struct declared separately.
       // If the receiver itself came from an expansion, its own indexed
       // tokens already include those impls. Do not select them twice.
       const source=owner===b.owner&&b.kind!=="enum"?expanded(b):undefined;
-      const entries=source?[...ds,...source.implementations]:
+      const entries=!owner.local?ds:source?[...ds,...source.implementations]:
         b.kind==="enum"||b.kind==="struct"?[...ds,...owner.expandedImpls()]:ds;
       const extension=trait&&typeof trait!=="function"&&owner===trait.owner?expanded(trait):undefined;
       const candidates=extension&&extension!==source?[...entries,...extension.implementations]:entries;
@@ -496,7 +518,7 @@ export class BodyCatalog{
     }
     // This index stores a generated query API with exactly one lifetime
     // parameter. The actual expanded impl supplies its binder and receiver.
-    if(!trait&&r.definition.params.length===1&&r.definition.params[0].kind==="lifetime"){
+    if(!trait&&b.owner.local&&r.definition.params.length===1&&r.definition.params[0].kind==="lifetime"){
       const generated=b.owner.generatedMethod(b.name,key);
       if(generated?.implementation){
         const owner=generated.scope,impl=bodyDeclaration(generated.implementation(),selected(key));
@@ -594,6 +616,10 @@ export class BodyCatalog{
             continue;
           }
           if(fn.row.at(-1)!=="}")throw SyntaxError("missing method implementation "+key);
+          if(!owner.local&&(!fn.receiver||fn.receiver.kind==="owned"||fn.receiver.type||fn.vis!=="pub"||
+            impl.vis||impl.modifiers.length||!impl.attrs.every(a=>metadataAttribute(a))||
+            !fn.attrs.every(a=>metadataAttribute(a))||fn.args.some(p=>p.attrs.length)))
+            throw SyntaxError("unverified registry method "+key);
         }else{
           if(!trait||!traitPattern||!inherited||inherited.row.at(-1)!=="}"||decl?.kind!=="trait")continue;
           const converter=new Instantiate(owner,env,this.origins);

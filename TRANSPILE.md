@@ -8344,3 +8344,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 已解決具名宣告的 `D: SolverDelegate<Interner=I>`。在 TS 型別限制保留 `readonly Interner: I`，從宣告端查核每個欄位、限定 trait 與實參，呼叫 `d.cx()` 時帶回相同的 `I`。若 TypeScript 呼叫端直接傳入字串常值，可能需要指定完整泛型實參，避免常值型別比 `string` 更窄。
 - 先驗證預設型別來源，再在使用點代入先前參數。`I = <D as SolverDelegate>::Interner` 可保留為 `I = D["Interner"]`。具體實參已明寫的 `impl` 不需提早求所有預設值。循環、錯誤限定、未知關聯欄位及矛盾的型別仍拒絕。
 - `tests/body-supertraits.test.ts` 在兩種架構驗證完整呼叫端、型別檢查、JIT、Native AOT 0 causes 與負例。
+
+### Registry 來源的借用接收端
+
+- 已解決鎖定 registry 原始碼內公開結構的部分實例方法。只讀取正確套件、正確模組裡的實際宣告及同檔固有實作。由呼叫端提供已存在的物件，未核實的屬性、非公開成員、靜態建構及未解析的 glob 仍阻擋。
+- 在獨立快取補上 GCC 鎖定的 `gccjit_sys` 後可核對 `gccjit::Context` 的方法來源。隔離探針核對 `set_debug_info` 和 `set_output_ident` 的傳入參數及事件，沒有呼叫 GCC FFI。`tests/body-registry.test.ts` 自建來源與負例，雙架構模組及入口各 0 causes，JIT 與 Native AOT 一致。
