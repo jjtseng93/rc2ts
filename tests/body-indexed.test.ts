@@ -9,7 +9,10 @@ import {auditProbe,buildProbe} from "./native-audit";
 
 const source=`
 use rustc_index::{Idx,IndexVec as Rows,IndexSlice};
-use crate::keys::{RowId,OwnerId,Shelf,Slot,Foreign};
+use crate::keys::{RowId,OwnerId,Shelf,Slot,Foreign,FIRST_ROW as ORIGIN,LAST_SLOT};
+pub fn origin()->RowId { ORIGIN }
+pub fn choose_second(rows:&Rows<RowId,usize>)->usize { rows[crate::keys::NEXT_ROW] }
+pub fn is_last(a:Slot)->bool { a==LAST_SLOT }
 pub fn retain_custom(v:Rows<Foreign,usize>)->Rows<Foreign,usize> { v }
 use crate as own;
 pub fn use_own(a:own::keys::Slot)->usize { a.adjust(3) }
@@ -46,7 +49,7 @@ pub fn maybe(rows:&Rows<RowId,usize>,key:RowId)->Option<&usize> { rows.get(key) 
 pub fn select(rows:&Rows<RowId,usize>,n:usize)->usize { rows[RowId::from_usize(n)] }
 `;
 const entry=`
-import {use_own,zero,maximum,same_slot,custom,by_slot,last,read,projected,owner,store,lookup,ordinal,primitive,create,compare,as_slice,coerce,
+import {origin,choose_second,is_last,use_own,zero,maximum,same_slot,custom,by_slot,last,read,projected,owner,store,lookup,ordinal,primitive,create,compare,as_slice,coerce,
   modify,wrap,append,appended,empty,typed,next,dimensions,count,maybe,select} from "./run";
 import {OwnerId} from "dep:sample/keys/OwnerId";
 const rows=wrap([19,27,41]),a=create(0),b=create(1),c=create(2);
@@ -56,6 +59,7 @@ class Slot {
   adjust(n:number){return this.ordinal+n;}
 }
 const slot=new Slot(1);
+if(origin()!==a||choose_second(rows)!==27||is_last(slot)||!is_last(new Slot(0xffff_ff00)))throw Error("constant aliases");
 if(use_own(slot)!==4||!zero(new Slot(0))||zero(slot)||maximum(slot)||!maximum(new Slot(0xffff_ff00)))throw Error("constants");
 if(!same_slot(slot,new Slot(1))||same_slot(slot,new Slot(2)))throw Error("key equality");
 if(custom(slot,9)!==10||by_slot([8,17],slot)!==17||last(rows)!==41)throw Error("nominal key");
@@ -100,7 +104,10 @@ rustc_index={path="../rustc_index"}
 `);
   put("sample/src/lib.rs","pub mod keys; pub mod run;");
   put("sample/src/keys.rs",`
-    rustc_index::newtype_index!{#[orderable] pub struct RowId {}}
+    rustc_index::newtype_index!{#[orderable] pub struct RowId {const NEXT_ROW=1;}}
+    pub const FIRST_ROW:RowId=RowId::ZERO;
+    const PRIVATE_ROW:RowId=RowId::ZERO;
+    pub const LAST_SLOT:Slot=Slot::MAX;
     rustc_index::newtype_index!{pub struct OwnerId {}}
     rustc_index::newtype_index!{pub struct Slot {}}
     impl Slot {pub fn adjust(self,n:usize)->usize { self.as_usize()+n }}
@@ -129,6 +136,10 @@ test("verified rustc_index projections, key identity, mutable slices and checked
       if(previous)expect(ts).toBe(previous);
       previous=ts;
       expect(ts).toContain("IndexVec as Rows");
+      expect(ts).toContain("FIRST_ROW as ORIGIN");
+      expect(ts).toContain("return ORIGIN;");
+      expect(ts).toContain("index(rows, NEXT_ROW)");
+      expect(ts).toContain("a.index() === LAST_SLOT");
       expect(ts).toContain("slot.adjust(n)");
       expect(ts).toContain("a.index() === b.index()");
       expect(ts).toContain("index(rows, slot.index())");
@@ -164,6 +175,12 @@ test("verified rustc_index projections, key identity, mutable slices and checked
         "fn bad(a:Slot)->bool{a==RowId::MAX}",
         "fn bad(v:&Rows<Foreign,usize>,k:Foreign)->usize{v[k]}",
         "fn bad()->Slot{Slot::MAX}",
+        "fn bad()->Slot{LAST_SLOT}",
+        "fn bad()->OwnerId{ORIGIN}",
+        "fn bad()->usize{LAST_SLOT.adjust(1)}",
+        "fn bad(a:RowId)->bool{a==LAST_SLOT}",
+        "fn bad()->RowId{NEXT_ROW}",
+        "fn bad()->RowId{crate::keys::PRIVATE_ROW}",
         "fn bad(v:&Rows<RowId,usize>,k:Slot)->usize{v[k]}",
         "fn bad(v:&Rows<Slot,usize>,k:RowId)->usize{v[k]}",
         "fn bad(a:OwnerId,b:OwnerId)->bool{a<b}",

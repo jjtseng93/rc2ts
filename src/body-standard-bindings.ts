@@ -90,6 +90,9 @@ export class StandardBindings extends BodyBindings{
     }
     return super.inputType(t,vars);
   }
+  override inputConstant(path:Row){
+    return this.indices.inputConstant(path)??super.inputConstant(path);
+  }
   override indexOrdinal(key:Value){return this.indices.ordinal(key);}
   override comparison(item:Value){
     if(!item.type.binding?.indexType||item.type.indexed)return item;

@@ -3499,7 +3499,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
-          indexType:!!index,indexMax:index?.max,
+          indexType:!!index,indexMax:index?.max,indexConstantType:def.kind==="const"?indexConstantType(def):undefined,
           expandedDeclaration:def.expandedDeclaration,expandedRecord:def.expandedRecord,expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       libraryItem(id){
@@ -3658,6 +3658,29 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (verifiedFlags(def)) return "number";
         if (indexType(id,def.expansion)) return "number & "+indexBrand(rustPath(owner,id));
       });
+  }
+
+  // A standalone identifier and a qualified index method must refer to
+  // exactly the same expansion, including the macro's free constants.
+  function indexSource(def:SymbolDef):VerifiedIndex|undefined {
+    if (!def.indexConstant && def.expansion?.origin!=="rustc_index_macros::newtype_index") return;
+    const owner=def.owner;
+    if (owner.inline.length || owner.crate.sourceRoot!==root) return;
+    const type=def.indexConstant?.type ?? (def.kind==="struct" ? def.name :
+      def.expansion?.tokens[def.expansion.tokens.indexOf("struct")+1]);
+    const record=type && owner.names.get(type);
+    if (!record || record.vis!=="pub" || record.kind!=="struct" || record.owner!==owner) return;
+    const index=indexType(record.name,record.expansion);
+    if (!index || [...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion)) return;
+    return {record,index};
+  }
+  function indexConstantType(def:SymbolDef) {
+    if (def.vis!=="pub" || def.owner.names.get(def.name)!==def) return;
+    const key=indexSource(def);
+    if (!key) return;
+    const {record,index}=key;
+    if (def.expansion) return def.expansion===record.expansion && index.constants.has(def.name) ? record.name : undefined;
+    if (def.indexConstant?.type===record.name && tsName(def.name)===def.name) return record.name;
   }
 
   // Local declarations and remote imports must generate identical providers,
@@ -5428,18 +5451,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const indexBindings=new Map<SymbolDef,{spec:string;members:Set<string>}>();
       function bindIndex(def:SymbolDef,original:Resolved,u:Pick<Use,"vis"|"local">) {
         if (u.local==="_" || indexBindings.has(def) ||
-            (!def.indexConstant && def.expansion?.origin!=="rustc_index_macros::newtype_index") ||
             (def.kind==="struct" && !u.vis && !directives.valueUses?.has(u.local) &&
              !directives.indexMethods?.has(u.local))) return;
         const owner=def.owner;
-        if (owner===scope || owner.inline.length || owner.crate.sourceRoot!==root) return;
-        const type=def.indexConstant?.type ?? (def.kind==="struct" ? def.name :
-          def.expansion?.tokens[def.expansion.tokens.indexOf("struct")+1]);
-        const record=type && owner.names.get(type);
-        if (!record || record.vis!=="pub" || record.kind!=="struct" || record.owner!==owner) return;
-        const index=indexType(record.name,record.expansion);
-        if (!index) return;
-        if ([...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion)) return;
+        if (owner===scope) return;
+        const key=indexSource(def);
+        if (!key) return;
+        const {record,index}=key;
         const route=record===def && !u.vis && original.vis==="pub" && original.name===record.name &&
           publicScope(original.via) && !original.route && original.via.crate.sourceRoot===root
           ? rustPath(original.via,record.name).replaceAll("::","/") : undefined;

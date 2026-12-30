@@ -65,6 +65,7 @@ function hasMethods(b:RecordBinding){
 export class IndexValues{
   private readonly names=new Map<string,string>();
   private readonly keys=new Map<string,{binding:RecordBinding;local:string;value:boolean}>();
+  private readonly constants=new Map<string,{binding:RecordBinding;key:RecordBinding;used:boolean}>();
   private trait=false;
   private readonly projected=new Set<string>();
   private readonly storage=new Set<string>();
@@ -109,10 +110,11 @@ export class IndexValues{
     const s=this.space.ctx.scope,b=s.find(u.path);
     if(!b)return false;
     const kind=indexKind(b);
-    if(!kind&&!this.numeric(b))return false;
+    if(!kind&&!b.indexConstantType&&!this.numeric(b))return false;
     ensure((kind==="Idx"&&u.local==="_"||sameBinding(s.find([u.local]),b))&&!this.space.local.has(u.local),
       "invalid index import "+u.local);
-    if(!kind)this.key(b,false,ident(u.local));
+    if(b.indexConstantType)this.addConstant(ident(u.local),b);
+    else if(!kind)this.key(b,false,ident(u.local));
     else{
       verifiedIndex(b);
       if(kind==="Idx")this.trait=true;
@@ -122,6 +124,33 @@ export class IndexValues{
       }
     }
     return true;
+  }
+  private addConstant(local:string,b:RecordBinding){
+    const key=b.indexConstantType&&b.owner.find([b.indexConstantType]);
+    ensure(key&&key.owner===b.owner&&key.owner!==this.space.ctx.scope&&namedKey(key)&&
+      !this.constants.has(local),"unverified index constant "+local);
+    const entry={binding:b,key,used:false};
+    this.constants.set(local,entry);
+    return entry;
+  }
+  inputConstant(path:Row){
+    const b=this.space.ctx.scope.find(path);
+    if(!b?.indexConstantType||b.owner===this.space.ctx.scope)return;
+    const local=ident(path.at(-1)!);
+    let entry=this.constants.get(local);
+    if(path.length>1){
+      if(entry)ensure(sameBinding(entry.binding,b),"conflicting index constant "+local);
+      else{
+        ensure(!this.space.used.has(local),"shadowed index constant "+local);
+        this.space.used.add(local);
+        entry=this.addConstant(local,b);
+      }
+    }
+    if(!entry)return;
+    entry.used=true;
+    // The provider always stores the checked ordinal. A method-bearing
+    // object can be compared via index(), but cannot be constructed here.
+    return value({...term(entry.key.name),binding:entry.key,indexed:"Idx"},local);
   }
   external(b:RecordBinding,args:Term[]):Term|undefined{
     const kind=indexKind(b);
@@ -197,11 +226,28 @@ export class IndexValues{
       });
       lines.push('import { '+list.join(", ")+' } from "@rc2ts/collections";');
     }
-    for(const {binding,local,value} of this.keys.values()){
-      const spec=this.space.ctx.indexImport?.(binding);
-      ensure(spec,"unverified index provider "+id(binding));
+    const groups=new Map<string,{key:RecordBinding;names:Row}>();
+    for(const [local,{binding,key,used}] of this.constants){
+      ensure(used,"unused index constant "+local);
+      const group=groups.get(id(key))??{key,names:[]};
       const name=ident(binding.name);
-      lines.push("import "+(value?"":"type ")+"{ "+name+(name===local?"":" as "+local)+" } from "+JSON.stringify(spec)+";");
+      group.names.push(name+(local===name?"":" as "+local));
+      groups.set(id(key),group);
+    }
+    for(const {binding,local,value} of this.keys.values()){
+      const name=ident(binding.name),alias=name+(name===local?"":" as "+local);
+      const group=groups.get(id(binding));
+      if(group)group.names.unshift((value?"":"type ")+alias);
+      else{
+        const spec=this.space.ctx.indexImport?.(binding);
+        ensure(spec,"unverified index provider "+id(binding));
+        lines.push("import "+(value?"":"type ")+"{ "+alias+" } from "+JSON.stringify(spec)+";");
+      }
+    }
+    for(const {key,names} of groups.values()){
+      const spec=this.space.ctx.indexImport?.(key);
+      ensure(spec,"unverified index provider "+id(key));
+      lines.push("import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     }
     return lines;
   }
