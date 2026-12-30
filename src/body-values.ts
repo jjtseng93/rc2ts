@@ -16,6 +16,7 @@ export type Term={
   // Exact machine word, distinct from both ordinary usize and explicit u64.
   word?:true;
   doubleEnded?:boolean;exactSize?:boolean;peek?:boolean;
+  qualifiedName?:string;
 };
 export type Value={type:Term;ts:string;mutable?:boolean};
 export type Variables=Map<string,Term>;

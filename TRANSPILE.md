@@ -7871,3 +7871,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [方法解析](src/body-iter.ts) 只對確認的標準型別選用 [Bun 相容實作](src/std-iter.ts)。保留回呼執行時機、短路和游標前後方向。`peekable`、`windows`、`chunks`、切片、`Option`、`Result` 及 `collect` 依實際引數檢查可用操作。`bytes` 按需讀取，暫存多位元組碼點尚未消耗的部分。`find` 回傳 UTF‑8 位移，空模式不會切開代理對。
 - 函式本體與相容層測試 79 項、1,379 次斷言通過。另加入由分支選擇迭代器的型別與反例，[迭代器測試](tests/body-iter.test.ts) 共 7 項、244 次斷言通過，包含雙架構的 JIT、AOT 及 0 causes 檢查。混合呼叫測試用於功能驗證，未增加整檔數。
 - **尚待改善**　獨立擷取的上游 `valid_ui_error_pattern_test` 與 `is_libstdcxx_cxx11_abi_flag` 各達 79.90%、69.86%。很短的 `get_repo_name`、`trailing_zeros`、`is_number` 受具名匯入與字串包裝影響，分別為 41.94%、41.45%、38.01%。五段各自及呼叫端都為 0 causes。建議繼續在原檔處理共用匯入和型別，保留迭代呼叫及 UTF‑8 語意，這些探測均未算入整檔。
+
+## 2026-12-31 · 具名與模組別名共存
+
+- [模組匯入](src/body-namespaces.ts) 同時核對原始路徑與區域別名。`use crate::model::{self as readings, Counter}` 保留 `model as readings, Counter` 和 `readings.Reading<T>`。投影僅包含經核對的成員。`use crate::common as math` 的 `math::in_range(...)` 經實際模組的值匯出確認後保留為 `math.in_range(...)`。同一別名若需要拼湊不同來源提供的值，仍會拒絕。
+- **已解決**　全套測試發現已有的 TS 提供端遺漏生命週期參數時，後備路徑可能改用輸入宣告而掩蓋錯誤。現在核對實際型別、介面或類別的泛型標頭，拒絕少參數與樣板文字偽造的宣告。[具名、別名與反例](tests/body-bindings.test.ts)、原泛型測試及約束檢查共 24 項、369 次斷言通過。雙架構各自驗證 JIT 和 Native、整檔與呼叫端 0 causes，嚴格型別檢查通過。

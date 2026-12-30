@@ -7395,6 +7395,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
+      verifyTypeParameters(binding,parameters){
+        const {owner,name}=binding;
+        if(!parameters.length||!owner.local||owner.file===file)return;
+        const provider=load(owner.file,"type-only");
+        // Only project absent inputs. A concrete generic provider cannot
+        // lose type or lifetime parameters on the alternate body path.
+        if(provider===undefined)return;
+        const head=name+"<"+parameters.join(", ")+"> ";
+        if(!recordHeader(provider,"export interface "+head+"{")&&
+          !recordHeader(provider,"export type "+head+"=")&&
+          !recordHeader(provider,"export class "+head+"{"))
+          throw SyntaxError("無法確認泛型提供端 "+name);
+      },
       get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},
       recordExport,
       testExport:(dep,name,header)=>scopeAt([]).crate.cfg.has("test")&&recordExport(dep,name,header,header==="export class "+name+" {"),

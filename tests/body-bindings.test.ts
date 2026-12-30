@@ -50,7 +50,8 @@ async function setup(dir:string,rust=caller,model=models,arch="arm64"){
     return bodyModule(rustTokens(rs,true),resolver.recordIndex!(),resolver);
   };
   const code=render(helper,common,()=>undefined);
-  return {index,file,helper,out,code,run:(provider:string|undefined)=>render(file,rust,dep=>dep===helper?provider:undefined)};
+  return {index,file,helper,out,code,run:(provider:string|undefined,types?:string)=>
+    render(file,rust,dep=>dep===helper?provider:dep===rs("model")?types:undefined)};
 }
 
 test("verified field and method inputs can be borrowed across a named import",async()=>{
@@ -206,3 +207,62 @@ console.log(describe(2),describe(0),describe(1));
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },45000);
+
+test("module aliases retain qualified reads, ordered type imports and executable namespace calls",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-body-modules-"));
+  try{
+    const program=`use crate::model::{self as readings, Counter};
+use crate::common as math;
+pub fn filter_sample(sample: &readings::Reading<i32>, meter: &Counter, minimum: usize) -> bool {
+    let selected = *sample.selected();
+    meter.above(minimum) && math::in_range(selected, 0, sample.observed)
+}`;
+    for(const arch of ["arm64","x64"]){
+      const {index,file,helper,out,code,run}=await setup(dir,program,models,arch);
+      expect(()=>run(undefined)).toThrow(SyntaxError);
+      expect(()=>run("export function unrelated(){}")).toThrow(SyntaxError);
+      expect(()=>run(code,"export interface Reading { observed:number; }")).toThrow(SyntaxError);
+      expect(()=>run(code,"export const x=`export interface Reading<T> {`;")).toThrow(SyntaxError);
+      const ts=run(code);
+      expect(run(code,"export interface Reading<T> { observed:T; selected():T; }")).toEqual(ts);
+      expect(ts).toContain('import type { model as readings, Counter } from "./@consumer";');
+      expect(ts).toContain('import * as math from "sample/common";');
+      expect(ts).toContain("sample: readings.Reading<i32>");
+      expect(ts).toContain("math.in_range(selected, 0, sample.observed)");
+      await Bun.write(index.target(file),ts);
+      await Bun.write(index.target(helper),code);
+      await index.writePaths(new Map([[file,ts],[helper,code]]));
+      const view=await Bun.file(join(out,"src/@consumer.d.ts")).text();
+      expect(view).toContain("export namespace model");
+      expect(view).toContain("export { Reading };");
+      expect(view).not.toContain("private:");
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {filter_sample} from "./src/consumer";
+const sample = { observed: 4, selected() { return 3; } };
+const meter = { above(n:number) { return 7>n; } };
+console.log(filter_sample(sample,meter,1),filter_sample(sample,meter,8));
+sample.observed = 2;
+console.log(filter_sample(sample,meter,3));
+`);
+      const audit=auditProbe(dir,index.target(file),cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("true false\nfalse\n");
+      }
+    }
+    for(const source of [
+      program.replace("math::in_range","readings::in_range"),
+      program.replace("readings::Reading","math::Reading"),
+      program.replace("crate::common as","crate::missing as"),
+      program.replace("self as readings","self as math"),
+      program.replace("sample.observed","sample.private"),
+    ]){
+      const {code,run}=await setup(dir,source);
+      expect(()=>run(code)).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
