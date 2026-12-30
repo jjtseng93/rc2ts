@@ -81,7 +81,7 @@ test("checked diagnostic derive and mixed impls execute across generated modules
       expect(renamed).toContain("function EmittedLint_into_diag");
       expect(renamed).toContain("self.assertion.to_string()");
       for(const [before,after] of [
-        ["{$caller}","{$absent}"],["E0793","E0000"],["pub align: u64","pub align: i128"],
+        ["{$caller}","{$absent}"],["E0793","E0000"],["pub align: u64","pub align: f64"],
         ["code = \"{sugg}\"","code = \"{absent}\""],["self.lit.shrink_to_hi()","self.lit.shrink_to_lo()"],
         ["diag.subdiagnostic(reason);",""],["self.assert_kind.to_string()","self.span.to_string()"],
         ["ARITHMETIC_OVERFLOW,","UNCONDITIONAL_PANIC,"],["pub ty: Ty<'tcx>","pub ty: Ty<'b>"],

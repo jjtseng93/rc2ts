@@ -8145,3 +8145,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 ### 單獨成句的呼叫與產生器重測
 
 * 對已知 Rust 回傳 `()` 且獨立成句的呼叫省去多餘的 `void`，回傳值真的被使用時保留轉換。GCC 的 `unwinding_difftest/generator.rs` 從 62.58% 升至 63.08%。用原始 Rust 產生的 2,052 個 seed 結果對比，arm64 和 x64 設定的 Bun 與 Native AOT 都與原版 11,328,658 bytes 完全相同，兩次 AOT 均為 0 causes。
+
+### 模式診斷的子診斷、型別與建議
+
+* `rustc_mir_build/src/diagnostics.rs` 中 96 個派生診斷、2 個 Debug、4 條手寫方法通過，`rustc_pattern_analysis` 的 Uncovered 子診斷由來源模組另產生方法。保留 span、型別查詢、項目順序、建議與 i128、u128 極值，測試依相同來源的宣告合併型別身分。新增整數支援後，舊 i128 反例改成未支援的 f64。
+* 兩種 cfg 的整樹結果各 1,148 / 2,277，新檔相似度 66.76%。相關 `.api.ts`、`.derive.ts`、主檔和混合呼叫端皆 AOT 0 causes，`tests/diagnostic-patterns.test.ts` 的 64 個斷言、既有派生測試與嚴格型別檢查通過。無退步，額外方法不增加整檔數。

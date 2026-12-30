@@ -4931,6 +4931,12 @@
       "rustc_mir_build/builder/misc/@api": [
         "./rustc_mir_build/src/builder/misc.api.ts"
       ],
+      "rustc_mir_build/diagnostics/@api": [
+        "./rustc_mir_build/src/diagnostics.api.ts"
+      ],
+      "rustc_mir_build/diagnostics/@derive": [
+        "./rustc_mir_build/src/diagnostics.derive.ts"
+      ],
       "rustc_mir_build/thir/cx/block/@api": [
         "./rustc_mir_build/src/thir/cx/block.api.ts"
       ],
@@ -5305,6 +5311,12 @@
       ],
       "rustc_pattern_analysis::pat_column::PatternColumn": [
         "./rustc_pattern_analysis/src/pat_column.ts"
+      ],
+      "rustc_pattern_analysis/diagnostics": [
+        "./rustc_pattern_analysis/src/diagnostics.ts"
+      ],
+      "rustc_pattern_analysis/diagnostics/@derive": [
+        "./rustc_pattern_analysis/src/diagnostics.derive.ts"
       ],
       "rustc_pattern_analysis/lints/@api": [
         "./rustc_pattern_analysis/src/lints.api.ts"
@@ -7025,6 +7037,9 @@
       "type:rustc_hir::hir::MatchSource": [
         "./rustc_hir/src/hir.types.d.ts"
       ],
+      "type:rustc_hir::hir::Node": [
+        "./rustc_hir/src/hir.types.d.ts"
+      ],
       "type:rustc_hir::hir::PrimTy": [
         "./rustc_hir/src/hir.types.d.ts"
       ],
@@ -7565,6 +7580,9 @@
       "type:rustc_pattern_analysis::diagnostics::@inputs": [
         "./rustc_pattern_analysis/src/@diagnostics.d.ts"
       ],
+      "type:rustc_pattern_analysis::rustc::RustcPatCtxt": [
+        "./rustc_pattern_analysis/src/rustc.types.d.ts"
+      ],
       "type:rustc_pattern_analysis::rustc::RustcPatCtxt::@input": [
         "./rustc_pattern_analysis/src/rustc.RustcPatCtxt.input.d.ts"
       ],
@@ -7999,6 +8017,9 @@
       ],
       "types/rustc_middle/ty/region": [
         "./@deps/compiler/types/rustc_middle/ty/region.exports.d.ts"
+      ],
+      "types/rustc_pattern_analysis/rustc": [
+        "./@deps/compiler/types/rustc_pattern_analysis/rustc.exports.d.ts"
       ],
       "types/rustc_session": [
         "./@deps/compiler/types/rustc_session.exports.d.ts"
@@ -10133,6 +10154,23 @@
       ],
       "./rustc_mir_build/src/builder/matches/user_ty.ts": [
         "type:rustc_span::symbol::Symbol::@input"
+      ],
+      "./rustc_mir_build/src/diagnostics.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_hir::hir::Node",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::TypingEnv",
+        "type:rustc_middle::ty::adt::AdtDef",
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_pattern_analysis::rustc::RustcPatCtxt",
+        "type:rustc_span::def_id::DefId",
+        "type:rustc_span::def_id::LocalModId",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_mir_build/src/thir/util.ts": [
         "type:rustc_mir_build::thir::util::@inputs"
@@ -21799,6 +21837,113 @@
           "source": "type:rustc_middle::ty::consts::valtree::ValTree",
           "name": "ValTree",
           "local": "ValTree"
+        }
+      ],
+      "./rustc_mir_build/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::LocalModId",
+          "name": "LocalModId",
+          "local": "LocalModId"
+        },
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::TypingEnv",
+          "name": "TypingEnv",
+          "local": "TypingEnv"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::adt::AdtDef",
+          "name": "AdtDef",
+          "local": "AdtDef"
+        },
+        {
+          "module": "types/rustc_hir",
+          "pkg": "compiler",
+          "source": "type:rustc_hir::hir::Node",
+          "name": "Node",
+          "local": "Node"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "types/rustc_pattern_analysis/rustc",
+          "pkg": "compiler",
+          "source": "type:rustc_pattern_analysis::rustc::RustcPatCtxt",
+          "name": "RustcPatCtxt",
+          "local": "RustcPatCtxt"
         }
       ],
       "./rustc_mir_dataflow/src/debuginfo.ts": [
@@ -36128,6 +36273,10 @@
         "enum:rustc_middle::mir::syntax::FakeBorrowKind",
         "enum:rustc_middle::mir::syntax::MutBorrowKind"
       ],
+      "./rustc_mir_build/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_mir_dataflow/src/debuginfo.ts": [
         "enum:rustc_middle::mir::syntax::PlaceWrapperTy"
       ],
@@ -38463,6 +38612,14 @@
         "rustc_middle/ty/consts/int/@u",
         "rustc_middle/ty/consts/int/@unsigned",
         "rustc_mir_build/builder/misc/@api"
+      ],
+      "./rustc_mir_build/src/diagnostics.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_mir_build/diagnostics/@api",
+        "rustc_mir_build/diagnostics/@derive",
+        "rustc_pattern_analysis/diagnostics/@derive"
       ],
       "./rustc_mir_build/src/thir/cx/block.ts": [
         "rustc_mir_build/thir/cx/block/@api"
@@ -42185,6 +42342,7 @@
       "./rustc_mir_build/src/builder/matches/user_ty.ts",
       "./rustc_mir_build/src/builder/matches/util.ts",
       "./rustc_mir_build/src/builder/misc.ts",
+      "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_dataflow/src/framework/cursor.ts",
       "./rustc_mir_dataflow/src/framework/direction.ts",
@@ -43078,6 +43236,7 @@
       "./rustc_mir_build/src/builder/expr/stmt.ts",
       "./rustc_mir_build/src/builder/matches/util.ts",
       "./rustc_mir_build/src/builder/misc.ts",
+      "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_mir_build/src/thir/cx/block.ts",
       "./rustc_mir_build/src/thir/util.ts",
       "./rustc_mir_transform/src/abort_unwinding_calls.ts",
@@ -43175,6 +43334,7 @@
       "./rustc_driver_impl/src/print.ts"
     ],
     "atomicWordRuntimeUsers": [
+      "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_thread_pool/src/sleep/counters.ts"
     ],
     "hashRuntimeUsers": [
@@ -43279,6 +43439,7 @@
       "./rustc_middle/src/dep_graph/serialized/tests.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
+      "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_mir_transform/src/diagnostics.ts",
       "./rustc_next_trait_solver/src/delegate.ts",
       "./rustc_passes/src/diagnostics.ts",

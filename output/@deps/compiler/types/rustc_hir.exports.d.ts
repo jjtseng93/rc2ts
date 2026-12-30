@@ -8,6 +8,7 @@ export type { MatchSource } from "type:rustc_hir::hir::MatchSource";
 export type { MissingLifetimeKind } from "enum:rustc_hir::hir::MissingLifetimeKind";
 export type { Movability } from "rustc_ast_ir::Movability";
 export type { Mutability } from "rustc_ast_ir::Mutability";
+export type { Node } from "type:rustc_hir::hir::Node";
 export type { Pinnedness } from "rustc_ast_ir::Pinnedness";
 export type { PrimTy } from "type:rustc_hir::hir::PrimTy";
 export type { RangeEnd } from "enum:rustc_hir::hir::RangeEnd";

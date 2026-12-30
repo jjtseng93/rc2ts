@@ -1,10 +1,13 @@
 // ABI for checked Diagnostic and Subdiagnostic expansions. Reuse the
 // existing owned diagnostic, its formatter and translated lint providers.
 import {diagnosticState} from "./diagnostic-state";
-import type {DiagnosticSchema} from "./diagnostic-schema";
+import {DiagnosticSchema} from "./diagnostic-schema";
+import {deriveBodies} from "./diagnostic-derive";
+import {patternInputs} from "./diagnostic-pattern-inputs";
 import {definition} from "./expansion-bridge";
 import {signature} from "./lint-handler";
 import {recordDeclarations,type RecordIndex,type RecordScope} from "./record-index";
+import {groupEnd,rustTokens} from "./rust";
 import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 
@@ -40,12 +43,23 @@ function macros(model:DiagnosticSchema,owner:RecordScope){
     signature(sub,"#init #formatting_init #attr_args #plain_args #calls");
   }
 }
-function symbolList(ctx:RecordIndex,messages:RecordScope){
+function symbolList(ctx:RecordIndex){
   const owner=definition(ctx.scope,"DiagSymbolList","struct","rustc_errors::diagnostic_impls");
   signature(owner,'impl<S:std::fmt::Display> IntoDiagArg for DiagSymbolList<S>{fn full_string(self)->DiagArgValue{DiagArgValue::StrListSepByAnd(self.0.into_iter().map(|sym|Cow::Owned(format!("`{sym}`"))).collect(),)}}');
   need(ctx.recordExport?.(owner,"DiagSymbolList","export class DiagSymbolList<S = Symbol> {")&&
     ctx.recordExport?.(owner,"IntoDiagArg_for_DiagSymbolList","export class IntoDiagArg_for_DiagSymbolList {"),
     "missing translated symbol list");
+  return [
+    'import { DiagSymbolList, IntoDiagArg_for_DiagSymbolList } from '+q(ctx.link(owner))+';',
+    'export { DiagSymbolList };',
+    'export function symbol_list(self: DiagSymbolList<string>) {',
+    '    const value = IntoDiagArg_for_DiagSymbolList.full_string(self);',
+    '    if (value.tag !== "StrListSepByAnd") throw TypeError("invalid DiagSymbolList argument");',
+    '    return fluent_value_from_str_list_sep_by_and(value.data);',
+    '}',
+  ];
+}
+function listFormat(messages:RecordScope){
   signature(messages,"DiagArgValue::StrListSepByAnd(l)=>fluent_value_from_str_list_sep_by_and(l),");
   const rs=`pub fn fluent_value_from_str_list_sep_by_and(l: Vec<Cow<'_, str>>) -> FluentValue<'_> {
     FluentValue::String(match l.as_slice() {
@@ -65,7 +79,7 @@ function symbolList(ctx:RecordIndex,messages:RecordScope){
     })
 }`;
   signature(messages,rs);
-  // The Vec is a fresh, consumed result of IntoDiagArg::full_string.
+  // The Vec is consumed. Callers must pass an owned buffer.
   const fn=`function fluent_value_from_str_list_sep_by_and(l: Vec<Cow<str>>): FluentValue {
     if (!l.length) return String.new().to_string();
     const [single] = l;
@@ -86,17 +100,10 @@ function symbolList(ctx:RecordIndex,messages:RecordScope){
 }`;
   checkSimilarity(messages.id+"::fluent_value_from_str_list_sep_by_and",rs,fn);
   return [
-    'import { DiagSymbolList, IntoDiagArg_for_DiagSymbolList } from '+q(ctx.link(owner))+';',
-    'export { DiagSymbolList };',
     'import type { Vec, Cow, str } from "@rc2ts/compat";',
     'import { SynText as String } from "@rc2ts/host";',
     'type FluentValue = string;',
     fn,
-    'export function symbol_list(self: DiagSymbolList<string>) {',
-    '    const value = IntoDiagArg_for_DiagSymbolList.full_string(self);',
-    '    if (value.tag !== "StrListSepByAnd") throw TypeError("invalid DiagSymbolList argument");',
-    '    return fluent_value_from_str_list_sep_by_and(value.data);',
-    '}',
   ];
 }
 function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,state:string,provider:string){
@@ -112,7 +119,7 @@ function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,stat
   }
   if(used.has("bool"))
     signature(convert,'impl IntoDiagArg for bool{fn full_string(self)->DiagArgValue{if self{DiagArgValue::Str(Cow::Borrowed("true"))}else{DiagArgValue::Str(Cow::Borrowed("false"))}}}');
-  if(used.has("u64")){
+  if(["u64","usize","i128","u128"].some(id=>used.has(id))){
     signature(convert,"into_diag_arg_for_number!(i8,u8,i16,u16,i32,u32,i64,u64,i128,u128,isize,usize);");
     signature(convert,'if let Ok(n)=TryInto::<i32>::try_into(self){$crate::DiagArgValue::Number(n)}else{self.to_string().full_string()}');
   }
@@ -135,7 +142,9 @@ function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,stat
   if(used.has("Ty")){
     const ty=definition(scope,"Ty","struct","rustc_middle::ty");
     signature(ty.child("diagnostics"),"impl IntoDiagArg for Ty<'_>{fn into_diag_arg(self,path:&mut Option<std::path::PathBuf>)->rustc_errors::DiagArgValue{ty::tls::with(|tcx|{let ty=tcx.short_string(tcx.lift(self),path);DiagArgValue::Str(std::borrow::Cow::Owned(ty))})}");
-    result.push("export type Ty<L> = "+ref("rustc_middle::ty::Ty")+"<L> & { into_diag_arg(path: Pick<import("+q(provider)+").DiagInner, \"long_ty_path\">): string };");
+    result.push("export type Ty<L> = "+ref("rustc_middle::ty::Ty")+"<L> & "+
+      (used.has("RustcPatCtxt")?"PatternTy<L> & ":"")+
+      "{ into_diag_arg(path: Pick<import("+q(provider)+").DiagInner, \"long_ty_path\">): string };");
   }
   if(used.has("DefId")){
     definition(scope,"DefId","struct","rustc_span::def_id");
@@ -159,8 +168,74 @@ function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,stat
       'export interface Debug { fmt(f: fmt.Formatter): fmt.Result; }',
       "export type AssertKind<O> = "+ref("rustc_middle::mir::AssertKind")+"<O> & { to_string(): string };");
   }
-  if(used.has("DiagSymbolList"))result.push(...symbolList(ctx,messages));
+  if(used.has("DebugSpan")){
+    signature(definition(scope,"Span","struct","rustc_span::span_encoding").parent?.(),
+      "impl fmt::Debug for Span{fn fmt(&self,f:&mut fmt::Formatter<'_>)->fmt::Result");
+    result.push('export type DebugSpan = Span & import("@rc2ts/atomic-words").Debug;');
+  }
+  if(used.has("MultiSpan"))definition(scope,"MultiSpan","struct","rustc_error_messages");
+  if(used.has("DiagSymbolList")||used.has("DiagArgValue"))result.push(...listFormat(messages));
+  if(used.has("DiagSymbolList"))result.push(...symbolList(ctx));
+  if(used.has("DiagArgValue")){
+    definition(scope,"DiagArgValue","enum",messages.id);
+    signature(messages,"pub enum DiagArgValue{Str(Cow<'static,str>),Number(i32),StrListSepByAnd(Vec<Cow<'static,str>>),}");
+    signature(messages,"impl IntoDiagArg for DiagArgValue{fn full_string(self)->DiagArgValue{self}}");
+    signature(messages,"impl From<DiagArgValue> for FluentValue<'static>{fn from(val:DiagArgValue)->Self{match val{DiagArgValue::Str(s)=>From::from(s),DiagArgValue::Number(n)=>From::from(n),DiagArgValue::StrListSepByAnd(l)=>fluent_value_from_str_list_sep_by_and(l),}}}");
+    result.push('export type DiagArgValue = import("@rc2ts/host").Variant<{Str:[string], Number:[number], StrListSepByAnd:[string[]]}>;',
+      'export function fluent_value(value: DiagArgValue) {',
+      '    switch (value.tag) {',
+      '        case "Str": return value.data;',
+      '        case "Number": {',
+      '            const n = value.data;',
+      '            if (!Number.isInteger(n) || n < -2147483648 || n > 2147483647) throw RangeError("i32");',
+      '            return n;',
+      '        }',
+      '        case "StrListSepByAnd": {',
+      '            const list = value.data;',
+      '            if (!Array.isArray(list)) throw TypeError("invalid list of strings");',
+      '            const owned: string[] = [];',
+      '            for (const text of list) {',
+      '                if (typeof text !== "string") throw TypeError("invalid string");',
+      '                owned.push(text);',
+      '            }',
+      '            return fluent_value_from_str_list_sep_by_and(owned);',
+      '        }',
+      '    }',
+      '}');
+  }
+  if(used.has("RustcPatCtxt"))result.push(...patternInputs(ctx));
   return result;
+}
+// Private payload fields are available to the derive in its own module.
+// Emit that method alongside its verified provider, then import the method.
+function uncovered(ctx:RecordIndex,provider:string,formatter:string){
+  const owner=definition(ctx.scope,"Uncovered","struct","rustc_pattern_analysis::diagnostics");
+  const d=owner.source().items.get("Uncovered");
+  need(d?.vis==="pub"&&ctx.verifyTypeExport?.(owner,"Uncovered"),"missing pattern diagnostic");
+  const model=new DiagnosticSchema(owner,[d],true),layout=model.records.get("Uncovered")!;
+  need(layout.derive==="Subdiagnostic"&&!layout.debug&&!layout.params.length&&model.used.size===2&&
+    model.used.has("Span")&&model.used.has("usize"),"unsupported pattern subdiagnostic");
+  const tokens=rustTokens(ctx.load(owner)??""),expected=rustTokens(layout.declaration);
+  let found=false;
+  for(let i=0;i<tokens.length;i++){
+    if(["(","{","["].includes(tokens[i]))i=groupEnd(tokens,i)-1;
+    else if(tokens[i]==="export"&&tokens[i+1]==="interface"&&tokens[i+2]===layout.name){
+      need(!found&&expected.every((t,j)=>t===tokens[i+j]),"inconsistent pattern diagnostic layout");
+      found=true;
+    }
+  }
+  need(found,"missing pattern diagnostic layout");
+  definition(owner,"Span","struct","rustc_span::span_encoding");
+  const module=q(ctx.link(owner));
+  const spec=ctx.provide(owner,"derive",[
+    'import type * as inputs from '+module+';',
+    'import type { Diag } from '+q(provider)+';',
+    'import { IntoDiagArg } from "@rc2ts/host";',
+    'import { format_diag_message } from '+q(formatter)+';',
+    'function msg(inline: string) { return { inline }; }',
+    deriveBodies(model,new Set()),""
+  ].join("\n"));
+  return ["export type { Uncovered } from "+module+";","export { Uncovered_add_to_diag } from "+q(spec)+";"];
 }
 export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:ReadonlySet<string>,sub:boolean){
   const s=ctx.scope,owner=definition(s,"rustc_errors::Diag","struct","rustc_errors::diagnostic");
@@ -169,7 +244,7 @@ export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:Re
   need(messages?.id==="rustc_error_messages","invalid argument conversions");
   const {origin,provider}=diagnosticState({...ctx,scope:owner}),state=ctx.relative(owner,"state_api");
   const api=[
-    'export type { Vec, Option, Tagged, str, u64, bool } from "@rc2ts/compat";',
+    'export type { Vec, Option, Tagged, str, u64, bool, i128, u128, usize } from "@rc2ts/compat";',
     'export { IntoDiagArg, type Location as Loc } from "@rc2ts/host";',
     'export { Diag } from '+q(provider)+';',
     'export type { DiagCtxtHandle, Level, ErrCode } from '+q(origin)+';',
@@ -177,14 +252,16 @@ export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:Re
     'export function msg(inline: string) { return { inline }; }',
     ...checkedTypes(ctx,model.used,messages,state,provider)
   ];
-  if(sub){
+  if(sub||model.used.has("Uncovered")){
     const fmt=definition(s,"rustc_errors::format_diag_message","fn","rustc_errors::formatting");
     // The formatter contains a template literal, so inspect its actual
     // runtime exports as well as the checked provider signature.
     const code=ctx.load(fmt);
     need(code?.includes("\nexport function format_diag_message(message: DiagMessage, args: DiagArgMap): Cow<str> {")&&
       new Bun.Transpiler({loader:"ts"}).scan(code).exports.includes("format_diag_message"),"translated diagnostic formatter");
-    api.push("export { format_diag_message } from "+q(ctx.link(fmt))+";");
+    const spec=ctx.link(fmt);
+    api.push("export { format_diag_message } from "+q(spec)+";");
+    if(model.used.has("Uncovered"))api.push(...uncovered(ctx,provider,spec));
   }
   if(lints.size){
     definition(s,"Lint","struct","rustc_lint_defs");

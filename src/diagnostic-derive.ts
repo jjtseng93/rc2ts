@@ -10,6 +10,13 @@ import {types} from "./receiver-types";
 import {need} from "./traversal-model";
 
 const q=JSON.stringify;
+const numeric=new Set(["u64","usize","i128","u128"]);
+export function checkedCode(model:DiagnosticSchema,id:string){
+  const er=model.scope.find([id]);
+  need(/^E\d{4}$/.test(id)&&er?.owner.id==="rustc_errors::codes"&&er.kind==="const"&&er.name===id,"unknown error code");
+  signature(er.owner,'pub const ${concat(E,$num)}:$crate::ErrCode=$crate::ErrCode::from_u32($num);');
+  return Number(id.slice(1))+" as ErrCode";
+}
 function references(text:string,used:Set<string>){
   const resource=FluentResource.try_new("generated_msg = "+text+"\n").unwrap(),msg=resource.get_entry(0);
   need(resource.entries().count()===1&&msg?.value&&!msg.attributes.length,"invalid Fluent diagnostic");
@@ -34,27 +41,34 @@ function argument(f:Field){
   if(f.inner==="Symbol")return value+".to_ident_string()";
   if(f.inner==="std::io::Error")return value+".toString()";
   if(f.inner==="Ident")return value+".to_string()";
-  if(f.inner==="u64")return "IntoDiagArg.into_diag_arg("+value+")";
+  if(numeric.has(f.inner))return "IntoDiagArg.into_diag_arg("+value+")";
+  if(f.inner==="DiagArgValue")return "fluent_value("+value+")";
   if(f.inner.startsWith("DiagSymbolList<&'")&&f.inner.endsWith("str>"))return "symbol_list("+value+")";
   if(f.inner.startsWith("Ty<'"))return value+".into_diag_arg(diag.deref_mut())";
   throw SyntaxError("unsupported diagnostic argument "+f.raw);
 }
-function snippet(code:string,fields:Map<string,Field>){
+export function interpolate(code:string,lookup:(key:string)=>string){
   const expr:Row=[];
   let at=0;
   const text=(value:string)=>{
     need(!/[{}]/.test(value),"unsupported format literal");
     if(value)expr.push(q(value));
   };
-  for(const m of code.matchAll(/\{([A-Za-z_]\w*)\}/g)){
+  for(const m of code.matchAll(/\{\{|\}\}|\{([A-Za-z_]\w*)\}/g)){
     text(code.slice(at,m.index));
-    const f=fields.get(m[1]);
-    need(f&&!f.wrapper&&!f.attrs.length&&["String","Symbol","&'staticstr"].includes(f.raw),"unknown suggestion field");
-    expr.push("self."+f.name+(f.raw==="Symbol"?".to_string()":""));
+    if(!m[1])expr.push(q(m[0][0]));
+    else expr.push(lookup(m[1]));
     at=m.index!+m[0].length;
   }
   text(code.slice(at));
   return expr.join(" + ")||'""';
+}
+function snippet(code:string,fields:Map<string,Field>){
+  return interpolate(code,key=>{
+    const f=fields.get(key);
+    need(f&&!f.wrapper&&!f.attrs.length&&["String","Symbol","Ident","&'staticstr"].includes(f.raw),"unknown suggestion field");
+    return "self."+f.name+(f.raw==="Symbol"||f.raw==="Ident"?".to_string()":"");
+  });
 }
 function application(a:Rule){
   return q(a.applicability??"Unspecified")+", "+q(a.style??"ShowCode");
@@ -76,7 +90,15 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
   const heads=p.attrs.filter(a=>a.name==="diag"),parts=p.attrs.filter(a=>a.name==="multipart_suggestion");
   need(sub?!!p.attrs.length&&!heads.length&&parts.length<=1:heads.length===1&&!parts.length,"diagnostic message count");
   const multiple=parts.length===1;
-  for(const a of p.attrs)if(a.text!==undefined)references(a.text,used);
+  for(const a of p.attrs){
+    if(a.text!==undefined)references(a.text,used);
+    if(a.name==="suggestion"){
+      need(sub&&!multiple,"expected single subdiagnostic suggestion");
+      const id="snippet"+codes.size;
+      codes.set(a,id);
+      prep.push("const "+id+" = "+snippet(a.code!,p.fields)+";");
+    }
+  }
   let primary:string|undefined;
   for(const f of p.fields.values()){
     const primaryAttrs=f.attrs.filter(a=>a.name==="primary_span");
@@ -103,14 +125,14 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
       need(!f.attrs.length&&!f.wrapper,"non-argument field in diagnostic "+f.name);
       const value=argument(f);
       if(sub)plain.push("sub_args.set("+q(f.name)+", "+(f.inner==="bool"?"String("+value+")":value)+");");
-      else if(f.inner==="u64")plain.push("diag.deref_mut().args.set("+q(f.name)+", "+value+");");
+      else if(numeric.has(f.inner)||f.inner==="DiagArgValue")plain.push("diag.deref_mut().args.set("+q(f.name)+", "+value+");");
       else plain.push("diag.arg("+q(f.name)+", "+value+");");
     }
     for(const a of f.attrs){
       if(a.name==="subdiagnostic"){
-        const item=model.records.get(f.inner);
-        need(item&&(item.derive==="Subdiagnostic"||manual.has(item.name)),"missing nested diagnostic "+f.inner);
-        const method=item.name+"_add_to_diag";
+        const name=f.inner.split("<",1)[0],item=model.records.get(name);
+        need(item?.derive==="Subdiagnostic"||manual.has(name),"missing nested diagnostic "+f.inner);
+        const method=name+"_add_to_diag";
         fields.push(guarded(f,v=>method+"("+v+", diag);"));
       }else if(a.name==="primary_span"){
         if(sub)need(!f.wrapper,"wrapped primary span in subdiagnostic");
@@ -127,6 +149,10 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
         const msg="msg("+q(a.text)+")";
         if(f.inner==="bool"&&!f.wrapper&&(a.name==="note"||a.name==="help"))
           fields.push("if (self."+f.name+") diag."+a.name+"("+msg+");");
+        else if(f.inner==="()"&&(a.name==="note"||a.name==="help"))
+          fields.push(guarded(f,()=>"diag."+a.name+"("+msg+");"));
+        else if(f.inner==="MultiSpan"&&a.name==="note")
+          fields.push(guarded(f,v=>"diag.span_note("+v+", "+msg+");"));
         else{
           need(f.inner==="Span","expected span field for "+a.name);
           fields.push(guarded(f,v=>a.name==="context"?"diag.span_context("+v+");":
@@ -140,10 +166,7 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
   for(const a of p.attrs){
     if(a.name==="diag"){
       if(a.code){
-        const er=model.scope.find([a.code]);
-        need(er?.owner.id==="rustc_errors::codes"&&er.kind==="const"&&er.name===a.code,"unknown error code");
-        signature(er.owner,'pub const ${concat(E,$num)}:$crate::ErrCode=$crate::ErrCode::from_u32($num);');
-        calls.push("diag.code("+Number(a.code.slice(1))+" as ErrCode);");
+        calls.push("diag.code("+checkedCode(model,a.code)+");");
       }
       continue;
     }
@@ -151,6 +174,9 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
     const msg="msg("+q(a.text)+")",message=sub?"format_diag_message("+msg+", sub_args)":msg;
     if(a.name==="multipart_suggestion"){
       calls.push("diag.multipart_suggestion_with_style("+message+", suggestions, "+application(a)+");");
+    }else if(a.name==="suggestion"){
+      need(primary,"missing suggestion primary span");
+      calls.push("diag.span_suggestion_with_style("+primary+", "+message+", "+codes.get(a)+", "+application(a)+");");
     }else if(sub&&primary)calls.push(spanCall(a,primary,message));
     else{
       need(a.name==="note"||a.name==="help","unhandled diagnostic preamble");
@@ -161,6 +187,24 @@ function payload(model:DiagnosticSchema,b:RecordLayout,p:Payload,manual:Readonly
     ...prep,...fields,...plain,...calls,"return;"];
   return ["const diag = Diag.new(dcx, level, msg("+q(heads[0].text)+"), at);",
     ...prep,...calls,...plain,...fields,"return diag;"];
+}
+function debugBody(b:RecordLayout){
+  const lines=["const builder = f.debug_struct("+q(b.name)+");"];
+  for(const field of b.payloads[0].fields.values()){
+    const name=field.name,value="self."+name;
+    if(field.type==="DebugSpan")lines.push("{",
+      "    const out = Debug.buffer();",
+      "    const result = "+value+".fmt(out);",
+      "    if (!result.ok) return result;",
+      "    builder.field("+q(name)+", out.complete(result));","}");
+    else{
+      need(field.raw==="String"||field.raw==="&'staticstr","unsupported Debug member "+name);
+      lines.push("builder.field("+q(name)+", "+value+");");
+    }
+  }
+  lines.push("return builder.finish();");
+  return "export function "+b.name+"_fmt(self: inputs."+b.type+", f: Formatter): Result {\n"+
+    indent(lines.join("\n"))+"\n}";
 }
 export function deriveBodies(model:DiagnosticSchema,manual:ReadonlySet<string>){
   const result:Row=[];
@@ -181,6 +225,7 @@ export function deriveBodies(model:DiagnosticSchema,manual:ReadonlySet<string>){
       body.push("}",'throw TypeError("unhandled variant of '+b.name+'");');
     }
     result.push("export function "+b.name+"_"+header+" {\n"+indent(body.join("\n"))+"\n}");
+    if(b.debug)result.push(debugBody(b));
   }
   return result.join("\n\n");
 }

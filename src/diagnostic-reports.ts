@@ -1,14 +1,16 @@
 // Mixed modules can contain both derived payloads and hand-written
 // dispatch. Require a checked action for every declaration and impl.
 import {implementationItems} from "./associated-impl-syntax";
-import {bind,inside,read,type Captures} from "./choice-head";
+import {bind,inside,read} from "./choice-head";
+import {implementation,members,msg,record,text} from "./diagnostic-action";
+import {patternAction} from "./diagnostic-patterns";
 import {deriveBodies} from "./diagnostic-derive";
 import {diagnosticInputs} from "./diagnostic-derive-inputs";
 import {DiagnosticSchema,type RecordLayout} from "./diagnostic-schema";
 import {definition} from "./expansion-bridge";
 import type {Row} from "./item-syntax";
 import {signature} from "./lint-handler";
-import {indent,stringToken} from "./record-code";
+import {indent} from "./record-code";
 import {typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
 import {groupEnd} from "./rust";
@@ -16,29 +18,6 @@ import {need} from "./traversal-model";
 import type {Use} from "./use";
 
 const q=JSON.stringify;
-function text(t:Row){
-  const s=t.length===1?stringToken(t[0]):undefined;
-  need(s!==undefined,"expected literal diagnostic");
-  return s;
-}
-const msg=(t:Row)=>"msg("+q(text(t))+")";
-function record(model:DiagnosticSchema,a:Captures,kind:"enum"|"struct"){
-  const b=model.records.get(a.name[0]);
-  need(b?.kind===kind&&!b.derive,"expected manually implemented "+a.name);
-  return b;
-}
-function members(b:RecordLayout,a:Captures,expected:Record<string,string>){
-  const fields=b.payloads[0].fields,seen=new Set<string>();
-  for(const [key,ty] of Object.entries(expected)){
-    const name=a[key][0],f=fields.get(name);
-    need(!seen.has(name)&&f?.raw===ty,"expected "+b.name+"."+name+": "+ty);
-    seen.add(name);
-  }
-  need(seen.size===fields.size,"unhandled fields of "+b.name);
-}
-function implementation(b:RecordLayout,signature:string,lines:Row){
-  return "export function "+b.name+"_"+signature+" {\n"+indent(lines.join("\n"))+"\n}";
-}
 function enumArms(b:RecordLayout,arms:Row,lint:boolean,lints:Set<string>){
   const names=new Set(b.payloads.map(p=>p.name)),out:Row=[];
   for(let i=0;i<arms.length;){
@@ -140,12 +119,17 @@ function imports(ctx:RecordIndex,groups:Use[][],model:DiagnosticSchema,lints:Set
   const s=ctx.scope,lines:Row=[],used=new Set(model.used),api=q(ctx.relative(s,"api"));
   const requested=new Set<string>(),locals=new Set<string>();
   if(used.has("AssertKind"))used.add("Debug");
+  if(used.has("RustcPatCtxt")){
+    need(!used.has("TyCtxt")&&!used.has("DefId")&&used.has("Ty"),"incompatible pattern context inputs");
+    used.add("ty");used.add("ErrCode");used.add("IntoDiagArg");
+  }
   used.add("Loc");used.add("MultiSpan");used.add("Sublevel");
   for(const group of groups){
     const exports:Row=[];
     for(const u of group){
       const path=u.path.join("::"),id=u.local;
-      need(!u.renamed&&!u.selfImport&&!requested.has(path),"renamed or repeated diagnostic input");
+      need(!u.renamed&&(!u.selfImport||id==="ty"&&path==="rustc_middle::ty")&&!requested.has(path),
+        "renamed or repeated diagnostic input");
       requested.add(path);
       if(u.glob){
         need(path==="rustc_errors::codes","unknown diagnostic glob");
@@ -176,7 +160,9 @@ function imports(ctx:RecordIndex,groups:Use[][],model:DiagnosticSchema,lints:Set
   }
   for(const id of ["Diag","DiagCtxtHandle","Level","msg","Diagnostic","Subdiagnostic"])
     need(locals.has(id),"missing diagnostic import "+id);
-  for(const id of ["Span","Symbol","Ident","DefId","Ty","TyCtxt","DiagSymbolList","AssertKind"])
+  if(model.used.has("MultiSpan"))need(locals.has("MultiSpan"),"missing MultiSpan import");
+  for(const id of ["Span","Symbol","Ident","DefId","Ty","TyCtxt","DiagSymbolList","AssertKind",
+      "ty","RustcPatCtxt","DiagArgValue","Uncovered"])
     need(!used.has(id),"missing input import "+id);
   for(const item of model.records.values())if(item.derive)
     need(requested.has("rustc_macros::"+item.derive),"unverified derive import "+item.derive);
@@ -202,6 +188,7 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
     claim(b.name);
     if(b.derive){
       if(b.kind==="enum")claim(b.name+"Value");
+      if(b.debug)claim(b.name+"_fmt");
       claim(b.name+(b.derive==="Diagnostic"?"_into_diag":"_add_to_diag"));
     }
   }
@@ -209,8 +196,10 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
   for(const {d,kind,at} of module.items){
     output.push(...module.notes(at+1));
     if(kind==="impl"){
-      const method=manual(model,d.row,lints);
+      const method:{b:RecordLayout;sub?:boolean;nested?:string;related?:RecordLayout;ts:string}=
+        patternAction(model,d.row)??manual(model,d.row,lints);
       need(pending.delete(method.b),"repeated diagnostic implementation");
+      if(method.related)need(pending.delete(method.related),"conflicting nested diagnostic layout");
       claim(method.b.name+"_"+d.row[d.row.indexOf("fn")+1]);
       if(method.sub)manualSubs.add(method.b.name);
       if(method.nested)nested.add(method.nested);
@@ -219,17 +208,23 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
   }
   need(!pending.size,"incomplete diagnostic actions");
   const header=imports(ctx,module.groups,model,lints),sub=[...model.records.values()].some(r=>r.derive==="Subdiagnostic");
-  const methods=deriveBodies(model,manualSubs);
+  const available=new Set(manualSubs);
+  if(model.used.has("Uncovered"))available.add("Uncovered");
+  const methods=deriveBodies(model,available);
   diagnosticInputs(ctx,model,lints,sub);
   const api=["Diag","DiagCtxtHandle","Level","ErrCode","Loc","msg","Sublevel","MultiSpan","MultipartSpan","IntoDiagArg"];
   if(sub)api.push("format_diag_message");
   if(model.used.has("DiagSymbolList"))api.push("symbol_list");
+  if(model.used.has("Uncovered"))api.push("Uncovered_add_to_diag");
+  if(model.used.has("DiagArgValue"))api.push("fluent_value");
   // Use named, statically resolved functions. The two modules can refer
   // to one another's items, but read them only when a method is invoked.
   const runtime=[...manualSubs].map(name=>name+"_add_to_diag");
   for(const b of model.records.values())if(b.derive&&b.kind==="enum")runtime.push(b.name);
   ctx.provide(s,"derive",[
     "import type * as inputs from "+q(ctx.relative(s))+";",
+    ...[...model.records.values()].some(b=>b.debug)?
+      ['import { Debug, type Formatter, type Result } from "@rc2ts/atomic-words";']:[],
     ...runtime.length?["import { "+runtime.join(", ")+" } from "+q(ctx.relative(s))+";"]:[],
     "import { "+api.join(", ")+" } from "+q(ctx.relative(s,"api"))+";",
     methods,

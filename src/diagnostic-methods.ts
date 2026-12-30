@@ -91,8 +91,11 @@ export function diagnosticMethods(tokens:Row,index:()=>RecordIndex,derive:import
   const note=tokens.includes("add_to_diag")&&tokens.includes("DiagMessageAddArg");
   if(!note&&!["Diagnostic","into_diag","derive"].every(t=>tokens.includes(t)))return;
   const callback=tokens.includes("FnOnce")&&tokens.includes("with_span_label");
-  if(!note&&!callback&&!(tokens.includes("track_caller")&&tokens.includes("msg")&&tokens.includes("Diag")))
-    return derivedReports(tokens,index);
+  if(!note&&!callback&&tokens.includes("add_to_diag")){
+    const reports=derivedReports(tokens,index);
+    if(reports)return reports;
+  }
+  if(!note&&!callback&&!(tokens.includes("track_caller")&&tokens.includes("msg")&&tokens.includes("Diag")))return;
   const rows:Declaration[]=[],comments=new Map<Declaration,Row>();
   let pending:Row=[];
   for(let i=0;i<tokens.length;){
