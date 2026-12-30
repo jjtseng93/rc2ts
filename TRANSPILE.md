@@ -8365,3 +8365,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 已解決一層共享借用。只有接收者的 bound 指向真實 `std::ops::Deref<Target=Self::欄位>` 且目標 trait 的方法可見，才沿用呼叫位置產生 `bx.deref().const_bool(value)`。直接寫的 `bx.cx().const_bool(value)` 原樣保留，兩個接收者可有不同副作用。
 - `BuilderMethods` 的 `CodegenCx` 經 trait 別名與 `ConstCodegenMethods` 取得 `BackendTypes::Value`，必須與 `Bx::Value` 一致。真實宣告的雙架構測試核對結果與存取次數，並拒絕冒名 trait、錯誤目標、遺漏匯入、同名衝突、可變與消耗式接收者。29 項測試、嚴格檢查與 0 causes 通過。仍不從泛型共享借用推斷 `DerefMut`。
+
+### 跨模組的單元 enum 與 Debug
+
+- 已解決。宣告來自巨集時保留 derive 附近的外層屬性，對照宣告處 cfg 展開後的列舉、原始綁定與各個變體。只有確認標準 `Debug` 派生、沒有資料或自訂判別值，才透過現有 `debug` 顯示該目標的變體名稱。傳入原始成員數，避免 namespace 補入的靜態方法干擾數字 enum 查表。
+- 真實 `RelocModel` 輸入和別名、跨平台 cfg、未知屬性、冒名 trait 皆已測試。56 項測試 1,300 次斷言通過，混合入口 JIT、AOT 正確，0 causes。雙架構整樹保留 1,153 份，無原有輸出差異。`add_pic_option` 等單獨驗證的函式未列入整檔統計。

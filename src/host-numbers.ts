@@ -72,13 +72,15 @@ export function quoted(text:string){
   }
   return result+'"';
 }
-export function debug(variants:Record<string,unknown>,value:number|{tag:number;v0?:string}){
+export function debug(variants:Record<string,unknown>,value:number|{tag:number;v0?:string},count?:number){
   // Numeric enum keys include TS reverse mappings. Tagged enums may
   // reserve the first payload slot even on a unit variant.
   const names=Object.keys(variants);
   if(typeof value==="number"){
     // Unit projections assign consecutive discriminants starting at 0.
-    return names.at(names.at(0)==="0" ? value+names.length/2 : value)!;
+    // A namespace can append static methods after the declared variants.
+    // Only the original members contribute reverse-mapping entries.
+    return names.at(names.at(0)==="0" ? value+(count??names.length/2) : value)!;
   }
   const name=names.at(value.tag)!;
   return value.v0===undefined ? name : name+"("+quoted(value.v0)+")";

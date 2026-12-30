@@ -2,7 +2,9 @@
 // A debug-bound parameter needs both a checked TypeScript constraint and
 // a proof at each Rust call. Characters cannot share string Debug syntax.
 import {ensure} from "./body-inputs";
-import {term,integer,parameterId,type Term,type Signature,type Value} from "./body-values";
+import {term,integer,ident,parameterId,type Term,type Signature,type Value} from "./body-values";
+import {derivedEnumInput} from "./body-enum-input";
+import {sameBinding} from "./input-shapes";
 import type {BodyType} from "./body-type";
 import type {RecordScope} from "./record-index";
 import type {StandardBindings} from "./body-standard-bindings";
@@ -24,6 +26,7 @@ function scalar(t:Term){
 }
 function debug(t:Term){
   if(scalar(t))return "value";
+  if(derivedEnumInput(t,"Debug")?.cases.every(c=>c.form==="unit"&&!c.discriminant))return "enum";
   if(native(t)&&t.args.length===1&&scalar(t.args[0])){
     if(t.name==="Option")return "option";
     if(["Vec","array","slice"].includes(t.name))return "list";
@@ -123,7 +126,15 @@ export class DebugValues{
     ensure(args.length===slots.length,"unused Debug argument");
     const kinds=args.map((v,i)=>specs[i]==="?"?debug(v.type):!specs[i]&&display(v.type)?"":undefined);
     if(kinds.some(k=>k===undefined))return;
-    const values=args.map((v,i)=>kinds[i]?this.use(kinds[i]!)+"("+v.ts+")":v.ts);
+    const values=args.map((v,i)=>{
+      if(kinds[i]!=="enum")return kinds[i]?this.use(kinds[i]!)+"("+v.ts+")":v.ts;
+      const {type:t}=v;
+      ensure(t.binding&&t.def?.kind==="enum"&&!t.qualifiedName&&
+        sameBinding(this.space.ctx.scope.find([t.name]),t.binding)&&
+        t.def.cases.every(c=>this.space.inputVariant(t,[t.name,c.name])===c),
+        "unverified Debug variants "+t.name);
+      return this.space.helper("debug")+"("+ident(t.name)+", "+v.ts+", "+t.def.cases.length+")";
+    });
     if(!explicit.length)return interpolate(fields,values);
     return this.space.helper("format_str")+"("+[JSON.stringify(pattern),...values].join(", ")+")";
   }

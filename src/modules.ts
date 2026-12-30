@@ -1,4 +1,5 @@
 import {recursiveChoiceHeader} from "./recursive-choices";
+import {metadataAttribute} from "./item-attributes";
 import {pointerProvider} from "./pointer-tables";
 import {layoutInterface} from "./layout-query-records";
 import {packedExport} from "./abi-family";
@@ -7644,6 +7645,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               throw SyntaxError("unexpected numeric enum provider "+id);
             spec=id;
             register(resolve(file),spec,owner.file);
+          }else if(def.expandedEnum&&def.expandedDeclaration&&def.configuredExpansion&&def.vis==="pub"&&
+              def.expandedDeclaration.attrs.some(a=>a[0]==="derive")&&
+              def.expandedDeclaration.attrs.every(a=>a[0]==="derive"||metadataAttribute(a))&&
+              !def.expansion&&!def.sharedName&&!def.external&&owner!==scope&&owner.names.get(def.name)===def){
+            spec=provideEnum(def,id,def.expandedEnum,undefined);
           }else spec=ordinalSpec(def);
           if(spec&&group&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
             const module="types/"+rustPath(item.via).replaceAll("::","/");

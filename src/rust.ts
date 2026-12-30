@@ -494,7 +494,9 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     else if (discovery || tokens[j] === "mod" || tokens[j] === "use" || tokens[j] === "include" || (tokens[j] === "extern" && tokens[j+1] === "crate")) {
       // A declarative derive matches the configured item including its
       // remaining outer attributes, even those before the derive.
-      const derived=discovery && blockMacros && (tokens[j]==="struct" || tokens[j]==="enum") &&
+      // Item-macro expansions also supply enum values to the body
+      // emitter. Keep the accompanying attributes available for proof.
+      const derived=discovery && (tokens[j]==="enum" || blockMacros && tokens[j]==="struct") &&
         attrs.some((t,k)=>t==="#" && ["derive","derive_const"].includes(attrs[k+2]));
       for (let k=0;k<attrs.length;) {
         if (attrs[k]?.startsWith("//")) { k++; continue; }
