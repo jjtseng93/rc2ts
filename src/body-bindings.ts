@@ -4,7 +4,7 @@
 import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition,type Signature,type Value} from "./body-values";
 import {convertArgument} from "./body-conversion";
 import {BodyInference,type InferredMethod} from "./body-inference";
-import {BodyObligations} from "./body-obligations";
+import {BodyObligations,sameRow} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
 import {BodyModules} from "./body-modules";
@@ -244,11 +244,13 @@ export class BodyBindings extends BodyValues{
   }
   protected traitInput?(receiver:Term,method:InferredMethod):string;
   override convertArgument(v:Value,target:Term,trait:RecordBinding){return convertArgument(this,v,target,trait);}
-  override inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined{
+  override inputMethod(t:Term,key:string,mutable:boolean,expected?:{trait:RecordBinding;implementation:Row}):Signature|undefined{
     if(!t.binding)return;
     const found=this.deref.method(t,key,mutable);
     if(!found)return;
     const {receiver,value:result,steps}=found;
+    if(expected)ensure(!steps.length&&sameBinding(result.trait,expected.trait)&&
+      sameRow(result.impl.row,expected.implementation),"ambiguous bound method "+key);
     const v=this.surface(receiver),generic=this.infer.generic(receiver);
     const method=this.infer.method(generic,key,{mutable,static:false,strict:true,trait:result.trait});
     ensure(method&&method.owner===result.owner&&method.fn.receiver,"specialized method "+key);

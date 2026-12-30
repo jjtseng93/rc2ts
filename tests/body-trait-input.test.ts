@@ -285,3 +285,44 @@ test("an inherited body cannot omit required slots or write through a shared rec
     expect((await fixture(dir,"arm64",defaults,importedDefaults.replace("c:&mut Cell","c:&Cell"))).call).toThrow();
   }finally{rmSync(dir,{force:true,recursive:true});}
 });
+
+test("a cross-module generic argument must provide its actual bound and associated type",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-input-bound-"));
+  const source=`use crate::model::{Cell,Change as Policy};
+fn operate<T:Policy<i32,Old=i32>>(s:&mut T,n:i32)->T::Old { s.replace(n) }
+pub fn run(s:&mut Cell,n:i32)->i32{ operate(s,n) }`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,out,file,provider,render,call}=await fixture(dir,arch,defaults,source);
+      const code=render(),ts=call(code);
+      expect(ts).toContain("operate<T extends Policy<i32, i32>>");
+      expect(ts).toContain("s.replace(n)");
+      const modules=new Map([[file,ts],[provider,code]]);
+      for(const [f,s] of modules)await Bun.write(idx.target(f),s);
+      await idx.writePaths(modules);
+      const config=join(out,"tsconfig.json"),main=join(out,"src/main.ts");
+      await Bun.write(main,`import {Cell} from "./model";
+import {run} from "./run";
+const c=new Cell(4);
+console.log(run(c,8),c.get());`);
+      for(const f of modules.keys())expect(auditProbe(dir,idx.target(f),config).causes).toBe(0);
+      const built=buildProbe(dir,main,config);
+      expect(built.causes,built.log).toBe(0);
+      for(const cmd of [[process.execPath,main],[built.probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("4 8\n");
+      }
+    }
+    for(const bad of [
+      defaults.replace("impl Change<i32> for Cell","impl Cell"),
+      defaults.replace("impl Change<i32> for Cell","impl Change<u32> for Cell"),
+      defaults.replace("fn set(&mut self, next:i32){ self.0=next; }",""),
+      defaults.replace("fn get(&self)->i32 { self.0 }","fn get(&self)->u32 { self.0 }"),
+      defaults+
+        " impl Cell { pub fn weight(&self)->i32{1} }",
+    ])expect((await fixture(dir,"arm64",bad,source)).call,bad).toThrow(SyntaxError);
+    const wrong=source.replace("Old=i32","Old=u32").replace(")->i32{ operate",")->u32{ operate");
+    expect((await fixture(dir,"arm64",defaults,wrong)).call).toThrow("wrong associated type");
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},60000);

@@ -2,10 +2,10 @@
 // with coincidentally matching member names is not a Rust implementation.
 import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding} from "./record-index";
-import type {FnItem} from "./body-declarations";
-import {traitContract,traitNeedsSelf} from "./body-traits";
+import {bodyDeclaration,type FnItem} from "./body-declarations";
+import {traitContract,traitNeedsSelf,traitParts,traitTargets} from "./body-traits";
 import {sameBinding} from "./input-shapes";
-import {sameProjectedType} from "./body-obligations";
+import {BodyObligations,sameProjectedType} from "./body-obligations";
 import {ensure} from "./body-inputs";
 import {ident,parameterId,substitute,variables,type Signature,type Term,type Variables} from "./body-values";
 import {types} from "./receiver-types";
@@ -84,10 +84,32 @@ export class ParameterTraits{
           const values=[...required.args,...required.associated];
           ensure(sameBinding(required.trait,b.trait)&&args.length===values.length&&
             values.every((t,i)=>sameProjectedType(t,args[i])),"different trait argument "+name);
-        }else ensure(this.space.traits.implements(actual,b.trait,args),
+        }else if(actual.binding)this.external(actual,b,args);
+        else ensure(this.space.traits.implements(actual,b.trait,args),
           "unverified implementation of "+b.trait.name+" for "+actual.name);
       }
     };
+  }
+  private external(on:Term,b:Bound,args:Term[]){
+    const {space}=this;
+    const hit=space.infer.implementation(on,b.trait,args.slice(0,b.args.length));
+    ensure(hit&&!hit.impl.negative,"missing bound implementation "+b.trait.name);
+    new BodyObligations(space.infer).checkImplementation(on,hit);
+    const impl=bodyDeclaration(hit.impl,{signaturesOnly:true});
+    ensure(impl.kind==="impl","expected an implementation");
+    const {items}=traitParts(b.api,impl);
+    const vars=new Map(hit.vars);
+    traitTargets(items,vars,ty=>space.resolve(ty,vars,hit.owner));
+    let i=b.args.length;
+    for(const name of b.api.associated.keys())
+      ensure(sameProjectedType(vars.get("Self::"+name)!,args[i++]),"wrong associated type "+name);
+    // Publish each method required by the generic constraint, including
+    // methods not called at this particular instantiation.
+    for(const key of b.api.methods.keys()){
+      const sig=space.inputMethod(on,key,true,{trait:b.trait,implementation:impl.row});
+      ensure(sig?.traitGuard&&sig.verify,"missing bound method "+key);
+      sig.verify(new Map(),sig.args);
+    }
   }
   method(t:Term,name:string):Signature|undefined{
     const b=t.traitKey&&this.selected.get(t.traitKey);

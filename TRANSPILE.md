@@ -8275,3 +8275,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 * 綁定 Unix 上的 `File::open`、`BufReader::new` 和 `BufRead::lines`，沿用現有同步檔案操作、8 KiB 緩衝與 UTF-8 解碼。以 `using` 對應 drop，拒絕重複移動、逃逸和不完整的 Result 處理。`?`、`map_err` 及 `unwrap`、字面值 `expect` 都保留結果與錯誤分支。
 * 保留 `BufRead` 的具名或匿名引入、原來的 `.lines().enumerate()` 呼叫和 for 迴圈。異型陣列解構在混合入口有 72 個 AOT 原因，類別數字欄位 9 個，具名欄位 4 個。改讓原有迭代器直接產生 `{ index, line }`，兩種 cfg 的生成模組與混合入口都為 0。
 * `tests/body-readers.test.ts` 涵蓋 CRLF、空行、分段 UTF-8、錯誤、continue、提早結束和檔案描述符釋放。相關 13 份共 66 項通過，包含 minigrep 和既有檔案 API。
+
+### 跨模組泛型接收器
+
+* 泛型引數來自其他模組時，查出真正的 trait 及 impl，檢查條件與關聯型別，按原本型別投影機制提供該限制需要的方法。若有同名固有方法、缺少必要成員或關聯型別不符，拒絕將結構上的相似視為實作。
+* `tests/body-trait-input.test.ts` 的跨模組測試含預設方法、重新命名及錯誤的成員與型別。兩種 cfg 的混合入口嚴格型別、JIT 和 Native AOT 通過，相關 7 份共 41 項通過。
