@@ -27,6 +27,15 @@ function fixture(check:(i:BodyInference,get:(s:string)=>Term)=>void){
       pub struct Array<T,const N:usize> { pub items:[T;N] }
       pub enum Event<T> { Empty, With(T), Named { key: T } }
       pub struct Container<T=Event<u32>> { pub inner: T }
+      pub struct Mirror<A,B=A>(pub A,pub B);
+      pub struct Recursive<A=Recursive> { pub value:A }
+      pub union Bits { pub low:u8, pub high:u32 }
+      pub type Raw = Bits;
+      unsafe extern "C" { pub type Opaque; pub fn zero() -> u32; }
+      pub unsafe fn unchecked() -> u8 { 0 }
+      pub async fn future() -> u8 { 0 }
+      pub trait Echo<T=Self>: Sized { fn echo(&self, x:T)->T { x } }
+      pub trait Reborrow<'a,T> { fn relay(&self, v:&'a T)->&'a T { v } }
       #[derive(Copy, Clone)] pub struct Flag(pub bool);
       pub trait Read<T> {
         type Output;
@@ -51,7 +60,7 @@ function fixture(check:(i:BodyInference,get:(s:string)=>Term)=>void){
       fn private() -> u8 { 0 }
     `);
     write("methods",`
-      use crate::model::{Wrapper as W, Read, Pair, Array, Flag};
+      use crate::model::{Wrapper as W, Read, Pair, Array, Flag, Container, Mirror, Echo, Reborrow};
       pub struct Local(pub u32);
       impl<'r,A> W<'r,A> {
         pub fn inspect(&'r self, input: A) -> (&'r A, Local) { (self.value, Local(2)) }
@@ -68,13 +77,18 @@ function fixture(check:(i:BodyInference,get:(s:string)=>Term)=>void){
         fn read(&self) -> Self::Output { self.value }
       }
       impl<T> Pair<T,T> { pub fn one(&self) -> &T { &self.0 } }
+      impl Pair<crate::consumer::Local,crate::consumer::Local> { pub fn concrete(&self)->bool { true } }
+      impl Container { pub fn is_default(&self)->bool { true } }
+      impl<T> Mirror<T> { pub fn mirrored(&self)->&T { &self.1 } }
+      impl Echo for Flag {}
+      impl<'x,T> Reborrow<'x,T> for W<'x,T> {}
       impl Pair<u32,u8> { pub fn select(&self) -> bool { true } }
       impl Pair<u8,u32> { pub fn select(&self) -> u32 { 0 } }
       impl<T,const M:usize> Array<T,M> { pub fn slice(&self) -> &[T;M] { &self.items } }
       impl Flag { pub fn test(self) -> bool { self.0 } }
     `);
     write("consumer",`
-      use crate::model::{Wrapper as Boxed,Pair,Array,Read,Alias,Event,Container,convert,Flag};
+      use crate::model::{Wrapper as Boxed,Pair,Array,Read,Alias,Event,Container,convert,Flag,Mirror};
       pub struct Local(pub bool);
     `);
     const index=moduleIndex(root,join(temp,"out"),hostCfg("arm64","linux"));
@@ -178,6 +192,46 @@ test("only a proven upstream argument can use a concrete identity conversion",()
     const local=new BodyInference(binding("accepted").owner);
     expect(()=>local.function(binding("accepted"))).toThrow(SyntaxError);
     expect(()=>i.resolve(read("impl crate::model::Key<u32>"),new Map())).toThrow(SyntaxError);
+  });
+});
+test("a caller's type parameter cannot stand for a homonymous specialization",()=>{
+  fixture((i,get)=>{
+    const slot=variable("Local");
+    const shadow=i.resolve(read("Pair<Local,Local>"),new Map([["Local",slot]]));
+    expect(i.method(shadow,"concrete")).toBeUndefined();
+    expect(i.method(shadow,"one")!.result).toMatchObject({name:"Local",parameter:true,borrow:"shared"});
+    expect(i.method(get("Pair<Local,Local>"),"concrete")!.result.name).toBe("bool");
+    expect(i.method(get("Pair<U,U>"),"one")!.result).toMatchObject({name:"U",parameter:true,borrow:"shared"});
+    expect(i.method(get("Pair<U,u8>"),"one")).toBeUndefined();
+  });
+});
+test("an omitted argument in an impl means its declared default",()=>{
+  fixture((i,get)=>{
+    expect(i.method(get("Container"),"is_default")!.result.name).toBe("bool");
+    expect(i.method(get("Container<Event<u32>>"),"is_default")!.result.name).toBe("bool");
+    expect(i.method(get("Container<Event<u8>>"),"is_default")).toBeUndefined();
+    expect(i.method(get("Mirror<u8>"),"mirrored")!.result.name).toBe("u8");
+    expect(i.method(get("Mirror<u8,u16>"),"mirrored")).toBeUndefined();
+    const echo=i.scope.find(["crate","model","Echo"])!;
+    expect(i.method(get("Flag"),"echo",{trait:echo})!.result.name).toBe("Flag");
+    const relay=i.scope.find(["crate","model","Reborrow"])!;
+    expect(i.method(get("Boxed<'q,u8>"),"relay",{trait:relay})!.result)
+      .toMatchObject({name:"u8",borrow:"shared",lifetime:{name:"$q"}});
+    expect(()=>get("crate::model::Recursive")).toThrow("recursive generic default");
+  });
+});
+test("foreign declarations and unsafe projections need an explicit calling context",()=>{
+  fixture((i,get)=>{
+    const opaque=get("crate::model::Opaque");
+    expect(i.field(opaque,"field")).toBeUndefined();
+    const bits=get("crate::model::Bits");
+    expect(()=>i.field(bits,"low")).toThrow("unsafe union field access");
+    expect(()=>i.field(get("crate::model::Raw"),"high")).toThrow("unsafe union field access");
+    for(const name of ["zero","unchecked","future"]){
+      const binding=i.scope.find(["crate","model",name])!;
+      expect(i.catalog.function(binding).name).toBe(name);
+      expect(()=>i.function(binding)).toThrow(SyntaxError);
+    }
   });
 });
 test("compiler type identities and query arguments on both host configurations",()=>{

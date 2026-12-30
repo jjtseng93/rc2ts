@@ -125,11 +125,17 @@ function checkConversion(b:RecordBinding,trait:Definition){
 
 export class BodyInference{
   readonly catalog:BodyCatalog;
+  private readonly defaults=new Set<Definition>();
   // Instantiation retains the original row of a supplied argument. Its
   // Term therefore survives an identically named generic in the callee.
   private readonly supplied=new WeakMap<string[],InferredTerm>();
   constructor(readonly scope:RecordScope,private readonly name:NameOf=b=>b.name){
-    this.catalog=new BodyCatalog(scope);
+    this.catalog=new BodyCatalog(scope,(a,b)=>{
+      const left=this.supplied.get(a.row),right=this.supplied.get(b.row);
+      // An input parameter is identified by its binder, never by a
+      // same-named nominal declaration in the consumer's module.
+      if(left?.parameter||right?.parameter)return left===right;
+    });
   }
   private encode(t:InferredTerm,from:RecordScope):BodyArgument{
     if(t.region){
@@ -208,11 +214,18 @@ export class BodyInference{
     const receiver=this.catalog.receiver(b,args.map(a=>this.encode(a,from)),from);
     const def=receiver.definition;
     check(this.scope.accessible(b.owner,def.vis),"inaccessible input type "+b.name);
-    const actuals=def.params.map(p=>{
-      const entry=receiver.substitutions.get(paramKey(p))!;
-      return this.argument(entry.argument,vars,entry.scope);
-    });
-    return {name:this.name(b,def),args:actuals,binding:b,def};
+    const omitted=args.length<def.params.length;
+    if(omitted){
+      check(!this.defaults.has(def),"recursive generic default "+def.name);
+      this.defaults.add(def);
+    }
+    try{
+      const actuals=def.params.map(p=>{
+        const entry=receiver.substitutions.get(paramKey(p))!;
+        return this.argument(entry.argument,vars,entry.scope);
+      });
+      return {name:this.name(b,def),args:actuals,binding:b,def};
+    }finally{if(omitted)this.defaults.delete(def);}
   }
   resolve(type:BodyType|undefined,vars:Variables,scope=this.scope):InferredTerm{
     if(!type)return value("()");
@@ -276,6 +289,7 @@ export class BodyInference{
     }
     const f=this.catalog.field(r,key,from);
     if(!f)return;
+    check(f.definition.kind!=="union","unsafe union field access "+key);
     return {name,owner:f.owner,field:f.field,type:this.resolve(f.type,vars,f.owner)};
   }
   private input(t:BodyType,vars:Variables,owner:RecordScope){
@@ -298,6 +312,7 @@ export class BodyInference{
   }
   private signature(fn:FnItem,owner:RecordScope,env:BodySubstitutions,inputs:Term[],self?:Term):Signature{
     check(!fn.variadic,"unsupported variadic input "+fn.name);
+    check(fn.modifiers.every(m=>m==="const"),"unsupported input modifier "+fn.modifiers.join(" "));
     const vars:Variables=new Map();
     inputs.forEach(v=>collect(v,vars));
     if(self)vars.set("Self",dereferenced(self));
@@ -338,6 +353,7 @@ export class BodyInference{
   }
   function(b:RecordBinding,args:Term[]=[],from=this.scope):Signature{
     const fn=this.catalog.function(b,from);
+    check(!b.foreignItem,"foreign function requires ABI resolution "+b.name);
     const m=this.catalog.specialize(fn,b.owner,args.map(a=>this.encode(a,from)),from);
     return this.signature(m.signature,b.owner,m.substitutions,args);
   }

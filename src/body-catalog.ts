@@ -19,7 +19,7 @@ export type CatalogReceiver={
   binding:RecordBinding;scope:RecordScope;type:BodyType;definition:BodyDefinition;
   substitutions:BodySubstitutions;borrow?:"shared"|"mut";
 };
-export type CatalogField={owner:RecordScope;field:Field;type:BodyType;substitutions:BodySubstitutions};
+export type CatalogField={owner:RecordScope;definition:StructItem;field:Field;type:BodyType;substitutions:BodySubstitutions};
 export type CatalogMethod={
   owner:RecordScope;impl:ImplItem;signature:FnItem;substitutions:BodySubstitutions;
   signatureOwner:RecordScope;trait?:RecordBinding;
@@ -142,7 +142,7 @@ class Instantiate{
     const original=ref.argument.type;
     return new Instantiate(this.origins.get(original)??ref.scope,new Map(),this.origins).type(original);
   }
-  private argument(a:BodyArgument):BodyArgument{
+  argument(a:BodyArgument):BodyArgument{
     switch(a.kind){
       case "lifetime":return {...a,name:this.life(a.name)!};
       case "type":{
@@ -251,10 +251,12 @@ function sameLifetime(a:string|undefined,b:string|undefined){
 
 // Match the complete impl receiver before considering a method. Concrete
 // specializations and repeated variables are never widened to wildcards.
+type CompareInput=(a:BodyType,b:BodyType)=>boolean|undefined;
 class Matcher{
   readonly env:Bindings=new Map();
   private readonly params:Map<string,BodyParam>;
-  constructor(private readonly scope:RecordScope,params:BodyParam[],private readonly origins:WeakMap<object,RecordScope>){
+  constructor(private readonly scope:RecordScope,params:BodyParam[],private readonly origins:WeakMap<object,RecordScope>,
+    private readonly compare?:CompareInput){
     this.params=new Map(params.map(p=>[keyOf(p),p]));
   }
   private bind(name:string,arg:BodyArgument,scope:RecordScope){
@@ -262,7 +264,7 @@ class Matcher{
     if(!p||p.kind!==arg.kind)return false;
     const prior=this.env.get(name);
     if(!prior){this.env.set(name,{scope,argument:arg});return true;}
-    return new Matcher(prior.scope,[],this.origins).argument(prior.argument,arg,scope);
+    return new Matcher(prior.scope,[],this.origins,this.compare).argument(prior.argument,arg,scope);
   }
   private life(name:string|undefined,value:string|undefined,scope:RecordScope){
     if(name&&this.params.has("$"+name)){
@@ -273,7 +275,11 @@ class Matcher{
   }
   private argument(a:BodyArgument,b:BodyArgument,scope:RecordScope):boolean{
     if(a.kind==="lifetime")return b.kind==="lifetime"&&this.life(a.name,b.name,scope);
-    if(a.kind==="const")return b.kind==="const"&&a.value.join(" ")===b.value.join(" ");
+    if(a.kind==="const"){
+      if(a.value.length===1&&this.params.get(a.value[0])?.kind==="const")
+        return this.bind(a.value[0],b,scope);
+      return b.kind==="const"&&a.value.join(" ")===b.value.join(" ");
+    }
     if(a.kind!=="type")return false;
     const v=variable(a.type);
     if(v&&this.params.has(v))return this.bind(v,b,scope);
@@ -288,6 +294,8 @@ class Matcher{
     if(v&&this.params.has(v))return this.bind(v,argumentOf(b),scope);
     if(a.kind==="group")return this.type(a.inner,b,scope);
     if(b.kind==="group")return this.type(a,b.inner,scope);
+    const supplied=this.compare?.(a,b);
+    if(supplied!==undefined)return supplied;
     switch(a.kind){
       case "path":{
         const p=plainPath(a),q=plainPath(b);
@@ -306,11 +314,17 @@ class Matcher{
 }
 
 const cache=new WeakMap<Declaration,Item>();
+const declarations=new WeakMap<RecordScope,Map<string,Declaration>>();
 function missing(name:string):never{throw SyntaxError("unavailable source declaration "+name);}
 function indexedItem(binding:RecordBinding,from:RecordScope,options?:BodyDeclarationOptions){
-  const d=declared(binding);
-  if(!from.accessible(binding.owner,d.vis)||!sameBinding(binding.owner.find([binding.name]),binding))
-    throw SyntaxError("inaccessible or stale binding "+binding.name);
+  const canonical=binding.owner.find([binding.name]);
+  if(!canonical||!sameBinding(canonical,binding))throw SyntaxError("stale binding "+binding.name);
+  let map=declarations.get(canonical.owner);
+  if(!map)declarations.set(canonical.owner,map=new Map());
+  const key=canonical.kind+"::"+canonical.name;
+  let d=map.get(key);
+  if(!d){d=declared(canonical);map.set(key,d);}
+  if(!from.accessible(binding.owner,d.vis))throw SyntaxError("inaccessible binding "+binding.name);
   let item=cache.get(d);
   if(!item){
     item=bodyDeclaration(d,options??{signaturesOnly:true});
@@ -330,7 +344,7 @@ function actual(p:BodyParam,arg:BodyArgument):BodyArgument{
 
 export class BodyCatalog{
   private readonly origins=new WeakMap<object,RecordScope>();
-  constructor(readonly scope:RecordScope){}
+  constructor(readonly scope:RecordScope,private readonly compare?:CompareInput){}
   scopeOf(node:BodyType|BodyPath,fallback=this.scope){return this.origins.get(node)??fallback;}
   declaration(b:RecordBinding,from=this.scope):BodyDefinition{
     const d=indexedItem(b,from);
@@ -401,6 +415,13 @@ export class BodyCatalog{
     const signature=new Instantiate(owner,substitutions,this.origins).signature(fn);
     return {signature,substitutions};
   }
+  private pattern(def:BodyDefinition,binding:RecordBinding,args:BodyArgument[],owner:RecordScope,self?:BodySubstitution){
+    if(def.params.length===args.length)return args;
+    const env:Bindings=new Map();
+    if(self)env.set("Self",self);
+    this.parameters(def.params,args,owner,binding.owner,env);
+    return def.params.map(p=>env.get(keyOf(p))!.argument);
+  }
   private *targets(receiver:CatalogReceiver){
     const visited:RecordBinding[]=[];
     for(let r:CatalogReceiver|undefined=receiver;r;){
@@ -418,7 +439,7 @@ export class BodyCatalog{
       if(definition.kind!=="struct"&&definition.kind!=="union")continue;
       const field=definition.fields.find(f=>f.name===key),owner=binding.owner;
       if(!field||!from.accessible(owner,field.vis))return;
-      return {owner,field,substitutions,type:this.substitute(field.type,substitutions,owner)};
+      return {owner,definition,field,substitutions,type:this.substitute(field.type,substitutions,owner)};
     }
   }
   private *implementations(r:CatalogReceiver,key:string,trait?:RecordBinding){
@@ -490,9 +511,11 @@ export class BodyCatalog{
     for(const r of this.targets(receiver)){
       const actuals=r.definition.params.map(p=>r.substitutions.get(keyOf(p))!);
       for(const {owner,impl,self,tr} of this.implementations(r,key,trait)){
-        const matcher=new Matcher(owner,impl.params,this.origins);
-        if(!matcher.args(self.args.at(-1)!,actuals))continue;
-        if(tr&&options.traitArgs&&!matcher.args(tr.args.at(-1)!,options.traitArgs.map(argument=>({scope:from,argument}))))continue;
+        const matcher=new Matcher(owner,impl.params,this.origins,this.compare);
+        if(!matcher.args(this.pattern(r.definition,r.binding,self.args.at(-1)!,owner),actuals))continue;
+        const traitPattern=tr&&decl?.kind==="trait"&&trait?
+          this.pattern(decl,trait,tr.args.at(-1)!,owner,r.substitutions.get("Self")):undefined;
+        if(traitPattern&&options.traitArgs&&!matcher.args(traitPattern,options.traitArgs.map(argument=>({scope:from,argument}))))continue;
         const entries=impl.items.filter((i):i is FnItem=>i.kind==="fn"&&i.name===key);
         if(entries.length>1)throw SyntaxError("duplicate impl method "+key);
         let fn:FnItem|undefined=entries[0],signatureOwner=owner;
@@ -502,8 +525,9 @@ export class BodyCatalog{
           if(!trait&&!from.accessible(owner,fn.vis))continue;
           if(fn.row.at(-1)!=="}")throw SyntaxError("missing method implementation "+key);
         }else{
-          if(!trait||!tr||!inherited||inherited.row.at(-1)!=="}"||decl?.kind!=="trait")continue;
-          const params=tr.args.at(-1)!.map(a=>a.kind==="type"?argumentOf(this.substitute(a.type,env,owner)):a);
+          if(!trait||!traitPattern||!inherited||inherited.row.at(-1)!=="}"||decl?.kind!=="trait")continue;
+          const converter=new Instantiate(owner,env,this.origins);
+          const params=traitPattern.map(a=>converter.argument(a));
           env=new Map();
           this.parameters(decl.params,params,owner,trait.owner,env);
           fn=inherited;signatureOwner=trait.owner;
