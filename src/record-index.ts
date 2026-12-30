@@ -59,6 +59,7 @@ export type RecordIndex={
   inputs:(dep:RecordScope,content:string)=>string;
   contractType:(b:RecordBinding,content:string,opaque?:{base:string;head:string})=>string;
   contractExport:(path:Row,b:RecordBinding,namespace?:boolean|"module")=>string;
+  indexImport?:(b:RecordBinding)=>string;
   typeImport:(from:RecordScope,path:Row,group?:boolean)=>string;
   includeText:(path:string)=>string;
   includedModule?:(path:string)=>{scope:RecordScope;source:string;spec:string}|undefined;

@@ -14,6 +14,7 @@ export type Definition=StructItem|EnumItem|TraitItem|TypeItem;
 export type Term={
   name:string;args:Term[];def?:Definition;binding?:RecordBinding;
   container?:Container;
+  indexed?:"IndexVec"|"IndexSlice"|"Idx";
   region?:boolean;parameter?:boolean;borrow?:"mut"|"shared";pointee?:Term;length?:number;
   // Exact machine word, distinct from both ordinary usize and explicit u64.
   word?:true;
@@ -22,7 +23,7 @@ export type Term={
   qualifiedName?:string;
   callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;
 };
-export type Value={type:Term;ts:string;mutable?:boolean;write?:()=>string;stringPlace?:string;handle?:"fresh"|"scoped"|"loan";
+export type Value={type:Term;ts:string;assign?:(rhs:string)=>string;mutable?:boolean;write?:()=>string;stringPlace?:string;handle?:"fresh"|"scoped"|"loan";
   lease?:{name:string;init?:string;root:boolean}};
 export type FieldAccess={type:Term;name?:string;path?:string;write?:()=>string};
 export type Variables=Map<string,Term>;
@@ -37,7 +38,7 @@ export const plain=(t:Term):Term=>t.pointee??(t.borrow?{...t,borrow:undefined}:t
 export const borrowed=(t:Term,borrow:"mut"|"shared"):Term=>t.borrow?{...t,borrow,pointee:t}:{...t,borrow};
 export function same(a:Term,b:Term):boolean{
   if(a===b)return true;
-  if(a.word!==b.word||!sameContainer(a,b))return false;
+  if(a.word!==b.word||a.indexed!==b.indexed||!sameContainer(a,b))return false;
   if(!!a.doubleEnded!==!!b.doubleEnded||!!a.exactSize!==!!b.exactSize||!!a.peek!==!!b.peek)return false;
   if(a.binding||b.binding){
     if(a.binding?.owner!==b.binding?.owner||a.binding?.name!==b.binding?.name)return false;
@@ -246,8 +247,9 @@ export abstract class BodyValues{
     const name=/^\d+$/.test(key)?"_"+key:key;
     return {name,type:this.resolve(field.type,argumentsOf(t),t.binding?.owner)};
   }
+  protected parameters(fn:FnItem,outer?:Variables){return variables(fn,outer);}
   signature(fn:FnItem,outer?:Variables):Signature{
-    const vars=variables(fn,outer);
+    const vars=this.parameters(fn,outer);
     const args=fn.args.map(a=>this.resolve(a.type,vars));
     return {fn,vars,args,result:this.resolve(fn.result,vars)};
   }

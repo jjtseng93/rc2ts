@@ -68,7 +68,7 @@ function simple(t:Term){
 }
 export function canCopy(space:StandardBindings,t:Term):boolean{
   if(t.borrow)return t.borrow==="shared";
-  if(t.parameter||simple(t))return true;
+  if(t.parameter||t.indexed==="Idx"||simple(t))return true;
   if(t.binding)return false;
   if(t.def)return !!space.derives.get(t.name)?.has("Copy")&&t.args.every(v=>v.region||canCopy(space,v));
   return ["Option","tuple","array"].includes(t.name)&&t.args.every(v=>canCopy(space,v));
@@ -164,6 +164,11 @@ class OperationCode{
     if(t.parameter){
       ensure(this.formals.has(t.name)&&op!=="cmp","unproven "+op+" for "+t.name);
       return "$"+op+t.name+"("+(op==="default"?"":op==="eq"?a+", "+b:a)+")";
+    }
+    if(t.indexed==="Idx"){
+      ensure(op==="clone"||op==="eq"||op==="cmp"&&t.binding?.owner.orderedIndex?.([t.binding.name]),
+        "unverified "+op+" on index "+t.name);
+      return this.scalar(t,a,b);
     }
     if(t.binding)return this.external(t,a,b);
     if(t.def)return this.call(t,a,b);

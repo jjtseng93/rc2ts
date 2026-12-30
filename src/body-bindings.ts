@@ -145,6 +145,8 @@ export class BodyBindings extends BodyValues{
     if(t.parameter)return t.name;
     if(t.region)return JSON.stringify(t.name.slice(1));
     if(t.container)return this.containers.internal(t.container)+types(args);
+    const runtime=this.infer.runtime?.projection(t,args);
+    if(runtime)return runtime;
     if(t.binding)return this.surface(t).name+types(args);
     if(t.def){
       ensure(!!t.def.vis,"private type escapes module "+t.name);
@@ -161,8 +163,6 @@ export class BodyBindings extends BodyValues{
     if(t.name==="String")return "string";
     if(t.name==="Box")return args[0];
     if(/^\d+$/.test(t.name))return t.name;
-    const runtime=this.infer.runtime?.projection(t);
-    if(runtime)return runtime;
     ensure(standard(t),"unresolved projected input "+show(t));
     this.internalTypes.add(t.name);
     return t.name+types(args);

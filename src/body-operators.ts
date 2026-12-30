@@ -79,6 +79,10 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
     "E0308 incompatible operands "+n+" "+op+" "+rhs.type.name);
   if(assign)ensure(lhs.mutable,"E0594 cannot assign to immutable binding "+left);
   const expr=(sign:string,ty:Term=t,a=left,b=right)=>value(assign?unit:ty,a+" "+sign+(assign?"=":"")+" "+b);
+  if(assign&&lhs.assign){
+    ensure(!arith,"unsupported compound assignment through index");
+    return value(unit,lhs.assign(right));
+  }
   if(!arith)return expr("");
   // An atomic machine word must retain every bit when it leaves the cell.
   // Preserve checked arithmetic only on this separate bigint representation.
@@ -94,6 +98,11 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
     return expr(op);
   }
   if(["==","!=","<=",">=","<",">"].includes(op)){
+    if(t.indexed==="Idx"){
+      if(op==="=="||op==="!=")return expr(op+"=",bool);
+      ensure(t.binding?.owner.orderedIndex?.([t.binding.name]),"missing Ord on index key");
+      return expr(op,bool);
+    }
     if(n==="std.io.ErrorKind"&&!t.binding&&!t.def&&!t.parameter&&(op==="=="||op==="!="))return expr(op+"=",bool);
     ensure(numeric(n)||["str","String","char","bool"].includes(n),"expected scalar comparison "+n);
     if(op==="=="||op==="!=")return expr(op+"=",bool);

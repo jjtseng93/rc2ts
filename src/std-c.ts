@@ -29,6 +29,13 @@ export function index<T>(values:readonly T[],at:number):T {
   return values[at];
 }
 
+// Function arguments preserve Rust's right-hand-side-first assignment order.
+export function setIndex<T>(value:T,values:T[],at:number){
+  if(!Array.isArray(values))throw TypeError("expected mutable index storage");
+  index(values,at);
+  values.splice(at,1,value);
+}
+
 export const intrinsics:{abort_immediate():never}={
   abort_immediate(){return process.abort();}
 };

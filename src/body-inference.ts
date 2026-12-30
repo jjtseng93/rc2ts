@@ -134,7 +134,7 @@ export class BodyInference{
   runtime?:{
     external(b:RecordBinding,args:Term[]):Term|undefined;
     syntax(t:Term,from:RecordScope):BodyType|undefined;
-    projection(t:Term):string|undefined;
+    projection(t:Term,args:string[]):string|undefined;
   };
   private readonly defaults=new Set<Definition>();
   // Instantiation retains the original row of a supplied argument. Its
@@ -419,6 +419,7 @@ function sameType(a:Term,b:Term):boolean{
 // Be conservative for a manual Copy impl or an unproven generic bound.
 export function copy(t:Term):boolean{
   if(t.borrow)return t.borrow==="shared";
+  if(t.indexed==="Idx")return true;
   if(!t.binding&&!t.def&&!t.parameter){
     if(t.region||t.name==="()"||t.name==="fn"||primitive.test(t.name)&&t.name!=="str")return true;
     if(t.name==="tuple"||t.name==="array")return t.args.every(copy);

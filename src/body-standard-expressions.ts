@@ -23,7 +23,7 @@ export class StandardExpressions extends BodyExpressions{
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
-    return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","index",
+    return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","index","setIndex","pushIndexed",
       "format_str","format_args","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed",
       "panic","unreachable","unimplemented","assert","assert_eq","assert_ne","debug_assert","debug_assert_eq"].includes(id);
   }
@@ -48,7 +48,7 @@ export class StandardExpressions extends BodyExpressions{
     }};
   }
   protected override path(p:Path,want?:Term):Value{
-    const special=this.space.io.constant(p,this.vars);
+    const special=this.space.io.constant(p,this.vars)??this.space.indices.constant(p,this.vars);
     if(special)return special;
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
     if(clean(p)&&ns.length){
@@ -101,7 +101,7 @@ export class StandardExpressions extends BodyExpressions{
     if(!this.locals.has(p.segments[0])){
       const emit=(x:Expr,o:Row,t?:Term)=>this.expr(x,o,t);
       const native=this.space.paths.call(p,this.vars,args,out,emit)??this.space.io.call(p,this.vars,args,out,emit)??
-        this.space.cow.call(p,this.vars,args,out,want,emit);
+        this.space.cow.call(p,this.vars,args,out,want,emit)??this.space.indices.call(p,this.vars,args,out,want,emit);
       if(native)return native;
     }
     return super.call(p,args,out,want);
@@ -187,7 +187,10 @@ export class StandardExpressions extends BodyExpressions{
     if(special)return special;
     const view=cowView(input);
     if(view)return this.method(view,name,args,typeArgs,out,want);
-    return this.space.paths.method(input,name,args,typeArgs,want,(x,o,t)=>this.expr(x,o,t))??
+    const sequence=this.space.indices.sequence(input,name);
+    if(sequence)return super.method(sequence,name,args,typeArgs,out,want);
+    return this.space.indices.method(input,name,args,typeArgs,out,(x,o,t)=>this.expr(x,o,t))??
+      this.space.paths.method(input,name,args,typeArgs,want,(x,o,t)=>this.expr(x,o,t))??
       this.space.io.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??super.method(input,name,args,typeArgs,out,want);
   }
   protected override macro(x:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
@@ -243,6 +246,7 @@ export class StandardExpressions extends BodyExpressions{
       ensure(n.type.name==="u64"&&!x.token.endsWith("u64"),"invalid usize literal");
       return value(word,n.ts);
     }
-    return this.space.cow.coerce(this.space.paths.coerce(super.evaluate(x,out,want),want),want);
+    const evaluated=this.space.cow.coerce(this.space.paths.coerce(super.evaluate(x,out,want),want),want);
+    return this.space.indices.coerce(evaluated,want);
   }
 }

@@ -18,6 +18,14 @@ export function repeatRows<T>(v:T[],n:number){
   if(n)out.push(v);
   return out;
 }
+// IndexVec computes the key before extending the underlying Vec.
+export function pushIndexed<I extends number,T>(values:import("./collections").IndexVec<I,T>,v:T,max:number):I{
+  if(!Array.isArray(values))throw TypeError("expected mutable index vector");
+  const next=values.length;
+  if(next>max)throw RangeError("index out of range");
+  values.push(v);
+  return next as I;
+}
 export class $String extends MutableString{
   static override new(){return new $String();}
   static override from(text:string){return new $String(text);}

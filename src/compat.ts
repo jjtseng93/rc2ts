@@ -1,6 +1,6 @@
 import {$fixed} from "./std-fixed";
 export {format_str} from "./std-format-str";
-export {$String,repeatVec,repeatRows,vecOps,replaceStr} from "./std-construct";
+export {$String,repeatVec,repeatRows,vecOps,replaceStr,pushIndexed} from "./std-construct";
 export {span} from "./host-spans";
 import {split_once} from "./host-numbers";
 export {is_ascii_alphabetic} from "./host-numbers";
@@ -15,7 +15,7 @@ export {none,CopyLock as OnceLock} from "./host-components";
 export {TokenStream,Span,proc_macro,quote,syn} from "./host-token-stream";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
 // Older incremental outputs still import these from the common runtime.
-export {libc,b,cast,index,intrinsics,type $const,type $mut} from "./std-c";
+export {libc,b,cast,index,setIndex,intrinsics,type $const,type $mut} from "./std-c";
 export {type FlagPairs,FlagSet8,FlagSet16,FlagSet32,matchFlags,parseFlags,schemars,serde} from "./payload-set-runtime";
 export { AtomicU32, AtomicU64, Ordering } from "./atomics";
 export { default as $displayFloat } from "./display-float";

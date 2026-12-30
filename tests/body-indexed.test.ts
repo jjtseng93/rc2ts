@@ -1,0 +1,140 @@
+import {expect,test} from "bun:test";
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {moduleIndex} from "../src/modules";
+import {bodyModule} from "../src/body-emitter";
+import {hostCfg,rustTokens} from "../src/rust";
+import {auditProbe,buildProbe} from "./native-audit";
+
+const source=`
+use rustc_index::{Idx,IndexVec as Rows,IndexSlice};
+use crate::keys::{RowId,OwnerId,Shelf};
+pub fn read(rows:&Rows<RowId,usize>,key:RowId)->usize { rows[key] }
+pub fn projected(s:&Shelf,key:RowId)->usize { s.values[key] }
+pub fn owner(rows:&IndexSlice<OwnerId,u32>,key:OwnerId)->u32 { rows[key] }
+pub fn store(rows:&mut Rows<RowId,usize>,key:RowId,n:usize) { rows[key]=n; }
+pub fn lookup<I:Idx>(rows:&Rows<I,usize>,key:I)->usize { rows[key] }
+pub fn ordinal<I:Idx>(key:I)->usize { key.index() }
+pub fn primitive(rows:&Rows<u32,usize>,key:u32)->usize { rows[key] }
+pub fn create(n:usize)->RowId { RowId::from_usize(n) }
+pub fn compare(a:RowId,b:RowId)->bool { a==b || a<b }
+pub fn as_slice(rows:&Rows<RowId,usize>)->&IndexSlice<RowId,usize> { rows.as_slice() }
+pub fn coerce(rows:&Rows<RowId,usize>)->&IndexSlice<RowId,usize> { rows }
+pub fn modify(rows:&mut Rows<RowId,usize>,key:RowId,n:usize) { rows.as_mut_slice()[key]=n; }
+pub fn wrap(v:Vec<usize>)->Rows<RowId,usize> { Rows::from_raw(v) }
+pub fn append(rows:&mut Rows<RowId,usize>,n:usize)->RowId { rows.push(n) }
+pub fn appended(rows:&mut Rows<RowId,usize>,n:usize)->usize {
+    let key=rows.push(n);
+    read(rows,key)
+}
+pub fn empty()->Rows<RowId,u32> { Rows::new() }
+pub fn typed()->RowId { let mut rows:Rows<RowId,u32>=Rows::new(); rows.push(3) }
+pub fn next(rows:&Rows<RowId,usize>)->RowId { rows.next_index() }
+pub fn dimensions(rows:&Rows<RowId,usize>)->usize { rows.len() }
+pub fn count(rows:&Rows<RowId,usize>)->usize { rows.iter().count() }
+pub fn maybe(rows:&Rows<RowId,usize>,key:RowId)->Option<&usize> { rows.get(key) }
+pub fn select(rows:&Rows<RowId,usize>,n:usize)->usize { rows[RowId::from_usize(n)] }
+`;
+const entry=`
+import {read,projected,owner,store,lookup,ordinal,primitive,create,compare,as_slice,coerce,
+  modify,wrap,append,appended,empty,typed,next,dimensions,count,maybe,select} from "./run";
+import {OwnerId} from "dep:sample/keys/OwnerId";
+const rows=wrap([19,27,41]),a=create(0),b=create(1),c=create(2);
+if(!compare(a,a)||!compare(a,b)||compare(c,b))throw Error("compare");
+if(read(rows,b)!==27||primitive([7],0)!==7||lookup(rows,c)!==41||ordinal(b)!==1)throw Error("read");
+store(rows,b,37);
+if(maybe(rows,b)!==37||maybe(rows,create(10))!==null||select(rows,1)!==37)throw Error("get");
+if(as_slice(rows)!==rows||coerce(rows)!==rows||owner([1,2],OwnerId.from_usize(1))!==2)throw Error("slice");
+modify(rows,a,13);
+if(projected({values:rows},a)!==13)throw Error("mutated slice");
+if(empty().length!==0||typed()!==0||append(rows,61)!==3||dimensions(rows)!==4||next(rows)!==4||count(rows)!==4)
+  throw Error("append");
+if(appended(rows,89)!==89)throw Error("returned key");
+let caught=0;
+try{read(rows,create(5))}catch{caught++}
+try{store(rows,create(5),91)}catch{caught++}
+try{create(0xffff_ffff)}catch{caught++}
+if(caught!==3||rows.length!==5||rows[1]!==37||rows[3]!==61)throw Error("bounds");
+`;
+
+function fixture(base:string,changed=false){
+  const root=join(import.meta.dir,"../compiler");
+  const put=(file:string,text:string)=>writeFileSync(join(base,file),text);
+  for(const crate of ["rustc_index","rustc_index_macros","sample"])
+    mkdirSync(join(base,crate,"src"),{recursive:true});
+  for(const file of ["rustc_index/Cargo.toml","rustc_index/src/idx.rs","rustc_index/src/vec.rs",
+      "rustc_index/src/slice.rs","rustc_index_macros/Cargo.toml","rustc_index_macros/src/lib.rs",
+      "rustc_index_macros/src/newtype.rs"]){
+    const text=readFileSync(join(root,file),"utf8");
+    put(file,changed&&file==="rustc_index/src/slice.rs"?
+      text.replace("&self.raw[index.into_slice_idx()]","&self.raw[0]"):text);
+  }
+  put("rustc_index/src/lib.rs",`
+    mod idx; mod slice; mod vec;
+    pub use idx::{Idx,IntoSliceIdx}; pub use slice::IndexSlice; pub use vec::IndexVec;
+    pub use rustc_index_macros::newtype_index;`);
+  put("sample/Cargo.toml",`[package]
+name="sample"
+edition="2024"
+[dependencies]
+rustc_index={path="../rustc_index"}
+`);
+  put("sample/src/lib.rs","pub mod keys; pub mod run;");
+  put("sample/src/keys.rs",`
+    rustc_index::newtype_index!{#[orderable] pub struct RowId {}}
+    rustc_index::newtype_index!{pub struct OwnerId {}}
+    pub struct Shelf {pub values:rustc_index::IndexVec<RowId,usize>}
+  `);
+  put("sample/src/run.rs",source);
+  return join(base,"sample/src/run.rs");
+}
+
+test("verified rustc_index projections, key identity, mutable slices and checked ordinals",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-index-"));
+  try{
+    const base=join(dir,"compiler"),file=fixture(base);
+    let previous:string|undefined;
+    for(const arch of ["arm64","x64"]){
+      const out=join(dir,arch);
+      const idx=moduleIndex(base,out,hostCfg(arch,"linux"),new Map(),resolve("../rust/library"));
+      const target=idx.target(file),r=idx.resolver(file,target,()=>undefined,true);
+      const emit=(s:string)=>bodyModule(rustTokens(s,true),r.recordIndex!(),r);
+      const ts=emit(source);
+      if(previous)expect(ts).toBe(previous);
+      previous=ts;
+      expect(ts).toContain("IndexVec as Rows");
+      expect(ts).toContain("index(rows, key)");
+      expect(ts).toContain("setIndex(n, rows, key)");
+      expect(ts).toContain("lookup<I extends Idx>");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      expect(readFileSync(join(out,"sample/src/@run.d.ts"),"utf8")).toContain("sample/keys/RowId");
+      const config=join(out,"tsconfig.json"),main=join(out,"sample/src/main.ts");
+      await Bun.write(main,entry);
+      expect(auditProbe(dir,target,config).causes).toBe(0);
+      const built=buildProbe(dir,main,config);
+      expect(built.causes).toBe(0);
+      for(const cmd of [[process.execPath,main],[built.probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.stderr.toString()).toBe("");
+        expect(run.exitCode).toBe(0);
+      }
+      for(const bad of [
+        "fn bad(v:&Rows<RowId,usize>,k:OwnerId)->usize{v[k]}",
+        "fn bad(v:&Rows<RowId,usize>,k:usize)->usize{v[k]}",
+        "fn bad(v:&Rows<u32,usize>,k:usize)->usize{v[k]}",
+        "fn bad(v:&Rows<RowId,usize>,k:&RowId)->usize{v[k]}",
+        "fn bad(v:&Rows<RowId,usize>,k:RowId){v[k]=0;}",
+        "fn bad(v:&Rows<RowId,usize>){v.push(2);}",
+        "fn bad(v:&Rows<RowId,usize>,k:OwnerId)->usize{lookup(v,k)}",
+        "fn bad(v:&Rows<bool,u8>)->usize{v.len()}",
+        "fn bad(a:OwnerId,b:OwnerId)->bool{a<b}",
+      ])expect(()=>emit(source+bad)).toThrow();
+    }
+    fixture(base,true);
+    const idx=moduleIndex(base,join(dir,"invalid"),hostCfg(),new Map(),resolve("../rust/library"));
+    const r=idx.resolver(file,idx.target(file),()=>undefined,true);
+    expect(()=>bodyModule(rustTokens(source,true),r.recordIndex!(),r)).toThrow(/unsupported index implementation/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

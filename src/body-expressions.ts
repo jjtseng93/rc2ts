@@ -613,8 +613,23 @@ export class BodyExpressions{
         while(input.type.container)input=pointerTarget(input)??containerView(input,false)??failField("index");
         input=cowView(input)??input;
         const t=input.type;
-        ensure(["Vec","array","slice"].includes(t.name),"unsupported index "+t.name);
-        const i=this.expr(x.index,out,term("usize"));
+        const keyed=t.indexed==="IndexVec"||t.indexed==="IndexSlice";
+        ensure(keyed||["Vec","array","slice"].includes(t.name),"unsupported index "+t.name);
+        const i=this.expr(x.index,out,keyed?t.args[0]:term("usize"));
+        if(keyed){
+          ensure(!i.type.borrow,"cannot index by reference");
+          const item=t.args[1],mutable=input.mutable&&t.borrow!=="shared";
+          const read=(s:string)=>this.space.helper("index")+"("+s+", "+i.ts+")";
+          const slot=value(item,read(input.ts),mutable);
+          slot.write=()=>{
+            ensure(mutable,"cannot mutate shared indexed storage");
+            return read(write(input));
+          };
+          if(mutable){
+            slot.assign=rhs=>this.space.helper("setIndex")+"("+rhs+", "+write(input)+", "+i.ts+")";
+          }
+          return underLease(input,slot);
+        }
         if(t.length!==undefined&&/^\d+$/.test(i.ts)&&Number(i.ts)<t.length){
           const render=(s:string)=>group(x.base,s)+"["+i.ts+"]";
           return underLease(input,nested(input,value(t.args[0],render(input.ts),input.mutable&&t.borrow!=="shared"),render));

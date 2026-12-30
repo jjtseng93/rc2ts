@@ -1,0 +1,269 @@
+// Keep the key slot in the Rust term even when two instantiations use
+// ordinary JS numbers. Only verified Idx implementations erase to ordinals.
+import {ensure} from "./body-inputs";
+import {sameBinding} from "./input-shapes";
+import {rustTokens} from "./rust";
+import {indexBrand} from "./index-type";
+import {indexKind,verifiedIndex} from "./body-index-source";
+import {borrowed,compatible,id,ident,parameterId,same,term,value,
+  type BodyValues,type Signature,type Term,type Value,type Variables} from "./body-values";
+import type {FnItem} from "./body-declarations";
+import type {RecordBinding} from "./record-index";
+import type {Use} from "./use";
+import type {Expr,Path} from "./body-syntax";
+import type {Row} from "./item-syntax";
+
+const usize=term("usize"),u32=term("u32");
+const primitive=(t:Term)=>same(t,usize)||same(t,u32);
+const validKey=(t:Term)=>!t.borrow&&(primitive(t)||t.indexed==="Idx");
+const table=(t:Term)=>t.indexed==="IndexVec"||t.indexed==="IndexSlice";
+const types=(name:string,args:Row,borrow?:Term["borrow"])=>{
+  const ty=name+"<"+args.join(", ")+">";
+  return borrow==="shared"?"Readonly<"+ty+">":ty;
+};
+type Evaluate=(x:Expr,out:Row,want?:Term)=>Value;
+function namedKey(b:RecordBinding){
+  if(!b.indexType||!b.indexMax||b.kind!=="struct")return false;
+  const expansion=b.owner.expansion?.(b.name);
+  if(!expansion)return false;
+  const code=" "+expansion.join(" ")+" ";
+  const has=(s:string)=>code.includes(" "+rustTokens(s).join(" ")+" ");
+  return has("#[derive(Clone,Copy)]")&&has(`impl ::std::cmp::Eq for ${b.name}{}`)&&
+    has(`impl rustc_index::Idx for ${b.name}{
+    fn new(value:usize)->Self{Self::from_usize(value)}
+    fn index(self)->usize{self.as_usize()}}`)&&
+    has(`impl ::std::cmp::PartialEq for ${b.name}{
+      fn eq(&self,other:&Self)->bool{self.as_u32().eq(&other.as_u32())}}`);
+}
+
+export class IndexValues{
+  private readonly names=new Map<string,string>();
+  private readonly keys=new Map<string,{binding:RecordBinding;local:string;value:boolean}>();
+  private trait=false;
+  constructor(readonly space:BodyValues){}
+  private local(key:string){
+    const known=this.names.get(key);
+    if(known)return known;
+    ensure(!this.space.used.has(key),"shadowed index runtime "+key);
+    this.space.used.add(key);
+    this.names.set(key,key);
+    return key;
+  }
+  private key(b:RecordBinding,needed=false,alias?:string){
+    const k=id(b),prior=this.keys.get(k);
+    if(prior){
+      ensure(!alias||prior.local===alias,"multiple imports of index key "+k);
+      if(needed)prior.value=true;
+      return prior.local;
+    }
+    const local=alias??ident(b.name);
+    ensure(alias||!this.space.used.has(local),"shadowed index name "+local);
+    this.space.used.add(local);
+    this.keys.set(k,{binding:b,local,value:needed});
+    return local;
+  }
+  register(u:Use){
+    if(u.vis||u.glob||u.extern)return false;
+    const s=this.space.ctx.scope,b=s.find(u.path);
+    if(!b)return false;
+    const kind=indexKind(b);
+    if(!kind&&!namedKey(b))return false;
+    ensure((kind==="Idx"&&u.local==="_"||sameBinding(s.find([u.local]),b))&&!this.space.local.has(u.local),
+      "invalid index import "+u.local);
+    if(!kind)this.key(b,false,ident(u.local));
+    else{
+      verifiedIndex(b);
+      if(kind==="Idx")this.trait=true;
+      if(u.local!=="_"){
+        ensure(!this.names.has(kind),"duplicate index binding "+kind);
+        this.names.set(kind,ident(u.local));
+      }
+    }
+    return true;
+  }
+  external(b:RecordBinding,args:Term[]):Term|undefined{
+    const kind=indexKind(b);
+    if(kind==="IndexVec"||kind==="IndexSlice"){
+      verifiedIndex(b);
+      ensure(args.length===2&&validKey(args[0]),"unsupported Idx "+args[0]?.name+" for "+kind);
+      return {...term(b.name,...args),binding:b,indexed:kind};
+    }
+    if(!namedKey(b))return;
+    ensure(!args.length,"unexpected index key parameters");
+    return {...term(b.name),binding:b,indexed:"Idx"};
+  }
+  parameters(fn:FnItem,vars:Variables){
+    for(const p of fn.params){
+      if(p.kind!=="type"||p.bounds.length!==1)continue;
+      const bound=p.bounds[0];
+      if(bound.kind!=="trait"||bound.negative||bound.constant||bound.optional||bound.async||bound.binders.length)continue;
+      const path=bound.path;
+      if(path.qualifier||path.call||path.args.some(a=>a.length))continue;
+      const b=this.space.ctx.scope.find(path.segments);
+      if(b&&indexKind(b)==="Idx"){
+        verifiedIndex(b);
+        vars.get(parameterId(p))!.indexed="Idx";
+      }
+    }
+    return vars;
+  }
+  constrain(sig:Signature){
+    const keys=sig.fn.params.map(parameterId).filter(name=>sig.vars.get(name)?.indexed==="Idx");
+    if(!keys.length)return;
+    for(const name of keys)(sig.constraints??=new Map()).set(name,this.local("Idx"));
+    const prior=sig.verify;
+    sig.verify=(concrete,provided)=>{
+      prior?.(concrete,provided);
+      for(const k of keys){
+        const actual=concrete.get(k);
+        ensure(actual&&validKey(actual),"unverified Idx argument "+k);
+      }
+    };
+  }
+  spelling(t:Term):string|undefined{
+    if(t.indexed==="Idx"&&t.binding)return this.key(t.binding);
+    if(table(t))return types(this.local(t.indexed!),t.args.map(a=>this.space.spelling(a)),t.borrow);
+  }
+  projection(t:Term,args:string[]){
+    if(table(t))return types('import("@rc2ts/collections").IndexVec',args,t.borrow);
+    if(t.indexed==="Idx"&&t.binding)return "number & "+indexBrand(id(t.binding));
+  }
+  publish(){
+    const lines:Row=[];
+    if(this.names.size){
+      const list=Array.from(this.names,([key,local])=>{
+        const name=key==="IndexSlice"?"IndexVec":key;
+        return (["U32","Usize"].includes(name)?"":"type ")+name+(local===name?"":" as "+local);
+      });
+      lines.push('import { '+list.join(", ")+' } from "@rc2ts/collections";');
+    }
+    for(const {binding,local,value} of this.keys.values()){
+      const spec=this.space.ctx.indexImport?.(binding);
+      ensure(spec,"unverified index provider "+id(binding));
+      const name=ident(binding.name);
+      lines.push("import "+(value?"":"type ")+"{ "+name+(name===local?"":" as "+local)+" } from "+JSON.stringify(spec)+";");
+    }
+    return lines;
+  }
+  private create(t:Term,ordinal:string){
+    ensure(validKey(t)&&!t.parameter,"unknown Idx constructor "+t.name);
+    if(t.binding)return value(t,this.key(t.binding,true)+".from_usize("+ordinal+")");
+    return value(t,this.local(t.name==="usize"?"Usize":"U32")+".new("+ordinal+")");
+  }
+  constant(p:Path,vars:Variables){
+    const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
+    if(!ns.length||p.qualifier||p.args.some(a=>a.length)||vars.has(ns.join("::"))||
+       !["ZERO","MAX","MAX_AS_U32"].includes(name))return;
+    const b=this.space.ctx.scope.find(ns);
+    if(!b||!namedKey(b))return;
+    return value(name==="MAX_AS_U32"?u32:this.external(b,[])!,this.key(b,true)+"."+name);
+  }
+  call(p:Path,vars:Variables,args:Expr[],out:Row,want:Term|undefined,emit:Evaluate){
+    const ns=p.segments.slice(0,-1),op=p.segments.at(-1)!;
+    if(!ns.length||p.qualifier||p.args.at(-1)!.length||p.args.slice(0,-2).some(a=>a.length)||
+      vars.has(ns.join("::"))||this.space.local.has(ns.join("::"))||
+      !["from_u32","from_u16","from_usize","new","from_raw","from_raw_mut"].includes(op))return;
+    const b=this.space.ctx.scope.find(ns),fish=p.args.at(-2)!;
+    if(!b&&op==="new"&&this.trait&&ns.length===1&&["usize","u32"].includes(ns[0])&&
+        this.space.ctx.scope.primitive(ns[0])){
+      ensure(!fish.length&&args.length===1,"invalid primitive index constructor");
+      return this.create(term(ns[0]),emit(args[0],out,usize).ts);
+    }
+    if(!b)return;
+    const kind=indexKind(b);
+    if(op==="new"&&kind==="Idx"){
+      verifiedIndex(b);
+      ensure(!fish.length&&want&&args.length===1,"unresolved Idx::new");
+      return this.create(want,emit(args[0],out,usize).ts);
+    }
+    if(namedKey(b)&&["from_u32","from_u16","from_usize","new"].includes(op)){
+      ensure(!fish.length&&args.length===1,"invalid key constructor");
+      const t=this.external(b,[])!;
+      if(op==="new"){
+        ensure(this.trait,"missing Idx import");
+        return this.create(t,emit(args[0],out,usize).ts);
+      }
+      const ordinal=emit(args[0],out,term(op.slice(5)));
+      ensure(!ordinal.type.borrow,"borrowed index ordinal");
+      return value(t,this.key(b,true)+"."+op+"("+ordinal.ts+")");
+    }
+    if(kind!=="IndexVec"&&kind!=="IndexSlice")return;
+    ensure(!fish.length||fish.length===2,"wrong index type arity");
+    const hint=want?.indexed===kind?want:undefined;
+    const params=[0,1].map(i=>{
+      const tokens=fish[i];
+      if(!tokens||tokens.join("")==="_")return hint?.args[i];
+      const t=this.space.annotation(tokens,vars);
+      if(hint)compatible(t,hint.args[i]);
+      return t;
+    });
+    const vec=kind==="IndexVec",mut=op==="from_raw_mut";
+    const [key,item]=params;
+    ensure(key,"unknown index key");
+    if(vec&&op==="new"){
+      ensure(!args.length&&item,"ambiguous IndexVec constructor");
+      const t=this.external(b,[key,item])!;
+      return value(t,"[] as "+this.spelling(t));
+    }
+    ensure((op==="from_raw"||!vec&&mut)&&args.length===1,"invalid index constructor");
+    const hintRaw=item&&(vec?term("Vec",item):borrowed(term("slice",item),mut?"mut":"shared"));
+    const raw=emit(args[0],out,hintRaw);
+    ensure(!raw.type.binding&&!raw.type.def&&(vec?raw.type.name==="Vec"&&!raw.type.borrow:
+      raw.type.name==="slice"&&raw.type.borrow&&(!mut||raw.type.borrow==="mut")),"invalid raw index storage");
+    const t=this.external(b,[key,item??raw.type.args[0]])!;
+    const result=vec?t:borrowed(t,mut?"mut":"shared");
+    return value(result,hint?raw.ts:"("+raw.ts+" as "+this.spelling(result)+")",mut);
+  }
+  method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,emit:Evaluate){
+    if(typeArgs.length)return;
+    const {type:t,ts}=input;
+    if(!args.length){
+      if(name==="index"&&(t.indexed==="Idx"||primitive(t)&&this.trait)){
+        ensure(t.binding||t.parameter||this.trait,"missing Idx trait");
+        return value(usize,ts);
+      }
+      if(t.indexed==="Idx"&&t.binding&&(name==="as_usize"||name==="as_u32"))
+        return value(name==="as_u32"?u32:usize,ts);
+    }
+    if(!table(t))return;
+    const [key,item]=t.args;
+    const mutable=()=>{
+      ensure(input.mutable&&t.borrow!=="shared","cannot mutate shared indexed storage");
+      return input.write?.()??ts;
+    };
+    if(t.indexed==="IndexVec"){
+      if(!args.length&&(name==="as_slice"||name==="as_mut_slice")){
+        const slice=verifiedIndex(t.binding!).slice,mut=name==="as_mut_slice";
+        return value(borrowed(this.external(slice,t.args)!,mut?"mut":"shared"),mut?mutable():ts,mut);
+      }
+      if(name==="push"&&args.length===1){
+        ensure(!key.parameter,"unknown Idx maximum");
+        const target=mutable(),arg=emit(args[0],out,item);
+        ensure(!!arg.type.borrow===!!item.borrow,"invalid pushed reference");
+        const max=key.binding?this.key(key.binding,true)+".MAX_AS_U32":key.name==="usize"?"Number.MAX_SAFE_INTEGER":"0xffff_ffff";
+        return value(key,this.space.helper("pushIndexed")+"("+target+", "+arg.ts+", "+max+")");
+      }
+    }
+    if(!args.length&&name==="next_index")return this.create(key,ts+".length");
+    if(name==="get"&&args.length===1){
+      const k=emit(args[0],out,key);
+      ensure(!k.type.borrow&&item.name!=="Option"&&item.name!=="()","unsupported optional index");
+      return value(term("Option",borrowed(item,"shared")),"("+ts+"["+k.ts+"] ?? null)");
+    }
+  }
+  sequence(input:Value,name:string){
+    const t=input.type;
+    if(!table(t)||!["len","is_empty","iter","iter_mut"].includes(name))return;
+    return {...input,type:{...term("slice",t.args[1]),borrow:t.borrow}};
+  }
+  coerce(v:Value,want?:Term){
+    const t=v.type;
+    if(t.indexed==="IndexVec"&&t.borrow&&want?.indexed==="IndexSlice"&&want.borrow){
+      const slice=verifiedIndex(t.binding!).slice;
+      const target=borrowed(this.external(slice,t.args)!,t.borrow);
+      compatible(target,want);
+      return {...v,type:want};
+    }
+    return v;
+  }
+}

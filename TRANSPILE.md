@@ -8013,3 +8013,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 整批驗證發現包含 outlives 及推論快照的兩個入口分別有 11、2 個 causes。隔離替換追蹤器、事件與回傳邏輯，確認 `instrument_ret` 經由可選的回傳物件和閉包傳遞泛型值，會使推論失去具體型別。改在原函式中直接通知回傳值，`finally` 關閉 span。包含提前回傳的獨立區塊繼續使用既有 span 介面。
 - 兩個入口重新量測 0 causes，與 [tracing 測試](tests/body-tracing.test.ts) 共 11 項、320 次斷言通過。嚴格型別與核心通過。
+
+## 2026-12-31 · 具名索引與 IndexVec、IndexSlice
+
+- [原始宣告核實](src/body-index-source.ts) 解析 `Index`、`Deref` 與 `IntoSliceIdx` 的實際轉送。[索引操作](src/body-indexed.ts) 支援獨立的鍵型別、別名、`Idx` 參數、讀寫、轉切片以及取得鍵值的 push。沿用現有的索引提供者與受檢讀取，先求 RHS 再寫入，先檢查最大索引再擴大向量。不具 `orderable` 的索引僅支援相等性。
+- [測試](tests/body-indexed.test.ts) 以 22 個函式組合驗證兩套設定的模組和混合入口 0 causes，JIT 與 Native 執行均通過。與相關 11 個測試檔案共 33 項、780 次斷言，嚴格型別 5,274 檔及核心通過。先前 49 份索引相關輸出重驗無退步，個別方法不計整檔。

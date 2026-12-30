@@ -7529,6 +7529,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         typePaths.request(resolve(file),dep.id+"::@inputs",join(dirname(target(dep.file)),base+".d.ts"),content);
         return "./"+base;
       },
+      indexImport(b){
+        const owner=originals.get(b.owner),record=owner?.names.get(b.name);
+        const index=record&&indexType(record.name,record.expansion);
+        if(!aliases||!managed||!owner||owner.inline.length||owner.crate.sourceRoot!==root||
+           !record||record.owner!==owner||record.vis!=="pub"||record.kind!=="struct"||!index||
+           !b.indexType||b.indexMax!==index.max||
+           [...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion))
+          throw SyntaxError("unverified index provider "+b.name);
+        return indexProvider(file,record,index,"named").spec;
+      },
       typeImport(from,path,group=false){
         const scope=originals.get(from)!;
         const item=follow(scope,path);
