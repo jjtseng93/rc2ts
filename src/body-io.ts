@@ -1,5 +1,6 @@
 // Resolve aliases before lowering std::fs, std::env and std::io. A local
 // module with the same spelling never provides a native operation.
+import {hashMap,orderedMap} from "./body-hash-type";
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {parseBodyType} from "./body-type";
@@ -215,20 +216,39 @@ export class IoValues{
       return name==="output"?host(result(output),ts+".output()"):value(result(status),ts+".status()");
     }
     const streamOp=name==="stdin"||name==="stdout"||name==="stderr";
-    ensure((streamOp||["arg","args","env","env_remove","env_clear","current_dir"].includes(name))&&
+    ensure((streamOp||["arg","args","env","envs","env_remove","env_clear","current_dir"].includes(name))&&
       args.length===(name==="env"?2:name==="env_clear"?0:1),"invalid Command operation "+name);
     const setup:Row=[];
+    let method=name;
     const values=args.map(a=>{
       const v=expr(a,setup),t=v.type;
       ensure(!setup.length,"nonlocal Command argument");
-      if(name==="args"){
-        ensure(native(t)&&["Vec","slice","array"].includes(t.name)&&acceptsOs(t.args[0])&&
-          !(t.args[0].name==="String"&&t.args[0].borrow==="mut"),"expected command arguments");
+      if(name==="args"||name==="envs"){
+        const valid=(a:Term)=>acceptsOs(a)&&!(a.name==="String"&&a.borrow==="mut");
+        const pairMethod=(args:Term[])=>args.every(t=>t.name==="str"||t.name==="String")?"envs_iter":"envs_os";
+        if(name==="envs"&&hashMap(t.binding)){
+          ensure(t.borrow!=="mut"&&!t.pointee&&t.args.length===2&&t.args.every(valid),
+            "invalid environment map");
+          if(orderedMap(t.binding))return v.ts;
+          method=pairMethod(t.args);
+          return v.ts+".iter()";
+        }
+        const sequence=["Vec","slice","array"].includes(t.name);
+        const cursor=t.name==="Iterator"||t.name==="IntoIterator";
+        ensure(native(t)&&(sequence||cursor&&t.borrow!=="shared")&&!t.pointee,"expected a command argument iterator");
+        if(cursor)method+="_iter";
+        const item=t.args[0];
+        if(name==="args")ensure(valid(item),"expected command arguments");
+        else{
+          ensure((!sequence||!t.borrow)&&native(item)&&item.name==="tuple"&&!item.borrow&&item.args.length===2&&
+            item.args.every(valid),"expected an iterator of environment pairs");
+          if(cursor)method=pairMethod(item.args);
+        }
       }else if(streamOp)ensure(native(t)&&t.name===stream.name&&!t.borrow,"invalid stream target");
       else ensure(name==="current_dir"?acceptsPath(t):acceptsOs(t),"invalid Command argument");
       return pathArgument(v);
     });
-    return value(borrowed(command,"mut"),ts+"."+name+"("+values.join(", ")+")",true);
+    return value(borrowed(command,"mut"),ts+"."+method+"("+values.join(", ")+")",true);
   }
   method(input:Value,name:string,args:Expr[],types:Row[],expr:Evaluate){
     const {type:t,ts}=input;

@@ -3,6 +3,7 @@
 import {Command as HostCommand,Stdio as HostStdio} from "./host-command";
 import {IoError,IoKind,nativeResult,type Native,type IoResult} from "./std-io-values";
 import {OsStr,Path,text,type Input} from "./std-path-values";
+import type {Iterator} from "./std-iter";
 export const Stdio=HostStdio;
 export type Stdio=HostStdio;
 
@@ -50,8 +51,32 @@ export class Command{
     for(const part of parts)this.arg(part);
     return this;
   }
+  args_iter(parts:Iterator<Input>){
+    for(let part=parts.next();part!==null;part=parts.next())this.arg(part);
+    return this;
+  }
   env(key:Input,val:Input){
     this.command.env(text(key),text(val));
+    return this;
+  }
+  envs(pairs:Iterable<readonly [Input,Input]>){
+    for(const [key,val] of pairs)this.env(key,val);
+    return this;
+  }
+  // A text iterator has no path object variants. Keep each yielded
+  // string in the scalar domain before forwarding to OsStr validation.
+  envs_iter(pairs:Iterator<readonly [string,string]>){
+    for(let pair=pairs.next();pair!==null;pair=pairs.next()){
+      const [key,val]=pair;
+      this.env(String(key),String(val));
+    }
+    return this;
+  }
+  envs_os(pairs:Iterator<readonly [Input,Input]>){
+    for(let pair=pairs.next();pair!==null;pair=pairs.next()){
+      const [key,val]=pair;
+      this.env(key,val);
+    }
     return this;
   }
   env_clear(){

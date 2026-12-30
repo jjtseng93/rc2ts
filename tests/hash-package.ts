@@ -28,7 +28,7 @@ impl BuildHasher for FxBuildHasher{type Hasher=FxHasher;fn build_hasher(&self)->
 }
 
 // Resolve the same canonical definitions with or without a sibling Rust tree.
-export async function collectionLibrary(dir:string){
+export async function collectionLibrary(dir:string,additionalStd=""){
   const lib=join(dir,"library");
   async function make(name:string,source:string,deps=""){
     await Bun.write(join(lib,name,"Cargo.toml"),'[package]\nname="'+name+'"\nedition="2024"\n'+deps);
@@ -40,7 +40,8 @@ export async function collectionLibrary(dir:string){
     pub mod iter {pub trait FromIterator<T>{} pub trait Extend<T>{} pub trait Iterator {type Item;}}`);
   await make("alloc",`pub mod collections {pub mod btree {pub mod map {pub struct BTreeMap<K,V>{}}}
     pub use self::btree::map::BTreeMap;}`,'[dependencies]\ncore={path="../core"}');
-  await make("std",`pub mod collections {
+  await make("std",`${additionalStd}
+pub mod collections {
     pub use alloc::collections::BTreeMap;
     mod hash {pub mod map {pub struct HashMap<K,V,S=RandomState>{}} pub mod set {pub struct HashSet<T,S=RandomState>{}}}
     pub use self::hash::{map::HashMap,set::HashSet};
