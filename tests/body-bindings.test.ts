@@ -397,3 +397,43 @@ console.log(measured({tag:"Empty"},5),measured({tag:"Payload",_0:4},5),measured(
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },45000);
+
+test("anonymous impl regions bind individual slots on a local class and across modules",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-impl-regions-"));
+  const model=`pub struct Window<'a,'b,T> {pub first:&'a T,pub second:&'b T,pub n:i32}`;
+  const methods=`impl<'q,T> Window<'_, 'q,T> {
+    pub fn selected(&self)->&'q T { self.second }
+}
+impl<T> Window<'_, '_,T> {
+    pub fn positive(&self)->bool { self.n>0 }
+    pub fn available(&self)->bool { self.positive() }
+}`;
+  const use="use crate::model::Window;\n";
+  try{
+    for(const arch of ["arm64","x64"])for(const local of [false,true]){
+      const {index,file,out,run}=await setup(dir,(local?model:use)+methods,model,arch);
+      const ts=run(undefined);
+      expect(ts).toContain(local?"selected(): T":"selected<$impl0, $q, T>(this: Window<$impl0, $q, T>): T");
+      expect(ts).toContain(local?"available(): bool":"available<$impl0, $impl1, T>(this: Window<$impl0, $impl1, T>): bool");
+      expect(ts).not.toContain('"_"');
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import { ${local?"Window":"implWindow"} } from "./src/consumer";
+const w=${local?'new Window<"l","r",string>({first:"左",second:"🦀",n:1})':'{first:"左",second:"🦀",n:1,...implWindow}'};
+if(!w.available()||w.selected()!=="🦀")throw Error("region selection");`);
+      const audit=auditProbe(dir,index.target(file),cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+      }
+    }
+    for(const head of ["Window<'static,'q,T>","Window<'q,'q,T>","Window<'_,'q,i32>","Window<'_,'q,&T>"]){
+      const {run}=await setup(dir,use+methods.replace("Window<'_, 'q,T>",head),model);
+      expect(()=>run(undefined)).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

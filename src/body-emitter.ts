@@ -4,12 +4,12 @@ import {bodyDeclarations,type Item,type FnItem,type Generics,type StructItem,typ
 import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
 import {BlockItems} from "./body-block-items";
-import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
+import {ident,parameterId,variables,value,term,unit,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
 import {standardBounds} from "./body-bound-default";
 import {callableParameter} from "./body-callables";
 import {sharedOwner} from "./body-container-calls";
-import {BodyExtensions} from "./body-extensions";
+import {BodyExtensions,receiverParameters} from "./body-extensions";
 import {sameRow} from "./body-obligations";
 import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
@@ -88,9 +88,7 @@ export class BodyEmitter {
       return this.extensions.collect(this.space,d,on,params,vars);
     }
     ensure((on.def?.kind==="struct"||on.def?.kind==="enum")&&!on.binding&&!on.borrow,"expected local receiver "+show(on));
-    const actual=on.def.params.map(parameterId);
-    ensure(actual.length===params.length&&actual.every((k,i)=>k===params[i]&&same(on.args[i],vars.get(k)!)),
-      "specialized receiver "+show(on));
+    receiverParameters(d,on,params,vars);
     vars.set("Self",on);
     const methods=this.space.methods.get(on.name)??{on,vars,items:new Map<string,Signature>()};
     this.space.methods.set(on.name,methods);
