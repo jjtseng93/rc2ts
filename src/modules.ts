@@ -7397,6 +7397,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
+      verifyTypeExport(dep,name){
+        const owner=originals.get(dep);
+        if(!owner||owner.inline.length||!dep.local||dep.file===file)return false;
+        const code=load(dep.file),def=owner.names.get(name);
+        if(!code||!def||def.owner!==owner||!def.vis)return false;
+        return ["class","type","enum","interface"].some(kind=>
+          [" ","<"].some(after=>recordHeader(code,"export "+kind+" "+name+after)));
+      },
       verifyValueExport(path,binding){
         const scope=scopeAt([]);
         const item=receiverType(scope,path.map(identifierName));

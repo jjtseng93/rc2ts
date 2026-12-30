@@ -7926,3 +7926,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 原本將所有游標類別從共用相容層轉匯出，舊的配置器、解析器與巨集混合入口出現 `unknown-object`。隔離逐版比對後改成由 `@rc2ts/std-iter` 按需載入，原始測試恢復 0 causes。批次大整數引數另重現 `lost-track`，讓 `u64.wrapping_add`、`u64.wrapping_mul` 使用原生 BigInt 固定寬度後歸零。
 - 新增 [generator.rs](compiler/rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.rs) [整檔](output/rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts) 62.58%，[測試](tests/body-generator.test.ts) 涵蓋寬種子、跳脫和非 ASCII。用原版 rustc 1.96.0 編譯原始模組，0 到 2,047 及 4 個邊界種子合計 2,052 個。兩目標設定的 JIT 和 Native 各 11,328,658 位元組完全一致，模組、混合入口、編譯核心皆為 0 causes。
 - 兩架構各 1,144／2,277，原始門檻 1,143、既有人工核准 1，無流失。各 2,527 個輸出檔通過嚴格型別檢查，重新產生 `output/`。架構指翻譯時的 cfg，實際執行主機為 ARM64。
+
+## 2026-12-31 · 函式模組與子模組
+
+- [模組連結](src/body-modules.ts) 對照原始 `mod` 宣告、可見性、子模組與已產生的實作。保留呼叫端原來的模組路徑，命名空間的型別也由同一實際來源提供。`pub use` 的重新命名沿用原有解析器。尚待處理行內模組及需要額外本地宣告的複合轉匯出。
+- [正反例](tests/body-modules.test.ts) 兩項共 26 次斷言，包含公開與私有子模組、實際混合執行、缺失提供端及錯誤的重新命名。兩目標模組及實際呼叫端 0 causes。

@@ -47,6 +47,8 @@ export class BodyEmitter {
   private readonly emittedExtensions=new Set<string>();
   constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions,space?:BodyBindings){
     this.space=space??new BodyBindings(ctx,items);
+    if(typeof opts==="function")this.space.resolveUse=opts as ResolveUse;
+    for(const d of items)if(d.kind==="mod")this.space.modules.declare(d);
     for(const d of items)if(d.kind==="use")this.space.register(d);
   }
   private visibility(vis:Visibility){
@@ -96,7 +98,7 @@ export class BodyEmitter {
       this.globals.add(key);
     }
     switch(d.kind){
-      case "use":break;
+      case "use":case "mod":break;
       case "fn":
         ensure(!d.receiver,"receiver outside impl");
         this.space.functions.set(d.name,this.space.signature(d));
@@ -183,7 +185,7 @@ export class BodyEmitter {
   private render(d:Item){
     const pref=exported(d.vis)?"export ":"";
     switch(d.kind){
-      case "use":return "";
+      case "use":case "mod":return "";
       case "fn":return this.callable(this.space.functions.get(d.name)!);
       case "struct":case "enum":{
         const ts=this.data(d);

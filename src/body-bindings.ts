@@ -6,12 +6,13 @@ import {BodyInference} from "./body-inference";
 import {BodyObligations} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
+import {BodyModules} from "./body-modules";
 import {construction,associated,exportsValue} from "./body-providers";
 import {ensure} from "./body-inputs";
 import type {Item,Import,Field,Case} from "./body-declarations";
 import {sameBinding} from "./input-shapes";
 import type {RecordBinding,RecordIndex} from "./record-index";
-import type {Use} from "./use";
+import type {Use,ResolveUse} from "./use";
 import type {Row} from "./item-syntax";
 import {types} from "./receiver-types";
 import {indent} from "./record-code";
@@ -34,6 +35,8 @@ export class BodyBindings extends BodyValues{
   private readonly obligations:BodyObligations;
   private readonly deref:BodyDeref;
   private readonly namespaces:BodyNamespaces;
+  readonly modules:BodyModules;
+  resolveUse?:ResolveUse;
   readonly sources=new Map<string,Use>();
   private globs:Use[]=[];
   private variants=new Set<Use>();
@@ -50,17 +53,19 @@ export class BodyBindings extends BodyValues{
     this.obligations=new BodyObligations(this.infer);
     this.deref=new BodyDeref(this.infer,this.obligations);
     this.namespaces=new BodyNamespaces(ctx.scope);
+    this.modules=new BodyModules(ctx);
   }
   register(d:Import){
     for(const u of d.uses){
-      if(u.glob&&!u.vis&&!u.extern){
+      this.modules.forward(u);
+      if(u.glob&&!u.extern){
         const key=u.path.join("::"),scope=this.ctx.scope,b=scope.find(u.path);
         ensure(b?.kind==="mod"||b?.kind==="enum"||key==="super"&&scope.parent?.()||key==="crate",
           "unresolved glob import "+key);
         this.globs.push(u);
         continue;
       }
-      ensure(!u.vis&&!u.glob&&!u.extern&&u.local!=="_"&&!this.sources.has(u.local),
+      ensure(!u.glob&&!u.extern&&u.local!=="_"&&!this.sources.has(u.local),
         "unsupported import "+u.path.join("::"));
       this.sources.set(u.local,u);
     }
@@ -92,6 +97,8 @@ export class BodyBindings extends BodyValues{
     const t=this.infer.external(b,args,from);
     if(!t.binding||from!==this.ctx.scope)return t;
     const v=this.surface(t);
+    const child=this.modules.reference(path,b,true);
+    if(child)return {...t,qualifiedName:child+"."+ident(b.name)};
     const qualifier=path.length>1&&this.sources.get(path[0]);
     if(qualifier){
       const qualifiedName=this.namespaces.type(qualifier,path,b,v.name);
@@ -226,7 +233,7 @@ export class BodyBindings extends BodyValues{
     const code=ctx.load(b.owner);
     ensure(code,"missing data provider "+id(b));
     return {code,link:()=>{
-      const namespace=u&&path.length>1?this.namespaces.value(u,path,b):undefined;
+      const namespace=this.modules.reference(path,b)??(u&&path.length>1?this.namespaces.value(u,path,b):undefined);
       const name=ident(b.name),local=namespace?namespace+"."+name:path.length===1?ident(path[0]):name;
       ensure((!t.qualifiedName||t.qualifiedName===local)&&(!this.used.has(local)||!!u&&u.local===path[0])&&
         (!this.dependencies.has(local)||sameBinding(this.dependencies.get(local)?.binding,b)),
@@ -270,7 +277,7 @@ export class BodyBindings extends BodyValues{
     ensure(fn.vis&&!fn.receiver&&fn.modifiers.every(m=>m==="const"),"unsupported external function "+b.name);
     ensure(!fn.predicates.length&&fn.params.every(p=>p.kind!=="const"&&!p.bounds.length),
       "unverified function bounds "+b.name);
-    const namespace=u&&path.length>1?this.namespaces.value(u,path,b):undefined;
+    const namespace=this.modules.reference(path,b)??(u&&path.length>1?this.namespaces.value(u,path,b):undefined);
     const name=ident(b.name),local=namespace?namespace+"."+name:path.length===1?ident(head):name;
     const prior=this.dependencies.get(local);
     ensure((!prior||sameBinding(prior.binding,b))&&(!this.used.has(local)||u&&local===head),"duplicate function import "+local);
@@ -330,6 +337,7 @@ export class BodyBindings extends BodyValues{
     }
     for(const [key,u] of this.sources){
       if(this.variants.has(u)||this.namespaces.publish(u,types))continue;
+      if(u.vis&&!this.importsOf.has(u)&&!this.routes.has(ident(key)))continue;
       const b=this.binding(u);
       const dep=this.dependencies.get(ident(key));
       if(dep){
@@ -345,7 +353,7 @@ export class BodyBindings extends BodyValues{
       if(dep)ensure(this.views.get(id(dep.binding))?.name===name,"different type and value imports "+local);
       else types.set(local,name);
     }
-    ensure(!this.globs.length||types.size||values.size||this.dependencies.size,"unresolved glob bindings");
+    ensure(!this.globs.some(u=>!u.vis)||types.size||values.size||this.dependencies.size,"unresolved glob bindings");
     for(const dep of this.dependencies.values()){
       this.ctx.verifyValueExport?.(dep.path,dep.binding);
       const code=this.ctx.load(dep.binding.owner);
@@ -358,7 +366,7 @@ export class BodyBindings extends BodyValues{
         view.spec=spec;
       }
       if(dep.namespace){
-        this.namespaces.link(dep.namespace,spec);
+        if(!this.modules.has(dep.namespace))this.namespaces.link(dep.namespace,spec);
         continue;
       }
       const names=values.get(spec)??[];
@@ -366,6 +374,7 @@ export class BodyBindings extends BodyValues{
       values.set(spec,names);
     }
     const lines=Array.from(values,([spec,names])=>"import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+    lines.unshift(...this.modules.publish(this.resolveUse));
     lines.unshift(...this.namespaces.imports());
     if(types.size){
       const spec=this.ctx.inputs(this.ctx.scope,this.declarations());
