@@ -215,3 +215,37 @@ expected.write_str("測試");expected.write_isize(0);expected.write_isize(0);exp
     ])await expect(fixture(dir,bad)).rejects.toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("an imported Hash input verifies its own derive and projects only accessible fields",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-input-hash-"));
+  const data=`#[derive(Clone, Copy, PartialEq, Eq, Hash)] pub struct Key<T> {pub id:T,pub suffix:&'static str}`;
+  const rs=`use crate::data::Key as Label;
+#[derive(Hash,PartialEq,Eq)] pub struct Item<'a>{pub value:&'a Label<u32>}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,file,dest,code,out}=await fixture(dir,rs,data,arch);
+      expect(code).toContain("state.write_u32(this.value.id); state.write_str(this.value.suffix);");
+      await Bun.write(dest,code);
+      await idx.writePaths(new Map([[file,code]]));
+      const entry=join(out,"src/main.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(entry,`import {Item} from "./owner";
+import {FxHasher} from "@rc2ts/hash";
+const row=new Item({value:{id:2026,suffix:"甲🦀"}});
+const a=FxHasher.default(),b=FxHasher.default();
+row.hash(a);
+b.write_u32(2026);b.write_str("甲🦀");
+if(!row.eq(row)||a.finish()!==b.finish())throw Error("bad projected hash");`);
+      expect(auditProbe(dir,dest,config).causes).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+      }
+    }
+    for(const bad of [
+      data.replace(", Hash",""),data.replace("Hash","other::Hash"),data.replace("pub id","id"),
+      data.replace("pub id:T","pub id:f32"),data.replace("Hash","Hash, Hash"),"trait Hash {}"+data,
+    ])await expect(fixture(dir,rs,bad)).rejects.toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

@@ -5,12 +5,13 @@
 import type {StructItem,EnumItem,Shape,Case} from "./body-declarations";
 import type {StandardBindings} from "./body-standard-bindings";
 import {ensure} from "./body-inputs";
-import {big,id,ident,integer,numeric,parameterId,plain,show,variables,type Term} from "./body-values";
+import {argumentsOf,big,id,ident,integer,numeric,parameterId,plain,show,variables,type Term} from "./body-values";
 import {parts,type Row} from "./item-syntax";
 import {metadataAttribute} from "./item-attributes";
 import {types} from "./receiver-types";
 import type {RecordScope} from "./record-index";
 import {deriveHash} from "./body-hash-derive";
+import {derivesInput,standardDerive} from "./body-derive-input";
 
 export type DataItem=StructItem|EnumItem;
 type Operation="clone"|"eq"|"debug"|"default"|"cmp";
@@ -33,8 +34,7 @@ export function derivedTraits(scope:RecordScope,d:DataItem){
     ensure(paths.length,"empty derive");
     for(const p of paths){
       const name=p[0];
-      ensure(p.length===1&&supported.has(name)&&!active.has(name)&&scope.prelude(name)&&
-        !scope.macro(p)&&!scope.find(p),"unsupported derive "+name);
+      ensure(p.length===1&&supported.has(name)&&!active.has(name)&&standardDerive(scope,name),"unsupported derive "+name);
       active.add(name);
     }
   }
@@ -67,12 +67,21 @@ const declaration=(t:Term)=>{
 function simple(t:Term){
   return !t.parameter&&!t.def&&!t.binding&&(numeric(t.name)||["char","bool","()"].includes(t.name));
 }
-export function canCopy(space:StandardBindings,t:Term):boolean{
+export function canCopy(space:StandardBindings,t:Term,checking=new Set<DataItem>()):boolean{
   if(t.borrow)return t.borrow==="shared";
   if(t.parameter||t.indexed==="Idx"||simple(t))return true;
-  if(t.binding)return false;
-  if(t.def)return !!space.derives.get(t.name)?.has("Copy")&&t.args.every(v=>v.region||canCopy(space,v));
-  return ["Option","tuple","array"].includes(t.name)&&t.args.every(v=>canCopy(space,v));
+  const concrete=(v:Term)=>v.region||canCopy(space,v,checking);
+  if(t.binding){
+    const d=t.def,owner=t.binding.owner;
+    if(!d||d.kind!=="struct"&&d.kind!=="enum"||checking.has(d)||!derivesInput(owner,d,"Copy")||
+        !derivesInput(owner,d,"Clone")||!t.args.every(concrete))return false;
+    const vars=argumentsOf(t),fields=d.kind==="enum"?d.cases.flatMap(c=>c.fields):d.fields;
+    checking.add(d);
+    try{return fields.every(f=>canCopy(space,space.infer.resolve(f.type,vars,owner),checking));}
+    finally{checking.delete(d);}
+  }
+  if(t.def)return !!space.derives.get(t.name)?.has("Copy")&&t.args.every(concrete);
+  return ["Option","tuple","array"].includes(t.name)&&t.args.every(concrete);
 }
 
 // These are the only field reads synthesized outside the declaring module.
@@ -86,7 +95,7 @@ class OperationCode{
   private external(t:Term,left:string,right:string){
     const d=declaration(t),b=t.binding!,key=id(b),op=this.op;
     ensure(d.attrs.every(a=>a[0]==="derive"||metadataAttribute(a))&&!this.active.has(key),"unsupported input "+key);
-    ensure(derivedTraits(b.owner,d).has(traits.get(op)!),"missing derive on "+key);
+    ensure(derivesInput(b.owner,d,traits.get(op)!),"missing derive on "+key);
     if(numericEnum(d)&&d.kind==="enum"){
       for(const c of d.cases)this.space.inputVariant(t,[t.name,c.name]);
       ensure(op!=="default"&&op!=="debug","missing external enum implementation "+key);
@@ -234,8 +243,9 @@ export function derivedMethods(space:StandardBindings,d:DataItem){
       if(t.borrow)return equivalent(plain(t));
       if(t.parameter)return true;
       if(t.def){
-        const supports=t.binding?derivedTraits(t.binding.owner,declaration(t)):space.derives.get(t.name);
-        return !!supports?.has("Eq")&&t.args.every(a=>a.region||equivalent(a));
+        const supports=t.binding?derivesInput(t.binding.owner,declaration(t),"Eq")&&
+          derivesInput(t.binding.owner,declaration(t),"PartialEq"):space.derives.get(t.name)?.has("Eq");
+        return !!supports&&t.args.every(a=>a.region||equivalent(a));
       }
       return !/^f(?:32|64)$/.test(t.name)&&t.args.every(equivalent);
     };

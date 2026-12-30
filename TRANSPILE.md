@@ -8211,3 +8211,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 * 依型別呼叫寫入函式，保留欄位順序、負值、字元碼點與字串結尾。多變體 enum 先寫入 discriminant，只有一個變體則省略。整數切片整批依原生位元組順序寫入。泛型透過 Typed Hash 參數使用指定寬度，在同一個函式接收多種純量時不需展開泛型。
 * 一般陣列、Buffer、Uint8Array 及兩個泛型實例混用時最初有 7 個 causes。改為保留偏移的 DataView 和共用的純量寫入方法後降至 0。用原版 rustc 的自訂 Hasher 核對逐次寫入，`tests/body-derives.test.ts` 與 `tests/collection-aliases.test.ts` 測試含空陣列、子切片、中文及 emoji，相關 7 份共 12 項、型別檢查和核心 AOT 通過。
 * 仍拒絕未確認的泛型 `hash_slice`、特殊表示法、浮點數及缺少實作的輸入。對整個 compiler 的每個型別單獨探測時，之前即使 Hash 屬性檢查失敗仍可試譯欄位。現在進入方法本身後會繼續檢查每個欄位的 Hash 實作。這些試譯不計入完成數。
+
+### 外部欄位的 derive 證明
+
+* 讀取外部型別時，按使用的操作獨立核對標準 trait 和 derive 的來源。Hash 可以逐欄處理公開結構及純數字 enum，保留輸入別名。Copy 額外驗證 Clone 和欄位型別，拒絕遞迴資料、可變借用和遮蔽。翻譯宣告所在檔案本身時，仍檢查全部 derive。
+* `tests/body-derives.test.ts` 新增跨模組泛型欄位及 6 種反例，5 項共 84 個斷言以及生成碼嚴格型別檢查、兩種 cfg 的 JIT 和 AOT 通過。

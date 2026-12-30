@@ -3,6 +3,8 @@
 // through any user Hasher, so combining scalar writes changes semantics.
 import {ensure} from "./body-inputs";
 import type {DataItem} from "./body-derives";
+import {derivesInput} from "./body-derive-input";
+import {metadataAttribute} from "./item-attributes";
 import type {StandardBindings} from "./body-standard-bindings";
 import {ident,integer,parameterId,plain,show,type Term} from "./body-values";
 
@@ -14,15 +16,37 @@ export function deriveHash(space:StandardBindings,d:DataItem,target:string,field
   const args=["state: "+hasher,...generic.map(p=>"$hash"+p+": "+space.hashes.hasher("Hash")+"<"+p+">")];
   if(d.kind==="enum")args.unshift((numeric?"value":"this")+": "+target);
   let slot=0;
+  const active=new Set<DataItem>();
   function field(t:Term,x:string,s="state"):string{
     if(t.borrow)return field(plain(t),x,s);
     if(t.parameter){
       ensure(generic.includes(t.name),"unbound Hash parameter "+t.name);
       return "$hash"+t.name+".hash("+x+", "+s+");";
     }
-    if(t.def||t.binding){
+    if(t.binding){
+      const b=t.binding,def=t.def;
+      ensure(def&&(def.kind==="struct"||def.kind==="enum")&&def.name===b.name&&!active.has(def)&&
+        def.attrs.every(a=>a[0]==="derive"||metadataAttribute(a))&&derivesInput(b.owner,def,"Hash"),
+        "unverified input Hash on "+show(t));
+      if(def.kind==="enum"){
+        ensure(def.cases.length&&def.cases.every(c=>c.form==="unit"),"unsupported external Hash enum "+show(t));
+        for(const c of def.cases)space.inputVariant(t,[t.name,c.name]);
+        return def.cases.length>1?s+".write_isize("+x+");":"";
+      }
+      ensure(!b.symbolType&&!b.indexType,"unavailable storage for Hash on "+show(t));
+      active.add(def);
+      try{
+        return def.fields.map(f=>{
+          ensure(!f.default&&f.attrs.every(a=>metadataAttribute(a,"member")),"unsupported hash field "+f.name);
+          const v=space.field(t,f.name);
+          ensure(v.name&&!v.path,"unverified hash field "+f.name);
+          return field(v.type,x+"."+v.name,s);
+        }).join(" ");
+      }finally{active.delete(def);}
+    }
+    if(t.def){
       const def=t.def;
-      ensure(!t.binding&&def&&(def.kind==="struct"||def.kind==="enum")&&space.derives.get(t.name)?.has("Hash"),
+      ensure((def.kind==="struct"||def.kind==="enum")&&space.derives.get(t.name)?.has("Hash"),
         "unverified Hash implementation for "+show(t));
       if(def.kind==="enum"&&def.cases.every(c=>c.form==="unit"))return ident(t.name)+".hash("+x+", "+s+");";
       const params=[s];
