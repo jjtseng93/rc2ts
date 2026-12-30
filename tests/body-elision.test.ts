@@ -25,6 +25,7 @@ pub fn run<'a,'b>(left:&Item<'a>, right:&Item<'b>, pair:&Pair<'b,'a>)->i32 {
   nested(left,pair)+local(left,pair)+pick(left,right)+left.mixed(right,left)+left.coupled(pair)+left.tied(left)
 }
 pub fn title<'a>(item:&Item<'a>)->&'a str {item.title}
+pub fn apply(item:&Item<'_>, mut f:impl FnMut(&Item<'_>)->i32)->i32 {f(item)}
 pub fn relay(left:&Item<'_>,right:&Item<'_>)->i32 { left.mixed(left,right) }
 `;
 
@@ -55,9 +56,10 @@ test("each path placeholder binds independently without capturing the receiver's
       expect(inputs).toContain("mixed<$in0, $in1>(x0: Item<$in0>, x1: Item<$in1>)");
       expect(inputs).toContain("tied(x0: Item<$a>)");
       await Bun.write(main,`import {Item} from "./model";
-import {run,relay,title} from "./run";
+import {run,relay,title,apply} from "./run";
 const left=new Item<"left">({n:5,title:"left"});
 const right=new Item<"right">({n:3,title:"right"});
+if(apply(left,x=>x.n)!==5)throw Error("callback");
 if(run(left,right,{x:right,y:left})!==49||relay(left,right)!==13||title(left)!=="left")throw Error("call");
 `);
       for(const f of files.keys())expect(auditProbe(dir,idx.target(f),config).causes).toBe(0);

@@ -9,7 +9,7 @@ export function inputRegions(fn:FnItem,outer:ReadonlyMap<string,unknown>):FnItem
   if(fn.params.some(p=>p.kind!=="lifetime")||fn.result?.row.includes("_")||
       !fn.args.some(a=>a.type.row.includes("_")&&a.type.row.includes("'")))return fn;
   const params:BodyParam[]=[],taken=new Set(fn.row);
-  let next=0;
+  let next=0,nested=false;
   function fresh(){
     let name:string;
     do name="in"+next++;
@@ -30,13 +30,16 @@ export function inputRegions(fn:FnItem,outer:ReadonlyMap<string,unknown>):FnItem
           a.kind==="lifetime"&&a.name==="_"?{...a,name:fresh()}:
           a.kind==="type"?{...a,type:lift(a.type)}:a))}};
       }
-      // A nested function type or trait bound introduces a separate
-      // binding site. Its placeholders do not belong to this function.
+      // A callable or trait bound can introduce a separate binder. Keep
+      // the original signature while such a bound still contains holes.
+      case "fn":case "impl":case "dyn":
+        if(t.row.some((v,i)=>v==="'"&&t.row[i+1]==="_"))nested=true;
+        return t;
       default:return t;
     }
   }
   const args=fn.args.map(a=>({...a,type:lift(a.type)}));
-  return params.length?{...fn,args,params:[...fn.params,...params]}:fn;
+  return params.length&&!nested?{...fn,args,params:[...fn.params,...params]}:fn;
 }
 
 // A native API can erase a region completely. Do not leave a phantom
