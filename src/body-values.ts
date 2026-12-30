@@ -1,0 +1,224 @@
+// An expression's Rust type is independent of its TS spelling. In
+// particular numeric slots, regions and two reexports of one definition
+// must remain distinguishable until the call has been checked.
+import {type BodyArgument,type BodyType,type BodyParam,parseBodyType} from "./body-type";
+import type {EnumItem,Field,FnItem,Generics,Item,StructItem,TraitItem,TypeItem} from "./body-declarations";
+import type {RecordBinding,RecordIndex,RecordScope} from "./record-index";
+import {identifierName,tsName} from "./rust-tokens";
+import {types} from "./receiver-types";
+import type {Row} from "./item-syntax";
+import {ensure} from "./body-inputs";
+
+export type Definition=StructItem|EnumItem|TraitItem|TypeItem;
+export type Term={
+  name:string;args:Term[];def?:Definition;binding?:RecordBinding;
+  region?:boolean;parameter?:boolean;borrow?:"mut"|"shared";length?:number;
+};
+export type Value={type:Term;ts:string;mutable?:boolean};
+export type Variables=Map<string,Term>;
+export const term=(name:string,...args:Term[]):Term=>({name,args});
+export const unit=term("()"),never=term("!"),bool=term("bool"),str=term("str");
+export const value=(type:Term,ts:string,mutable?:boolean):Value=>({type,ts,mutable});
+export const integer=(name:string)=>/^[ui](8|16|32|64|128|size)$/.test(name);
+export const big=(name:string)=>/^[ui](64|128)$/.test(name);
+export const numeric=(name:string)=>integer(name)||name==="f32"||name==="f64";
+export function primitive(name:string){return numeric(name)||["str","bool","char"].includes(name);}
+export const plain=(t:Term):Term=>t.borrow?{...t,borrow:undefined}:t;
+export function same(a:Term,b:Term):boolean{
+  if(a===b)return true;
+  if(a.binding||b.binding){
+    if(a.binding?.owner!==b.binding?.owner||a.binding?.name!==b.binding?.name)return false;
+  }else if(a.name!==b.name||a.parameter!==b.parameter||a.length!==b.length)return false;
+  return a.args.length===b.args.length&&a.args.every((p,i)=>same(p,b.args[i]));
+}
+export function show(t:Term):string{
+  return (t.borrow==="mut"?"&mut ":t.borrow?"&":"")+t.name+types(t.args.map(show));
+}
+export function compatible(found:Term,expected:Term){
+  if(found.name==="!")return;
+  ensure(same(found,expected)&&!(expected.borrow==="mut"&&found.borrow==="shared"),
+    "E0308 expected "+show(expected)+", found "+show(found));
+}
+export function unify(params:Variables,pattern:Term,v:Term):void{
+  if(v.name==="!")return;
+  if(pattern.parameter){
+    const known=params.get(pattern.name);
+    if(known)compatible(v,known);
+    else params.set(pattern.name,pattern.borrow?plain(v):v);
+    return;
+  }
+  ensure(same({...pattern,args:[]},{...v,args:[]})&&pattern.args.length===v.args.length,"E0308 argument "+show(v)+" for "+show(pattern));
+  pattern.args.forEach((p,i)=>unify(params,p,v.args[i]));
+}
+export function substitute(t:Term,params:Variables):Term{
+  if(t.parameter&&params.has(t.name)){
+    const v=params.get(t.name)!;
+    return t.borrow?{...v,borrow:t.borrow}:v;
+  }
+  return t.args.length?{...t,args:t.args.map(a=>substitute(a,params))}:t;
+}
+export function ident(word:string){
+  const s=tsName(identifierName(word));
+  ensure(!["__proto__","arguments","eval"].includes(s),"reserved name "+word);
+  return s;
+}
+export const parameterId=(p:BodyParam)=>p.kind==="lifetime"?"$"+p.name:ident(p.name);
+export function variables(g:Generics,outer?:Variables){
+  const vars=new Map(outer);
+  for(const p of g.params){
+    const key=parameterId(p);
+    ensure(!vars.has(key)&&!p.attrs.length,"duplicate or attributed generic parameter "+key);
+    vars.set(key,{...term(key),parameter:true,region:p.kind==="lifetime"});
+  }
+  return vars;
+}
+export function argumentsOf(t:Term){
+  const vars:Variables=new Map();
+  t.def?.params.forEach((p,i)=>vars.set(parameterId(p),t.args[i]));
+  vars.set("Self",t);
+  return vars;
+}
+
+export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables};
+export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
+export type PublicInput={name:string;binding:RecordBinding;members:Map<string,string>;def?:Definition};
+export function id(binding:RecordBinding){
+  return binding.owner.id+"::"+binding.name;
+}
+export function decimal(text:string){
+  const n=Number(text.replaceAll("_",""));
+  ensure(Number.isSafeInteger(n)&&n>=0,"expected an unsigned length");
+  return n;
+}
+export class BodyValues{
+  readonly local=new Map<string,Definition>();
+  readonly functions=new Map<string,Signature>();
+  readonly methods=new Map<string,MethodSet>();
+  readonly constants=new Map<string,Term>();
+  readonly helpers=new Set<string>();
+  readonly used=new Set<string>();
+  readonly imports=new Map<string,{id:string;from:string}>();
+  readonly inputs=new Map<string,PublicInput>();
+  constructor(readonly ctx:RecordIndex,readonly items:Item[]){
+    for(const d of items){
+      if(d.kind==="struct"||d.kind==="enum"||d.kind==="type"||d.kind==="trait"){
+        ensure(!this.local.has(d.name),"duplicate definition "+d.name);
+        this.local.set(d.name,d);
+      }
+      if("name" in d)this.used.add(ident(d.name));
+      if(d.kind==="use")for(const u of d.uses)if(u.local&&u.local!=="_")this.used.add(ident(u.local));
+    }
+  }
+  helper(name:string){
+    ensure(!this.used.has(name),"shadowed library function "+name);
+    this.helpers.add(name);
+    return name;
+  }
+  runtime(path:Row,scope=this.ctx.scope){
+    const b=scope.find(path);
+    return b?.external?.replace(/^(core|alloc)::/,"std::");
+  }
+  named(path:Row,args:Term[],vars:Variables,scope=this.ctx.scope):Term{
+    const name=path.join("::");
+    const local=vars.get(name);
+    if(local){
+      ensure(!args.length,"generic argument to type parameter "+name);
+      return local;
+    }
+    if(scope===this.ctx.scope){
+      const def=this.local.get(name);
+      if(def){
+        ensure(def.params.length===args.length,"incorrect arity for "+name);
+        return {name,args,def};
+      }
+    }
+    if(primitive(name)&&!args.length&&scope.primitive(name))return term(name);
+    const arity=new Map([["Option",1],["Result",2],["Vec",1],["Box",1],["String",0]]);
+    if(arity.has(name)&&scope.prelude(name)){
+      ensure(arity.get(name)===args.length,"incorrect arity for "+name);
+      return term(name,...args);
+    }
+    const binding=scope.find(path);
+    ensure(binding&&["struct","type","enum","trait"].includes(binding.kind),"unresolved type "+name);
+    return this.external(binding,path,args);
+  }
+  external(binding:RecordBinding,path:Row,args:Term[]):Term{
+    throw SyntaxError("external declaration required "+id(binding));
+  }
+  argument(arg:BodyArgument,vars:Variables,scope=this.ctx.scope):Term{
+    if(arg.kind==="type")return this.resolve(arg.type,vars,scope);
+    if(arg.kind==="lifetime"){
+      const key="$"+arg.name;
+      if(key==="$static"||key==="$_")return {...term(key),region:true};
+      const local=vars.get(key);
+      ensure(local?.region,"undeclared lifetime "+arg.name);
+      return local;
+    }
+    if(arg.kind==="const"&&arg.value.length===1)return term(String(decimal(arg.value[0])));
+    throw SyntaxError("associated binding requires resolution "+arg.row.join(""));
+  }
+  resolve(t:BodyType|undefined,vars:Variables,scope=this.ctx.scope):Term{
+    if(!t)return unit;
+    switch(t.kind){
+      case "group":return this.resolve(t.inner,vars,scope);
+      case "never":return never;
+      case "reference":{
+        if(t.lifetime&&t.lifetime!=="static"&&t.lifetime!=="_")ensure(vars.get("$"+t.lifetime)?.region,"unbound lifetime "+t.lifetime);
+        const v=this.resolve(t.target,vars,scope);
+        ensure(!v.borrow,"nested reference requires its own place");
+        return {...v,borrow:t.mutable?"mut":"shared"};
+      }
+      case "slice":return term("slice",this.resolve(t.element,vars,scope));
+      case "array":{
+        ensure(t.length.length===1,"non-literal array length");
+        const length=decimal(t.length[0]);
+        return {...term("array",this.resolve(t.element,vars,scope)),length};
+      }
+      case "tuple":return t.items.length?term("tuple",...t.items.map(v=>this.resolve(v,vars,scope))):unit;
+      case "path":{
+        const p=t.path;
+        ensure(!p.call&&!p.qualifier&&p.args.slice(0,-1).every(a=>!a.length),"qualified associated type "+t.row.join(""));
+        return this.named(p.segments,(p.args.at(-1)??[]).map(a=>this.argument(a,vars,scope)),vars,scope);
+      }
+      case "fn":{
+        ensure(!t.unsafe&&!t.abi&&!t.variadic&&!t.binders.length,"unsupported function pointer");
+        return term("fn",...t.params.map(p=>this.resolve(p.type,vars,scope)),this.resolve(t.result,vars,scope));
+      }
+      default:throw SyntaxError("unsupported value type "+t.row.slice(0,12).join(""));
+    }
+  }
+  annotation(row:Row,vars:Variables){return this.resolve(parseBodyType(row),vars);}
+  spelling(t:Term):string{
+    const n=t.name;
+    if(t.parameter)return n;
+    if(t.region)return JSON.stringify(n.slice(1));
+    const args=t.args.map(a=>this.spelling(a));
+    if(t.binding||t.def)return ident(n)+types(args);
+    if(n==="()")return "void";
+    if(n==="!")return "never";
+    if(n==="tuple")return "["+args.join(", ")+"]";
+    if(n==="fn")return "("+args.slice(0,-1).map((x,i)=>"a"+i+": "+x).join(", ")+") => "+args.at(-1);
+    if(n==="slice"||n==="array")return (t.borrow==="shared"?"ReadonlyArray":"Array")+types(args);
+    if(n==="String")return "string";
+    if(n==="Box")return args[0];
+    if(/^\d+$/.test(n))return n;
+    return this.helper(n)+types(args);
+  }
+  field(t:Term,key:string,fields?:Field[]):{type:Term;name?:string}{
+    if(t.name==="tuple"){
+      const slot=t.args[decimal(key)];
+      ensure(slot,"missing tuple slot "+key);
+      return {type:slot};
+    }
+    if(!fields&&t.def?.kind==="struct")fields=t.def.fields;
+    const field=fields?.find(f=>f.name===key);
+    ensure(field,"E0609 unknown field "+key+" on "+show(t));
+    const name=/^\d+$/.test(key)?"_"+key:key;
+    return {name,type:this.resolve(field.type,argumentsOf(t),t.binding?.owner)};
+  }
+  signature(fn:FnItem,outer?:Variables):Signature{
+    const vars=variables(fn,outer);
+    const args=fn.args.map(a=>this.resolve(a.type,vars));
+    return {fn,vars,args,result:this.resolve(fn.result,vars)};
+  }
+}
