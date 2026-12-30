@@ -9,6 +9,7 @@ import type {BodyType,BodyArgument,BodyParam} from "./body-type";
 import {bodyDeclaration,type Field,type FnItem,type ImplItem} from "./body-declarations";
 import type {RecordBinding,RecordScope} from "./record-index";
 import {sameBinding} from "./input-shapes";
+import {metadataAttribute} from "./item-attributes";
 import {tsName} from "./rust-tokens";
 import {container,containerTerm,sameContainer} from "./body-containers";
 
@@ -140,6 +141,7 @@ export class BodyInference{
     projection(t:Term,args:string[]):string|undefined;
   };
   private readonly defaults=new Set<Definition>();
+  private readonly aliases=new Set<Definition>();
   // Instantiation retains the original row of a supplied argument. Its
   // Term therefore survives an identically named generic in the callee.
   private readonly supplied=new WeakMap<string[],InferredTerm>();
@@ -268,7 +270,15 @@ export class BodyInference{
     args.forEach(a=>collect(a,vars));
     const receiver=this.catalog.receiver(b,args.map(a=>this.encode(a,from)),from);
     const def=receiver.definition;
-    check(this.scope.accessible(b.owner,def.vis),"inaccessible input type "+b.name);
+    // A public field or method may name a private type alias in its own
+    // module. The catalog checked the declaration's lexical access above.
+    // Resolve such an alias there, exposing only its independently checked
+    // target. Private nominal inputs and direct private imports stay invalid.
+    const hidden=!this.scope.accessible(b.owner,def.vis);
+    if(hidden)check(from!==this.scope&&def.kind==="type"&&def.target?.kind==="path"&&
+      !def.predicates.length&&!def.bounds.length&&!def.modifiers.length&&
+      def.params.every(p=>p.kind!=="const"&&!p.attrs.length&&!p.bounds.length)&&
+      def.attrs.every(a=>metadataAttribute(a))&&!this.aliases.has(def),"inaccessible input type "+b.name);
     const omitted=args.length<def.params.length;
     if(omitted){
       check(!this.defaults.has(def),"recursive generic default "+def.name);
@@ -279,6 +289,16 @@ export class BodyInference{
         const entry=receiver.substitutions.get(paramKey(p))!;
         return this.argument(entry.argument,vars,entry.scope);
       });
+      if(hidden&&def.kind==="type"&&def.target){
+        const env:Variables=new Map();
+        def.params.forEach((p,i)=>env.set(paramKey(p),actuals[i]));
+        this.aliases.add(def);
+        try{
+          const target=this.resolve(def.target,env,b.owner);
+          check(!target.borrow,"alias to reference requires explicit dereference");
+          return target;
+        }finally{this.aliases.delete(def);}
+      }
       return {name:this.name(b,def),args:actuals,binding:b,def};
     }finally{if(omitted)this.defaults.delete(def);}
   }
