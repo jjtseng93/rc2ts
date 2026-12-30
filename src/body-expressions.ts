@@ -153,11 +153,11 @@ export class BodyExpressions{
       return imported.numeric?{kind:"constant",ts:imported.read()}:
         {kind:"variant",tag:JSON.stringify(imported.entry.name),fields:spelled(imported.entry)};
     }
-    if(t.binding&&t.def?.kind==="enum"){
+    if(t.binding&&(t.def?.kind==="enum"||t.def?.kind==="type")){
       const v=this.space.inputVariant(t,names);
       if(v)return unitEnum(t)?{kind:"constant",ts:ident(t.name)+"."+v.name}:
         {kind:"variant",tag:JSON.stringify(v.name),fields:spelled(v)};
-      ensure(names.length===1,"unverified external variant "+names.join("::"));
+      ensure(t.def.kind!=="enum"||names.length===1,"unverified external variant "+names.join("::"));
     }
     if(names.length===1){
       if(name==="None"||name==="Some"||name==="Ok"||name==="Err"){

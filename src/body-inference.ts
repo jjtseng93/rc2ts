@@ -220,6 +220,22 @@ export class BodyInference{
     check(t.def&&t.binding,"expected a declared receiver "+t.name);
     return {...dereferenced(t),args:t.def.params.map(param)};
   }
+  // A type alias imports the enum's data, not a second set of variants.
+  // Follow the target in the defining module with the alias's own binders.
+  // Keep the original term when spelling the caller's signature.
+  representation(t:Term):Term{
+    const seen=new Set<Definition>();
+    while(t.def?.kind==="type"&&t.def.target&&t.binding){
+      const d=t.def;
+      check(!seen.has(d)&&d.params.length===t.args.length,"invalid or recursive type alias "+d.name);
+      seen.add(d);
+      const vars:Variables=new Map();
+      d.params.forEach((p,i)=>vars.set(paramKey(p),t.args[i]));
+      t=this.resolve(d.target,vars,t.binding.owner);
+      check(!t.borrow,"alias to reference requires explicit dereference");
+    }
+    return t;
+  }
   implementation(t:Term,trait:RecordBinding,args:Term[],from=this.scope){
     if(!t.binding||t.borrow)return;
     const receiver=this.receiver(t,this.scope);
@@ -321,6 +337,7 @@ export class BodyInference{
   }
   field(t:Term,key:string,fields?:Field[],from=this.scope,strict=false):InferredField|undefined{
     if(!t.binding)return;
+    if(fields&&t.def?.kind==="type")t=this.representation(t);
     const r=this.receiver(t,from),vars:Variables=new Map();
     collect(t,vars);
     const name=/^\d+$/.test(key)?"_"+key:key;

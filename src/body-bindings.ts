@@ -187,8 +187,8 @@ export class BodyBindings extends BodyValues{
     const formal=this.infer.field(this.infer.generic(receiver),key,fields);
     ensure(formal&&formal.owner===result.owner&&formal.field===result.field,"specialized field "+key);
     let slots=v.fields;
-    if(v.def.kind==="enum"){
-      const c=v.def.cases.find(a=>a.fields===fields);
+    if(v.def.kind==="enum"||v.variants&&fields){
+      const c=v.variants&&[...v.variants.keys()].find(a=>a.fields===fields);
       ensure(c&&v.variants&&v.variants.has(c)&&result.name!=="tag","unverified enum field "+key);
       slots=v.variants.get(c)!;
     }
@@ -197,21 +197,25 @@ export class BodyBindings extends BodyValues{
       write:steps.length?()=>this.project(steps,true):undefined};
   }
   override inputVariant(t:Term,path:Row):Case|undefined{
-    if(!t.binding||t.def?.kind!=="enum")return;
+    if(!t.binding||t.def?.kind!=="enum"&&t.def?.kind!=="type")return;
     const {scope}=this.ctx;
-    const actual=scope.variant(path);
-    if(!actual)return;
-    ensure(actual.owner===t.binding.owner&&actual.name===t.binding.name,"wrong enum for "+path.join("::"));
-    const definition=t.def,entry=definition.cases.find(c=>c.name===actual.variant);
-    ensure(entry,"no such variant "+actual.variant);
+    const actual=scope.variant(path),prefix=path.slice(0,-1);
+    const viaAlias=!actual&&t.def.kind==="type"&&prefix.length&&sameBinding(scope.find(prefix),t.binding);
+    if(!actual&&!viaAlias)return;
+    const data=this.infer.representation(t),definition=data.def;
+    ensure(data.binding&&definition?.kind==="enum"&&(!actual||actual.owner===data.binding.owner&&actual.name===data.binding.name),
+      "wrong enum for "+path.join("::"));
+    const name=actual?.variant??path.at(-1)!,entry=definition.cases.find(c=>c.name===name);
+    ensure(entry,"no such variant "+name);
     const v=this.surface(t);
     const u=this.sources.get(path[0]);
-    if(path.length===1&&u){
-      const via=scope.variant(u.path);
+    if(actual&&u&&!u.vis&&(path.length===1||scope.find([u.local])?.kind==="mod")){
+      const via=scope.variant([...u.path,...path.slice(1)]);
       ensure(via?.owner===actual.owner&&via.name===actual.name&&via.variant===entry.name,"shadowed variant "+u.local);
       this.variants.add(u);
     }
     if(definition.cases.every(c=>c.form==="unit")){
+      ensure(t.def===definition,"numeric enum alias needs a value provider "+t.name);
       ensure(!t.qualifiedName,"numeric enum requires a value namespace "+t.name);
       const local=path.slice(0,-1);
       if(!v.numeric){
@@ -362,7 +366,7 @@ export class BodyBindings extends BodyValues{
       numeric.add(v.name);
     }
     for(const [key,u] of this.sources){
-      if(this.variants.has(u)||this.interned.imports.has(u)||this.namespaces.publish(u,types))continue;
+      if(this.namespaces.publish(u,types)||this.variants.has(u)||this.interned.imports.has(u))continue;
       if(u.vis&&!this.importsOf.has(u)&&!this.routes.has(ident(key)))continue;
       const b=this.binding(u);
       const dep=this.dependencies.get(ident(key));

@@ -342,3 +342,58 @@ console.log(w.reached_minimum(),w.increase_until_full(1),w.total,w.selected_valu
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("aliases expose only the selected enum and specialize payload fields in their defining module",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-aliased-enum-"));
+  const model=tagged+`
+    pub type Local<A> = Event<A>;
+    pub type Measurement = Local<i32>;
+    pub use self::Event::Point as Reading;
+  `;
+  const source=`
+    use crate::model::{self as events, Measurement as Sample};
+    pub fn measured(sample:&Sample, fallback:i32)->i32 {
+        match sample {
+            Sample::Empty => fallback,
+            events::Event::Payload(v) => *v,
+            events::Reading{x,y} => *x + *y,
+        }
+    }
+  `;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,file,out,run}=await setup(dir,source,model,arch);
+      const ts=run(undefined);
+      expect(ts).toContain("sample: Sample");
+      expect(ts).toContain("switch (sample.tag)");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      const view=await Bun.file(join(out,"src/@consumer.d.ts")).text();
+      expect(view).toContain('tag: "Payload"; _0: i32;');
+      expect(view).toContain('tag: "Point"; x: i32; y: i32;');
+      await Bun.write(main,`import {measured} from "./src/consumer";
+console.log(measured({tag:"Empty"},5),measured({tag:"Payload",_0:4},5),measured({tag:"Point",x:-2,y:3},5));`);
+      const audit=auditProbe(dir,index.target(file),cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("5 4 1\n");
+      }
+    }
+    for(const [rust,defs] of [
+      [source,model.replace("Local<i32>","Local<bool>")],
+      [source,model.replace("Local<i32>","Measurement")],
+      [source,model.replace("Event::Point","Other::Point")],
+      [source.replace("events::Event","events::Other"),model],
+      [source.replace("Sample::Empty","Sample::NotThere"),model],
+      [source.replace("Payload(v)","Payload(v,other)"),model],
+    ]){
+      const {run}=await setup(dir,rust,defs);
+      expect(()=>run(undefined)).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},45000);

@@ -8085,3 +8085,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * `std::fs` 的寫檔、改名、複製、硬連結、建立與遞迴移除目錄、`canonicalize`、`read_link`、`Metadata::file_type` 共用 Bun 的同步檔案 API 與原有 Result、路徑、UTF-8 處理。在本機原生 AOT 需分開讀取 `Promise.try` 的同步完成狀態和結果，避免把拒絕的錯誤值當成功。無效 UTF-8 路徑回傳 InvalidData。複製只接受普通來源檔，成功時從目的檔 metadata 取得 u64 位元組數。
 * 原生 Termux 在自己的暫存目錄直接呼叫 `linkSync` 也收到 `EACCES`，PRoot 可成功。測試以同一目錄的原生操作為基準，對照成功後的內容共享或失敗時的錯誤碼。禁止把失敗的硬連結改為複製檔案。兩平台 cfg 的產物與呼叫端均通過 JIT、AOT 和 0 causes。原生 Termux 6 檔 21 項測試及 PRoot 兩檔 7 項測試通過。
+
+### 透過型別別名比對 enum 的欄位
+
+* 函式簽名保留別名。`match` 與 `if let` 會回到別名定義的模組，逐層代入原本的泛型，確認重新匯出的 variant 和實際 enum 來自同一宣告。保留具名欄位、tuple 順序與借用，拒絕循環、外觀相同的其他 enum 或不相容的參數。無資料的數字 enum 若只有型別別名，仍須找到實際值供應端。
+* `tests/body-bindings.test.ts` 使用兩層別名及不同匯入路徑驗證 JIT 與 AOT，相關 35 項測試通過。待處理集合增加 37 個可翻譯項目，原有項目無退步。`ty::Bool` 可透過 `rustc_middle` 的 `TyKind` 解析到 `rustc_type_ir` 的原始 variant，帶有 `I::Ty` 等關聯型別的欄位需要進一步代入 trait impl。
