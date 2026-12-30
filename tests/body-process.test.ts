@@ -80,6 +80,8 @@ test("command calls require canonical process symbols, mutable receivers and val
       'fn bad(o:&Output)->bool { o.status }',
       'fn bad(o:Output)->String { o.stdout }',
       'fn bad(o:&Output)->bool { o.success() }',
+      'fn bad(c:&mut Command)->Result<Output,String> { c.output().map_err(|_| 0) }',
+      'fn bad(c:&mut Command)->Result<Output,bool> { c.output().map_err(|e:bool| e) }',
     ])expect(()=>fixture(dir,imports+code),code).toThrow();
     const own="struct Command(bool); fn ok(c:&Command)->bool {c.0}";
     expect(fixture(dir,own).ts).not.toContain("@rc2ts/process-values");
@@ -165,6 +167,59 @@ test("mixed path, I/O and process calls retain argv, environment and raw bytes i
         const run=Bun.spawnSync(cmd,{cwd:out,env});
         expect(run.exitCode,run.stderr.toString()).toBe(0);
         expect(run.stdout.toString()).toBe("false 9 3 4\ntrue true true\nhyperfine\n");
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
+
+test("a native map_err and ? keep the command output distinct from a vector of paths",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-process-files-"));
+  try{
+    const todo=readFileSync(join(import.meta.dir,"../compiler/rustc_codegen_gcc/build_system/src/todo.rs"),"utf8");
+    const code=`
+use std::path::{Path,PathBuf};
+use std::ffi::OsStr;
+use std::process::Command;
+`+todo.slice(todo.indexOf("const EXTENSIONS"),todo.indexOf("pub(crate) fn run")).replaceAll("\nfn ","\npub fn ");
+    // Both versions run this local Bun child in place of invoking git.
+    const bin=join(dir,"bin"),empty=join(dir,"empty");
+    mkdirSync(bin);
+    mkdirSync(empty);
+    writeFileSync(join(bin,"git"),"#!"+process.execPath+"\n"+`
+if(process.argv.slice(2).join(" ")!=="ls-files -z")throw Error("unexpected arguments");
+if(process.env.RC2TS_FAIL==="yes"){
+  process.stderr.write(Uint8Array.of(255));
+  process.exit(7);
+}
+process.stdout.write("main.rs\\0資料.md\\0other.bin\\0last\\0");
+`,{mode:0o700});
+    for(const arch of ["arm64","x64"]){
+      const {idx,out,file,target,ts}=fixture(dir,code,arch);
+      expect(ts).toContain(".output().map_err(");
+      expect(ts).toContain("ext.eq(OsStr.new(e))");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const config=join(out,"tsconfig.json"),entry=join(out,"src/main.ts");
+      await Bun.write(entry,`
+import {has_supported_extension,list_tracked_files} from "./lib";
+const result=list_tracked_files();
+if(result.ok)for(const p of result.value) console.log(p.text,has_supported_extension(p));
+else console.log(result.error);
+`);
+      const audit=auditProbe(dir,target,config);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        for(const [path,fail,expected] of [
+          [bin,"no","main.rs true\n資料.md true\nother.bin false\nlast false\n"],
+          [bin,"yes","`git ls-files` failed: �\n"],
+          [empty,"no","Failed to run `git ls-files`: No such file or directory (os error 2)\n"],
+        ]){
+          const run=Bun.spawnSync(cmd,{cwd:out,env:{...process.env,PATH:path,RC2TS_FAIL:fail}});
+          expect(run.exitCode,run.stderr.toString()).toBe(0);
+          expect(run.stdout.toString()).toBe(expected);
+        }
       }
     }
   }finally{rmSync(dir,{recursive:true,force:true});}

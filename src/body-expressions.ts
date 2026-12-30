@@ -2,6 +2,7 @@
 // receiver and argument expressions in source order, including arguments
 // which are borrowed, shadowed, or discarded.
 import {cowTarget,cowView} from "./body-cow";
+import {ioResult} from "./body-io";
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
 import {EvaluationOrder} from "./body-evaluation";
@@ -1011,7 +1012,10 @@ export class BodyExpressions{
       out.push("if ("+n+" === null) return null;");
       return value(t.args[0],n);
     }
-    out.push("if (!"+n+".ok) return "+n+";");
+    // Only the mapped error crosses '?'. Returning a native result itself
+    // can join its success payload with the caller's unrelated success type.
+    const rebox=ioResult(input)==="mapped"&&!same(t.args[0],ret.args[0])&&!this.space.used.has("Err");
+    out.push("if (!"+n+".ok) return "+(rebox?this.space.helper("Err")+"("+n+".error)":n)+";");
     // A union of different Result instantiations can lose the numeric
     // payload in native inference. Retain the original Rust type, without
     // a JS coercion or a second read of the success field.

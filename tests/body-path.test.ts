@@ -35,6 +35,11 @@ test("Unix paths preserve lexical parent and extension boundaries",()=>{
     expect(path.extension()?.text??null).toBe(ext);
   }
   const path=PathBuf.from("a//./b");
+  expect(path.eq(Path.new("a/b/."))).toBe(true);
+  expect(path.eq(Path.new("./a/b"))).toBe(false);
+  expect(path.eq(Path.new("a/../a/b"))).toBe(false);
+  expect(OsStr.new("a//./b").eq(OsStr.new("a/b"))).toBe(false);
+  expect(OsString.from("界").eq(OsStr.new("界"))).toBe(true);
   expect(path.starts_with("a/b")).toBe(true);
   expect(path.ends_with("a/b")).toBe(true);
   expect(path.ends_with("/b")).toBe(false);

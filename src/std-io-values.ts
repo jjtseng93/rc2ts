@@ -1,7 +1,7 @@
 // Synchronous std::io operations have an explicit Result boundary. All
 // paths are Unix text checked by std-path-values. Keep byte reads separate
 // from UTF-8 reads so invalid data never becomes a replacement character.
-import type {Result} from "./compat";
+import {OkValue,type Result} from "./compat";
 import {IoKind} from "./io-kind";
 export {IoKind};
 import {readFileSync,statSync,lstatSync,unlinkSync,mkdirSync,rmdirSync} from "node:fs";
@@ -96,6 +96,7 @@ export type Native<T,E=IoError>=Result<T,E>&{
   unwrap_or(fallback:T):T;
   unwrap_or_else(f:(err:E)=>T):T;
   is_err_and(test:(err:E)=>boolean):boolean;
+  map_err<F>(map:(err:E)=>F):Result<T,F>;
 };
 // Both variants use the same methods. The private constructors keep
 // the discriminant and payload coherent, including a successful unit.
@@ -119,6 +120,9 @@ export function nativeResult<T,E extends IoError|VarError=IoError>(){
     unwrap_or(fallback:T){return this.ok?this.value:fallback;}
     unwrap_or_else(f:(err:E)=>T){return this.ok?this.value:f(this.error);}
     is_err_and(test:(err:E)=>boolean){return !this.ok&&test(this.error);}
+    map_err<F>(map:(err:E)=>F):Result<T,F>{
+      return this.ok?new OkValue(this.value):{ok:false,error:map(this.error)};
+    }
   };
 }
 const FileInfo=nativeResult<Metadata>(),FileBytes=nativeResult<number[]>(),Text=nativeResult<string>();

@@ -104,6 +104,11 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
       return expr(op,bool);
     }
     if(n==="std.io.ErrorKind"&&!t.binding&&!t.def&&!t.parameter&&(op==="=="||op==="!="))return expr(op+"=",bool);
+    if(["std.ffi.OsStr","std.ffi.OsString","std.path.Path","std.path.PathBuf"].includes(n)&&
+        !t.binding&&!t.def&&!t.parameter&&(op==="=="||op==="!=")){
+      ensure(!!t.borrow===!!rhs.type.borrow,"cannot compare borrowed and owned paths");
+      return value(bool,(op==="!="?"!":"")+left+".eq("+right+")");
+    }
     ensure(numeric(n)||["str","String","char","bool"].includes(n),"expected scalar comparison "+n);
     if(op==="=="||op==="!=")return expr(op+"=",bool);
     if(n==="char")return expr(op,bool,"("+left+").codePointAt(0)!","("+right+").codePointAt(0)!");

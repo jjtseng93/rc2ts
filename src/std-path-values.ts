@@ -44,6 +44,7 @@ export class OsStr{
   protected constructor(protected raw:string){}
   static new(source:Input){return new OsStr(text(source));}
   get text(){return this.raw;}
+  eq(other:OsStr){return this.raw===other.raw;}
   to_str():string|null{return this.raw;}
   to_string_lossy(){return this.raw;}
   display(){return this.raw;}
@@ -65,6 +66,10 @@ export class Path{
   protected constructor(protected raw:string){}
   static new(source:Input){return new Path(text(source));}
   get text(){return this.raw;}
+  eq(other:Path){
+    const left=components(this.raw),right=components(other.raw);
+    return left.length===right.length&&left.every((part,i)=>part===right[i]);
+  }
   to_str():string|null{return this.raw;}
   to_string_lossy(){return this.raw;}
   display(){return this.raw;}

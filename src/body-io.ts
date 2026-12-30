@@ -14,10 +14,14 @@ import type {Expr,Path} from "./body-syntax";
 // A method is callable only on an actual host result. Passing the value
 // through a user function erases these methods from its Rust contract.
 const direct=Symbol("native I/O result");
-type Direct=Value&{[direct]?:true};
+type Direct=Value&{[direct]?:"native"|"mapped"};
+export const ioResult=(input:Value)=>(input as Direct)[direct];
+export function mappedIo(t:Term,ts:string):Direct{
+  return {...value(t,ts),[direct]:"mapped"};
+}
 function host(t:Term,ts:string):Direct{
   const v:Direct=value(t,ts);
-  if(t.name==="Result")v[direct]=true;
+  if(t.name==="Result")v[direct]="native";
   return v;
 }
 const error=term("std.io.Error"),kind=term("std.io.ErrorKind"),envError=term("std.env.VarError");
@@ -209,7 +213,7 @@ export class IoValues{
       if(name==="success")return value(bool,ts+".success()");
       if(name==="code")return value(term("Option",term("i32")),ts+".code()");
     }
-    if((input as Direct)[direct]){
+    if(ioResult(input)==="native"){
       const [ok,err]=t.args;
       const apply=(r:Term,param?:Term)=>{
         ensure(args.length===Number(!!param),"invalid I/O result arguments");

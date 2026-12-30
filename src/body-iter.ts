@@ -1,6 +1,7 @@
 // Lower methods only for resolved standard types. Receiver expressions and
 // closure bodies stay at their source evaluation sites, including on None.
 import {ensure} from "./body-inputs";
+import {ioResult,mappedIo} from "./body-io";
 import {checkIteration,iteration,iteratorPayload as payload,sourceItem} from "./body-iterator-bounds";
 import {inferEmpty,open} from "./body-construct";
 import {parseBodyType,type BodyType} from "./body-type";
@@ -450,6 +451,7 @@ function result(c:Call){
         if(other.name!=="!")exact(other,ok?error:item);
         target=ok?term("Result",target.args[0],error):term("Result",item,target.args[1]);
       }else target=ok?term("Result",fn.output,error):term("Result",item,fn.output);
+      if(name==="map_err"&&ioResult(c.input)==="native")return mappedIo(target,ts+".map_err("+fn.ts+")");
       return c.once(target,v=>{
         const invoke="("+fn.ts+")("+v+(ok?".value":".error")+")";
         const arm=chain?invoke:space.helper(ok?"Ok":"Err")+"("+invoke+")";
