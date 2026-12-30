@@ -1,15 +1,16 @@
-// Keep an out-of-line inherent impl in its defining Rust module. Each
+// Keep an out-of-line impl in its defining Rust module. Each
 // method has a typed TS 'this' parameter. No prototype is modified and a
 // caller can include the methods when it constructs the receiver.
 import {ensure} from "./body-inputs";
 import {id,ident,parameterId,same,show,term,type Signature,type Term,type Variables} from "./body-values";
 import type {BodyBindings} from "./body-bindings";
-import type {ImplItem} from "./body-declarations";
-import type {RecordScope} from "./record-index";
+import type {ImplItem,Item} from "./body-declarations";
+import type {RecordBinding,RecordScope} from "./record-index";
 import type {Row} from "./item-syntax";
 
 type Group={name:string;keys:Set<string>};
-type Extension={params:Row;on:Term;name:string;methods:Signature[]};
+type Extension={params:Row;on:Term;name:string;methods:Signature[];head?:string};
+type Trait={binding:RecordBinding;head:string;members:Item[]};
 
 // An anonymous lifetime in an impl head ranges over its own declaration
 // slot. Keep it distinct from every other slot and from a method's binders.
@@ -51,33 +52,41 @@ function crate(scope:RecordScope){
 export class BodyExtensions{
   private readonly groups=new Map<string,Group>();
   readonly definitions=new Map<ImplItem,Extension>();
-  collect(space:BodyBindings,d:ImplItem,on:Term,params:Row,vars:Variables){
+  collect(space:BodyBindings,d:ImplItem,on:Term,params:Row,vars:Variables,select?:()=>Trait){
     const {scope}=space.ctx,{binding,def}=on;
-    ensure(binding?.owner.local&&binding.owner!==scope&&!on.borrow&&!d.trait&&
-      crate(binding.owner)===crate(scope)&&(def?.kind==="struct"||def?.kind==="enum"),
+    ensure(binding?.owner.local&&binding.owner!==scope&&!on.borrow&&!!d.trait===!!select&&
+      (def?.kind==="struct"||def?.kind==="enum"),
       "invalid out-of-line impl for "+on.name);
     params=receiverParameters(d,on,params,vars);
     ensure(d.items.length,"empty out-of-line impl");
     vars.set("Self",on);
-    const key=id(binding);
+    // Trait selection verifies the original impl row, associated types and
+    // signatures in the declaration's scope before any method is emitted.
+    const trait=select?.();
+    ensure(crate(binding.owner)===crate(scope)||trait&&crate(trait.binding.owner)===crate(scope),
+      "non-local impl for "+on.name);
+    const key=id(binding)+(trait?" as "+id(trait.binding):"");
     let group=this.groups.get(key);
     if(!group){
-      const name="impl"+ident(on.name);
+      const name="impl"+(trait?ident(trait.binding.name)+"For":"")+ident(on.name);
       ensure(!space.used.has(name),"conflicting impl binding "+name);
       space.used.add(name);
       this.groups.set(key,group={name,keys:new Set()});
     }
     const methods:Signature[]=[];
-    for(const method of d.items){
+    for(const method of trait?.members??d.items){
       ensure(method.kind==="fn"&&method.receiver&&!method.receiver.type&&method.name!=="__proto__"&&
         !group.keys.has(method.name),"expected distinct out-of-line method");
       // Do not silently attach an unrelated method with a similar signature.
-      const indexed=space.infer.method(on,method.name);
-      ensure(indexed?.owner===scope&&!indexed.trait&&indexed.impl.row.length===d.row.length&&
-        d.row.every((t,i)=>t===indexed.impl.row[i]),"unverified impl for "+method.name);
+      if(!trait){
+        const indexed=space.infer.method(on,method.name);
+        ensure(indexed?.owner===scope&&!indexed.trait&&indexed.impl.row.length===d.row.length&&
+          d.row.every((t,i)=>t===indexed.impl.row[i]),"unverified impl for "+method.name);
+      }
       group.keys.add(method.name);
       methods.push(space.signature(method,vars));
     }
-    this.definitions.set(d,{params,on,name:group.name,methods});
+    ensure(methods.length,"empty method set for "+on.name);
+    this.definitions.set(d,{params,on,name:group.name,methods,head:trait?.head});
   }
 }

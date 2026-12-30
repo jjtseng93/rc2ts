@@ -110,6 +110,11 @@ export class BodyTraits{
     this.reader=new BodyInference(space.ctx.scope);
   }
   bases(d:Definition){return this.applied.get(d);}
+  extension(d:ImplItem,on:Term,vars:Variables){
+    const entry=this.verified(d,on,vars);
+    ensure(entry,"unverified out-of-line trait for "+on.name);
+    return entry;
+  }
   call(receiver:Term,name:string){
     if(receiver.binding||receiver.def?.kind!=="struct")return;
     const method=this.space.methods.get(receiver.name)?.items.get(name)?.fn;
@@ -176,6 +181,9 @@ export class BodyTraits{
     return {api:contract(item,binding.owner),env,params};
   }
   members(d:ImplItem,on:Term,vars:Variables){
+    return this.verified(d,on,vars)?.members;
+  }
+  private verified(d:ImplItem,on:Term,vars:Variables){
     if(d.trait?.kind!=="path")return;
     const p=d.trait.path,scope=this.space.ctx.scope,b=scope.find(p.segments);
     if(b?.kind!=="trait"||!b.owner.local)return;
@@ -211,9 +219,11 @@ export class BodyTraits{
     const args=p.args.at(-1)!.map(a=>this.space.argument(a,vars));
     const head=b.owner===scope?ident(b.name)+types([...args,...associated].map(t=>this.space.spelling(t))):
       this.space.inputTrait(b,p.segments,args,associated,(name,print)=>this.render(api,name,print));
-    const bases=this.applied.get(on.def)??[];
-    ensure(!bases.includes(head),"duplicate trait implementation "+b.name);
-    this.applied.set(on.def,[...bases,head]);
-    return [...methods.values()];
+    if(!on.binding){
+      const bases=this.applied.get(on.def)??[];
+      ensure(!bases.includes(head),"duplicate trait implementation "+b.name);
+      this.applied.set(on.def,[...bases,head]);
+    }
+    return {head,binding:b,members:[...methods.values()]};
   }
 }

@@ -204,3 +204,49 @@ console.log(first.equals(second),first!==second,second._0);`);
     }
   }finally{rmSync(dir,{force:true,recursive:true});}
 },60000);
+
+test("a verified trait on a sibling's type retains imported names and independent methods",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-other-trait-"));
+  const methods=`use crate::other::Id;
+impl Store<u32> for Id {
+    type Item=u32;
+    fn get(&self) -> Self::Item { self.n }
+    fn put(&mut self, next:u32) -> Self::Item { self.n=next; self.n }
+    fn echo<V>(&self, text:V) -> V { text }
+}`;
+  const source="use crate::model::Container as Store;\n"+methods;
+  try{
+    for(const arch of ["arm64","x64"])for(const local of [false,true]){
+      const rs=local?api.replace("Container","Store")+"\n"+methods:source;
+      const {index,out,file,emit}=await setup(dir,rs,api,arch);
+      const ts=emit(),name=local?"implStoreForId":"implContainerForId";
+      expect(ts).toContain("export const "+name+" = {");
+      expect(ts).toContain("get(this: Id & Store<u32, u32>): u32");
+      expect(ts).toContain("echo<V>(this: Id & Store<u32, u32>, text: V): V");
+      expect(ts).not.toContain("prototype");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {${name}} from "./src/consumer";
+const x={n:3,...${name}};
+console.log(x.get(),x.put(19),x.get(),x.echo("蟹🦀"));`);
+      const self=auditProbe(dir,index.target(file),cfg);
+      expect(self.causes,self.log).toBe(0);
+      const {causes,log,probe}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("3 19 19 蟹🦀\n");
+      }
+    }
+    for(const bad of [
+      source.replace("type Item=u32;",""),source.replace("type Item=u32;","type Item=i32;"),
+      source.replace("fn get(&self)","fn get(&mut self)"),
+      source.replace("Store<u32>","Store<u16>"),
+      source.replace("self.n=next","self.n=true"),
+      source+methods.slice(methods.indexOf("impl")),
+    ])expect((await setup(dir,bad)).emit).toThrow(SyntaxError);
+    expect((await setup(dir,source)).emit.bind(null,source.replace("self.n=next","self.n=2"))).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

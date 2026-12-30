@@ -85,7 +85,9 @@ export class BodyEmitter {
     if(on.binding){
       ensure(![...vars.values()].some(t=>t.defaultBound||t.staticBound),"unchecked external impl bound");
       for(const item of d.items)this.validate(item);
-      return this.extensions.collect(this.space,d,on,params,vars);
+      const {space}=this;
+      const select=d.trait&&space instanceof StandardBindings?()=>space.traits.extension(d,on,vars):undefined;
+      return this.extensions.collect(space,d,on,params,vars,select);
     }
     ensure((on.def?.kind==="struct"||on.def?.kind==="enum")&&!on.binding&&!on.borrow,"expected local receiver "+show(on));
     receiverParameters(d,on,params,vars);
@@ -122,7 +124,7 @@ export class BodyEmitter {
     }
   }
   protected expressions(vars:Variables,result:Term){return new BodyExpressions(this.space,vars,result);}
-  protected callable(sig:Signature,on?:Term,outer?:Row,items?:BlockItems,local?:string):string{
+  protected callable(sig:Signature,on?:Term,outer?:{params:Row;head?:string},items?:BlockItems,local?:string):string{
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
     const generic=[...constraints(fn,sig),...sig.inputRegions??[]];
@@ -151,8 +153,8 @@ export class BodyEmitter {
     if(on){
       if(receiver){
         ensure(!receiver.type&&(!receiver.lifetime||vars.has("$"+receiver.lifetime)),"typed or unbound receiver");
-        if(outer)generic.unshift(...outer);
-        if(outer||on.def?.kind==="enum")named.push("this: "+this.space.spelling(on));
+        if(outer)generic.unshift(...outer.params);
+        if(outer||on.def?.kind==="enum")named.push("this: "+this.space.spelling(on)+(outer?.head?" & "+outer.head:""));
         const self=receiver.kind==="owned"?on:{...on,borrow:receiver.kind};
         expr.bind("self",value(self,"this",receiver.mutable));
       }else{
@@ -278,7 +280,7 @@ export class BodyEmitter {
         const methods:Row=[];
         for(const group of this.extensions.definitions.values()){
           if(group.name!==block.name)continue;
-          for(const sig of group.methods)methods.push(...this.docs.get(sig.fn)!,this.callable(sig,group.on,group.params)+",");
+          for(const sig of group.methods)methods.push(...this.docs.get(sig.fn)!,this.callable(sig,group.on,group)+",");
         }
         return "export const "+block.name+" = "+brace(methods)+";";
       }
