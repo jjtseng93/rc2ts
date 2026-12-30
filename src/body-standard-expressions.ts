@@ -52,6 +52,7 @@ export class StandardExpressions extends BodyExpressions{
   protected override emptyCollection(x:Expr,context?:Term,hint?:Term){
     return this.space.hashes.empty(x,this.vars,context,hint)??super.emptyCollection(x,context,hint);
   }
+  protected override forSource(v:Value){return this.space.hashes.forSource(v)??v;}
   protected override indexValue(input:Value,index:Expr,out:Row){
     return this.space.hashes.index(input,index,(x,o,t)=>this.expr(x,o,t))??super.indexValue(input,index,out);
   }

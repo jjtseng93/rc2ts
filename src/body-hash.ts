@@ -4,7 +4,7 @@
 import {verifyHashBuilder} from "./collection-aliases";
 import {emptySlot,inferEmpty,open} from "./body-construct";
 import {cursor,exact,inferred} from "./body-iter";
-import {hashMap as map,hashCollection as collection,standardHash} from "./body-hash-type";
+import {hashMap as map,hashCollection as collection,orderedMap,standardCollection} from "./body-hash-type";
 import {iteration,iteratorPayload,sourceItem} from "./body-iterator-bounds";
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
@@ -51,7 +51,7 @@ export class HashValues{
   constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
   private verify(b:RecordBinding){
     const owner=b.owner;
-    if(standardHash(b)||this.checked.has(owner))return;
+    if(standardCollection(b)||this.checked.has(owner))return;
     verifyHashBuilder(owner,this.cfg);
     ensure(owner.find(["HashMap"])?.external==="std::collections::hash::map::HashMap"&&
       owner.find(["HashSet"])?.external==="std::collections::hash::set::HashSet"&&
@@ -82,6 +82,11 @@ export class HashValues{
     if(!known(b))return;
     this.verify(b);
     ensure(args.length===(map(b)?2:collection(b)?1:0)&&!args.some(a=>a.region),"invalid hash arity "+b.name);
+    if(orderedMap(b)&&!open(args[0])&&args[0].name!=="_"){
+      // Idx, Eq and Hash alone do not imply the Ord required by BTreeMap.
+      ensure(!args[0].indexed,"missing ordered key");
+      keyType(args[0]);
+    }
     return {...term(b.name,...args),binding:b};
   }
   spelling(t:Term){
@@ -109,7 +114,7 @@ export class HashValues{
     const s=this.space.ctx.scope;
     if(name==="Default"&&op==="default"&&s.prelude("Default")&&!s.find(ns)&&known(want?.binding))return want?.binding;
     const b=s.find(ns);
-    if(b&&known(b)&&(!["new","from"].includes(op)||standardHash(b)))return b;
+    if(b&&known(b)&&(!["new","from"].includes(op)||standardCollection(b)))return b;
   }
   private target(b:RecordBinding,p:Path,vars:Variables,want?:Term,allowOpen=false){
     const n=map(b)?2:collection(b)?1:0;
@@ -145,10 +150,13 @@ export class HashValues{
     keyType(t.args[0]);
     return t;
   }
-  collect(target:Term,item:Term,ts:string){
+  collect(target:Term,item:Term,input:Value){
     if(!target.binding||!collection(target.binding))return;
     const result=this.receive(target,item);
-    return value(result,this.use(target.binding,true)+".from_iter("+ts+".collect())");
+    if(orderedMap(target.binding)&&!input.intoItems)
+      return value(result,this.use(target.binding,true)+".from_cursor("+input.ts+")");
+    const items=input.intoItems??input.ts+".collect()";
+    return value(result,this.use(target.binding,true)+".from_iter("+items+")");
   }
   private source(target:Term,op:string,x:Expr,emit:Evaluate){
     const wanted=map(target.binding)?term("tuple",...target.args):target.args[0];
@@ -181,10 +189,10 @@ export class HashValues{
       return value(t,name+"()");
     }
     if(op==="new"){
-      ensure(!args.length&&standardHash(b),"invalid std hash constructor");
+      ensure(!args.length&&standardCollection(b),"invalid std hash constructor");
       return value(t,name+"()");
     }
-    ensure(collection(b)&&!standardHash(b)&&args.length===1,"invalid hash constructor");
+    ensure(collection(b)&&!standardCollection(b)&&args.length===1,"invalid hash constructor");
     const build=b.owner.find(["FxBuildHasher"])!;
     const v=argument(args[0],emit,this.external(build,[])!);
     return value(t,name+"("+v.ts+")");
@@ -196,6 +204,16 @@ export class HashValues{
     const v=value(t.args[1],ts+".index("+k+")");
     v.write=()=>{throw SyntaxError("HashMap has no IndexMut");};
     return v;
+  }
+  forSource(v:Value){
+    const t=v.type;
+    if(!collection(t.binding))return;
+    if(orderedMap(t.binding)){
+      ensure(t.borrow!=="mut","mutable BTreeMap iteration");
+      const fields=t.borrow?t.args.map(a=>borrowed(a,"shared")):t.args;
+      return cursor(term("tuple",...fields),v.ts,true);
+    }
+    return this.method(v,"into_iter",[],[],()=>{throw SyntaxError("unexpected iteration argument");});
   }
   method(input:Value,name:string,args:Expr[],fish:Row[],emit:Evaluate){
     const {type:t,ts}=input,b=t.binding;
@@ -210,7 +228,7 @@ export class HashValues{
       ensure(params.length===args.length,"invalid hash method arity "+name);
       const operand=mut?write():ts;
       const call=operand+"."+name+"("+params.join(", ")+")";
-      return value(result,isMap&&result.name==="Option"?"("+call+"?.value ?? null)":call);
+      return value(result,isMap&&result.name==="Option"?"("+call+(orderedMap(b)?"":"?.value")+" ?? null)":call);
     };
     if(name==="len")return invoke(term("usize"),false);
     if(name==="is_empty")return invoke(bool,false);
@@ -220,10 +238,16 @@ export class HashValues{
       const ref=(element:Term)=>name==="into_iter"&&!t.borrow?element:borrowed(element,"shared");
       const pair=isMap?term("tuple",ref(key),ref(item)):ref(key);
       const result=name==="keys"?ref(key):name==="values"?ref(item):pair;
+      if(orderedMap(b)){
+        const op=name==="keys"||name==="values"?name:"entries";
+        const entries="Array.from("+ts+"."+op+"())";
+        return {...cursor(result,"new "+this.space.helper("Iter")+"("+entries+")",true),
+          intoItems:op==="entries"?ts+".pairs()":entries};
+      }
       return cursor(result,ts+"."+name+"()",false,true);
     }
     if(name==="hasher"){
-      ensure(!standardHash(b),"std RandomState is not an explicit FxBuildHasher");
+      ensure(!standardCollection(b),"std RandomState is not an explicit FxBuildHasher");
       const build=b.owner.find(["FxBuildHasher"])!;
       return invoke(borrowed(this.external(build,[])!,"shared"),false);
     }

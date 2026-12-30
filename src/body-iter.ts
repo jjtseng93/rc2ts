@@ -486,7 +486,9 @@ function fromArray(space:BodyValues,v:Value,name:string){
   const snapshot=name==="into_iter"&&v.type.name==="array"&&!v.type.borrow&&copy(item);
   const cls=space.helper("Iter");
   const ctor=builtIn(item)&&item.name==="Result"?cls+".results":"new "+cls;
-  return cursor(item,ctor+"("+v.ts+(snapshot?".slice()":"")+")",true);
+  const result=cursor(item,ctor+"("+v.ts+(snapshot?".slice()":"")+")",true);
+  if(name==="into_iter"&&v.type.name==="Vec"&&!v.type.borrow)result.intoItems=v.ts;
+  return result;
 }
 // Resolve every concrete segment in its original scope, even when the
 // argument list contains holes. Never treat a user-defined Vec as std Vec.
@@ -516,10 +518,10 @@ function collected(c:Call,item:Term){
   const row=c.typeArgs[0],{space,vars,input:{ts}}=c;
   const target=row&&row.join("")!=="_"?collectionHint(space,row,vars):c.want;
   ensure(target&&!target.borrow,"unknown collect target");
-  const specialized=space.collect?.(target,item,ts);
+  const specialized=space.collect?.(target,item,c.input);
   if(specialized)return specialized;
   ensure(builtIn(target),"unknown collect target");
-  if(target.name==="Vec")return value(inferred(target,term("Vec",item)),ts+".collect()");
+  if(target.name==="Vec")return value(inferred(target,term("Vec",item)),c.input.intoItems??ts+".collect()");
   if(target.name==="Result"){
     ensure(builtIn(item)&&item.name==="Result"&&!item.borrow,"expected a Result iterator");
     const [ok,err]=item.args,values=term("Vec",ok);

@@ -24,6 +24,9 @@ export type Term={
   callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;
 };
 export type Value={type:Term;ts:string;assign?:(rhs:string)=>string;mutable?:boolean;write?:()=>string;stringPlace?:string;handle?:"fresh"|"scoped"|"loan";
+  // A fresh, owned sequence. Any bound cursor or applied adapter loses
+  // this shortcut so its current position and side effects are preserved.
+  intoItems?:string;
   lease?:{name:string;init?:string;root:boolean}};
 export type FieldAccess={type:Term;name?:string;path?:string;write?:()=>string};
 export type Variables=Map<string,Term>;
@@ -125,7 +128,7 @@ export abstract class BodyValues{
       if(d.kind==="use")for(const u of d.uses)if(u.local&&u.local!=="_")this.used.add(ident(u.local));
     }
   }
-  collect?(target:Term,item:Term,ts:string):Value|undefined;
+  collect?(target:Term,item:Term,input:Value):Value|undefined;
   // A Copy type whose TS representation can be assigned directly.
   // Copy records still need field-by-field construction.
   scalarCopy(t:Term){

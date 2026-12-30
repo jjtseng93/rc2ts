@@ -4,6 +4,7 @@
 // for callers that need the hash itself, independently of native map storage.
 // See LICENSE-RUST/rustc-hash-2.1.4 for the upstream license.
 import {Cursor,Iter,type Iterator} from "./std-iter";
+export {BTreeMap} from "./ordered-map";
 export type {ident} from "./host-fragments";
 
 type Bytes=readonly number[]|Uint8Array;

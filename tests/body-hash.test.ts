@@ -1,12 +1,12 @@
 import {test,expect} from "bun:test";
 import {mkdtempSync,rmSync,readFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join,resolve} from "node:path";
+import {join} from "node:path";
 import {bodyModule} from "../src/body-emitter";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {auditProbe,buildProbe} from "./native-audit";
-import {hashPackage} from "./hash-package";
+import {hashPackage,collectionLibrary} from "./hash-package";
 
 const source=`
 use rustc_hash::{FxHashMap as Table,FxHashSet,FxBuildHasher};
@@ -71,7 +71,7 @@ test("verified hash aliases use Rust key types and preserve occupied, empty and 
     let previous:string|undefined;
     for(const arch of ["arm64","x64"]){
       const out=join(dir,arch),cfg=hostCfg(arch,"linux");
-      const idx=moduleIndex(base,out,cfg,new Map(),resolve("../rust/library"),[dep]);
+      const idx=moduleIndex(base,out,cfg,new Map(),await collectionLibrary(dir),[dep]);
       const target=idx.target(file),r=idx.resolver(file,target,()=>undefined,true);
       const emit=(s:string)=>bodyModule(rustTokens(s,true),r.recordIndex!(),r);
       const ts=emit(source);
@@ -98,7 +98,7 @@ test("verified hash aliases use Rust key types and preserve occupied, empty and 
     if(!Bun.env.RC2TS_REGISTRY){
       const lib=join(dep,"src/lib.rs");
       await Bun.write(lib,readFileSync(lib,"utf8").replace("HashMap<K,V,FxBuildHasher>","HashMap<K,V,Other>"));
-      const idx=moduleIndex(base,join(dir,"invalid"),hostCfg(),new Map(),resolve("../rust/library"),[dep]);
+      const idx=moduleIndex(base,join(dir,"invalid"),hostCfg(),new Map(),await collectionLibrary(dir),[dep]);
       const r=idx.resolver(file,idx.target(file),()=>undefined,true);
       expect(()=>bodyModule(rustTokens(source,true),r.recordIndex!(),r)).toThrow(/unsupported collection alias/);
     }

@@ -902,6 +902,7 @@ export class BodyExpressions{
       !first.type.def&&!first.type.binding&&!first.type.parameter,"range needs an integer type");
     return {first,last};
   }
+  protected forSource(v:Value){return v;}
   private loop(x:Extract<Expr,{kind:"loop"}>){
     ensure(!x.label&&x.body.kind==="block"&&!x.body.modifier,"labelled or modified loop");
     const child=this.fork(),out:Row=[],prologue:Row=[];
@@ -930,7 +931,7 @@ export class BodyExpressions{
         const init=id+" = "+first.ts+(dynamic?", "+end+" = "+last.ts:"");
         header="for (let "+init+"; "+id+(range.op===".."?" < ":" <= ")+end+"; "+id+"++)";
       }else{
-        const v=this.expr(range,out),source=iteration(v.type),item=source.args[0];
+        const v=this.forSource(this.expr(range,out)),source=iteration(v.type),item=source.args[0];
         const cursor=source.name==="Iterator"||source.name==="IntoIterator";
         ensure(!source.def&&!source.binding&&!source.parameter&&item&&(cursor||["array","slice","Vec"].includes(source.name)),
           "expected an iterator");

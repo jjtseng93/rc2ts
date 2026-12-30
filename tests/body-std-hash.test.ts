@@ -1,12 +1,12 @@
 import {test,expect} from "bun:test";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join,resolve} from "node:path";
+import {join} from "node:path";
 import {bodyModule} from "../src/body-emitter";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {auditProbe,buildProbe} from "./native-audit";
-import {hashPackage} from "./hash-package";
+import {hashPackage,collectionLibrary} from "./hash-package";
 
 const source=`
 use std::collections::{HashMap,HashSet};
@@ -95,7 +95,7 @@ test("std HashMap and HashSet distinguish builders and preserve pair iteration a
     let previous:string|undefined;
     for(const arch of ["arm64","x64"]){
       const out=join(dir,arch),cfg=hostCfg(arch,"linux");
-      const idx=moduleIndex(base,out,cfg,new Map(),resolve("../rust/library"),[dep]);
+      const idx=moduleIndex(base,out,cfg,new Map(),await collectionLibrary(dir),[dep]);
       const target=idx.target(file),r=idx.resolver(file,target,()=>undefined,true);
       const emit=(s:string)=>bodyModule(rustTokens(s,true),r.recordIndex!(),r);
       const ts=emit(source);

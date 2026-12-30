@@ -5,13 +5,12 @@ type Tag={readonly tag:number;readonly v0:number;readonly v1?:number|undefined}
 type Key=number|string|bigint|boolean|Tag;
 
 function compare(a:Key,b:Key):number{
-  if(a===b)return 0;
   if(typeof a==="string"&&typeof b==="string"){
     // JS compares UTF-16 code units. Rust compares the UTF-8 representation.
     return Buffer.compare(Buffer.from(a),Buffer.from(b));
   }
-  if(typeof a==="bigint"&&typeof b==="bigint"||typeof a==="boolean"&&typeof b==="boolean")
-    return a<b?-1:1;
+  if(typeof a==="bigint"&&typeof b==="bigint")return Number(a-b);
+  if(typeof a==="boolean"&&typeof b==="boolean")return Number(a)-Number(b);
   if(typeof a==="number"&&typeof b==="number")return a-b;
   if((typeof a!=="number"&&typeof a!=="object")||(typeof b!=="number"&&typeof b!=="object"))
     throw TypeError("incompatible ordered keys");
@@ -41,6 +40,13 @@ export class BTreeMap<K extends Key,V>{
   is_empty(){return this.storage.size===0;}
   private readonly storage=new Map<K,V>();
   static new<K extends Key,V>():BTreeMap<K,V>{return new BTreeMap<K,V>();}
+  static default<K extends Key,V>(){return new BTreeMap<K,V>();}
+  static from_iter<K extends Key,V>(entries:readonly [K,V][]){return BTreeMap.from(entries);}
+  static from_cursor<K extends Key,V>(entries:{next():[K,V]|null}){
+    const tree=new BTreeMap<K,V>();
+    tree.extend_iter(entries);
+    return tree;
+  }
   static from<K extends Key,V>(entries:readonly [K,V][]):BTreeMap<K,V>{
     const tree=new BTreeMap<K,V>();
     // Constant tuple offsets keep the two independent types visible to AOT.
@@ -76,6 +82,29 @@ export class BTreeMap<K extends Key,V>{
     return input;
   }
   get size(){return this.storage.size;}
+  len(){return this.storage.size;}
+  contains_key(key:K){return this.has(key);}
+  index(input:K):V{
+    const key=this.key(input);
+    if(!this.storage.has(key))throw RangeError("no entry found for key");
+    return this.storage.get(key)!;
+  }
+  insert(key:K,v:V){
+    const before=this.get(key);
+    this.set(key,v);
+    return before;
+  }
+  remove(input:K){
+    const key=this.key(input),before=this.storage.get(key);
+    this.storage.delete(key);
+    return before;
+  }
+  extend(entries:readonly [K,V][]){
+    for(const pair of entries)this.set(pair[0],pair[1]);
+  }
+  extend_iter(entries:{next():[K,V]|null}){
+    for(let pair=entries.next();pair!==null;pair=entries.next())this.set(pair[0],pair[1]);
+  }
   get(key:K){return this.storage.get(this.key(key));}
   has(key:K){return this.storage.has(this.key(key));}
   delete(key:K){return this.storage.delete(this.key(key));}
@@ -96,6 +125,11 @@ export class BTreeMap<K extends Key,V>{
   keys(){return this.storage.keys();}
   values(){return this.storage.values();}
   entries(){return this.storage.entries();}
+  pairs(){
+    const rows:[K,V][]=[];
+    for(const [k,v] of this.storage)rows.push([k,v]);
+    return rows;
+  }
   [Symbol.iterator](){return this.storage[Symbol.iterator]();}
 }
 
