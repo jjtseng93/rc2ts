@@ -221,6 +221,12 @@ pub fn filter_sample(sample: &readings::Reading<i32>, meter: &Counter, minimum: 
       const {index,file,helper,out,code,run}=await setup(dir,program,models,arch);
       expect(()=>run(undefined)).toThrow(SyntaxError);
       expect(()=>run("export function unrelated(){}")).toThrow(SyntaxError);
+      for(const provider of [
+        'export const in_range=true;',
+        'export function in_range(): bool {return true;}',
+        code.replace("in_range(","in_range<$wrong>("),
+        'export function in_range(a:i32,b:i32,c:i32): bool {}',
+      ])expect(()=>run(provider),provider).toThrow(SyntaxError);
       expect(()=>run(code,"export interface Reading { observed:number; }")).toThrow(SyntaxError);
       expect(()=>run(code,"export const x=`export interface Reading<T> {`;")).toThrow(SyntaxError);
       const ts=run(code);

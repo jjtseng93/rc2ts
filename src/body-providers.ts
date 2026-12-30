@@ -5,7 +5,7 @@ import {groupEnd,rustTokens} from "./rust";
 import {parts,close,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {ident,parameterId,type Term} from "./body-values";
-import type {Case,Shape} from "./body-declarations";
+import type {Case,FnItem,Shape} from "./body-declarations";
 
 type Form="class"|"record"|"enum";
 type Block={tokens:Row;start:number;stop:number;form:Form};
@@ -19,6 +19,33 @@ function parameters(row:Row,i:number){
   if(row[i]!=="<")return {next:i,args:[]};
   const next=close(row,i)+1;
   return {next,args:parts(row.slice(i+1,next-1)).map(v=>v.join(""))};
+}
+// Several older providers use a specialized ABI (e.g. an Items wrapper
+// instead of a slice, with all regions erased). A matching export name
+// alone does not make a free function callable by the typed emitter.
+export function freeFunction(ts:string,fn:FnItem){
+  const name=ident(fn.name),row=rustTokens(ts,false);
+  const expected=fn.params.map(parameterId);
+  for(let i=0;i<row.length;i++){
+    if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+    if(row[i]!=="export"||row[i+1]!=="function"||row[i+2]!==name)continue;
+    const {next,args}=parameters(row,i+3);
+    ensure(args.join(",")===expected.join(",")&&row[next]==="(","incompatible provider generics "+name);
+    const end=groupEnd(row,next),params=parts(row.slice(next+1,end-1));
+    ensure(params.length===fn.args.length&&params.every(p=>p[1]===":"&&p.length>2)&&
+      (fn.result?row[end]===":":row[end]==="{"),"incompatible provider signature "+name);
+    let body=end;
+    if(fn.result){
+      for(body++;body<row.length&&row[body]!=="{";body++){
+        ensure(![";",",","="].includes(row[body]),"unverified function body "+name);
+        if(["(","["].includes(row[body]))body=groupEnd(row,body)-1;
+        if(row[body]==="<")body=close(row,body);
+      }
+    }
+    ensure(row[body]==="{"&&(!fn.result||groupEnd(row,body)>body+2),"missing function body "+name);
+    return;
+  }
+  throw SyntaxError("missing free function "+name);
 }
 function definition(t:Term,ts:string):Block{
   const def=t.def;

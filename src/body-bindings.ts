@@ -7,7 +7,7 @@ import {BodyObligations} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
 import {BodyModules} from "./body-modules";
-import {construction,associated,exportsValue} from "./body-providers";
+import {construction,associated,exportsValue,freeFunction} from "./body-providers";
 import {ensure} from "./body-inputs";
 import type {Item,Import,Field,Case} from "./body-declarations";
 import {sameBinding} from "./input-shapes";
@@ -23,7 +23,7 @@ type Surface={
   trait?:string;
   variants?:Map<Case,Map<string,string>>;
 };
-type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row};
+type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row;fn?:Signature["fn"]};
 const standard=(t:Term)=>/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64)|Vec|Option|Result)$/.test(t.name);
 function put(map:Map<string,string>,name:string,text:string){
   ensure(!map.has(name)||map.get(name)===text,"inconsistent use of "+name);
@@ -299,7 +299,7 @@ export class BodyBindings extends BodyValues{
     const name=ident(b.name),local=namespace?namespace+"."+name:path.length===1?ident(head):name;
     const prior=this.dependencies.get(local);
     ensure((!prior||sameBinding(prior.binding,b))&&(!this.used.has(local)||u&&local===head),"duplicate function import "+local);
-    this.dependencies.set(local,{binding:b,name,local,namespace,path:path.length===1&&u?u.path:path});
+    this.dependencies.set(local,{binding:b,name,local,namespace,path:path.length===1&&u?u.path:path,fn});
     return {signature,local};
   }
   private declarations(){
@@ -380,6 +380,7 @@ export class BodyBindings extends BodyValues{
       const code=this.ctx.load(dep.binding.owner);
       ensure(code&&exportsValue(code,dep.name),
         "missing executable provider "+id(dep.binding));
+      if(dep.fn)freeFunction(code,dep.fn);
       const spec=this.ctx.link(dep.binding.owner);
       if(dep.binding.kind!=="fn"){
         const view=this.views.get(id(dep.binding));
