@@ -8,7 +8,7 @@ import {sameBinding} from "./input-shapes";
 import {selfType} from "./associated-functions";
 import {functionHeader} from "./item-syntax";
 import {attributes,declaration,recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
-import {groupEnd,identifierName,itemEnd} from "./rust";
+import {groupEnd,identifierName,identifierToken,itemEnd} from "./rust";
 import {visibility} from "./use";
 
 export type BodyDefinition=StructItem|EnumItem|TraitItem|TypeItem;
@@ -29,6 +29,15 @@ export type BodyMethodOptions={
 };
 const keyOf=(p:BodyParam)=>p.kind==="lifetime"?"$"+p.name:p.name;
 const argumentOf=(type:BodyType):BodyArgument=>({kind:"type",type,row:type.row});
+export function namedBodyType(name:string,args:BodyArgument[]):BodyType{
+  const row=[name];
+  if(args.length){
+    row.push("<");
+    args.forEach((a,i)=>{if(i)row.push(",");row.push(...a.row);});
+    row.push(">");
+  }
+  return {kind:"path",path:{segments:[name],args:[args],row},row};
+}
 function plainPath(t:BodyType){
   if(t.kind==="path"&&!t.path.qualifier&&!t.path.call&&t.path.args.slice(0,-1).every(args=>!args.length))
     return t.path;
@@ -195,10 +204,32 @@ class Instantiate{
     }
   }
   signature(f:FnItem):FnItem{
-    const r=f.receiver;
-    return {...f,params:f.params.filter(p=>!this.env.has(keyOf(p))).map(p=>this.param(p)),
-      predicates:f.predicates.map(p=>this.predicate(p)),args:f.args.map(a=>({...a,type:this.type(a.type)})),
-      receiver:r&&{...r,lifetime:this.life(r.lifetime),type:r.type&&this.type(r.type)},result:f.result&&this.type(f.result)};
+    const r=f.receiver,params=f.params.filter(p=>!this.env.has(keyOf(p)));
+    // In Wrap<U>::build<U> the caller's U and the callee's U bind
+    // separately. Freshen only a binder that would capture an input.
+    const occupied=new Set<string>();
+    if(params.length)for(const {argument} of this.env.values()){
+      const words=argument.row;
+      words.forEach((word,i)=>{
+        if(identifierToken(word))occupied.add((words[i-1]==="'"?"$":"")+identifierName(word));
+      });
+    }
+    const env=new Map(this.env),taken=new Set([...occupied,...params.map(keyOf)]);
+    const renamed=params.map(p=>{
+      if(!occupied.has(keyOf(p)))return p;
+      let name=p.name+"_";
+      while(taken.has(p.kind==="lifetime"?"$"+name:name))name+="_";
+      const renamed={...p,name};
+      taken.add(keyOf(renamed));
+      const argument:BodyArgument=p.kind==="lifetime"?{kind:"lifetime",name,row:["'",name]}:
+        p.kind==="const"?{kind:"const",value:[name],row:[name]}:argumentOf(namedBodyType(name,[]));
+      env.set(keyOf(p),{scope:this.scope,argument});
+      return renamed;
+    });
+    const s=env.size===this.env.size?this:new Instantiate(this.scope,env,this.origins);
+    return {...f,params:renamed.map(p=>s.param(p)),
+      predicates:f.predicates.map(p=>s.predicate(p)),args:f.args.map(a=>({...a,type:s.type(a.type)})),
+      receiver:r&&{...r,lifetime:s.life(r.lifetime),type:r.type&&s.type(r.type)},result:f.result&&s.type(f.result)};
   }
 }
 
@@ -349,6 +380,26 @@ export class BodyCatalog{
     this.parameters(definition.params,path.args.at(-1)!,scope,binding.owner,substitutions);
     substitutions.set("Self",{scope,argument:argumentOf(t)});
     return {binding,scope,type:t,definition,substitutions,borrow};
+  }
+  // A resolved binding does not have to be visible under its original
+  // name at the use site. Keep Self in the declaration's lexical scope
+  // and each supplied argument in its own source scope.
+  receiver(binding:RecordBinding,args:BodyArgument[],from=this.scope):CatalogReceiver{
+    const definition=this.declaration(binding,from),substitutions:Bindings=new Map();
+    this.parameters(definition.params,args,from,binding.owner,substitutions);
+    const actuals=definition.params.map(p=>{
+      const {scope,argument}=substitutions.get(keyOf(p))!;
+      return argument.kind==="type"?argumentOf(this.substitute(argument.type,new Map(),scope)):argument;
+    });
+    const type=this.substitute(namedBodyType(binding.name,actuals),new Map(),binding.owner);
+    substitutions.set("Self",{scope:binding.owner,argument:argumentOf(type)});
+    return {binding,scope:binding.owner,type,definition,substitutions};
+  }
+  specialize(fn:FnItem,owner:RecordScope,args:BodyArgument[],from=this.scope){
+    const substitutions:Bindings=new Map();
+    this.parameters(fn.params,args,from,owner,substitutions,true);
+    const signature=new Instantiate(owner,substitutions,this.origins).signature(fn);
+    return {signature,substitutions};
   }
   private *targets(receiver:CatalogReceiver){
     const visited:RecordBinding[]=[];
