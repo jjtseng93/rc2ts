@@ -4,6 +4,7 @@
 import {cowTarget,cowView} from "./body-cow";
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
+import {EvaluationOrder} from "./body-evaluation";
 import {matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
 import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
@@ -81,6 +82,7 @@ function conditions(test:Expr){
 }
 type Destination={name?:string;type?:Term};
 export class BodyExpressions{
+  private readonly order=new EvaluationOrder();
   items?:BlockItems;
   readonly locals=new Map<string,Value>();
   readonly names=new Set<string>();
@@ -581,17 +583,26 @@ export class BodyExpressions{
   }
   expr(x:Expr,out:Row,want?:Term,place=false,context?:ContainerContext):Value{
     const before=out.length;
+    this.order.exits(x);
     let v=coerceContainer(this.evaluate(x,out,want),want);
+    if(x.kind==="macro"&&x.input.includes("?"))ensure(before===out.length,"try in a deferred macro argument");
     if(!place)v=leaseResult(v,context,before===out.length);
     v=handleResult(this.space,v,place,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
-    if(want?.opaqueIterator)return coerceIterator(this.space,v,want);
-    if(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_")return v;
-    return checked(v,want);
+    if(want?.opaqueIterator)v=coerceIterator(this.space,v,want);
+    else if(!(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_"))v=checked(v,want);
+    if(!this.order.beforeExit(x)||x.kind==="try")return v;
+    ensure(!v.write&&!v.lease&&!v.handle&&!v.assign&&!v.stringPlace&&x.kind!=="closure",
+      "unverified place before try");
+    const name=this.fresh();
+    const annotation=["tuple","array","slice"].includes(v.type.name)||numeric(v.type.name)?": "+this.space.spelling(v.type):"";
+    out.push("const "+name+annotation+" = "+v.ts+";");
+    return {...v,ts:name};
   }
   protected evaluate(x:Expr,out:Row,want?:Term):Value{
     switch(x.kind){
       case "path":return this.path(x.path,want);
+      case "try":return this.residual(x.value,out,want);
       case "literal":return rustLiteral(x.token,want);
       case "group":{
         const v=this.expr(x.inner,out,want,true);
@@ -707,6 +718,14 @@ export class BodyExpressions{
         const assign=!compare&&x.op.endsWith("=");
         let left=this.expr(x.lhs,out,target,assign);
         if(assign&&left.write)left={...left,ts:write(left)};
+        if((x.op==="&&"||x.op==="||")&&this.order.exits(x.rhs)){
+          compatible(left.type,bool);
+          const name=this.fresh(),branch:Row=[];
+          const right=this.expr(x.rhs,branch,bool);
+          out.push("let "+name+" = "+left.ts+";",
+            "if ("+(x.op==="||"?"!":"")+name+") "+brace([...branch,name+" = "+right.ts+";"]));
+          return value(bool,name);
+        }
         if((x.op==="+"||x.op==="+=")&&ownedString(left.type)&&!left.type.borrow){
           ensure(!assign||left.mutable,"cannot append to immutable String");
           const rhs=this.expr(x.rhs,out,borrowed(term("str"),"shared"));
@@ -830,6 +849,7 @@ export class BodyExpressions{
     return out;
   }
   private bounds(range:Extract<Expr,{kind:"range"}>,out:Row){
+    this.order.exits(range);
     ensure(range.start&&range.stop,"expected a bounded range");
     let first:Value,last:Value;
     // Unsuffixed literal starts are pure. Infer their width from the stop
@@ -961,6 +981,7 @@ export class BodyExpressions{
   private initialize(x:Expr,out:Row,context?:Term){
     if(context&&x.kind==="call"&&x.callee.kind==="field"&&
         ["collect","ok_or","ok_or_else","map_err"].includes(x.callee.key)){
+      this.order.exits(x);
       const result=this.evaluate(x,out,context);
       inferred(context,result.type);
       return result;
@@ -981,6 +1002,15 @@ export class BodyExpressions{
       return value(t.args[0],n);
     }
     out.push("if (!"+n+".ok) return "+n+";");
+    // A union of different Result instantiations can lose the numeric
+    // payload in native inference. Retain the original Rust type, without
+    // a JS coercion or a second read of the success field.
+    const payload=t.args[0];
+    if(numeric(payload.name)&&!payload.def&&!payload.binding&&!payload.parameter){
+      const name=this.fresh();
+      out.push("const "+name+": "+this.space.spelling(payload)+" = "+n+".value;");
+      return value(payload,name);
+    }
     return value(t.args[0],n+".value");
   }
   private let(s:Extract<Statement,{kind:"let"}>,returned?:string):Row|(()=>Row){

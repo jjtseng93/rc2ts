@@ -541,3 +541,65 @@ test("typed collections, residual inference and eager and lazy fallbacks work in
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120000);
+
+test("nested ? keeps Rust operand order, short-circuiting and the correct return target",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-try-operands-"));
+  const program=`
+fn combine(a:i32,b:i32,c:i32)->i32{a*100+b*10+c}
+fn record(xs:&mut Vec<i32>,x:i32)->i32{xs.push(x);x}
+fn take(xs:&mut Vec<i32>,x:i32)->Option<i32>{
+    xs.push(x);
+    if x<0 {None} else {Some(x)}
+}
+pub fn ordered(xs:&mut Vec<i32>,b:i32)->Option<i32>{
+    Some(combine(record(xs,1),take(xs,b)?,record(xs,3)))
+}
+pub fn arithmetic(xs:&mut Vec<i32>,b:i32)->Option<i32>{
+    Some(take(xs,4)?+take(xs,b)?*take(xs,8)?)
+}
+pub fn first(a:bool,b:Option<bool>)->Option<bool>{Some(a&&b?)}
+pub fn second(a:bool,b:Option<bool>)->Option<bool>{Some(a||b?)}
+pub fn parts(value:Result<Vec<i32>,u8>)->Result<usize,u8>{
+    Ok(value?.len())
+}
+pub fn lookup(input:Result<i32,u8>)->Result<i32,u8>{
+    match input? {0=>Ok(7),n=>Ok(n+3)}
+}
+`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,ts,out,file,target}=fixture(dir,program,arch);
+      expect(ts.indexOf("record(xs, 1)")).toBeLessThan(ts.indexOf("take(xs, b)"));
+      expect(ts.indexOf("record(xs, 3)")).toBeGreaterThan(ts.indexOf("take(xs, b)"));
+      expect(ts).toContain(": i32 = $0.value;");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const entry=join(out,"src/main.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(entry,`import {ordered,arithmetic,first,second,parts,lookup} from "./lib";
+import {Ok,Err} from "@rc2ts/compat";
+let xs:number[]=[];
+console.log(ordered(xs,2),ordered(xs,-1),arithmetic(xs,2),arithmetic(xs,-3),xs.join(","));
+console.log(first(false,null),first(true,null),second(true,null),second(false,null));
+console.log(JSON.stringify([parts(Ok([5,6])),parts(Err(9)),lookup(Ok(0)),lookup(Ok(7)),lookup(Err(3))]));`);
+      const single=auditProbe(dir,target,config);
+      expect(single.causes,single.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe([
+          "123 null 20 null 1,2,3,1,-1,4,2,8,4,-3","false null true null",
+          '[{"ok":true,"value":2},{"ok":false,"error":9},{"ok":true,"value":7},{"ok":true,"value":10},{"ok":false,"error":3}]',
+          "",
+        ].join("\n"));
+      }
+    }
+    for(const bad of [
+      "fn bad(a:Option<i32>)->Result<i32,u8>{Ok(1+a?)}",
+      "fn bad(a:Result<i32,u8>)->Option<i32>{Some(a?+1)}",
+      "fn bad(a:Result<i32,u8>)->Result<i32,bool>{Ok(a?)}",
+      "fn bad(a:Option<i32>)->Option<bool>{Some(true && a?)}",
+    ])expect(()=>fixture(dir,bad),bad).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);
