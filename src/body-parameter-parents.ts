@@ -32,18 +32,19 @@ export class ParentMembers{
       const base=source.find(path.segments);
       if(base?.kind!=="trait"||!base.owner.local)continue;
       const parent=this.space.infer.catalog.declaration(base,source);
-      ensure(parent.kind==="trait"&&!parent.alias&&!parent.modifiers.length&&
+      ensure(parent.kind==="trait"&&(!parent.alias||!parent.items.length&&!parent.predicates.length)&&!parent.modifiers.length&&
         !b.binders.length&&!b.constant&&!b.async,"unsupported inherited bound "+base.name);
       edges.push({trait:base,def:parent,source,args:path.args.at(-1)!});
     }
     this.cache.set(def,edges);
     return edges;
   }
-  private apply(route:Route,name:string,on:Term,args:Term[]):Applied{
+  private apply(route:Route,name:string,on:Term,args:Term[],outer?:Term):Applied{
     let parent=this.root.def;
     let binding:{type:BodyType;vars:Variables;source:RecordScope}|undefined;
     for(const step of route.steps){
-      const vars:Variables=new Map([["Self",on]]);
+      const vars:Variables=new Map([["Self",outer??on]]);
+      outer=undefined;
       parent.params.forEach((p,i)=>vars.set(parameterId(p),args[i]));
       const {source,def}=step;
       const params=step.args.slice(0,def.params.length);
@@ -60,12 +61,13 @@ export class ParentMembers{
     }
     return {args,target:binding&&this.space.resolve(binding.type,binding.vars,binding.source)};
   }
-  find(name:string,qualified?:Qualified){
+  find(name:string,qualified?:Qualified,visible?:readonly RecordBinding[]){
     const hits:Route[]=[],stack=new Set<TraitItem>();
     const visit=(current:Member,steps:Edge[])=>{
       const {def,trait}=current;
       ensure(!stack.has(def),"cyclic supertrait "+trait.name);
-      if(def.items.some(i=>"name" in i&&i.name===name))hits.push({trait,def,steps});
+      if((!visible||visible.some(b=>sameBinding(b,trait)))&&def.items.some(i=>"name" in i&&i.name===name))
+        hits.push({trait,def,steps});
       stack.add(def);
       for(const edge of this.parents(current))visit(edge,[...steps,edge]);
       stack.delete(def);
@@ -73,23 +75,25 @@ export class ParentMembers{
     visit(this.root,[]);
     if(!hits.length)return;
     const hit=hits[0];
-    const get=(on:Term,args:Term[])=>{
-      const first=this.apply(hit,name,on,args);
+    const get=(on:Term,args:Term[],outer?:Term)=>{
+      const first=this.apply(hit,name,on,args,outer);
       for(const other of hits.slice(1)){
         ensure(sameBinding(hit.trait,other.trait),"ambiguous inherited member "+name);
-        const next=this.apply(other,name,on,args);
+        const next=this.apply(other,name,on,args,outer);
         ensure(equalArguments(first.args,next.args)&&(!first.target||!next.target||
           sameProjectedType(first.target,next.target)),"inconsistent supertrait "+name);
         first.target??=next.target;
       }
       return first;
     };
-    const formal=get({...term("this"),parameter:true},[...variables(this.root.def).values()]);
-    return {trait:hit.trait,def:hit.def,formal,actual:(on:Term)=>{
-      const actual=get(on,this.args);
-      if(qualified)ensure(sameBinding(qualified.trait,hit.trait)&&equalArguments(actual.args,qualified.args),
-        "incorrect qualified trait for "+name);
-      return actual;
-    }};
+    const {def}=this.root;
+    return {trait:hit.trait,def:hit.def,apply:get,
+      get formal(){return get({...term("this"),parameter:true},[...variables(def).values()]);},
+      actual:(on:Term)=>{
+        const actual=get(on,this.args);
+        if(qualified)ensure(sameBinding(qualified.trait,hit.trait)&&equalArguments(actual.args,qualified.args),
+          "incorrect qualified trait for "+name);
+        return actual;
+      }};
   }
 }

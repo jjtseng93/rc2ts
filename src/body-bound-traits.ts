@@ -234,6 +234,8 @@ export class ParameterTraits{
     }
   }
   method(t:Term,name:string):Signature|undefined{
+    const key=t.projection?.source?.traitKey,outer=key&&this.selected.get(key);
+    if(outer instanceof ParameterInput)return outer.projected(t,name);
     const b=t.traitKey&&this.selected.get(t.traitKey);
     if(!b)return;
     if(b instanceof ParameterInput)return b.method(t,name);

@@ -27,7 +27,7 @@ export function visibleTraitMethod(reader:BodyInference,receiver:Term,key:string
   return result;
 }
 
-function localName(space:StandardBindings,b:RecordBinding){
+export function localName(space:StandardBindings,b:RecordBinding){
   const scope=space.ctx.scope;
   if(sameBinding(scope.find([b.name]),b))return b.name;
   for(const [name,u] of space.sources){

@@ -299,3 +299,129 @@ console.log(read<Db,NumberKey>(item),value({n:13}));`,"11 13\n");
     ])expect(()=>render(base,file,join(dir,"bad"),"arm64",bad),bad).toThrow(SyntaxError);
   }finally{rmSync(dir,{force:true,recursive:true});}
 },120000);
+
+test("the visible trait of an associated receiver returns a value tied to the enclosing generic",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-nested-trait-"));
+  const model=`pub struct Info<T> {pub owner:T}
+pub trait Slot {type Key; fn identify(&self)->Self::Key;}
+pub trait Data<T>:Slot<Key=Info<T>> {}
+pub trait Database:Sized {
+    type Handle:Data<Self>;
+    fn handle(&self)->Self::Handle;
+    fn text(&self)->&str;
+}`;
+  const input=`use crate::model::{Database,Slot as Inspect};
+pub fn read<D:Database>(v:&D::Handle)->D {v.identify().owner}
+pub fn current<D:Database>(db:&D)->D {db.handle().identify().owner}
+pub fn out<D:Database>(db:&D)->D::Handle {db.handle()}
+pub fn again<D:Database>(db:&D)->D {out(db).identify().owner}`;
+  try{
+    const base=join(dir,"sample"),file=join(base,"src/input.rs");
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"');
+    await Bun.write(join(base,"src/lib.rs"),"pub mod input; pub mod model;");
+    const install=async(s=input,m=model)=>{
+      await Bun.write(file,s);await Bun.write(join(base,"src/model.rs"),m);
+      return ()=>render(base,file,join(dir,"bad"),"arm64",s);
+    };
+    await install();
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,input,`import {read,current,again} from "./src/input";
+class Handle {
+    declare readonly Key:{owner:Db};
+    constructor(readonly db:Db){}
+    identify(){return {owner:this.db};}
+}
+class Db {
+    name="🌲";
+    declare readonly Handle:Handle;
+    handle(){return new Handle(this);}
+}
+const db=new Db();
+const a:Db=read<Db>(db.handle()),b:Db=current(db),c:Db=again(db);
+console.log(a.name,b===db,c===db);`,"🌲 true true\n");
+      expect(ts).toContain("D extends Database<D>");
+      expect(ts).toContain("Slot as Inspect");
+      expect(ts).toContain("db.handle().identify().owner");
+    }
+    expect((await install(input.replace("Slot as Inspect","Slot as _")))().ts).toContain("identify()");
+    for(const s of [
+      input.replace(",Slot as Inspect",""),
+      input.replace("Slot as Inspect","Data"),
+      input.replace("v.identify()","v.identify(3)"),
+      input.replace("v.identify()","v.missing()"),
+      input.replace("->D {v","->i32 {v"),
+    ])expect(await install(s),s).toThrow(SyntaxError);
+    for(const m of [
+      model.replace("Data<Self>","Data<i32>"),
+      model.replace("Slot<Key=Info<T>>","Slot"),
+      model.replace("fn identify(&self)","fn identify(&mut self)"),
+      model.replace("pub owner:T","owner:T"),
+      model.replace("Data<Self>","Data<Self> + Slot<Key=Info<bool>>"),
+    ])expect(await install(input,m),m).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
+test("real interner projections resolve ParamLike and IntoKind through the indexed inherent glob",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-projected-inherent-"));
+  try{
+    const base=resolve(import.meta.dir,"../compiler"),file=join(base,"rustc_type_ir/src/fast_reject.rs");
+    const source=`use crate::inherent::*;
+use crate::{self as ty,Interner};
+pub fn index<I:Interner>(p:I::ParamTy)->u32 {p.index()}
+pub fn kind<I:Interner>(ty:I::Ty)->ty::TyKind<I> {ty.kind()}`;
+    for(const arch of ["arm64","x64"]){
+      const ts=await execute(dir,base,file,arch,source,`import {index} from "./rustc_type_ir/src/fast_reject";
+class Param { constructor(readonly id:number){} index(){return this.id;} }
+type Context={readonly ParamTy:Param,readonly Ty:never};
+console.log(index<Context>(new Param(73)));`,"73\n");
+      expect(ts).toContain("I extends Interner<I>");
+      expect(ts).toContain('ty: I["Ty"]');
+      expect(ts).toContain("ty.kind()");
+    }
+    for(const change of ["ty.index()","p.kind()","ty.kind(1)"]){
+      expect(()=>render(base,file,join(dir,"bad"),"arm64",source.replace("ty.kind()",change))).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);
+
+test("multiple methods on a bound receiver share the verified type inherited from its parent",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-projected-parent-"));
+  const model=`pub trait Types {type Value;}
+pub trait Reader:Types {
+    fn get(&self)->Self::Value;
+    fn count(&self)->u32;
+}
+pub trait Extra {fn count(&self)->bool;}
+pub trait Index {
+    type Entry;
+    type Row:Reader<Value=Self::Entry> + Extra;
+    fn row(&self)->Self::Row;
+}`;
+  const input=`use crate::model::{Index, Reader};
+pub fn fetch<I:Index>(idx:&I)->I::Entry {idx.row().get()}
+pub fn count<I:Index>(idx:&I)->u32 {idx.row().count()}`;
+  try{
+    const base=join(dir,"sample"),file=join(base,"src/input.rs");
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"');
+    await Bun.write(join(base,"src/lib.rs"),"pub mod input; pub mod model;");
+    await Bun.write(join(base,"src/model.rs"),model);
+    await Bun.write(file,input);
+    const ts=await execute(dir,base,file,"arm64",input,`import {fetch,count} from "./src/input";
+class Row {
+    declare readonly Value:string;
+    get(){return "查詢";}
+    count(){return 7;}
+}
+class Lookup {
+    declare readonly Row:Row;
+    declare readonly Entry:string;
+    row(){return new Row();}
+}
+const data=new Lookup(),key:string=fetch(data);
+console.log(key,count(data));`,"查詢 7\n");
+    expect(ts).toContain("idx.row().get()");
+    const conflict=input.replace(", Reader",", Reader, Extra as _");
+    await Bun.write(file,conflict);
+    expect(()=>render(base,file,join(dir,"bad"),"arm64",conflict)).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},120000);

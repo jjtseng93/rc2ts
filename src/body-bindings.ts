@@ -25,6 +25,8 @@ type Surface={
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
   trait?:string;
   traitParams?:string[];
+  parameter?:boolean;
+  slots?:Map<string,Map<string,string>>;
   variants?:Map<Case,Map<string,string>>;
 };
 type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row;fn?:Signature["fn"];constant?:ConstantInput};
@@ -36,6 +38,8 @@ function put(map:Map<string,string>,name:string,text:string){
 function alias(name:string,local:string){return name+(name===local?"":" as "+local);}
 
 export class BodyBindings extends BodyValues{
+  readonly ownerParams=new Set<string>();
+  readonly needsOwner=new Set<string>();
   readonly infer:BodyInference;
   readonly interned=new BodySymbols(this);
   private readonly obligations:BodyObligations;
@@ -159,14 +163,33 @@ export class BodyBindings extends BodyValues{
     v.traitParams=params;
     return this.spelling({...t,args:[...args,...associated]});
   }
-  parameterInput(b:RecordBinding,path:Row,args:Term[]){
+  parameterInput(b:RecordBinding,path:Row,args:Term[],owner?:Term){
     const t=this.external(b,path,args),v=this.surface(t);
     ensure(t.def?.kind==="trait"&&!v.trait&&!this.modules.has(path[0]),"invalid parameter input "+b.name);
-    const head=this.spelling(t);
+    v.parameter=true;
+    const explicit=this.ownerParams.has(id(b));
+    ensure(!explicit||owner&&!v.def.params.some(p=>parameterId(p)==="$Owner"),"missing or shadowed associated owner "+b.name);
+    const head=this.spelling(explicit?{...t,args:[...args,owner!]}:t);
     return {head,
       // No runtime field access is permitted for an associated type. Its
       // concrete type belongs to the implementor, never to the trait itself.
       associated:(slot:string)=>put(v.fields,slot,"readonly "+slot+": unknown;"),
+      // The nested bound is part of this declaration. Publish the
+      // definition's own formal parameters, never caller-specific types.
+      requires:(slot:string,member:RecordBinding,params:Term[],targets:Map<string,Term>)=>{
+        const nested=this.views.get(id(member));
+        ensure(nested?.parameter&&v.fields.has(slot)&&!this.ownerParams.has(id(member)),
+          "unverified associated receiver "+slot);
+        const ownerType=(t:Term):boolean=>!!t.parameter&&(t.name==="$Owner"||t.projection?.owner==="$Owner")||
+          t.args.some(ownerType);
+        if([...params,...targets.values()].some(ownerType))this.needsOwner.add(id(b));
+        const slots=v.slots??=new Map(),bounds=slots.get(slot)??new Map<string,string>();
+        put(bounds,id(member),nested.name+types(params.map(p=>this.internal(p))));
+        for(const [name,t] of targets){
+          put(bounds,"."+name,"Readonly<Record<"+JSON.stringify(ident(name))+", "+this.internal(t)+">>");
+        }
+        slots.set(slot,bounds);
+      },
       method:(sig:Signature)=>{
         const key=ident(sig.fn.name),params=types(sig.fn.params.map(parameterId));
         const args=sig.args.map((a,i)=>"x"+i+": "+this.internal(a));
@@ -367,9 +390,17 @@ export class BodyBindings extends BodyValues{
     let opaque=false;
     for(const v of this.views.values()){
       const params=v.def.params.map(parameterId);
+      if(this.ownerParams.has(id(v.binding))){
+        ensure(v.parameter&&v.slots?.size,"missing associated owner "+v.name);
+        params.push("$Owner extends "+v.name+types([...params,"$Owner"]));
+      }
       const head=v.name+types(params);
       ensure([...v.fields.keys()].every(k=>!v.methods.has(k)),"overlapping field and method "+v.name);
-      const members=[...v.fields.values(),...v.methods.values()];
+      const fields=Array.from(v.fields,([key,line])=>{
+        const bounds=v.slots?.get(key);
+        return bounds?"readonly "+key+": "+[...bounds.values()].join(" & ")+";":line;
+      });
+      const members=[...fields,...v.methods.values()];
       if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
       else if(v.binding.symbolType){
         ensure(!members.length&&!v.variants&&!params.length,"invalid symbol view "+v.name);
@@ -409,7 +440,7 @@ export class BodyBindings extends BodyValues{
     }
     for(const key of this.anonymousTraits){
       const view=this.views.get(key);
-      ensure(view?.used&&view.trait,"unconsumed anonymous trait "+key);
+      ensure(view?.used&&(view.trait||view.parameter&&view.methods.size),"unconsumed anonymous trait "+key);
     }
     const numeric=new Set<string>();
     for(const v of this.views.values())if(v.used&&(v.def.params.length||v.traitParams?.length))

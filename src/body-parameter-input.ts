@@ -7,6 +7,7 @@ import type {FnItem,TraitItem} from "./body-declarations";
 import {ParentMembers,type Qualified} from "./body-parameter-parents";
 import {sameProjectedType} from "./body-obligations";
 import {sameBinding} from "./input-shapes";
+import {localName} from "./body-trait-input";
 import {ensure} from "./body-inputs";
 import {metadataAttribute} from "./item-attributes";
 import {ident,parameterId,term,variables,type Signature,type Term,type Variables} from "./body-values";
@@ -21,7 +22,7 @@ export class ParameterInput{
     ensure(trait.owner!==space.ctx.scope&&!def.alias&&!def.modifiers.length&&
       def.params.every(p=>p.kind!=="const"&&!p.attrs.length),"unverified input trait "+trait.name);
     this.members=new ParentMembers(space,{trait,def},args);
-    this.view=space.parameterInput(trait,path,args);
+    this.view=space.parameterInput(trait,path,args,on);
     this.head=this.view.head;
     if(targets.size){
       const fields:string[]=[];
@@ -46,8 +47,50 @@ export class ParameterInput{
     const field=ident(name);
     this.view.associated(field);
     const selected=this.targets.get(name);
-    if(on.name!=="this"&&selected)return selected;
-    return {...term(on.name+"["+JSON.stringify(field)+"]"),parameter:true,projection:{owner:on.name,field}};
+    if(on.name!=="this"&&on.name!=="$Owner"&&selected)return selected;
+    return {...term(on.name+"["+JSON.stringify(field)+"]"),parameter:true,projection:{owner:on.name,field,source:on}};
+  }
+  projected(t:Term,name:string):Signature|undefined{
+    const p=t.projection,on=p?.source;
+    if(!on?.traitKey||!p)return;
+    const using=this.space.ctx.scope.methodTraits?.(name);
+    if(!using?.length)return;
+    const slot=this.members.find(p.field);
+    const item=slot?.def.items.find(i=>i.kind==="type"&&i.name===p.field);
+    if(!slot||item?.kind!=="type"||!item.bounds.length)return;
+    // Within a type member's bounds Self is the enclosing implementor.
+    // Following the first edge it becomes the projected receiver instead.
+    const root={trait:slot.trait,def:{...slot.def,bounds:item.bounds,items:[]}};
+    const args=slot.actual(on).args,formal=slot.formal.args;
+    const line=new ParentMembers(this.space,root,args),entry=line.find(name,undefined,using);
+    if(!entry)return;
+    const method=entry.def.items.find(i=>i.kind==="fn"&&i.name===name);
+    ensure(method?.kind==="fn"&&entry.trait.owner!==this.space.ctx.scope,"unverified associated method "+name);
+    const receiver={...t,borrow:undefined};
+    const owner={...term("$Owner"),parameter:true,traitKey:on.traitKey};
+    const generic={...term("this"),parameter:true};
+    const {args:actual}=entry.apply(receiver,args,on),params=entry.apply(generic,formal,owner).args;
+    const defining=new ParentMembers(this.space,entry,actual);
+    const targets=new Map<string,Term>(),bindings=new Map<string,Term>();
+    for(const ty of [method.result,...method.args.map(a=>a.type)]){
+      const row=ty?.row??[];
+      for(let i=0;i<row.length-2;i++){
+        if(row[i]!=="Self"||row[i+1]!=="::")continue;
+        const key=row[i+2],member=line.find(key),slot=defining.find(key);
+        ensure(member&&slot&&sameBinding(member.trait,slot.trait),"unverified method type member "+key);
+        const value=member.apply(receiver,args,on).target;
+        const bound=member.apply(generic,formal,owner).target;
+        ensure(value&&bound,"missing associated result "+key);
+        targets.set(key,value);
+        bindings.set(key,bound);
+      }
+    }
+    const route=[localName(this.space,entry.trait)];
+    const nested=new ParameterInput(this.space,entry.trait,entry.def,actual,route,receiver,targets);
+    const result=nested.method(t,name);
+    ensure(result,"unavailable projected method "+name);
+    this.view.requires(p.field,entry.trait,params,bindings);
+    return result;
   }
   method(t:Term,name:string):Signature|undefined{
     const found=this.members.find(name);

@@ -306,7 +306,7 @@ export class BodyEmitter {
       default:throw SyntaxError("unsupported declaration "+d.kind);
     }
   }
-  run(){
+  run(rebind?:()=>string):string{
     ensure(this.items.some(i=>i.kind==="fn"||i.kind==="impl"&&i.items.some(m=>m.kind==="fn")||
       ["struct","enum","const","static","type","trait"].includes(i.kind)),"no data or function declarations");
     for(const d of this.items)this.collect(d);
@@ -331,6 +331,10 @@ export class BodyEmitter {
     if(iter.length)output.unshift('import { '+iter.join(", ")+' } from "@rc2ts/std-iter";');
     if(stdio.length)output.unshift('import { '+stdio.join(", ")+' } from "@rc2ts/stdio";');
     if(names.length)output.unshift("import { "+names.join(", ")+" } from "+JSON.stringify(this.opts.compatPath??"@rc2ts/compat")+";");
+    if([...this.space.needsOwner].some(k=>!this.space.ownerParams.has(k))){
+      ensure(rebind,"missing generic owner for associated method");
+      return rebind();
+    }
     const imports=this.space.publish();
     if(imports.length)output.unshift(imports.join("\n"));
     return output.join("\n\n")+"\n";
@@ -351,11 +355,16 @@ export class StandardEmitter extends BodyEmitter {
 }
 export function bodyModule(row:Row,ctx:RecordIndex,options:BodyOptions={},original?:string){
   function compile(source:Row,index:RecordIndex,active:ReadonlySet<RecordScope>):string{
-    const emitter=new StandardEmitter(bodyDeclarations(source),index,index===ctx?options:{cfg:options.cfg,
-      visibilityLimit:vis=>ensure(index.scope.accessible(index.scope,vis),"invalid provider visibility")});
-    if(index===ctx)emitter.impls.space.bugs.source=original;
-    emitter.space.projectFunction=functionProvider(index,active,compile);
-    return emitter.run();
+    const items=bodyDeclarations(source);
+    function render(owners?:Set<string>):string{
+      const emitter=new StandardEmitter(items,index,index===ctx?options:{cfg:options.cfg,
+        visibilityLimit:vis=>ensure(index.scope.accessible(index.scope,vis),"invalid provider visibility")});
+      if(index===ctx)emitter.impls.space.bugs.source=original;
+      if(owners)for(const key of owners)emitter.space.ownerParams.add(key);
+      emitter.space.projectFunction=functionProvider(index,active,compile);
+      return emitter.run(owners?undefined:()=>render(emitter.space.needsOwner));
+    }
+    return render();
   }
   return compile(row,ctx,new Set([ctx.scope]));
 }

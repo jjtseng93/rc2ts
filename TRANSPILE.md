@@ -8354,3 +8354,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 已解決受 `AsRef<str>` 限制的方法參數。先核對真正的標準 trait 與每次傳入的 Rust 型別，在 TS 呼叫介面共用 `string`。保留回傳型別及原本的借用模式。未解析的 glob、遮蔽的 trait 或其他引數仍拒絕。
 - `tests/body-registry.test.ts` 以本地套件來源重現多次傳入 `String`、`&String`、`&str`。補充以真實 gccjit 的兩個方法簽章對照呼叫順序，雙目標 JIT 和 Native AOT 0 causes。
+
+### 關聯型別的接收者與可見方法
+
+- 已解決。`I::Ty` 的宣告可能只寫 `Ty<Self>`，`kind` 卻來自另一層 `IntoKind<Kind=ty::TyKind<I>>`。沿著宣告處的父 trait 追溯型別參數與等式，再以呼叫端可見的 trait 篩選方法。分別支援具名、別名、`as _` 及原有的 glob。缺少提供方法的 trait、同名歧義、型別不合或接收者不可變時拒絕。
+- 投影保留 `ty.kind()`、`idx.row().get()` 等呼叫。只有巢狀約束引用外層實作者時才加入 `I extends Interner<I>`，讓方法回傳的泛型跟著呼叫端。多個方法可共用同一個經過核對的型別欄位。
+- 以 `rustc_type_ir` 的真實 `ParamLike`、`IntoKind`、`Interner` 宣告及獨立模型驗證，兩個目標生成的 TS 和混合入口通過嚴格檢查、JIT、Native AOT 與 0 causes。21 項關聯測試通過。僅驗證方法與宣告，未把 `fast_reject.rs` 的探針算作完整翻譯。
