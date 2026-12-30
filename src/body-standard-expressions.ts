@@ -1,4 +1,5 @@
 import {byteLiteral} from "./body-utf8";
+import {pathBound} from "./body-path";
 import {cowView} from "./body-cow";
 import {BodyExpressions,parseArg} from "./body-expressions";
 import {standardMacro} from "./body-assertions";
@@ -260,6 +261,11 @@ export class StandardExpressions extends BodyExpressions{
     return value(unit,"("+condition.ts+" ? undefined : "+this.space.useNative("debug_assert_failed")+list+")");
   }
   protected override evaluate(x:Expr,out:Row,want?:Term):Value{
+    if(x.kind==="cast"&&x.target.includes("dyn")){
+      const cast=this.space.annotation(x.target,this.vars);
+      ensure(pathBound(cast)&&cast.borrow==="shared","unsupported dynamic cast");
+      return this.space.paths.coerce(this.expr(x.value,out),cast);
+    }
     if(x.kind==="literal"&&x.token.startsWith("b")){
       const bytes=byteLiteral(x.token);
       if(bytes)return bytes;

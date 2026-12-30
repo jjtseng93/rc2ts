@@ -134,6 +134,7 @@ export class BodyInference{
   // an input field and a generic argument sent back to the source catalog.
   runtime?:{
     external(b:RecordBinding,args:Term[]):Term|undefined;
+    bound?(type:BodyType,vars:Variables,scope:RecordScope,resolve:(ty:BodyType)=>Term):Term|undefined;
     syntax(t:Term,from:RecordScope):BodyType|undefined;
     projection(t:Term,args:string[]):string|undefined;
   };
@@ -325,6 +326,10 @@ export class BodyInference{
         return this.external(b,actuals,scope);
       }
       case "impl":case "dyn":{
+        if(type.kind==="dyn"){
+          const target=this.runtime?.bound?.(type,vars,scope,t=>this.resolve(t,vars,scope));
+          if(target)return target;
+        }
         const callback=callType(type.bounds,vars,scope,t=>this.resolve(t,vars,scope));
         if(callback)return callback;
         if(type.kind==="impl"){
@@ -363,6 +368,10 @@ export class BodyInference{
     return {name,owner:f.owner,field:f.field,type:this.resolve(f.type,vars,f.owner)};
   }
   private input(t:BodyType,vars:Variables,owner:RecordScope){
+    if(t.kind==="impl"){
+      const target=this.runtime?.bound?.(t,vars,owner,ty=>this.resolve(ty,vars,owner));
+      if(target)return target;
+    }
     // An upstream parameter "impl Trait<K>" can admit K itself, but only
     // after proving the actual identity conversion in the trait's module.
     // Keep FnItem intact and never specialize an opaque return this way.

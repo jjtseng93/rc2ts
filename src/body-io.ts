@@ -3,7 +3,7 @@
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {parseBodyType} from "./body-type";
-import {acceptsPath,pathArgument} from "./body-path";
+import {acceptsPath,acceptsOs,pathArgument} from "./body-path";
 import {IoKind} from "./io-kind";
 import {bool,borrowed,ident,str,term,unit,value,type BodyValues,type Term,type Value,type Variables} from "./body-values";
 import type {Row} from "./item-syntax";
@@ -162,7 +162,7 @@ export class IoValues{
       if(op==="new"&&keyOf(scope.find(ns))==="Command"){
         ensure(args.length===1,"invalid Command constructor");
         const arg=expr(args[0],out);
-        ensure(acceptsPath(arg.type),"expected a command name");
+        ensure(acceptsOs(arg.type),"expected a command name");
         return value(command,this.use("Command")+".new("+pathArgument(arg)+")",true);
       }
       if(["inherit","null","piped"].includes(op)&&keyOf(scope.find(ns))==="Stdio"){
@@ -187,7 +187,7 @@ export class IoValues{
     let arg="";
     if(!empty){
       const v=expr(args[0],out);
-      ensure(acceptsPath(v.type),"expected a path argument for "+key);
+      ensure(key.startsWith("env::")?acceptsOs(v.type):acceptsPath(v.type),"expected a path argument for "+key);
       arg=pathArgument(v);
       if(pair){
         const setup:Row=[],other=expr(args[1],setup,write?byteHint(args[1]):undefined);
@@ -222,10 +222,10 @@ export class IoValues{
       const v=expr(a,setup),t=v.type;
       ensure(!setup.length,"nonlocal Command argument");
       if(name==="args"){
-        ensure(native(t)&&["Vec","slice","array"].includes(t.name)&&acceptsPath(t.args[0])&&
+        ensure(native(t)&&["Vec","slice","array"].includes(t.name)&&acceptsOs(t.args[0])&&
           !(t.args[0].name==="String"&&t.args[0].borrow==="mut"),"expected command arguments");
       }else if(streamOp)ensure(native(t)&&t.name===stream.name&&!t.borrow,"invalid stream target");
-      else ensure(acceptsPath(t),"invalid Command argument");
+      else ensure(name==="current_dir"?acceptsPath(t):acceptsOs(t),"invalid Command argument");
       return pathArgument(v);
     });
     return value(borrowed(command,"mut"),ts+"."+name+"("+values.join(", ")+")",true);

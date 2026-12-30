@@ -49,6 +49,7 @@ export class StandardBindings extends BodyBindings{
       external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args),
       projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args),
       syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from)??this.cow.syntax(t,from)??this.utf8.syntax(t,from),
+      bound:(t,vars,scope,resolve)=>this.paths.bound(t,vars,scope,resolve),
     };
   }
   get wide(){return this.native.has("AtomicUsize");}
@@ -62,6 +63,13 @@ export class StandardBindings extends BodyBindings{
   }
   protected override parameters(fn:FnItem,outer?:Variables){
     return this.indices.parameters(fn,super.parameters(fn,outer));
+  }
+  protected override inputType(t:BodyType,vars:Variables){
+    if(t.kind==="impl"){
+      const arg=this.paths.bound(t,vars,this.ctx.scope,ty=>this.resolve(ty,vars));
+      if(arg)return arg;
+    }
+    return super.inputType(t,vars);
   }
   override indexOrdinal(key:Value){return this.indices.ordinal(key);}
   override comparison(item:Value){
@@ -156,6 +164,10 @@ export class StandardBindings extends BodyBindings{
   }
   override resolve(t:BodyType|undefined,vars:Variables,scope=this.ctx.scope):Term{
     if(t?.kind==="impl"||t?.kind==="dyn"){
+      if(t.kind==="dyn"){
+        const path=this.paths.bound(t,vars,scope,ty=>this.resolve(ty,vars,scope));
+        if(path)return path;
+      }
       const callback=callType(t.bounds,vars,scope,ty=>this.resolve(ty,vars,scope));
       if(callback)return callback;
       if(t.kind==="impl"){

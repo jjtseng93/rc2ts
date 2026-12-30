@@ -121,7 +121,8 @@ export class BodyReader{
       if(this.get()==="*"){if(!this.eat("const"))this.need("mut");}
       else{if(this.eat("'"))this.ident();this.eat("mut");}
     }
-    if(this.peek()==="("||this.peek()==="[")this.group();
+    if(this.eat("dyn"))this.path(true);
+    else if(this.peek()==="("||this.peek()==="[")this.group();
     else this.path(true);
     return this.tokens.slice(at,this.pos);
   }

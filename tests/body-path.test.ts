@@ -272,3 +272,112 @@ console.log(output(v).text,copy(s).text);
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("AsRef uses a standard definition, a supported target and a sized object source",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-asref-types-"));
+  try{
+    const imports="use std::path::{Path,PathBuf};use std::ffi::OsStr;use std::process::Command;";
+    const call="fn accept(x:&dyn AsRef<OsStr>){}";
+    for(const code of [
+      call+'fn bad(){accept("unsized");}',
+      call+'fn bad(){accept(&1);}',
+      call+'fn bad(p:&Path){accept(p);}',
+      call+'fn bad(p:&dyn AsRef<Path>){accept(p);}',
+      'fn bad(s:&str){let p = s as &dyn AsRef<OsStr>;}',
+      'fn bad(p:impl AsRef<Path>){Command::new(p);}',
+      'fn bad(p:impl AsRef<OsStr>){std::fs::read(p);}',
+      'fn bad(p:impl AsRef<Path>){p.join("x");}',
+      'fn bad(p:&dyn AsRef<OsStr>)->&Path{p.as_ref()}',
+      'fn bad(p:impl AsRef<Path>)->PathBuf{PathBuf::from(p)}',
+      'fn bad(p:&mut dyn AsRef<OsStr>){}',
+      'fn bad(p:&dyn AsRef<u8>){}',
+      'fn bad(p:&dyn AsRef<Path>+Send){}',
+      'fn bad()->impl AsRef<Path>{"x"}',
+      'trait AsRef<T>{fn as_ref(&self)->&T;}fn bad(p:impl AsRef<Path>){}',
+    ])expect(()=>fixture(dir,imports+code),code).toThrow();
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("mixed command arguments preserve AsRef targets across executable module boundaries",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-asref-"));
+  try{
+    const base=join(dir,"sample");
+    const model=`
+use std::path::{Path,PathBuf};
+use std::ffi::{OsStr,OsString};
+use std::process::Command;
+use std::convert::AsRef as View;
+pub fn make(input: &[&dyn AsRef<OsStr>]) -> Command {
+    let mut cmd = Command::new("example");
+    cmd.args(input);
+    cmd
+}
+pub fn extension(src: impl AsRef<Path>) -> PathBuf {
+    let path = src.as_ref();
+    path.with_extension("toml")
+}
+pub fn basename(src: &dyn View<Path>) -> OsString {
+    src.as_ref().file_name().unwrap().to_os_string()
+}
+pub fn built(input: &[&dyn AsRef<OsStr>]) -> String {
+    input.iter().map(|s| s.as_ref().to_str().unwrap()).collect::<Vec<_>>().join(" ")
+}
+`;
+    const consumer=`
+use std::path::Path;
+use std::ffi::OsStr;
+use crate::model::{make,extension,basename,built};
+pub fn mixed(path:&Path, name:&String) -> String {
+    let args: &[&dyn AsRef<OsStr>] = &[&"tool", name, &path];
+    built(args)
+}
+pub fn cast(v:&&str) -> String {
+    built(&[v as &dyn AsRef<OsStr>])
+}
+pub fn test_refs(p:&str) -> String {
+    let file = extension(p);
+    let name = basename(&file);
+    let cmd = make(&[&"flag", &file, &name]);
+    built(&[&cmd.get_program(), &name])
+}
+`;
+    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"\n');
+    const rs=(name:string)=>join(base,"src",name+".rs");
+    await Bun.write(rs("lib"),"pub mod model;pub mod consumer;");
+    await Bun.write(rs("model"),model);
+    await Bun.write(rs("consumer"),consumer);
+    for(const arch of ["arm64","x64"]){
+      const out=join(dir,"out",arch);
+      const idx=moduleIndex(base,out,hostCfg(arch,"linux")),targets=new Map<string,string>();
+      for(const [name,src] of [["model",model],["consumer",consumer]]){
+        const file=rs(name),target=idx.target(file);
+        const resolver=idx.resolver(file,target,dep=>targets.get(dep),true);
+        const ts=bodyModule(rustTokens(src,true),resolver.recordIndex!(),resolver);
+        targets.set(file,ts);
+        await Bun.write(target,ts);
+      }
+      expect(targets.get(rs("model"))).toContain("type AsRef as View");
+      expect(targets.get(rs("consumer"))).toContain('["tool", name, path]');
+      await idx.writePaths(targets);
+      const main=join(out,"main.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(main,`
+import {Path} from "@rc2ts/path-values";
+import {mixed,cast,test_refs} from "./src/consumer";
+console.log(mixed(Path.new("dir/界.txt"),"flag"));
+console.log(cast("ok"));
+console.log(test_refs("test/資料.txt"));
+`);
+      for(const f of targets.keys()){
+        const result=auditProbe(dir,idx.target(f),config);
+        expect(result.causes,result.log).toBe(0);
+      }
+      const {causes,log,probe}=buildProbe(dir,main,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("tool flag dir/界.txt\nok\nexample 資料.toml\n");
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

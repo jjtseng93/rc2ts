@@ -250,9 +250,10 @@ export abstract class BodyValues{
     return {name,type:this.resolve(field.type,argumentsOf(t),t.binding?.owner)};
   }
   protected parameters(fn:FnItem,outer?:Variables){return variables(fn,outer);}
+  protected inputType(t:BodyType,vars:Variables){return this.resolve(t,vars);}
   signature(fn:FnItem,outer?:Variables):Signature{
     const vars=this.parameters(fn,outer);
-    const args=fn.args.map(a=>this.resolve(a.type,vars));
+    const args=fn.args.map(a=>this.inputType(a.type,vars));
     return {fn,vars,args,result:this.resolve(fn.result,vars)};
   }
 }

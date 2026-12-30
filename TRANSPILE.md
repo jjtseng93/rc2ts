@@ -8100,3 +8100,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * 把欄位中的 `I::Data` 連回 enum 所宣告的 trait bound，核對當前型別選中的 impl、必要成員和代入條件，最後用該 impl 的來源作用域解析右側。遇到未驗證、重複、缺失或泛型的關聯型別時仍阻擋。`_` 在 variant 只核對位置或欄位名稱，不讀取被忽略的 payload。
 * Rust 的值與模組名稱可相同。`ty::Ref(_, ty, _)` 的 `ty` 變數會取得獨立 JS 名稱，避免遮蔽 `ty` 模組。`tests/body-associated-fields.test.ts` 用 compiler 的 Interner 及其實作驗證 `Adt`、`Ref`、`FnDef` 等情境，並檢查同名 trait、缺漏 impl、回傳型別錯誤。兩種 cfg、模組及混合呼叫端 0 causes，相關 59 項測試通過。逐項探測先新增 38 項，再增加 44 項，兩批無退步。
+
+### AsRef 與路徑參數
+
+* `&dyn AsRef<OsStr>`、`&dyn AsRef<Path>`、函式輸入位置的 `impl AsRef` 以及明確 cast，均先核對標準庫宣告和目標型別。沿用 Bun 路徑與命令列參數表示，支援混合字串、Path、OsStr 的陣列，避免逐項配置包裝物件。命令列參數與檔案 API 的 trait 要求分開檢查，不將任意同名自訂 trait 當作標準庫。
+* `tests/body-path.test.ts` 含跨模組的函式及呼叫端，arm64 和 x64 設定下的 JIT、AOT、錯誤輸入與編譯核心均通過。相關 6 份測試共 28 項通過，同一批探測在 11 份來源新增 99 個可翻譯項目，未減少既有項目。

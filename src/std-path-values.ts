@@ -5,6 +5,9 @@ import {join_path} from "./host-tree";
 import {BuildPath} from "./host-build";
 
 export type Input=string|Path|OsStr;
+// Supported standard implementations only. A concrete string or path can
+// be passed by reference without allocating a wrapper per argv element.
+export type AsRef<T extends Path|OsStr>=string|T|(T extends Path?OsStr:Path);
 export function text(value:Input){
   const s=typeof value==="string"?value:value.text;
   if(!s.isWellFormed())throw TypeError("invalid UTF-8 path");
