@@ -67,8 +67,10 @@ export function textItems(source:string,cfg:ReadonlySet<string>){
     if(ready.inactive)throw SyntaxError("inactive text module");
     g.regroup(ready.tokens);
   }
-  const uses=fileImports(g);
+  const free:Row[]=[];
+  const uses=fileImports(g,free);
   const items=new TextItems(g);
+  if(free.length)items.tests.push({name:"",items:items.read(free.flat(),new Item("mod","",[]))});
   for(const suite of suites){
     const group=new Groups("");
     group.regroup(suite.body);
@@ -116,12 +118,13 @@ export class TextItems extends SourceItems {
       this.signatures.set(path,fn);
       this.qualified.set(path,alias+"."+key);
     }
-    let group:{parent:string;names:Row;spec?:string}|undefined;
+    let group:{parent:string;names:Row;spec?:string;direct?:boolean}|undefined;
     const flush=()=>{
       if(!group)return;
       const {parent,names,spec}=group;
       const bindings="{ "+names.join(", ")+" }";
       this.imports.push(spec?"import "+bindings+" from "+JSON.stringify(spec)+";":
+        group.direct&&names.length===1?"const "+names[0]+" = std."+names[0]+";":
         "const "+bindings+" = "+parent.replaceAll("::",".")+";");
       group=undefined;
     };
@@ -205,7 +208,7 @@ export class TextItems extends SourceItems {
         }else throw SyntaxError("unresolved or private item "+path);
       }else if(!standardFilePath(path))throw SyntaxError("unresolved text program import "+path);
       else this.native.add("file");
-      if(group?.parent!==from){flush();group={parent:from,names:[],spec:dependency?.spec};}
+      if(group?.parent!==from){flush();group={parent:from,names:[],spec:dependency?.spec,direct:from==="std"&&!use.renamed};}
       group.names.push(name===key?key:key+(dependency?.spec?" as ":": ")+name);
     }
     flush();

@@ -1,6 +1,7 @@
 import {Groups} from "./source-groups";
 import {readDirective,type Directives} from "./use";
 import {metadataAttribute} from "./item-attributes";
+import {functionHeader} from "./item-syntax";
 
 const modules=new Set(["std::env","std::fs","std::process","std::io"]);
 const functions=new Set(["std::env::args","std::env::var","std::fs::read_to_string","std::fs::read","std::process::exit"]);
@@ -16,6 +17,7 @@ export function standardFilePath(path:string){
 export function textOperations(row:string[]){
   for(let i=0;i<row.length;i++){
     const t=row[i];
+    if(t==="#"&&row[i+1]==="["&&row[i+2]==="test"&&row[i+3]==="]")return true;
     if(t==="write"&&row[i+1]==="!"||t==="chunks"&&row[i-1]==="."||t==="extern"&&row[i+1]==="crate"&&row[i+2]==="alloc")return true;
     if(t==="Vec"&&(row[i+1]==="<"||row[i+1]==="::")||t==="vec"&&row[i+1]==="!")return true;
     if(t==="read_to_string"||t==="read"&&row[i-1]==="::"&&row[i-2]==="fs"||
@@ -91,13 +93,27 @@ export function standardCall(path:string){
 
 // Both the source translator and the target compiler resolve grouped and
 // aliased imports with the project's Rust use-tree parser.
-export function fileImports(g:Groups){
+export function fileImports(g:Groups,tests?:string[][]){
   if(!(g instanceof Groups))throw TypeError("expected file source");
   const directives:Directives={uses:[],modules:[]};
   const row=g.root;
   const root:string[]=[];
   for(let cursor=0;cursor<row.length;){
     const i=Number(cursor),item=row.at(i)!;
+    // A free #[test] function is absent from the ordinary executable.
+    // Preserve supported test bodies separately in source output, without
+    // adding callable symbols or test dependencies to the main program.
+    if(item==="#"&&row[i+1]?.startsWith("[")&&g.body(row[i+1]).join("")==="test"){
+      let at=i+2;
+      while(row[at]==="#"&&row[at+1]?.startsWith("["))at+=2;
+      if(row[at]==="pub")at++;
+      const fn=functionHeader(row,at,g);
+      if(!fn||fn.name==="main"||fn.params.length||fn.generics.length||!row.at(fn.body)?.startsWith("{"))
+        throw SyntaxError("expected #[test] on a separate parameterless function");
+      if(!fn.result.length)tests?.push(row.slice(at,fn.body+1));
+      cursor=fn.body+1;
+      continue;
+    }
     if(item==="#"&&row[i+1]==="!"&&row[i+2]?.startsWith("[")&&!root.length&&optionalNoStd(g,row[i+2])){
       cursor=i+3;continue;
     }

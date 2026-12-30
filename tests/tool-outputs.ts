@@ -8,7 +8,7 @@ const root=join(import.meta.dir,"..");
 const cli=join(root,"rustc.ts");
 const clang=Bun.which("clang")??Bun.which("clang-19");
 export type Run={
-  args:string[];out:string|Uint8Array;status?:number;err?:string;
+  args:string[];out:string|Uint8Array|((entry:string)=>string);status?:number;err?:string;
 };
 export function ok(dir:string,command:string[]){
   const p=Bun.spawnSync(command,{cwd:dir,timeout:120_000,stdin:"ignore"});
@@ -26,7 +26,8 @@ export function checkRuns(dir:string,commands:string[][],cases:Run[]){
       const label=cmd.join(" ")+" "+JSON.stringify(run.args);
       expect(p.exitCode,label+"\n"+p.stderr.toString()).toBe(run.status??0);
       expect(p.stderr,label).toEqual(Buffer.from(run.err??""));
-      expect(p.stdout,label).toEqual(Buffer.from(run.out));
+      const output=typeof run.out==="function"?run.out(cmd.at(-1)!):run.out;
+      expect(p.stdout,label).toEqual(Buffer.from(output));
     }
   }
 }

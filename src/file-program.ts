@@ -394,6 +394,7 @@ class FileProgram {
       const ty=first.endsWith(size)?size:first.endsWith("u32")?"u32":first.endsWith("i32")?"i32":first.endsWith("u8")?"u8":"integer";
       base=new Operand(ty,ty==="u8"?first.slice(0,-2)+"usize":first);
     }
+    else if(first.startsWith("["))base=this.vector(first,locals,hint);
     else if(first==="vec"&&row[1]==="!"&&row[2]?.startsWith("[")){
       base=this.vector(row[2],locals,hint);
       i=3;
@@ -498,6 +499,7 @@ class FileProgram {
     return base.ty==="Buffer"&&hint!=="&mut"?this.call("buffer_text",[base.code]):base;
   }
   private lineLoop(row:Row,body:Row,locals:Locals){
+    if(row[0]==="&")row=row.slice(1);
     need(row[1]==="in","expected a for binding");
     const range=row.indexOf("..",2);
     if(range>=0){
@@ -823,7 +825,7 @@ class FileProgram {
 
 export function lowerFileProgram(g:Groups,source:string,dispatch:ProgramRuntime,input=""){
   const modules=g.root.includes("mod")?dispatch.loadModules?.(input,source):undefined;
-  if(!modules&&!textOperations(g.root)){
+  if(!modules&&!textOperations(g.root)&&!g.root.some((t,i)=>t==="#"&&g.root[i+1]?.startsWith("[")&&g.body(g.root[i+1]).join("")==="test")){
     let uses=false;
     for(const tokens of g.nodes.values())if(textOperations(tokens))uses=true;
     if(!uses)return;

@@ -64,15 +64,26 @@ export function $pathCall<T>(path:string,fn:(path:string)=>T):T{
     const request=new Map<string,T>();
     return request.getOrInsertComputed(path,fn);
 }
+function $argument(arg:string,index:number){
+    // A standalone Bun executable exposes the embedded source at argv[1].
+    // Match the caller's argv[0], leaving every subsequent argument intact.
+    return index===1 && String(arg).startsWith("/$bunfs/") ? String(globalThis.process.argv0) : String(arg);
+}
 export const std = {
     env: {
-        args() { return {collect() {
-            // Bun supplies the launcher before the script. Rust starts at
-            // the program name. Give each collect its own mutable Vec.
-            const args = Array.from(Bun.argv, String);
-            Array.prototype.shift.call(args);
-            return args;
-        }}; },
+        args() { return {
+            // Rust starts at the program name, one slot past Bun's launcher.
+            // Take one typed snapshot at the boundary for either consumer.
+            *[Symbol.iterator]() {
+                const args = Array.from(Bun.argv, $argument);
+                for (let i = 1; i < args.length; i++) yield args[i];
+            },
+            collect() {
+                const args = Array.from(Bun.argv, $argument);
+                Array.prototype.shift.call(args);
+                return args;
+            },
+        }; },
         var(name: string): $File<string> {
             const value = Reflect.get(Bun.env, name);
             return typeof value === "string" ? new $FileResult<string, string>(value, null) : new $FileResult<string, string>(undefined, "environment variable not found");

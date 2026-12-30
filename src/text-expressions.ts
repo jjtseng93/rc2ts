@@ -328,11 +328,12 @@ export abstract class TextExpressions {
       const inner=this.expr(locals,body);
       return {input:value(inner.type,"("+inner.code+")"),at:1};
     }
-    if(first==="vec"&&row[1]==="!"&&row[2]?.startsWith("[")){
-      const args=parts(g.body(row[2]),true).map(arg=>this.expr(locals,arg));
+    if(first.startsWith("[")||first==="vec"&&row[1]==="!"&&row[2]?.startsWith("[")){
+      const array=first.startsWith("[");
+      const args=parts(g.body(array?first:row[2]),true).map(arg=>this.expr(locals,arg));
       const elem=hint?.name==="Vec"?hint.args[0]:args[0]?.type??str;
       for(const arg of args)requireType(arg.type,elem);
-      return {input:value(ref("Vec",[elem]),"["+args.map(a=>a.code).join(", ")+"]"),at:3};
+      return {input:value(ref("Vec",[elem]),"["+args.map(a=>a.code).join(", ")+"]"),at:array?1:3};
     }
     let {path,at}=pathAt(row);
     const name=path[0];

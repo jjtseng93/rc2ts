@@ -10,6 +10,35 @@ test("CLI tools keep UTF-8 argv, range bounds, byte-exact output and exit status
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-argv-"));
   try{
     const native=compiler(dir);
+    await checkTool(dir,native,"argv",`use std::env;
+fn main() {
+    for item in env::args() {
+        println!("{}", item);
+    }
+}`,[{args:[],out:entry=>entry+"\n"},
+    {args:["","/$bunfs/root/arg","🍇 原味"],out:entry=>entry+"\n\n/$bunfs/root/arg\n🍇 原味\n"}]);
+    const array=`fn odd(value: i32) -> bool {
+    value % 2 != 0
+}
+fn main() {
+    for &value in &[3, 4, 9] {
+        println!("{} {}", value, if odd(value) { "odd" } else { "even" });
+    }
+}
+#[allow(dead_code)]
+#[test]
+fn inactive() {
+    assert_eq!(odd(2), true);
+}
+#[test]
+fn check_odd() {
+    assert!(odd(3));
+}`;
+    expect(translate(array)).toContain("function inactive()");
+    expect(translate(array+" #[test] fn needs_harness(){test_only!();}")).toContain("needs_harness omitted");
+    expect(()=>translate(array+" fn other(){test_only!();}")).toThrow();
+    await checkTool(dir,native,"array",array,[{args:[],out:"3 odd\n4 even\n9 odd\n"}]);
+    expect(()=>translate("#[test] fn main() {}")).toThrow();
     const collect="use std::env;\nfn main() {\n    let args: Vec<String> = env::args().collect();\n";
     const echo=[
       {args:[],out:"\n"},

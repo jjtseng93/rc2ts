@@ -7741,3 +7741,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 未修改的 [rune-hexdump](https://github.com/alexile/runes/tree/2f4dd839b1784697bd26ec04df729ca1989c5daf/crates/common/rune-hexdump) 函式庫原始相似度 66.78%，以 `env::args` 寫的預設入口 64.52%，合併 66.88%。每份 TS 均為 AOT 0 causes。函式庫內的 10 個測試通過。外部 CLI 依賴 clap，驗證時用兩個獨立入口分別呼叫 `hexdump_default` 和 `hexdump`。
 - 以官方 rustc 編譯相同入口，逐位元組比對單檔及目錄版的 Bun、兩個 TS AOT 執行檔和 LLVM `-O0`、`-O2`。預設格式 66 次、自訂格式 270 次，輸出及結束碼皆相符。含 0 到 255、無效 UTF-8、空檔、檔案錯誤、0/3/8/16/23 欄及側欄開關。JIT 與 AOT 編譯器輸出的 TS、MIR、IR 相同。
 - [獨立回歸測試](tests/byte-tools.test.ts) 和工具、檔案、串流及 minigrep 共 15 項、1,225 次斷言通過。測試資料在暫存目錄自建。
+
+## 2026-12-31 · 直接迭代參數及獨立測試函式
+
+- **已解決**　[標準庫](src/std-file.ts) 讓 `env::args()` 直接提供迭代器，也保留明確呼叫 `collect()` 的形式。Bun AOT 把入口掛載在 `/$bunfs/`，因此遇到這類虛擬入口時第一個參數改取真正的 `argv0`。後續參數即使有相同前綴也照原樣傳遞。單一模組可生成 `const env = std.env;`，顯式 `as` 仍建立具名綁定。`use std::process;` 仍為 `void std.process;`。
+- [共同語法](src/file-imports.ts) 讓普通執行檔略過獨立的 `#[test]` 函式。TS 保留能翻譯的函式，呼叫 `main` 時不執行測試。若測試主體需要額外的巨集或測試框架，產物會以註解標示略過，原始分母仍含該段程式碼。函式內的固定陣列和 `for &item in &[...]` 兩路共用向量的元素型別。
+- [Rust Rosetta](https://github.com/rust-rosetta/rust-rosetta/tree/34542ed573c4e8d02fa8ca06732b75fbec1a9cb8/tasks) 未修改的 `command-line-arguments`、`leap-year`、`towers-of-hanoi` 原始分數 60.00%、83.87%、75.00%，TS 產物 0 causes。逐一指定相同的第一個參數給官方 rustc 編出的對照程式，30 次執行全數相符。另有[自建測試](tests/cli-tools.test.ts) 驗證空字串、emoji、不同入口名稱、失敗斷言不自動執行及一般函式的錯誤不會被忽略。

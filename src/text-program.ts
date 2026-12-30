@@ -130,6 +130,7 @@ class TextFunction extends TextExpressions {
     if(at<0)throw SyntaxError("expected block");
     const inner=new Map(locals),arg=row.slice(i+1,at),body=g.body(row[at]);
     if(row[i]==="for"){
+      if(arg[0]==="&")arg.shift();
       if(arg[1]!=="in")throw SyntaxError("expected for pattern in iterator");
       const range=arg.indexOf("..",2);
       if(range>=0){
@@ -153,7 +154,7 @@ class TextFunction extends TextExpressions {
       }
       const bytes=(iter.type.name==="[]"||iter.type.name==="ByteIter")&&iter.type.args[0]?.name==="u8";
       if(bytes)this.items.native.add("bytes");
-      const iterable=iter.type.name==="Args"?iter.code+".collect()":bytes?"$bytes("+iter.code+")":iter.code;
+      const iterable=bytes?"$bytes("+iter.code+")":iter.code;
       return {code:"for (const "+variable+" of "+iterable+") "+this.block(inner,body,unit),end:at+1};
     }
     let condition:string,prefix="";
@@ -303,11 +304,22 @@ function render(items:TextItems,embedded=false){
       output.push((item.vis==="pub"?"export ":"")+"class "+item.name+" "+braces([...fields,...methods]));
     }
   }
-  for(const group of items.tests){
-    const fns=group.items.map(item=>new TextFunction(items,{item,params:[],owner:"",result:unit,async:false,calls:new Set()}).render());
-    output.push((embedded?"function "+group.name+"()":"if (import.meta.main)")+" "+braces([...fns,...group.items.map(t=>t.name+"();")]));
-  }
   const entry=items.signatures.get("main");
+  for(const group of items.tests){
+    if(!group.name){
+      for(const item of group.items){
+        try{
+          output.push(new TextFunction(items,{item,params:[],owner:"",result:unit,async:false,calls:new Set()}).render());
+        }catch(error){
+          if(!(error instanceof SyntaxError)||!entry)throw error;
+          output.push("// #[test] "+item.name+" omitted from the binary");
+        }
+      }
+      continue;
+    }
+    const fns=group.items.map(item=>new TextFunction(items,{item,params:[],owner:"",result:unit,async:false,calls:new Set()}).render());
+    output.push((embedded||entry?"function "+group.name+"()":"if (import.meta.main)")+" "+braces([...fns,...group.items.map(t=>t.name+"();")]));
+  }
   if(entry){
     const result=entry.result.name==="Result"&&entry.result.args[0].name==="void";
     if(entry.params.length||entry.result.name!=="void"&&!result)throw SyntaxError("unsupported main signature");
