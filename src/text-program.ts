@@ -4,7 +4,7 @@ import {identifierToken} from "./rust";
 import {parts,ident,type Row,type Item} from "./source-items";
 import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
 import {numeric,requireType,textItems,tsType,type TextItems,type Peer,type FunctionInfo} from "./text-items";
-import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude} from "./argument-prelude";
+import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude,readerPrelude} from "./argument-prelude";
 
 const braces=(rows:Row)=>"{\n"+indent(rows.join("\n"))+"\n}";
 const unit=ref("void");
@@ -25,7 +25,7 @@ function effects(items:TextItems){
         if(!row[at]?.startsWith("("))continue;
         const key=items.path(path),callee=items.signatures.get(key);
         if(callee)fn.calls.add(callee);
-        if(key==="std::fs::read_to_string")fn.async=true;
+        if(key==="std::fs::read_to_string"||key==="std::fs::File::open")fn.async=true;
       }
     };
     scan(fn.item.body);
@@ -66,9 +66,13 @@ class TextFunction extends TextExpressions {
     if(propagate){
       if(this.fn.result.name!=="Result"||init.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
       requireType(init.type.args[1],this.fn.result.args[1]);
-      const key="$"+this.counter++;
-      out.push("let "+key+" = "+init.code+";","if ("+key+".error !== null) return Err("+key+".error);");
-      init=value(init.type.args[0],key+".unwrap()");
+      if(this.fn.item.name==="main"&&!this.fn.owner){
+        init=value(init.type.args[0],init.code+".try()");
+      }else{
+        const key="$"+this.counter++;
+        out.push("let "+key+" = "+init.code+";","if ("+key+".error !== null) return Err("+key+".error);");
+        init=value(init.type.args[0],key+".unwrap()");
+      }
     }
     if(declared)requireType(init.type,declared);
     const name=this.bind(locals,row[at],declared??init.type,mut);
@@ -201,13 +205,15 @@ function render(items:TextItems,embedded=false){
   }
   const entry=items.signatures.get("main");
   if(entry){
-    if(entry.params.length||entry.result.name!=="void")throw SyntaxError("unsupported main signature");
-    output.push((entry.async?"await ":"")+"main();");
+    const result=entry.result.name==="Result"&&entry.result.args[0].name==="void";
+    if(entry.params.length||entry.result.name!=="void"&&!result)throw SyntaxError("unsupported main signature");
+    output.push(result?"await $main(main);":(entry.async?"await ":"")+"main();");
   }
   return output.join("\n\n")+"\n";
 }
 function prelude(native:Set<string>){
-  return [native.has("file")||native.has("result")?filePrelude:"",linesPrelude,
+  return [native.has("file")||native.has("result")||native.has("reader")?filePrelude:"",linesPrelude,
+    native.has("reader")?readerPrelude:"",
     native.has("result")?resultPrelude:"",native.has("print")?printPrelude:"",
     native.has("write")?writePrelude:"",
     native.has("whitespace")?whitespacePrelude:""].filter(Boolean).join("\n\n")+"\n\n";

@@ -86,6 +86,14 @@ export abstract class TextExpressions {
         ok&&args[0].type.name==="void"&&args[0].code==="undefined"?"Ok()":call);
     }
     module.native.add("file");
+    if(name==="std::fs::File::open"||name==="std::io::BufReader::new"){
+      module.native.add("reader");
+      const open=name==="std::fs::File::open";
+      checkArgs(name,args,[open?str:ref("$InputFile")]);
+      const op=path.length===2?code:open?"$fs.File.open":"$Buffered.new";
+      const invoke=op+"("+args[0].code+")";
+      return open?value(result(ref("$InputFile")),"$fd(await "+invoke+")"):value("$Buffered",invoke);
+    }
     if(name==="std::env::args"){arity(name,args,0);return value("Args",call);}
     if(name==="std::process::exit"){checkArgs(name,args,[ref("i32")]);return value("never",call);}
     if(name==="std::env::var"){checkArgs(name,args,[str]);return value(result(ref("string")),call);}
@@ -117,6 +125,8 @@ export abstract class TextExpressions {
       }
     }
     if(annotation)throw SyntaxError("unexpected method type arguments");
+    if(own==="$Buffered"&&(name==="lines"||name==="bytes"))
+      return call(ref("Iter",[result(ref(name==="bytes"?"u8":"string"))]));
     if(own==="Result"){
       if(name==="unwrap")return call(type.args[0]);
       if(name==="expect")return call(type.args[0],[str]);
@@ -201,6 +211,12 @@ export abstract class TextExpressions {
   expr(locals:Locals,row:Row):TextValue{
     if(!row.length)throw SyntaxError("expected an expression");
     const head=row[0],g=this.items.g;
+    if(row.at(-1)==="?"&&this.fn.item.name==="main"&&!this.fn.owner){
+      const result=this.expr(locals,row.slice(0,-1));
+      if(this.fn.result.name!=="Result"||result.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
+      requireType(result.type.args[1],this.fn.result.args[1]);
+      return value(result.type.args[0],result.code+".try()");
+    }
     if(row[1]==="!"&&row.length===3&&["print","eprint","println","eprintln"].includes(head))return this.print(locals,head,row[2]);
     if(head==="if"){
       const at=row.findIndex(t=>t.startsWith("{"));
@@ -226,6 +242,11 @@ export abstract class TextExpressions {
       return value(rank<3?"bool":left.type,left.code+" "+token+" "+right.code);
     }
     if(head==="&")return this.expr(locals,row.slice(1));
+    if(row.at(-2)==="as"&&row.at(-1)==="char"){
+      const n=this.expr(locals,row.slice(0,-2));
+      requireType(n.type,ref("u8"));
+      return value(str,"char("+n.code+")");
+    }
     if(head==="!"){
       const rhs=this.expr(locals,row.slice(1));
       requireType(rhs.type,ref("bool"));

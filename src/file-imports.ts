@@ -3,8 +3,11 @@ import {readDirective,type Directives} from "./use";
 
 const modules=new Set(["std::env","std::fs","std::process","std::io"]);
 const functions=new Set(["std::env::args","std::env::var","std::fs::read_to_string","std::process::exit"]);
+export function readerPath(path:string){
+  return path==="std::fs::File"||path==="std::io::BufReader"||path==="std::io::BufRead"||path==="std::io::Read";
+}
 export function standardFilePath(path:string){
-  return modules.has(path)||functions.has(path);
+  return modules.has(path)||functions.has(path)||readerPath(path);
 }
 
 // Match tokens, not substrings of comments or string literals. Keep the
@@ -12,7 +15,11 @@ export function standardFilePath(path:string){
 export function textOperations(row:string[]){
   for(let i=0;i<row.length;i++){
     const t=row[i];
-    if(t==="read_to_string")return true;
+    if(t==="read_to_string"||t==="BufReader"||t==="File"&&row[i+1]==="::"&&row[i+2]==="open")return true;
+    if(t==="main"&&row[i-1]==="fn"&&row[i+1]?.startsWith("(")){
+      const at=i+(row[i+1]==="("?3:2);
+      if(row[at]==="->"&&row[at+1]==="Result")return true;
+    }
     if((t==="exit"||t==="args")&&row[i+1]==="as")return true;
     if(t==="exit"&&row[i+1]?.startsWith("(")&&row[i-1]!=="fn")return true;
     if(t==="args"&&row[i+1]?.startsWith("(")&&row[i-1]!=="fn"){

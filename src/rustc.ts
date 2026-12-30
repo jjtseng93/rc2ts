@@ -1,5 +1,6 @@
 import {fileValuesLLVM,fileRecordsLLVM} from "./file-values-llvm";
 import {fileSlicesLLVM} from "./file-slices-llvm";
+import {fileReaderLLVM,fileTerminationLLVM,byteCharLLVM} from "./file-reader-llvm";
 import {fileUnicodeLLVM} from "./file-unicode-llvm";
 import type {LibraryLoader} from "./package-library";
 import {ProgramRuntime} from "./program-args";
@@ -134,6 +135,11 @@ export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime(
     support=fileLLVM(files,dispatch.targetOS,header.includes("declare i32 @snprintf("))+
       fileValuesLLVM(files)+fileSlicesLLVM(files)+fileRecordsLLVM(files,dispatch.fileRecords);
     if(dispatch.fileLowercase)support+=fileUnicodeLLVM(files);
+    const features=dispatch.fileFeatures;
+    support+=features.has("file_open")?fileReaderLLVM(files,dispatch.targetOS):
+      "define internal void @io.close_readers() { ret void }\n";
+    if(features.has("report"))support+=fileTerminationLLVM(files);
+    if(features.has("byte_char"))support+=byteCharLLVM(files);
   }
   return header+code+runtime+support+dispatch.entry()+mainBody(files);
 }

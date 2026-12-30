@@ -6,7 +6,7 @@ import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {parameter} from "./item-syntax";
 import {configuredItems} from "./rust";
 import type {Use} from "./use";
-import {fileImports,standardFilePath} from "./file-imports";
+import {fileImports,standardFilePath,readerPath} from "./file-imports";
 import {ref,type Ref,sameType,typeText} from "./record-schema";
 
 export type FunctionInfo={
@@ -18,13 +18,13 @@ export type Peer={name:string;items:TextItems;spec?:string};
 const primitives=new Set(["str","bool","String","Vec","Ok","Err","Result","Box","usize","i32","u32","std"]);
 
 export const stringType=(t:Ref)=>t.name==="str"||t.name==="string";
-export const numeric=(t:Ref)=>["usize","i32","u32","number"].includes(t.name);
+export const numeric=(t:Ref)=>["usize","i32","u32","u8","number"].includes(t.name);
 export function compatible(a:Ref,b:Ref):boolean{
   if(sameType(a,b)||b.name==="never"||stringType(a)&&stringType(b))return true;
   if(numeric(a)&&numeric(b))return a.name==="number"||b.name==="number";
   if(a.name==="[]"&&b.name==="Vec")return compatible(a.args[0],b.args[0]);
   if(a.name==="Box")return compatible(a.args[0],b);
-  if(a.name==="Error"&&stringType(b))return true;
+  if((a.name==="Error"||a.name==="std.error.Error")&&stringType(b))return true;
   return a.name===b.name&&a.args.length===b.args.length&&a.args.every((p,i)=>compatible(p,b.args[i]));
 }
 export function requireType(actual:Ref,expected:Ref){
@@ -110,6 +110,14 @@ export class TextItems extends SourceItems {
       if(use.glob||use.vis||use.extern||local.has(name)||this.aliases.has(name)||primitives.has(name))
         throw SyntaxError("unsupported or conflicting import "+name);
       this.aliases.set(name,path);
+      if(path==="std::process"&&name==="process"){
+        // Bun supplies the same global process.exit. Preserve the use site
+        // without shadowing it. Renamed imports still need a local binding.
+        flush();
+        this.native.add("file");
+        this.imports.push("void std.process;");
+        continue;
+      }
       if(path==="std::error::Error"||path==="std::io::Error"){
         flush();
         this.imports.push("type "+name+" = string;");
@@ -117,6 +125,15 @@ export class TextItems extends SourceItems {
         continue;
       }
       const key=path.split("::").at(-1)!,parent=path.slice(0,-key.length-2);
+      if(readerPath(path)){
+        this.native.add("reader");
+        const file=key==="File";
+        this.importedTypes.set(name,file?"$InputFile":"$Buffered");
+        const lib=file?"$fs":"$ioLib";
+        if(group?.parent!==lib){flush();group={parent:lib,names:[]};}
+        group.names.push(name===key?key:key+": "+name);
+        continue;
+      }
       const fn=peer&&parent===peer.name?peer.items.signatures.get(key):undefined;
       if(fn?.item.vis==="pub")this.signatures.set(path,fn);
       else if(!standardFilePath(path))throw SyntaxError("unresolved text program import "+path);
@@ -152,12 +169,16 @@ export class TextItems extends SourceItems {
     if(!row.length)return ref("void");
     if(row[0]==="&")row=row.slice(row[1]?.startsWith("'")?2:1);
     if(row[0]==="dyn")row=row.slice(1);
+    if(row.join("")==="std::error::Error")return ref("std.error.Error");
+    if(row.join("")==="std::io::Error")return ref("string");
     if(row.length===1){
       const name=row[0];
       if(name.startsWith("(")&&!this.g.body(name).length)return ref("void");
       if(name.startsWith("["))return ref("[]",[this.readType(this.g.body(name))]);
       if(name==="Self"&&owner)return ref(owner);
       if(name==="String")return ref("string");
+      const imported=this.importedTypes.get(name);
+      if(imported&&imported!=="Error")return ref(imported);
       if(name==="str"||name==="bool"||numeric(ref(name))||this.records.has(name)||this.importedTypes.has(name))return ref(name);
     }
     if(row[1]==="<"&&close(row,1)===row.length-1){

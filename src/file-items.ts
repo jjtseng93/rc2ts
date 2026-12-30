@@ -56,7 +56,7 @@ export class FileItems {
           need(param.length===1&&param[0].startsWith("'"),"expected lifetime argument");
         const path=owner?owner+"::"+name:name;
         need(!this.functions.has(path),"duplicate function "+path);
-        const symbol=path==="main"&&!this.tag?"main":this.runtime.filePrefix+this.tag+"fn"+this.local.length+"_"+name;
+        const symbol=path==="main"&&!this.tag&&header.result[0]!=="Result"?"main":this.runtime.filePrefix+this.tag+"fn"+this.local.length+"_"+name;
         const fn=new FileFunction(path,symbol,owner,pub,this.g.body(String(row.at(header.body))),header.params,header.result);
         this.functions.set(path,fn);
         this.local.push(fn);
@@ -71,6 +71,8 @@ export class FileItems {
     const head=row[0];
     if(row.length===1){
       if(head==="Self"&&owner)return owner;
+      if(this.imports.get(head)==="std::fs::File")return "File";
+      if(head==="u8")return "u8";
       if(head==="String"||head==="str")return str;
       if(head==="usize"||head==="i32"||head==="u32"||head==="bool"||this.defs.has(head))return head;
       if(head.startsWith("(")&&!this.g.body(head).length)return "()";
@@ -81,8 +83,10 @@ export class FileItems {
       if(head==="Vec"&&params.length===1&&this.type(params[0])===str)return vector;
       if(head==="Result"&&params.length===2){
         const error=params[1],trait=this.imports.get(error[3]);
-        const boxed=error.length===5&&error[0]==="Box"&&error[1]==="<"&&error[2]==="dyn"&&error[4]===">"&&
-          (trait==="std::error::Error"||trait==="std::io::Error");
+        const qualified=error.length===9&&error[3]==="std"&&error[4]==="::"&&error[5]==="error"&&
+          error[6]==="::"&&error[7]==="Error"&&error[8]===">";
+        const boxed=error[0]==="Box"&&error[1]==="<"&&error[2]==="dyn"&&
+          (qualified||error.length===5&&trait==="std::error::Error"&&error[4]===">");
         need(boxed||this.type(error)===str,"unsupported Result error type");
         return "Result:"+this.type(params[0],owner);
       }

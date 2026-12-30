@@ -87,6 +87,7 @@ function method(g:Groups,row:string[],at:number,name:string){
 export class ProgramRuntime extends Dispatch {
   readers=new Map<string,ArgumentReader>();
   readonly fileCalls=new Map<string,FileCall>();
+  readonly fileFeatures=new Set<string>();
   filePrefix="";
   readonly fileRecords=new Map<string,string[]>();
   readonly fileDependencies:string[]=[];

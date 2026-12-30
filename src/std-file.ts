@@ -7,6 +7,13 @@ export function $resultType() {
         is_ok() { return this.error === null; }
         is_err() { return this.error !== null; }
         err() { return this.error; }
+        try(): T {
+            // The supported error payloads at a binary entry are strings.
+            // Keep panics (Error objects) distinct from propagated errors.
+            if(!(this instanceof Result))throw TypeError("expected Result");
+            if(this.error!==null)throw String(this.error);
+            return this.value!;
+        }
         unwrap(): T { return this.expect("called Result::unwrap() on an Err value"); }
         expect(message: string): T {
             if (this.error !== null) return $panic(message + ": " + String(this.error));
@@ -35,7 +42,7 @@ export function $io<T>(result: $File<T>): $File<T> {
     if (!(result instanceof $FileResult)) throw TypeError("expected a file result");
     return result;
 }
-function $message(error: unknown) {
+export function $message(error: unknown) {
     if (typeof error !== "object" || !error) return String(error);
     const code = Reflect.get(error, "code");
     // Bun reports errno 0 for a directory read. Normalize common system

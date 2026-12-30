@@ -56,6 +56,7 @@ save:
 
 define internal void ${fn}cleanup"() {
 entry:
+  call void @io.close_readers()
   %head = load ptr, ptr @io.files
   store ptr null, ptr @io.files
   br label %loop
@@ -127,7 +128,8 @@ format:
   %dest = call ptr @io.alloc(i64 %cap)
   call i32 (ptr, i64, ptr, ...) @snprintf(ptr %dest, i64 %cap, ptr @io.format, ptr %reason, i32 %code)
   %message = call %slice @io.slice(ptr %dest, i64 0, i64 %len)
-  %err = call i64 ${fn}err"(%slice %message)
+  %number = zext i32 %code to i64
+  %err = call i64 ${fn}new_result"(i8 2, i64 %number, %slice %message)
   ret i64 %err
 fallback:
   %bytes = call i64 @strlen(ptr %reason)
@@ -136,12 +138,11 @@ fallback:
   ret i64 %other
 }
 
-define internal %slice ${fn}expect_text"(i64 %result, %slice %message) {
+define internal void @io.expect(i64 %result, %slice %message) {
   %ok = call i1 ${fn}is_ok"(i64 %result)
   br i1 %ok, label %read, label %panic
 read:
-  %payload = call %slice ${fn}text_value"(i64 %result)
-  ret %slice %payload
+  ret void
 panic:
   %reason = call %slice ${fn}error"(i64 %result)
   call void @write_slice(i32 2, %slice { ptr @io.panic, i64 24 })
@@ -151,7 +152,20 @@ panic:
   unreachable
 }
 
-define internal i64 ${fn}read_to_string"(%slice %path) {
+define internal %slice ${fn}expect_text"(i64 %result, %slice %message) {
+  call void @io.expect(i64 %result, %slice %message)
+  %payload = call %slice ${fn}text_value"(i64 %result)
+  ret %slice %payload
+}
+
+define internal i64 ${fn}expect_value"(i64 %result, %slice %message) {
+  call void @io.expect(i64 %result, %slice %message)
+  %payload = call i64 ${fn}value"(i64 %result)
+  ret i64 %payload
+}
+
+; Shared open/errno boundary for whole-file reads and buffered readers.
+define internal i64 @io.open(%slice %path) {
 entry:
   %errno = call ptr @${errno}()
   %base = extractvalue %slice %path, 0
@@ -181,10 +195,31 @@ open:
   %open_code = load i32, ptr %errno
   call void @free(ptr %name)
   %opened = icmp ne ptr %file, null
-  br i1 %opened, label %grow, label %unopened
+  br i1 %opened, label %done, label %unopened
+done:
+  %handle = ptrtoint ptr %file to i64
+  %result = call i64 ${fn}ok"(i64 %handle)
+  ret i64 %result
 unopened:
   %open_error = call i64 @io.os_error(i32 %open_code)
   ret i64 %open_error
+alloc_error:
+  call void @io.fail(%slice zeroinitializer, %slice { ptr @io.oom, i64 18 })
+  unreachable
+}
+
+define internal i64 ${fn}read_to_string"(%slice %path) {
+entry:
+  %errno = call ptr @${errno}()
+  %opened = call i64 @io.open(%slice %path)
+  %success_open = call i1 ${fn}is_ok"(i64 %opened)
+  br i1 %success_open, label %open, label %unopened
+unopened:
+  ret i64 %opened
+open:
+  %handle = call i64 ${fn}value"(i64 %opened)
+  %file = inttoptr i64 %handle to ptr
+  br label %grow
 grow:
   %old = phi ptr [ null, %open ], [ %buf, %read ]
   %used = phi i64 [ 0, %open ], [ %cap, %read ]

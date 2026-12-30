@@ -1,4 +1,5 @@
 export type str = string;
+export function char(byte:number){return String.fromCodePoint(byte);}
 export type Vec<T> = T[];
 export const Vec = {new<T = str>(): Vec<T> { return []; }};
 export function $iter<T>(items:readonly T[]){

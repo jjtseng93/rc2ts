@@ -7704,3 +7704,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - **參數和迭代**　[TS](src/text-expressions.ts) 與 [LLVM](src/file-slices-llvm.ts) 支援參數向量、取值、半開區間切片、`join`、`iter().enumerate()` 和數值範圍。LLVM 以字串切片共享原始位元組，拼接前先計算總長度。TS 以 `$iter(...).enumerate()` 保留呼叫順序，這個 echo 的原始相似度從 58.29% 升至 64.29%。
 - **同步輸出**　未等候的 `Bun.write` 遇到隨後的 `exit` 可能丟失大筆輸出。改用 Bun 內建 [writeSync](src/std-write.ts) 按 UTF-8 位元組補完部分寫入，標準輸出與錯誤輸出分流。LLVM 沿用 `write_slice`。以包含 NUL、CRLF、emoji 的大檔驗證，保留末行無換行的原文。
 - [四象限測試](tests/cli-tools.test.ts) 比對三種 echo、參數迴圈、yes、直接呼叫 `std::process::exit(0/1)` 和 cat。原始分數達 60%，TS 產物及編譯器核心均為 AOT 0 causes。另測 `use std::process; fn main(){ process::exit(1); }` 可正確退出，原始 55.17%，未列入達標清單，未變更計分規則。
+
+## 2026-12-31 · 全域 process、Result 入口和串流讀檔
+
+- 經確認後，無別名的 `use std::process;` 改成 `void std.process;` 保留原始 use 的位置。呼叫處使用 Bun 的全域 `process.exit`。`as` 重新命名時仍建立明確的區域綁定。上方的短例原始相似度由 55.17% 提升到 61.82%，沒有開啟對照評分，兩路和兩種入口的結束碼皆通過。
+- [TS 型別和運算式](src/text-expressions.ts) 與 [LLVM 端](src/file-program.ts) 支援文字工具的 `Result<(), Box<dyn std::error::Error>>` 入口、`?`、`File::open` 和 `BufReader`。TS 在入口以 `$main` 接住傳遞的錯誤字串，保留一般 JS 例外。LLVM 以帶標籤的 Result 交給目標端處理。保留一般錯誤的 Display 文字與未處理錯誤的 Debug 顯示差異。
+- [Bun 讀取器](src/std-reader.ts) 以內建檔案 API 讀取分段資料，重用緩衝區，遇到跨段的行才擴充。換行和未完成的 UTF-8 字元可落在不同讀取區塊。[LLVM 讀取器](src/file-reader-llvm.ts) 使用 libc 的 `fgetc` 與 `getline`，在結束或提前退出時回收資源。`bytes()` 不做 UTF-8 解碼，`lines()` 逐行嚴格驗證。
+- 未修改的 [Voctl/rat](https://github.com/Voctl/rat/tree/7bf6d79d05efca6ba3bb242080462389312b076a) 用 `byte as char` 將每個位元組分別視為 Unicode 碼位。TS 與 LLVM 輸出已和原版 rustc 比對。TS 原始相似度 60.51%，Native AOT 0 causes。建置時將非同步開檔方法放在 File 命名空間，結果進入呼叫端前檢查具體儲存類別，避免未知的物件形狀。
+- [獨立回歸測試](tests/stream-tools.test.ts) 包含全部 256 種位元組、NUL、長行、UTF-8、BOM、無尾換行、無效資料、缺檔及空檔。兩份輸入原始分數為 64.78%、61.89%。其餘 `Result` 型別、錯誤轉換及任意位置的 `?` 尚非完整 Rust 實作。

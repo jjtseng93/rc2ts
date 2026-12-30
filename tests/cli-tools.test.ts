@@ -42,6 +42,13 @@ test("CLI tools keep UTF-8 argv, range bounds, byte-exact output and exit status
 }`,[{args:["🦀"],out:"🦀\n🦀\n🦀\n"}]);
     for(const status of [0,1])
       await checkTool(dir,native,"status"+status,"fn main() { std::process::exit("+status+"); }",[{args:[],status,out:""}]);
+    const implicit="use std::process; fn main(){process::exit(1);}";
+    expect(translate(implicit)).toContain("void std.process;");
+    expect(translate(implicit)).not.toContain("const { process }");
+    await checkTool(dir,native,"implicit",implicit,[{args:[],status:1,out:""}]);
+    const alias='use std::process as system; fn main(){println!("finishing");system::exit(7);}';
+    expect(translate(alias)).toContain("const { process: system } = std;");
+    await checkTool(dir,native,"renamed",alias,[{args:[],status:7,out:"finishing\n"}]);
     const path="文字 🦀.txt",data="\uFEFFa\0b\r\n"+"中文🦀".repeat(125000)+"last";
     await Bun.write(join(dir,path),data);
     await checkTool(dir,native,"copy",`use std::{env, fs};
