@@ -8115,3 +8115,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * 透過 `Box<dyn Fn…>` 的實際簽章傳遞回呼，檢查參數、回傳、借用和 Fn 類別。支援呼叫區域變數與括號中的回呼欄位。`&mut dyn Iterator<Item = T>` 沿用原迭代器，回呼與呼叫端交錯取值時不會重頭開始。
 * `tests/body-callables.test.ts` 涵蓋正反例、兩種 cfg、JIT 與 AOT。相關 11 份測試檔共 46 項通過，嚴格型別檢查及編譯核心 0 causes 通過。
+
+### Diagnostic 派生與手寫方法共用輸出
+
+* 讀取 Diagnostic、Subdiagnostic 的欄位和屬性，檢查 Fluent 訊息引用與建議格式，為各子診斷保留獨立引數及呼叫順序。跨模組輸入依原宣告決定，派生程式放在相鄰檔案。未實作的屬性和無法核對的名稱繼續阻擋。
+* `rustc_mir_transform/src/diagnostics.rs` 的 24 個派生項目和 5 個手寫實作一起通過，相似度 63.64%。`tests/diagnostic-derive.test.ts` 實際呼叫兩種路徑，相關 9 份測試檔共 24 項通過。重新轉換 arm64、x64 各 1,147 / 2,277，原有 1,146 個主檔內容不變，新增模組 0 causes。

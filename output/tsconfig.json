@@ -2660,6 +2660,9 @@
       "rustc_errors/dedup_hash/@api": [
         "./rustc_errors/src/dedup_hash.api.ts"
       ],
+      "rustc_errors/diagnostic_impls": [
+        "./rustc_errors/src/diagnostic_impls.ts"
+      ],
       "rustc_errors/diagnostic_impls/@api": [
         "./rustc_errors/src/diagnostic_impls.api.ts"
       ],
@@ -5084,6 +5087,12 @@
       "rustc_mir_transform/deref_separator/@api": [
         "./rustc_mir_transform/src/deref_separator.api.ts"
       ],
+      "rustc_mir_transform/diagnostics/@api": [
+        "./rustc_mir_transform/src/diagnostics.api.ts"
+      ],
+      "rustc_mir_transform/diagnostics/@derive": [
+        "./rustc_mir_transform/src/diagnostics.derive.ts"
+      ],
       "rustc_mir_transform/elaborate_box_derefs/@api": [
         "./rustc_mir_transform/src/elaborate_box_derefs.api.ts"
       ],
@@ -7216,6 +7225,9 @@
       ],
       "type:rustc_middle::mir::statement::Statement": [
         "./rustc_middle/src/mir/statement.types.d.ts"
+      ],
+      "type:rustc_middle::mir::syntax::AssertKind": [
+        "./rustc_middle/src/mir/syntax.types.d.ts"
       ],
       "type:rustc_middle::mir::syntax::BorrowKind": [
         "./rustc_middle/src/mir/syntax.types.d.ts"
@@ -10783,6 +10795,19 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
+      ],
+      "./rustc_mir_transform/src/diagnostics.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_middle::mir::syntax::AssertKind",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_span::def_id::DefId",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_mir_transform/src/elaborate_box_derefs.ts": [
         "type:rustc_abi::layout::FieldIdx",
@@ -27071,6 +27096,85 @@
           "local": "SourceInfo"
         }
       ],
+      "./rustc_mir_transform/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "types/rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::syntax::AssertKind",
+          "name": "AssertKind",
+          "local": "AssertKind"
+        }
+      ],
       "./rustc_mir_transform/src/elaborate_box_derefs.ts": [
         {
           "module": "types/rustc_middle/ty",
@@ -36256,6 +36360,10 @@
         "enum:rustc_session::config::MirStripDebugInfo",
         "enum:rustc_type_ir::Variance"
       ],
+      "./rustc_mir_transform/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_mir_transform/src/elaborate_box_derefs.ts": [
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_hir::hir::ImplicitSelfKind",
@@ -38635,6 +38743,13 @@
         "rustc_middle/mir/visit",
         "rustc_middle/mir/visit/29991097c539e179",
         "rustc_mir_transform/deref_separator/@api"
+      ],
+      "./rustc_mir_transform/src/diagnostics.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_mir_transform/diagnostics/@api",
+        "rustc_mir_transform/diagnostics/@derive"
       ],
       "./rustc_mir_transform/src/elaborate_box_derefs.ts": [
         "@/rustc_middle/mir",
@@ -42097,6 +42212,7 @@
       "./rustc_mir_transform/src/ctfe_limit.ts",
       "./rustc_mir_transform/src/deduce_param_attrs.ts",
       "./rustc_mir_transform/src/deref_separator.ts",
+      "./rustc_mir_transform/src/diagnostics.ts",
       "./rustc_mir_transform/src/elaborate_box_derefs.ts",
       "./rustc_mir_transform/src/erase_deref_temps.ts",
       "./rustc_mir_transform/src/ffi_unwind_calls.ts",
@@ -42972,6 +43088,7 @@
       "./rustc_mir_transform/src/check_packed_ref.ts",
       "./rustc_mir_transform/src/cost_checker.ts",
       "./rustc_mir_transform/src/coverage/query.ts",
+      "./rustc_mir_transform/src/diagnostics.ts",
       "./rustc_mir_transform/src/ffi_unwind_calls.ts",
       "./rustc_mir_transform/src/lint_and_remove_uninhabited.ts",
       "./rustc_mir_transform/src/patch.ts",
@@ -43162,6 +43279,7 @@
       "./rustc_middle/src/dep_graph/serialized/tests.ts",
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
+      "./rustc_mir_transform/src/diagnostics.ts",
       "./rustc_next_trait_solver/src/delegate.ts",
       "./rustc_passes/src/diagnostics.ts",
       "./rustc_trait_selection/src/diagnostics/note_and_explain.ts",

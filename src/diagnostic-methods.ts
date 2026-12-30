@@ -1,4 +1,5 @@
 import {dependencyDiagnostics} from "./diagnostic-deps";
+import {derivedReports} from "./diagnostic-reports";
 import {labelModule} from "./diagnostic-labels";
 import {wrappedDiagnostics} from "./diagnostic-wrappers";
 import {noteModule} from "./diagnostic-notes";
@@ -90,7 +91,8 @@ export function diagnosticMethods(tokens:Row,index:()=>RecordIndex,derive:import
   const note=tokens.includes("add_to_diag")&&tokens.includes("DiagMessageAddArg");
   if(!note&&!["Diagnostic","into_diag","derive"].every(t=>tokens.includes(t)))return;
   const callback=tokens.includes("FnOnce")&&tokens.includes("with_span_label");
-  if(!note&&!callback&&!(tokens.includes("track_caller")&&tokens.includes("msg")&&tokens.includes("Diag")))return;
+  if(!note&&!callback&&!(tokens.includes("track_caller")&&tokens.includes("msg")&&tokens.includes("Diag")))
+    return derivedReports(tokens,index);
   const rows:Declaration[]=[],comments=new Map<Declaration,Row>();
   let pending:Row=[];
   for(let i=0;i<tokens.length;){

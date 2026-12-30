@@ -1,0 +1,242 @@
+// Mixed modules can contain both derived payloads and hand-written
+// dispatch. Require a checked action for every declaration and impl.
+import {implementationItems} from "./associated-impl-syntax";
+import {bind,inside,read,type Captures} from "./choice-head";
+import {deriveBodies} from "./diagnostic-derive";
+import {diagnosticInputs} from "./diagnostic-derive-inputs";
+import {DiagnosticSchema,type RecordLayout} from "./diagnostic-schema";
+import {definition} from "./expansion-bridge";
+import type {Row} from "./item-syntax";
+import {signature} from "./lint-handler";
+import {indent,stringToken} from "./record-code";
+import {typeName} from "./record-fields";
+import type {RecordIndex} from "./record-index";
+import {groupEnd} from "./rust";
+import {need} from "./traversal-model";
+import type {Use} from "./use";
+
+const q=JSON.stringify;
+function text(t:Row){
+  const s=t.length===1?stringToken(t[0]):undefined;
+  need(s!==undefined,"expected literal diagnostic");
+  return s;
+}
+const msg=(t:Row)=>"msg("+q(text(t))+")";
+function record(model:DiagnosticSchema,a:Captures,kind:"enum"|"struct"){
+  const b=model.records.get(a.name[0]);
+  need(b?.kind===kind&&!b.derive,"expected manually implemented "+a.name);
+  return b;
+}
+function members(b:RecordLayout,a:Captures,expected:Record<string,string>){
+  const fields=b.payloads[0].fields,seen=new Set<string>();
+  for(const [key,ty] of Object.entries(expected)){
+    const name=a[key][0],f=fields.get(name);
+    need(!seen.has(name)&&f?.raw===ty,"expected "+b.name+"."+name+": "+ty);
+    seen.add(name);
+  }
+  need(seen.size===fields.size,"unhandled fields of "+b.name);
+}
+function implementation(b:RecordLayout,signature:string,lines:Row){
+  return "export function "+b.name+"_"+signature+" {\n"+indent(lines.join("\n"))+"\n}";
+}
+function enumArms(b:RecordLayout,arms:Row,lint:boolean,lints:Set<string>){
+  const names=new Set(b.payloads.map(p=>p.name)),out:Row=[];
+  for(let i=0;i<arms.length;){
+    const end=lint?i+5:groupEnd(arms,i+4);
+    const a=read(arms.slice(i,end),lint?"@name::@variant=>@lint":"@name::@variant=>{msg!(@@message)}",{name:[b.name]});
+    const id=typeName(a.variant[0]);
+    need(names.delete(id),"unexpected variant "+id);
+    const value=lint?typeName(a.lint[0]):msg(a.message);
+    if(lint)lints.add(value);
+    out.push("case "+b.name+"."+id+": return "+value+";");
+    i=end;
+    if(arms[i]===",")i++;
+    else need(!lint||i===arms.length,"missing match separator");
+  }
+  need(out.length&&!names.size,"incomplete diagnostic match");
+  return out;
+}
+const subHead="impl Subdiagnostic for @name {fn add_to_diag(self,diag:&mut Diag<'_>){";
+const head="fn into_diag(self,dcx:DiagCtxtHandle<'@life>,level:Level)->Diag<'@life>{let mut diag=Diag::new(dcx,level,";
+function manual(model:DiagnosticSchema,row:Row,lints:Set<string>){
+  const s=model.scope,sub=bind(row,subHead+"@@@body}}");
+  if(sub){
+    const b=record(model,sub,"struct");
+    need(!b.params.length,"unsupported generic subdiagnostic");
+    const a=bind(sub.body,"diag.span_label(self.@first,@@label);diag.span_label(self.@second,format!(@@pattern,self.@value),);");
+    const lines:Row=[];
+    if(a){
+      members(b,a,{first:"Span",second:"Span",value:"Symbol"});
+      const pair=text(a.pattern).split("{}");
+      need(pair.length===2&&!pair.some(x=>/[{}]/.test(x))&&s.prelude("format"),"single Display placeholder");
+      lines.push("diag.span_label(self."+a.first+", "+q(text(a.label))+");",
+        "diag.span_label(self."+a.second+", "+q(pair[0])+" + self."+a.value+".to_string() + "+q(pair[1])+");");
+    }else{
+      const x=read(sub.body,`diag.span_label(self.@field,msg!(@@label),);
+        diag.multipart_suggestion(msg!(@@message),vec![
+          (self.@field.shrink_to_lo(),String::from(@@prefix)),
+          (self.@field.shrink_to_hi(),String::from(@@suffix)),],Applicability::@applicability,);`);
+      members(b,x,{field:"Span"});
+      definition(s,"Applicability","enum","rustc_lint_defs");
+      need(["MachineApplicable","MaybeIncorrect","HasPlaceholders","Unspecified"].includes(x.applicability[0])&&
+        s.prelude("String")&&s.prelude("vec"),"multipart suggestion inputs");
+      lines.push("diag.span_label(self."+x.field+", "+msg(x.label)+");",
+        "diag.multipart_suggestion("+msg(x.message)+", [",
+        "    { span: self."+x.field+".shrink_to_lo(), snippet: "+q(text(x.prefix))+" },",
+        "    { span: self."+x.field+".shrink_to_hi(), snippet: "+q(text(x.suffix))+" },",
+        "], "+q(x.applicability[0])+");");
+    }
+    return {b,sub:true,ts:implementation(b,"add_to_diag<$a>(self: "+b.type+", diag: Diag<$a>): void",lines)};
+  }
+  const builtin=bind(row,"impl @name{pub(crate) fn @method(&self)->&'static Lint{match self @@arms}}");
+  if(builtin){
+    const b=record(model,builtin,"enum"),arms=enumArms(b,inside(builtin.arms),true,lints);
+    return {b,ts:implementation(b,typeName(builtin.method[0])+"(self: "+b.type+"): Lint",["switch (self) {",indent(arms.join("\n")),"}"])};
+  }
+  const match=bind(row,"impl<'@life,@param:std::fmt::Debug>Diagnostic<'@life>for @name<@param>{"+head+
+    "match self.@kind @@arms,);diag.span_label(self.@span,self.@paramValue.to_string());diag}}");
+  if(match){
+    const b=record(model,match,"struct"),p=typeName(match.param[0]);
+    const kind=b.payloads[0].fields.get(match.kind[0])?.raw,tag=kind&&model.records.get(kind);
+    need(tag&&tag.kind==="enum"&&!tag.derive&&b.params.join()===p,"unverified assertion type");
+    members(b,match,{span:"Span",kind:tag.type,paramValue:"AssertKind<"+p+">"});
+    const arms=enumArms(tag,inside(match.arms),false,lints),life="$"+typeName(match.life[0]);
+    const signature="into_diag<"+life+", "+p+" extends Debug>(self: "+b.type+", dcx: DiagCtxtHandle<"+life+">, level: Level, at: Loc): Diag<"+life+">";
+    return {b,ts:implementation(b,signature,[
+      "let diag = Diag.new(dcx, level, (() => {",
+      "    switch (self."+match.kind+") {",indent(indent(arms.join("\n"))),"    }","})(), at);",
+      "diag.span_label(self."+match.span+", self."+match.paramValue+".to_string());",
+      "return diag;"])};
+  }
+  const a=read(row,"impl<'@life> Diagnostic<'@life> for @name<'_,'_>{"+head+`msg!(@@message),);
+    diag.span_label(self.@label,msg!(@@labelText));
+    if let Some(@value)=self.@sub{diag.subdiagnostic(@value);}
+    diag.span_help(self.@help,msg!(@@helpText));
+    diag.arg(@@key1,self.@prefix);
+    diag.arg(@@key2,self.@cx.def_path_str(self.@def));
+    diag.arg(@@key3,self.@suffix);
+    diag}}`);
+  const b=record(model,a,"struct"),p=b.params.map(x=>"'"+x.slice(1));
+  need(p.length===2&&b.params.every(x=>x.startsWith("$")&&x!=="$diag")&&s.prelude("Some"),"borrowed diagnostic inputs");
+  const f=b.payloads[0].fields.get(a.sub[0]),child=f&&model.records.get(f.inner);
+  need(child?.derive==="Subdiagnostic"&&!child.params.length,"missing diagnostic note");
+  members(b,a,{cx:"TyCtxt<"+p[1]+">",label:"Span",sub:"Option<"+child.name+">",help:"Span",
+    prefix:"&"+p[0]+"str",def:"DefId",suffix:"&"+p[0]+"str"});
+  const k=[text(a.key1),text(a.key2),text(a.key3)];
+  need(new Set(k).size===k.length,"duplicate diagnostic arguments");
+  const signature="into_diag<$diag, "+b.params.join(", ")+">(self: "+b.type+", dcx: DiagCtxtHandle<$diag>, level: Level, at: Loc): Diag<$diag>";
+  return {b,nested:child.name+"_add_to_diag",ts:implementation(b,signature,[
+    "let diag = Diag.new(dcx, level, "+msg(a.message)+", at);",
+    "diag.span_label(self."+a.label+", "+msg(a.labelText)+");",
+    "if (self."+a.sub+" !== null) {",
+    "    "+child.name+"_add_to_diag(self."+a.sub+", diag);","}",
+    "diag.sub(Sublevel.Help, "+msg(a.helpText)+", MultiSpan.from_span(self."+a.help+"));",
+    "diag.arg("+q(k[0])+", self."+a.prefix+");",
+    "diag.arg("+q(k[1])+", self."+a.cx+".def_path_str(self."+a.def+"));",
+    "diag.arg("+q(k[2])+", self."+a.suffix+");",
+    "return diag;"])};
+}
+function imports(ctx:RecordIndex,groups:Use[][],model:DiagnosticSchema,lints:Set<string>){
+  const s=ctx.scope,lines:Row=[],used=new Set(model.used),api=q(ctx.relative(s,"api"));
+  const requested=new Set<string>(),locals=new Set<string>();
+  if(used.has("AssertKind"))used.add("Debug");
+  used.add("Loc");used.add("MultiSpan");used.add("Sublevel");
+  for(const group of groups){
+    const exports:Row=[];
+    for(const u of group){
+      const path=u.path.join("::"),id=u.local;
+      need(!u.renamed&&!u.selfImport&&!requested.has(path),"renamed or repeated diagnostic input");
+      requested.add(path);
+      if(u.glob){
+        need(path==="rustc_errors::codes","unknown diagnostic glob");
+        continue;
+      }
+      if(path==="rustc_macros::Diagnostic"||path==="rustc_macros::Subdiagnostic")continue;
+      need(!u.vis&&id===u.path.at(-1)&&!locals.has(id),"invalid diagnostic import");
+      locals.add(id);
+      const direct=s.find(u.path),local=s.find([id]);
+      need(direct&&local&&direct.owner===local.owner&&direct.name===id&&local.name===id&&
+        direct.kind===local.kind,"shadowed import "+path);
+      if(id==="msg"){
+        const macro=s.macro([id]);
+        need(macro?.owner.id==="rustc_macros"&&macro.name===id,"shadowed message macro");
+        signature(macro.owner,"#[proc_macro]pub fn msg(input:TokenStream)->TokenStream{diagnostics::msg_macro(input)}");
+      }else if(["Diag","DiagCtxtHandle","Level","Diagnostic","Subdiagnostic"].includes(id)){
+        definition(s,id,id==="Level"?"enum":id.endsWith("iagnostic")?"trait":"struct",
+          ["Level","DiagCtxtHandle"].includes(id)?"rustc_errors":"rustc_errors::diagnostic");
+        if(id.endsWith("iagnostic"))continue;
+      }else if(id==="Applicability"||id==="Lint"||lints.has(id)){
+        need(path==="rustc_lint_defs::builtin::"+id&&lints.has(id)||path==="rustc_errors::Applicability"||path==="rustc_lint_defs::Lint",
+          "invalid lint or suggestion provider "+path);
+        continue;
+      }else need(used.delete(id),"unhandled diagnostic import "+path);
+      exports.push(id);
+    }
+    if(exports.length)lines.push("import { "+exports.join(", ")+" } from "+api+";");
+  }
+  for(const id of ["Diag","DiagCtxtHandle","Level","msg","Diagnostic","Subdiagnostic"])
+    need(locals.has(id),"missing diagnostic import "+id);
+  for(const id of ["Span","Symbol","Ident","DefId","Ty","TyCtxt","DiagSymbolList","AssertKind"])
+    need(!used.has(id),"missing input import "+id);
+  for(const item of model.records.values())if(item.derive)
+    need(requested.has("rustc_macros::"+item.derive),"unverified derive import "+item.derive);
+  if(lints.size)need(locals.has("Lint"),"missing lint input");
+  for(const name of lints)need(requested.has("rustc_lint_defs::builtin::"+name),"missing lint "+name);
+  lines.push("import { "+[...used,...lints,...lints.size?["Lint"]:[]].join(", ")+" } from "+api+";");
+  return lines;
+}
+
+export function derivedReports(tokens:Row,index:()=>RecordIndex){
+  if(!["derive","Diagnostic","Subdiagnostic","add_to_diag","into_diag"].every(key=>tokens.includes(key)))return;
+  const module=implementationItems(tokens,["struct","enum","impl"]);
+  if(!module)return;
+  const ctx=index(),s=ctx.scope,declarations=module.items.filter(e=>e.kind!=="impl").map(e=>e.d);
+  const model=new DiagnosticSchema(s,declarations),lints=new Set<string>(),manualSubs=new Set<string>();
+  const pending=new Set([...model.records.values()].filter(b=>!b.derive));
+  const exported=new Set<string>();
+  function claim(name:string){
+    need(!exported.has(name),"conflicting diagnostic output "+name);
+    exported.add(name);
+  }
+  for(const b of model.records.values()){
+    claim(b.name);
+    if(b.derive){
+      if(b.kind==="enum")claim(b.name+"Value");
+      claim(b.name+(b.derive==="Diagnostic"?"_into_diag":"_add_to_diag"));
+    }
+  }
+  const output:Row=[],nested=new Set<string>();
+  for(const {d,kind,at} of module.items){
+    output.push(...module.notes(at+1));
+    if(kind==="impl"){
+      const method=manual(model,d.row,lints);
+      need(pending.delete(method.b),"repeated diagnostic implementation");
+      claim(method.b.name+"_"+d.row[d.row.indexOf("fn")+1]);
+      if(method.sub)manualSubs.add(method.b.name);
+      if(method.nested)nested.add(method.nested);
+      output.push(method.ts);
+    }else output.push(model.records.get(d.row[d.start+1])!.declaration);
+  }
+  need(!pending.size,"incomplete diagnostic actions");
+  const header=imports(ctx,module.groups,model,lints),sub=[...model.records.values()].some(r=>r.derive==="Subdiagnostic");
+  const methods=deriveBodies(model,manualSubs);
+  diagnosticInputs(ctx,model,lints,sub);
+  const api=["Diag","DiagCtxtHandle","Level","ErrCode","Loc","msg","Sublevel","MultiSpan","MultipartSpan","IntoDiagArg"];
+  if(sub)api.push("format_diag_message");
+  if(model.used.has("DiagSymbolList"))api.push("symbol_list");
+  // Use named, statically resolved functions. The two modules can refer
+  // to one another's items, but read them only when a method is invoked.
+  const runtime=[...manualSubs].map(name=>name+"_add_to_diag");
+  for(const b of model.records.values())if(b.derive&&b.kind==="enum")runtime.push(b.name);
+  ctx.provide(s,"derive",[
+    "import type * as inputs from "+q(ctx.relative(s))+";",
+    ...runtime.length?["import { "+runtime.join(", ")+" } from "+q(ctx.relative(s))+";"]:[],
+    "import { "+api.join(", ")+" } from "+q(ctx.relative(s,"api"))+";",
+    methods,
+    ""
+  ].join("\n"));
+  const spec=q(ctx.relative(s,"derive"));
+  if(nested.size)header.push("import { "+[...nested].join(", ")+" } from "+spec+";");
+  output.push("export * from "+spec+";");
+  return [...header,"",output.join("\n\n"),...module.notes(Infinity),""].join("\n");
+}
