@@ -87,22 +87,30 @@ function to_ascii_lowercase(c:string){return is_ascii_uppercase(c)?c.toLowerCase
 // Optional call syntax leaves the payload unevaluated when tracing is
 // disabled. Publish the original pattern and fields for structured sinks.
 type Fields=Readonly<Record<string,string>>;
-export type TraceEvent={pattern:string;value:unknown;fields?:Fields};
+// Keep dynamic fields inside the optional call along with the message
+// arguments. Constructing either before checking the sink can run Rust code.
+export type TraceField={name:string;style:"debug"|"display"|"value";value:unknown};
+export type TraceEvent={pattern:string;value:unknown;fields?:Fields;records?:readonly TraceField[];argNames?:readonly string[]};
 let listeners:Set<(event:TraceEvent)=>void>|undefined;
 export function onTrace(visit:(event:TraceEvent)=>void){
   const current=listeners??=new Set();
   current.add(visit);
   return ()=>current.delete(visit);
 }
-type Sink=(value:unknown)=>void;
+type Sink=(value:unknown,records?:readonly TraceField[],argNames?:readonly string[])=>void;
 export function trace(pattern:string):Sink|undefined;
 export function trace(fields:Fields,pattern:string):Sink|undefined;
 export function trace(first:string|Fields,message?:string){
   const current=listeners;
   if(!current?.size)return;
   const pattern=typeof first==="string"?first:message!,fields=typeof first==="string"?undefined:first;
-  return (value:unknown)=>{
-    for(const sink of current)sink({pattern,fields,value});
+  return (value:unknown,records?:readonly TraceField[],argNames?:readonly string[])=>{
+    for(const sink of current){
+      const event:TraceEvent={pattern,fields,value};
+      if(records)event.records=records;
+      if(argNames)event.argNames=argNames;
+      sink(event);
+    }
   };
 }
 export function cases<T extends object,R extends number>(self:T,arms:readonly (readonly [T,...T[],R])[],other?:R):R{
@@ -156,7 +164,7 @@ class Iter<T>{
     return null;
   }
 }
-export {instrument,instrument_ret,onSpan,onSpanTransition,type SpanEvent} from "./host-spans";
+export {instrument,instrument_ret,span,onSpan,onSpanTransition,type SpanEvent} from "./host-spans";
 export {type Option} from "./std-checked";
 export {f64,implDisplay,write,matchOption,Ok} from "./display-record";
 export declare namespace std.fmt {

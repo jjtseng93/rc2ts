@@ -42,7 +42,7 @@ export type RecordScope={
   expand:(path:Row,input:Row)=>Row|undefined;
   derive?:(name:string,helper:string)=>RecordScope|undefined;
   wideFlags?:(path:Row,args:Row)=>ReadonlyMap<string,string>|undefined;
-  macro:(path:Row)=>{name:string;owner:RecordScope;rules:readonly import("./macro-imports").Rule[]}|undefined;
+  macro:(path:Row)=>{name:string;owner:RecordScope;rules:readonly import("./macro-imports").Rule[];attribute?:boolean}|undefined;
 };
 export type RecordIndex={
   scope:RecordScope;

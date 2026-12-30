@@ -7963,3 +7963,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [呼叫端](src/body-io.ts) 驗證 std 各路徑和別名，沿用 [路徑型別](src/std-path-values.ts)、`$pathCall`、`$Metadata` 和 `$decodeUTF8`。[Bun 同步 I/O](src/std-io-values.ts) 以具名介面承接 `io::Result`、`ErrorKind`、`env::{var,var_os,current_dir,temp_dir}`、檔案與目錄操作。`try_exists` 區分找不到和其他系統錯誤，保留原始 errno。文字解碼遇到無效 UTF‑8 會回報 `InvalidData`，位元組讀取保留原始內容。只支援 Unix 上可表示為 UTF‑8 的路徑與環境字串。
 - 118 個候選中 90 個初始阻擋降到 58 個，7 檔共 18 處可以單獨輸出。17 個短函式合成組相似度 58.51%，未列入完成率。[測試](tests/body-io.test.ts) 連同路徑、既有主機 API、迭代器等共 24 項、570 次斷言，原生編譯的模組、入口和核心均 0 causes，5,252 檔嚴格型別通過。
+
+## 2026-12-31 · tracing 事件與函式追蹤
+
+- [事件與屬性](src/body-tracing.ts) 確認登錄來源、實際展開及欄位格式證據。沿用 [flow](src/flow.ts) 和 [span](src/host-spans.ts) 的訂閱介面，無訂閱者時不執行事件參數。函式記錄可選擇跳過參數、記錄回傳值，在提早返回、拋錯或訂閱端失敗時關閉追蹤。未支援的 span 選項、同名本地巨集、未證實的 Debug 或 Display 都拒絕。
+- 將不同回傳閉包送入同一處理函式的測試出現 2 個 unknown-callee。改用原位置的區域函式與 `finally`，合併後 [追蹤測試](tests/body-tracing.test.ts) 與 5 個相關檔案共 21 項、311 次斷言，雙目標 JIT 與 Native AOT 通過，編譯核心 0 causes，5,254 檔無型別錯誤。隔離篩選有 28 個項目新增成功，尚未增加整檔數。

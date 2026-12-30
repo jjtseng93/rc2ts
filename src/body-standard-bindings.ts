@@ -1,6 +1,7 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
 import {BodyBindings} from "./body-bindings";
+import {BodyTracing} from "./body-tracing";
 import {bindCallables,callType} from "./body-callables";
 import {iterationType} from "./body-iterator-bounds";
 import {PathValues} from "./body-path";
@@ -17,6 +18,7 @@ const atomic="std::sync::atomic::";
 const natives=new Map([["AtomicUsize",atomic+"AtomicUsize"],["Ordering",atomic+"Ordering"]]);
 export const word:Term={...term("u64"),word:true};
 export class StandardBindings extends BodyBindings{
+  readonly tracing=new BodyTracing(this);
   readonly native=new Map<string,string>();
   readonly paths:PathValues;
   readonly io:IoValues;
@@ -72,7 +74,7 @@ export class StandardBindings extends BodyBindings{
     const scope=this.ctx.scope;
     super.register({...d,uses:d.uses.filter(u=>{
       if(u.vis||u.glob||u.extern||u.local==="_")return true;
-      if(this.paths.register(u)||this.io.register(u))return false;
+      if(this.paths.register(u)||this.io.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
       if(!natives.has(key)||this.runtime(u.path)!==natives.get(key))return true;
       const b=scope.find(u.path);
@@ -131,7 +133,7 @@ export class StandardBindings extends BodyBindings{
     return this.paths.spelling(t)??this.io.spelling(t)??super.spelling(t);
   }
   override publish(){
-    const lines=super.publish();
+    const lines=[...this.tracing.publish(),...super.publish()];
     const paths=this.paths.publish();
     if(paths)lines.unshift(paths);
     const io=this.io.publish();

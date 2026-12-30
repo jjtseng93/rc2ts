@@ -3553,7 +3553,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       macro(path){
         const def=definition(path);
-        if(def?.kind==="macro")return {name:def.name,owner:recordScope(def.owner),rules:invocationRules(def)};
+        if(def?.kind==="macro")return {name:def.name,owner:recordScope(def.owner),rules:invocationRules(def),
+          ...def.owner.crate.procMacro&&def.proc?.attribute?{attribute:true}:{}};
       },
     };
     recordScopes.set(scope,view);

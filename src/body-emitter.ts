@@ -159,9 +159,10 @@ export class BodyEmitter {
       else prologue.push(...expr.pattern(p,value(t,key,t.borrow==="mut")));
     }
     const ret=fn.result?": "+this.space.spelling(result):"";
+    const span=this.space instanceof StandardBindings?this.space.tracing.open(sig,expr):undefined;
     const lines=expr.statements(fn.body,true);
     const name=on?fn.name:ident(fn.name);
-    return prefix+name+types(generic)+"("+named.join(", ")+")"+ret+" "+brace([...prologue,...lines]);
+    return prefix+name+types(generic)+"("+named.join(", ")+")"+ret+" "+brace([...prologue,...span?span(lines):lines]);
   }
   private data(d:EnumItem|StructItem){
     const vars=variables(d),params=types(constraints(d)),ms=this.space.methods.get(d.name);
@@ -278,7 +279,7 @@ export class StandardEmitter extends BodyEmitter {
     this.impls=new StandardImpls(bindings);
   }
   protected override expressions(vars:Variables,result:Term){return new StandardExpressions(this.impls.space,vars,result);}
-  protected override attribute(d:Item,a:Row){return this.impls.attribute(d,a);}
+  protected override attribute(d:Item,a:Row){return this.impls.space.tracing.attribute(d,a)||this.impls.attribute(d,a);}
   protected override members(d:ImplItem,on:Term,vars:Variables){return this.impls.members(d,on,vars);}
   protected override generated(d:StructItem|EnumItem,methods:Row){return this.impls.generated(d,methods);}
   protected override ordered(){return this.impls.ordered();}

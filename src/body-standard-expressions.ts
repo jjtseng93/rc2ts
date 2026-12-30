@@ -144,6 +144,8 @@ export class StandardExpressions extends BodyExpressions{
       this.space.io.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??super.method(input,name,args,typeArgs,out,want);
   }
   protected override macro(x:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
+    const event=this.space.tracing.event(x.path,x.input,this);
+    if(event)return event;
     const scope=this.space.ctx.scope,key=x.path.segments.join("::");
     if(!["debug_assert","format"].includes(key))return super.macro(x,out,want);
     ensure(clean(x.path)&&scope.prelude(key)&&!scope.macro(x.path.segments),"shadowed standard macro "+key);
