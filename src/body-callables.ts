@@ -3,6 +3,7 @@
 import type {BodyBound,BodyType} from "./body-type";
 import type {RecordScope} from "./record-index";
 import {ensure} from "./body-inputs";
+import {checkIteration,iterationType} from "./body-iterator-bounds";
 import {compatible,parameterId,substitute,term,type BodyValues,type Signature,type Term,type Variables} from "./body-values";
 
 type FnKind="Fn"|"FnMut"|"FnOnce";
@@ -67,12 +68,18 @@ export function bindCallables(sig:Signature,space:BodyValues){
   }
   const handled=new Map<string,Term>();
   for(const [name,bounds] of clauses){
-    const t=callType(bounds,vars,scope,t=>space.resolve(t,vars,scope));
+    const t=callType(bounds,vars,scope,t=>space.resolve(t,vars,scope))??
+      iterationType(bounds,vars,scope,t=>space.resolve(t,vars,scope));
     if(!t)continue;
     const key=parameterId(generic.get(name)!);
     const mentions=(v:Term):boolean=>!!v.parameter&&v.name===key||v.args.some(mentions);
-    ensure(!mentions(t),"self-referential callback "+name);
-    vars.get(key)!.callable=t;
+    ensure(!mentions(t),"self-referential bound "+name);
+    // IntoIterator changes the input representation at the call boundary.
+    // It cannot also stand for a returned value of the caller's exact type.
+    if(t.opaqueIterator&&t.name==="IntoIterator")
+      ensure(!mentions(sig.result)&&sig.args.every(v=>v.parameter||!mentions(v)),"escaping IntoIterator parameter "+name);
+    if(t.opaqueIterator)vars.get(key)!.iteration=t;
+    else vars.get(key)!.callable=t;
     (sig.constraints??=new Map()).set(key,space.spelling(t));
     handled.set(key,t);
     confirmed.delete(name);
@@ -84,6 +91,11 @@ export function bindCallables(sig:Signature,space:BodyValues){
     verify?.(actual,args);
     for(const [key,bound] of handled){
       const t=actual.get(key);
+      if(bound.opaqueIterator){
+        ensure(t,"unresolved iterator type "+key);
+        checkIteration(t,substitute(bound,actual));
+        continue;
+      }
       const callback=t?.callable??t;
       ensure(callback?.name==="fn","expected callable type for "+key);
       const expected=substitute(bound,actual);

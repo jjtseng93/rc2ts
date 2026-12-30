@@ -2,6 +2,7 @@
 // represents checked types in the expression evaluator's own vocabulary.
 import type {Term,Variables,Signature,Definition} from "./body-values";
 import {callType} from "./body-callables";
+import {iterationType} from "./body-iterator-bounds";
 import {BodyCatalog,namedBodyType,type BodySubstitutions} from "./body-catalog";
 import type {BodyType,BodyArgument,BodyParam} from "./body-type";
 import {bodyDeclaration,type Field,type FnItem,type ImplItem} from "./body-declarations";
@@ -309,6 +310,10 @@ export class BodyInference{
       case "impl":case "dyn":{
         const callback=callType(type.bounds,vars,scope,t=>this.resolve(t,vars,scope));
         if(callback)return callback;
+        if(type.kind==="impl"){
+          const iter=iterationType(type.bounds,vars,scope,t=>this.resolve(t,vars,scope));
+          if(iter)return iter;
+        }
         throw SyntaxError("unsupported input type "+type.row.join(" "));
       }
       default:throw SyntaxError("unsupported input type "+type.row.join(" "));
@@ -340,6 +345,8 @@ export class BodyInference{
     // Keep FnItem intact and never specialize an opaque return this way.
     if(t.kind!=="impl"||owner===this.scope||t.bounds.some(b=>b.kind==="trait"&&!!b.path.call))
       return this.resolve(t,vars,owner);
+    const iter=iterationType(t.bounds,vars,owner,t=>this.resolve(t,vars,owner));
+    if(iter)return iter;
     const bound=t.bounds[0];
     check(t.bounds.length===1&&bound.kind==="trait"&&!bound.optional&&!bound.negative&&
       !bound.async&&!bound.constant&&!bound.binders.length,"unsupported opaque input bound");

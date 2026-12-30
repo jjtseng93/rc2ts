@@ -10743,7 +10743,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (usesRuntime(tokenRuntimeSpecifier))
         tokenRuntimeUsers.add(disk(file));
       for (const {spec,users} of runtimeLinks) {
-        if (usesRuntime(spec)) users.add(disk(file));
+        if (usesRuntime(spec)||typePaths.imports(file,spec)) users.add(disk(file));
       }
       if (usesRuntime(fsSpecifier))
         fsUsers.add(disk(file));

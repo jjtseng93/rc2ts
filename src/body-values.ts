@@ -18,6 +18,7 @@ export type Term={
   // Exact machine word, distinct from both ordinary usize and explicit u64.
   word?:true;
   doubleEnded?:boolean;exactSize?:boolean;peek?:boolean;
+  opaqueIterator?:true;iteration?:Term;
   qualifiedName?:string;
   callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;
 };
@@ -224,6 +225,10 @@ export abstract class BodyValues{
     if(n==="fn")return "("+args.slice(0,-1).map((x,i)=>"a"+i+": "+x).join(", ")+") => "+args.at(-1);
     if(n==="slice"||n==="array")return (t.borrow==="shared"?"ReadonlyArray":"Array")+types(args);
     if(n==="String")return t.borrow==="mut"?this.helper("$String",false):"string";
+    if(n==="Iterator"&&t.opaqueIterator){
+      if(t.doubleEnded)return this.helper("DoubleEndedIterator",false)+types(t.exactSize?[...args,"true"]:args);
+      return this.helper(t.exactSize?"ExactSizeIterator":"Iterator",false)+types(args);
+    }
     if(n==="Iterator")return this.helper("IterView",false)+types([...args,String(!!t.doubleEnded),String(!!t.exactSize),String(!!t.peek)]);
     if(n==="Box")return args[0];
     if(/^\d+$/.test(n))return n;

@@ -1,6 +1,7 @@
 // Lower methods only for resolved standard types. Receiver expressions and
 // closure bodies stay at their source evaluation sites, including on None.
 import {ensure} from "./body-inputs";
+import {checkIteration,iteration,iteratorPayload as payload,sourceItem} from "./body-iterator-bounds";
 import {inferEmpty,open} from "./body-construct";
 import {parseBodyType,type BodyType} from "./body-type";
 import type {Expr} from "./body-syntax";
@@ -16,11 +17,6 @@ const text=(t:Term)=>builtIn(t)&&(t.name==="str"||t.name==="String");
 const scalar=(t:Term)=>builtIn(t)&&(primitive(t.name)||t.name==="String");
 const copy=(t:Term)=>t.borrow==="shared"||!t.borrow&&scalar(t)&&t.name!=="String"&&t.name!=="str";
 const clone=(t:Term)=>copy(t)||!t.borrow&&builtIn(t)&&t.name==="String";
-function payload(t:Term):Term{
-  ensure(!["Option","()","!"].includes(t.name)&&!t.parameter&&t.def?.kind!=="type","ambiguous nullable item "+t.name);
-  if(t.name==="Box")payload(t.args[0]);
-  return t;
-}
 const option=(t:Term)=>term("Option",payload(t));
 function sameRefs(a:Term,b:Term):boolean{
   return a.borrow===b.borrow&&(!a.pointee&&!b.pointee||!!a.pointee&&!!b.pointee&&sameRefs(a.pointee,b.pointee))
@@ -472,16 +468,14 @@ function cursor(item:Term,ts:string,doubleEnded=false,exactSize=doubleEnded){
   const type:Term={...term("Iterator",payload(item)),doubleEnded,exactSize};
   return value(type,ts,true);
 }
-function sourceItem(t:Term,name:string){
-  const item=t.args[0];
-  if(name==="iter")return borrowed(item,"shared");
-  if(name==="iter_mut"||t.borrow==="mut"){
-    ensure(!scalar(item)&&!item.borrow,"mutable scalar iterator");
-    return borrowed(item,"mut");
-  }
-  if(t.borrow)return borrowed(item,"shared");
-  ensure(t.name!=="slice","unborrowed slice");
-  return item;
+export function coerceIterator(space:BodyValues,v:Value,want:Term){
+  if(v.type.name==="!")return v;
+  checkIteration(v.type,want);
+  const t=iteration(v.type);
+  if(want.name!=="IntoIterator"||t.name==="IntoIterator")return {...v,type:want};
+  const snapshot=t.name==="array"&&!t.borrow&&copy(t.args[0]);
+  const ctor=space.helper("IntoIterator")+(t.name==="Iterator"?".cursor(":".from(");
+  return value(want,ctor+v.ts+(snapshot?".slice()":"")+")");
 }
 function fromArray(space:BodyValues,v:Value,name:string){
   const item=sourceItem(v.type,name);
@@ -613,12 +607,20 @@ function iterator(c:Call){
 }
 export function iteratorMethod(space:BodyValues,input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,
     want:Term|undefined,expr:Evaluate,vars:Variables=new Map()):Value|undefined{
-  const t=input.type;
+  const t=iteration(input.type);
+  if(t!==input.type)input={...input,type:t};
   if(!builtIn(t))return;
   const c=new Call(space,input,name,args,typeArgs,out,want,expr,vars);
   if(sequence(t))return vector(c);
   if(text(t))return strings(c);
-  if(t.name==="Iterator")return iterator(c);
+  if(t.name==="Iterator"){
+    ensure(t.borrow!=="shared"||name==="len","expected a mutable iterator");
+    return iterator(c);
+  }
+  if(t.name==="IntoIterator"&&name==="into_iter"&&!t.borrow){
+    c.arity(0);
+    return cursor(t.args[0],input.ts+".into_iter()");
+  }
   if(t.name==="Option")return optional(c);
   if(t.name==="Result")return result(c);
   if(t.name==="bool"&&(name==="then"||name==="then_some")){

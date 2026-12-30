@@ -7,7 +7,8 @@ import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
-import {collectionHint,inferred,iteratorMethod,rangeCursor} from "./body-iter";
+import {coerceIterator,collectionHint,inferred,iteratorMethod,rangeCursor} from "./body-iter";
+import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,vectorDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
 import {coerceContainer,containerCall,containerMethod,containerView,handleResult,leaseResult,
@@ -265,6 +266,15 @@ export class BodyExpressions{
     const provided:Term[]=[];
     const values=args.map((v,i)=>{
       const expected=substitute(fn.args[i],concrete);
+      const iterator=fn.args[i].iteration;
+      if(iterator){
+        const arg=this.expr(v,out);
+        const formal=substitute(iterator,concrete);
+        const found=coerceIterator(this.space,arg,formal);
+        unify(concrete,fn.args[i],arg.type);
+        if(fn.verify)provided.push(arg.type);
+        return found.ts;
+      }
       const callable=callSignature(fn.args[i],fn.vars);
       if(callable){
         const pattern=substitute(callable,concrete);
@@ -528,6 +538,7 @@ export class BodyExpressions{
     if(!place)v=leaseResult(v,context,before===out.length);
     v=handleResult(this.space,v,place,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
+    if(want?.opaqueIterator)return coerceIterator(this.space,v,want);
     if(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_")return v;
     return checked(v,want);
   }
@@ -795,9 +806,12 @@ export class BodyExpressions{
         const init=id+" = "+first.ts+(dynamic?", "+end+" = "+last.ts:"");
         header="for (let "+init+"; "+id+(range.op===".."?" < ":" <= ")+end+"; "+id+"++)";
       }else{
-        const v=this.expr(range,out),item=v.type.args[0];
-        ensure(item&&["array","slice","Vec","Iterator"].includes(v.type.name),"expected an iterator");
-        const borrow=v.type.name==="Iterator"?undefined:v.type.borrow;
+        const v=this.expr(range,out),source=iteration(v.type),item=source.args[0];
+        const cursor=source.name==="Iterator"||source.name==="IntoIterator";
+        ensure(!source.def&&!source.binding&&!source.parameter&&item&&(cursor||["array","slice","Vec"].includes(source.name)),
+          "expected an iterator");
+        if(cursor)ensure(!source.borrow||source.name==="Iterator"&&source.borrow==="mut","expected a mutable iterator");
+        const borrow=cursor?undefined:source.borrow;
         const element=borrow?borrowed(item,borrow):item;
         ensure(borrow!=="mut"||!scalar(item.name),"mutable iteration needs a scalar place");
         const id=p.kind==="binding"&&!p.byRef&&!p.sub?child.local(p.name):child.fresh();

@@ -20,6 +20,9 @@ export type IterView<T extends {},D extends boolean,E extends boolean,P extends 
   & (D extends true?{next_back():T|null;rev():IterView<T,true,E,false>}:unknown)
   & (E extends true?{len():number}:unknown)
   & (P extends true?{peek():T|null}:unknown);
+export type Iterator<T extends {}>=Cursor<T>;
+export type DoubleEndedIterator<T extends {},Exact extends boolean=false>=IterView<T,true,Exact,false>;
+export type ExactSizeIterator<T extends {}>=IterView<T,false,true,false>;
 abstract class Cursor<T extends {}> implements Iterable<T>{
   abstract next():T|null;
   *[Symbol.iterator](){
@@ -99,6 +102,20 @@ abstract class Cursor<T extends {}> implements Iterable<T>{
   }
 }
 
+// Select the source at the Rust call site. A separate slot per kind lets
+// Bun specialize a loop that receives arrays and lazy adapters in turn.
+export class IntoIterator<T extends {}> extends Cursor<T>{
+  private i=0;
+  private constructor(private readonly list:readonly T[]|null,private readonly it:Cursor<T>|null){super();}
+  static from<T extends {}>(list:readonly T[]):IntoIterator<T>{return new IntoIterator(list,null);}
+  static cursor<T extends {}>(it:Cursor<T>):IntoIterator<T>{return new IntoIterator(null,it);}
+  into_iter(){return this;}
+  next():T|null{
+    const items=this.list;
+    if(items)return items.at(this.i++)??null;
+    return this.it!.next();
+  }
+}
 abstract class ArrayCursor<T extends {}> extends Cursor<T>{
   abstract len():number;
   abstract next_back():T|null;

@@ -126,7 +126,12 @@ export function generatedImports(out:string,prefix:string) {
   }
   function imports(file:string,specifier:string) {
     const from=' from "'+specifier+'"';
-    return [...consumers.get(file) ?? []].some(spec=>providers.get(spec)?.body.includes(from));
+    const projection='import("'+specifier+'")';
+    return [...consumers.get(file) ?? []].some(spec=>{
+      const input=inputs.get(spec);
+      const text=input?.readers.has(file)?input.body:providers.get(spec)?.body;
+      return text?.includes(from)||text?.includes(projection);
+    });
   }
   return {request,input,write,imports};
 }

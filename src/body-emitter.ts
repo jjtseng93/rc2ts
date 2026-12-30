@@ -259,7 +259,8 @@ export class BodyEmitter {
     }
     const names:Row=[],iter:Row=[];
     for(const k of this.space.helpers){
-      const list=["Iter","utf8","ok_or","ok_or_else","IterView"].includes(k)?iter:names;
+      const list=["Iter","utf8","ok_or","ok_or_else","IterView","Iterator","IntoIterator",
+        "DoubleEndedIterator","ExactSizeIterator"].includes(k)?iter:names;
       list.push((this.space.helperValues.has(k)?"":"type ")+k);
     }
     if(iter.length)output.unshift('import { '+iter.join(", ")+' } from "@rc2ts/std-iter";');

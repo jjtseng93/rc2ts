@@ -2,6 +2,7 @@
 // imports retain their original local names, including renamed imports.
 import {BodyBindings} from "./body-bindings";
 import {bindCallables,callType} from "./body-callables";
+import {iterationType} from "./body-iterator-bounds";
 import {PathValues} from "./body-path";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
@@ -102,6 +103,10 @@ export class StandardBindings extends BodyBindings{
     if(t?.kind==="impl"||t?.kind==="dyn"){
       const callback=callType(t.bounds,vars,scope,ty=>this.resolve(ty,vars,scope));
       if(callback)return callback;
+      if(t.kind==="impl"){
+        const iter=iterationType(t.bounds,vars,scope,ty=>this.resolve(ty,vars,scope));
+        if(iter)return iter;
+      }
     }
     return super.resolve(t,vars,scope);
   }

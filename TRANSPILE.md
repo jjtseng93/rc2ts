@@ -7952,3 +7952,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - [運算式翻譯](src/body-expressions.ts) 中 `work()?;` 和 `let value = work()?;` 共用成功值與錯誤分支檢查。支援 `Result<(), E>`、`Option`，失敗時離開原函式，不執行後續副作用。未驗證的殘值轉換和跨運算式邊界返回仍會拒絕。
 - [迭代與錯誤傳遞](tests/body-iter.test.ts) 等 6 個檔案共 31 項、743 次斷言，雙架構 JIT、AOT，專案嚴格型別與編譯核心皆通過。
+
+## 2026-12-31 · 迭代器參數與不透明回傳值
+
+- [迭代器約束](src/body-iterator-bounds.ts) 核對標準庫來源、關聯型別 `Item`、引用層次和公開的方向與長度能力。支援具體項目的 `impl Iterator`、`impl IntoIterator`、`DoubleEndedIterator`、`ExactSizeIterator` 與命名泛型的 `where` 子句。對可能與 `None` 混淆的 payload、無法驗證的額外 bounds、隱藏游標能力與改變原有 `I` 回傳型別的轉換仍會拒絕。
+- 一個 `IntoIterator` 參數交替收到陣列與惰性游標時，先在函式內判斷來源的版本單檔 0 causes，混合入口 115 causes。改為呼叫端依已知型別用 `IntoIterator.from` 或 `IntoIterator.cursor`，共用 [原生游標](src/std-iter.ts)，保留 `.into_iter()`，不預讀後續元素。僅出現在跨檔 `.d.ts` 的 `import(...)` 也會產生 tsconfig 別名。
+- [雙架構邊界測試](tests/body-iterator-bounds.test.ts) 同時驗證模組、混合入口、部分消耗與重複呼叫。含相關測試兩輪 28 項／654 次斷言、17 項／305 次斷言，JIT 與 Native AOT 輸出相同且 0 causes，5,248 檔通過嚴格型別檢查。合成的短函式組原始相似度只有 42.84%，不列入整檔成果。

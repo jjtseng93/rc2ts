@@ -19,7 +19,7 @@ export class StandardExpressions extends BodyExpressions{
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
-    return super.available(id)&&!["Array","Number","Math","BigInt","Vec","Iter","index","format_str","usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
+    return super.available(id)&&!["Array","Number","Math","BigInt","Vec","Iter","IntoIterator","index","format_str","usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
   }
   override pattern(p:Pattern,init:Value,annotation?:Term){
     // A new Copy binding owns its own scalar fields, even if the source
