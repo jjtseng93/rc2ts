@@ -8349,3 +8349,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 已解決鎖定 registry 原始碼內公開結構的部分實例方法。只讀取正確套件、正確模組裡的實際宣告及同檔固有實作。由呼叫端提供已存在的物件，未核實的屬性、非公開成員、靜態建構及未解析的 glob 仍阻擋。
 - 在獨立快取補上 GCC 鎖定的 `gccjit_sys` 後可核對 `gccjit::Context` 的方法來源。隔離探針核對 `set_debug_info` 和 `set_output_ident` 的傳入參數及事件，沒有呼叫 GCC FFI。`tests/body-registry.test.ts` 自建來源與負例，雙架構模組及入口各 0 causes，JIT 與 Native AOT 一致。
+
+### 借用字串的 AsRef 參數
+
+- 已解決受 `AsRef<str>` 限制的方法參數。先核對真正的標準 trait 與每次傳入的 Rust 型別，在 TS 呼叫介面共用 `string`。保留回傳型別及原本的借用模式。未解析的 glob、遮蔽的 trait 或其他引數仍拒絕。
+- `tests/body-registry.test.ts` 以本地套件來源重現多次傳入 `String`、`&String`、`&str`。補充以真實 gccjit 的兩個方法簽章對照呼叫順序，雙目標 JIT 和 Native AOT 0 causes。

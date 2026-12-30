@@ -13,6 +13,7 @@ pub struct Meter<'a>{serial:&'a str,pub count:u32}
 impl<'a> Meter<'a>{
     pub fn new(serial:&'a str)->Self{Self{serial,count:0}}
     pub fn label(&self)->&'a str{self.serial}
+    pub fn accepts<S:AsRef<str>>(&self,text:S)->bool{text.as_ref().starts_with("μ")}
     pub fn add(&mut self,n:u32){self.count+=n;}
     pub fn take(self)->u32{self.count}
     fn reset(&mut self){self.count=0;}
@@ -27,6 +28,9 @@ use bridge::{Meter as Device,Pair};
 pub fn measure(v:&mut Device<'_>,amount:u32)->u32{v.add(amount);v.count}
 pub fn label<'a>(v:&Device<'a>)->&'a str{v.label()}
 pub fn read(v:&Pair<u32>)->u32{*v.first()}
+pub fn literal(v:&Device<'_>)->bool{v.accepts("μ")}
+pub fn borrowed(v:&Device<'_>,s:&String)->bool{v.accepts(s)}
+pub fn owned(v:&Device<'_>,s:String)->bool{v.accepts(s)}
 `;
 function setup(dir:string,arch:string,contents=device,entry="mod api;pub use api::{Meter,Pair};"){
   const app=join(dir,"app"),pkg=join(dir,"bridge"),out=join(dir,arch),file=join(app,"src/lib.rs");
@@ -59,26 +63,28 @@ test("registry structs expose public methods supplied by the received instance",
       expect(contract).toContain("Meter<$a>");
       expect(contract).toContain("add(x0: u32): void;");
       expect(contract).toContain("first(): T;");
+      expect(contract).toContain("accepts(x0: string): bool;");
       expect(contract).not.toMatch(/serial|reset|take|new\(/);
       const main=join(out,"main.ts"),cfg=join(out,"tsconfig.json");
-      await Bun.write(main,`import {measure,label,read} from "./src/lib";
+      await Bun.write(main,`import {measure,label,read,literal,borrowed,owned} from "./src/lib";
 class Meter {
     count=9;
     label(){return "Σ";}
     add(n:number){this.count+=n;}
+    accepts(text:string){return text.startsWith("μ");}
 }
 class Pair {
     first(){return 42;}
 }
 const m=new Meter();
-console.log(measure(m,5),m.count,label(m),read(new Pair()));`);
+console.log(measure(m,5),m.count,label(m),read(new Pair()),literal(m),borrowed(m,"no"),owned(m,"μ2"));`);
       expect(auditProbe(dir,target,cfg).causes).toBe(0);
       const {causes,probe,log}=buildProbe(dir,main,cfg);
       expect(causes,log).toBe(0);
       for(const command of [[process.execPath,main],[probe]]){
         const run=Bun.spawnSync(command,{cwd:out});
         expect(run.exitCode,run.stderr.toString()).toBe(0);
-        expect(run.stdout.toString()).toBe("14 14 Σ 42\n");
+        expect(run.stdout.toString()).toBe("14 14 Σ 42 true false true\n");
       }
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
@@ -90,6 +96,9 @@ test("a package cannot supply missing constructors, impls, permissions or receiv
     const {emit}=setup(dir,"arm64");
     for(const bad of [
       "fn bad(v:&Device<'_>){v.add(4);}",
+      "fn bad(v:&Device<'_>)->bool{v.accepts(1u32)}",
+      "fn bad(v:&Device<'_>)->bool{v.accepts('μ')}",
+      "fn bad(v:&Device<'_>)->bool{v.accepts(v)}",
       "fn bad(v:&mut Device<'_>){v.reset();}",
       "fn bad(v:&Device<'_>)->u32{v.take()}",
       "fn bad(v:&Device<'_>)->&str{v.serial}",
@@ -100,6 +109,10 @@ test("a package cannot supply missing constructors, impls, permissions or receiv
     ])expect(()=>emit(consumer+bad)).toThrow(SyntaxError);
     for(const bad of [
       device.replace("pub struct Meter","struct Meter"),
+      device.replace("AsRef<str>","AsRef<u32>"),
+      device.replace("AsRef<str>","AsRef<String>"),
+      "pub trait AsRef<T:?Sized>{}"+device,
+      "use unknown::*;"+device.replace("#[derive(Debug)]",""),
       device+"pub struct Meter;",
       device.replace("derive(Debug)","derive(Unverified)"),
       device.replace("pub struct Meter","#[rewrite] pub struct Meter"),

@@ -17,9 +17,9 @@ function check(ok:unknown,message:string):asserts ok{if(!ok)throw SyntaxError(me
 const key=(p:BodyParam)=>p.kind==="lifetime"?"$"+p.name:tsName(p.name);
 const numeric=/^(?:[ui](?:8|16|32|64|128|size)|f(?:32|64))$/;
 const simple=(t:Term)=>!t.def&&!t.binding&&!t.borrow&&!t.parameter&&(numeric.test(t.name)||["bool","char","()"].includes(t.name));
-const prelude=new Set(["Copy","Clone","Eq","PartialEq","Ord","PartialOrd","Sized"]);
+const prelude=new Set(["Copy","Clone","Eq","PartialEq","Ord","PartialOrd","Sized","AsRef"]);
 const standard=new Map([
-  ["marker::Copy","Copy"],["clone::Clone","Clone"],["cmp::Eq","Eq"],["cmp::PartialEq","PartialEq"],
+  ["convert::AsRef","AsRef"],["marker::Copy","Copy"],["clone::Clone","Clone"],["cmp::Eq","Eq"],["cmp::PartialEq","PartialEq"],
   ["cmp::Ord","Ord"],["cmp::PartialOrd","PartialOrd"],["marker::Sized","Sized"],["hash::Hash","Hash"]
 ]);
 function same(a:Term,b:Term):boolean{
@@ -154,6 +154,12 @@ export class BodyObligations{
   private builtin(b:Bound,name:string):boolean{
     const t=b.on;
     if(name==="outlives")return t.region?!!(t.name==="$static"||same(t,b.args[0])):simple(t);
+    if(name==="AsRef"){
+      const [target]=b.args;
+      return b.args.length===1&&same(target,{name:"str",args:[]})&&!t.pointee&&
+        !t.def&&!t.binding&&!t.parameter&&!t.container&&!t.args.length&&
+        (t.name==="str"&&t.borrow==="shared"||t.name==="String"&&t.borrow!=="mut");
+    }
     if(b.args.length)return false;
     if(simple(t))return !/^f(32|64)$/.test(t.name)||!["Eq","Ord","Hash"].includes(name);
     if(t.borrow)return ["Sized","Copy","Clone"].includes(name)&&(name==="Sized"||t.borrow==="shared");
@@ -197,10 +203,12 @@ export class BodyObligations{
     for(const req of this.clauses(hit.impl,hit.vars,hit.owner))this.prove(req,facts,[]);
   }
   private verify(receiver:Term,m:InferredMethod,vars:Variables){
-    if(!constrained(m.impl)&&!constrained(m.fn))return;
+    if(!constrained(m.impl)&&!constrained(m.fn))return [];
     const facts=this.facts(receiver);
     for(const req of this.clauses(m.impl,vars,m.owner))this.prove(req,facts,[]);
-    for(const req of this.clauses(m.fn,vars,m.signatureOwner))this.prove(req,facts,[]);
+    const bounds=this.clauses(m.fn,vars,m.signatureOwner);
+    for(const req of bounds)this.prove(req,facts,[]);
+    return bounds;
   }
   project(receiver:Term,actual:InferredMethod,formal:InferredMethod,concrete:Variables,provided?:Term[]):MethodProjection{
     const generic=formal.vars.get("Self"),self=actual.vars.get("Self");
@@ -226,10 +234,18 @@ export class BodyObligations{
         "mismatched argument "+i+" for "+actual.fn.name));
     }
     this.verify(receiver,actual,new Map([...actual.vars,...local]));
-    this.verify(generic,formal,new Map([...formal.vars,...projected]));
+    const bounds=this.verify(generic,formal,new Map([...formal.vars,...projected]));
+    // Only the published TS parameter shares a spelling. The call above
+    // and its return type retain the Rust argument and its borrow.
+    const argument=(t:Term)=>{
+      const actual=substitute(t,projected);
+      if(t.parameter&&!t.borrow&&bounds.some(b=>b.trait==="AsRef"&&b.on===actual&&this.builtin(b,"AsRef")))
+        return {name:"String",args:[]};
+      return actual;
+    };
     return {
       params:formal.fn.params.map(key).filter(k=>!projected.has(k)),
-      args:formal.args.map(a=>substitute(a,projected)),result:substitute(formal.result,projected)
+      args:formal.args.map(argument),result:substitute(formal.result,projected)
     };
   }
 }
