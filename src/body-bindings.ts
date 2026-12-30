@@ -3,6 +3,7 @@
 // after every local body has succeeded, to keep failed probes independent.
 import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition,type Signature,type Value} from "./body-values";
 import {convertArgument} from "./body-conversion";
+import {constantProvider,scalarInput,type ConstantInput} from "./body-constant-input";
 import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations,sameRow} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
@@ -26,7 +27,7 @@ type Surface={
   traitParams?:string[];
   variants?:Map<Case,Map<string,string>>;
 };
-type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row;fn?:Signature["fn"]};
+type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row;fn?:Signature["fn"];constant?:ConstantInput};
 const standard=(t:Term)=>/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64)|Vec|Option|Result)$/.test(t.name);
 function put(map:Map<string,string>,name:string,text:string){
   ensure(!map.has(name)||map.get(name)===text,"inconsistent use of "+name);
@@ -325,6 +326,25 @@ export class BodyBindings extends BodyValues{
     }};
     return {signature,local:dep.link()+"."+key};
   }
+  override inputConstant(path:Row){
+    const [head]=path,u=this.sources.get(head);
+    const b=this.ctx.scope.find(path);
+    if(b?.kind!=="const"||b.symbolValue!==undefined)return;
+    const actual=path.length===1&&u?this.binding(u):b;
+    const constant=scalarInput(this.infer,actual);
+    if(!constant)return;
+    const dep=this.valueLink(path,actual);
+    this.dependencies.set(dep.local,{...dep,constant});
+    return {type:constant.type,ts:dep.local};
+  }
+  private valueLink(path:Row,b:RecordBinding){
+    const [head]=path,u=this.sources.get(head);
+    const namespace=this.modules.reference(path,b)??(u&&path.length>1?this.namespaces.value(u,path,b):undefined);
+    const name=ident(b.name),local=namespace?namespace+"."+name:path.length===1?ident(head):name;
+    const prior=this.dependencies.get(local);
+    ensure((!prior||sameBinding(prior.binding,b))&&(!this.used.has(local)||u&&local===head),"duplicate value import "+local);
+    return {binding:b,name,local,namespace,path:path.length===1&&u?u.path:path};
+  }
   override inputFunction(path:Row){
     const [head]=path;
     const u=this.sources.get(head);
@@ -335,12 +355,9 @@ export class BodyBindings extends BodyValues{
     ensure(fn.vis&&!fn.receiver&&fn.modifiers.every(m=>m==="const"),"unsupported external function "+b.name);
     ensure(!fn.predicates.length&&fn.params.every(p=>p.kind!=="const"&&!p.bounds.length),
       "unverified function bounds "+b.name);
-    const namespace=this.modules.reference(path,b)??(u&&path.length>1?this.namespaces.value(u,path,b):undefined);
-    const name=ident(b.name),local=namespace?namespace+"."+name:path.length===1?ident(head):name;
-    const prior=this.dependencies.get(local);
-    ensure((!prior||sameBinding(prior.binding,b))&&(!this.used.has(local)||u&&local===head),"duplicate function import "+local);
-    this.dependencies.set(local,{binding:b,name,local,namespace,path:path.length===1&&u?u.path:path,fn});
-    return {signature,local};
+    const dep=this.valueLink(path,b);
+    this.dependencies.set(dep.local,{...dep,fn});
+    return {signature,local:dep.local};
   }
   private declarations(){
     const lines:Row=[];
@@ -426,14 +443,15 @@ export class BodyBindings extends BodyValues{
       this.ctx.verifyValueExport?.(dep.path,dep.binding);
       const code=this.ctx.load(dep.binding.owner);
       let spec:string;
-      if(code===undefined&&this.projectFunction&&dep.fn&&!dep.namespace)spec=this.projectFunction(dep.binding,dep.fn);
+      if(dep.constant)spec=constantProvider(this.ctx,dep.binding,dep.constant,code,dep.namespace);
+      else if(code===undefined&&this.projectFunction&&dep.fn&&!dep.namespace)spec=this.projectFunction(dep.binding,dep.fn);
       else{
         ensure(code&&exportsValue(code,dep.name),
           "missing executable provider "+id(dep.binding));
         if(dep.fn)freeFunction(code,dep.fn);
         spec=this.ctx.link(dep.binding.owner);
       }
-      if(dep.binding.kind!=="fn"){
+      if(dep.binding.kind!=="fn"&&!dep.constant){
         const view=this.views.get(id(dep.binding));
         ensure(view&&!view.numeric,"missing concrete type "+dep.name);
         view.spec=spec;

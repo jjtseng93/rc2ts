@@ -8323,3 +8323,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 已解決具名 trait 的父項查找。每一層都在宣告端解析路徑及型別實參。多條繼承路徑若到達同一項，需核對實參與已指定的關聯型別。循環、同名多義、錯誤的限定 trait、未驗證的具體實作者仍拒絕。
 - `struct`、有資料的 `enum`、`impl` 方法、靜態建構子及衍生方法共用宣告的型別限制。每次使用都重新檢查引數。`where T: Reader<i32>` 對應 `T extends Reader<i32>`，`T::Value` 依該實作者保留為 `T["Value"]`。
 - `tests/body-supertraits.test.ts` 在真實的 `BuilderMethods`、`SolverDelegate` 作用域檢查 `Bx::Value`、`get_param` 與 `<D as SolverDelegate>::Interner`，也用帶中文與 emoji 的資料驗證讀值、預設建構和複製。兩架構的 JIT、Native AOT、嚴格型別檢查均通過，模組及呼叫端各 0 causes。這些作用域探針不計整檔。
+
+### 跨模組常數的來源與真值
+
+- 已解決可存取的單一純量字面常數。具名匯入及別名沿用函式的依賴解析。若提供端已有完整產物，需核實匯出的字面值、型別和來源。提供端整檔仍受阻時，只能從已驗證的宣告另產生有實際值的常數片段，片段單獨比對 60%。
+- `tests/body-constant-input.test.ts` 覆蓋兩種目標的 `cfg`、UTF-8、布林、負數、十六進位、超過 JS 安全整數上限的 `u64` 及不一致的提供端。JIT 和 Native AOT 一致，模組和混合呼叫端皆為 0 causes。

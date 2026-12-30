@@ -191,6 +191,7 @@ export abstract class BodyValues{
   convertArgument?(v:Value,target:Term,trait:RecordBinding):Value;
   parameterMethod?(t:Term,name:string):Signature|undefined;
   abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
+  inputConstant?(path:Row):Value|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
   abstract inputVariant(t:Term,path:Row):Case|undefined;
   abstract inputConstructor(t:Term,path:Row,variant?:Case):string|undefined;

@@ -310,6 +310,8 @@ export class BodyExpressions{
       ensure(want?.name==="Option","missing Option target");
       return value(want,this.space.helper(key));
     }
+    const external=this.space.inputConstant?.(p.segments);
+    if(external)return external;
     if(p.segments.length>1&&this.space.ctx.scope.find(p.segments)?.kind!=="struct"){
       const type=this.findType({segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)},want);
       const id=p.segments.at(-1)!;
