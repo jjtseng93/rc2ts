@@ -3,10 +3,11 @@ import {StandardBindings,word} from "./body-standard-bindings";
 import {canCopy,derivedCall} from "./body-derives";
 import {ensure} from "./body-inputs";
 import {rustLiteral} from "./body-operators";
-import {term,value,unit,bool,str,plain,ident,same,type Value,type Term,type Variables} from "./body-values";
+import {term,value,unit,bool,str,plain,ident,same,integer,big,type Value,type Term,type Variables} from "./body-values";
 import {parts,type Row} from "./item-syntax";
 import type {Pattern} from "./body-pattern";
 import type {Expr,Path} from "./body-syntax";
+import {displayTemplate} from "./body-template";
 import {stringToken} from "./record-code";
 
 const order=term("Ordering"),atomic=term("AtomicUsize");
@@ -18,7 +19,7 @@ export class StandardExpressions extends BodyExpressions{
   constructor(override readonly space:StandardBindings,vars:Variables,result:Term){super(space,vars,result);}
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
   protected override available(id:string){
-    return super.available(id)&&!["usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
+    return super.available(id)&&!["Array","Number","Math","BigInt","Vec","Iter","index","format_str","usize","std","Ord","Debug","format","debug_assert_failed"].includes(id);
   }
   override pattern(p:Pattern,init:Value,annotation?:Term){
     // A new Copy binding owns its own scalar fields, even if the source
@@ -53,6 +54,12 @@ export class StandardExpressions extends BodyExpressions{
       if(type&&!type.binding&&this.space.derives.get(type.name)?.has("Default"))
         return value(type,derivedCall(this.space,"default",type,""));
     }
+    if(clean(p)&&key==="u64"&&scope.primitive(key)&&!this.vars.has(key)&&name==="from"&&scope.prelude("From")&&!scope.find(["From"])){
+      ensure(args.length===1&&!this.space.used.has("BigInt"),"invalid u64 conversion");
+      const arg=this.expr(args[0],out);
+      ensure(native(arg.type)&&!arg.type.borrow&&["u8","u16","u32","bool"].includes(arg.type.name),"invalid From for u64");
+      return value(term("u64"),"BigInt("+arg.ts+")");
+    }
     if(this.space.wide&&clean(p)&&ns.length){
       if(name==="new"&&this.space.runtime(ns)==="std::sync::atomic::AtomicUsize"){
         ensure(args.length===1,"expected atomic value");
@@ -77,6 +84,19 @@ export class StandardExpressions extends BodyExpressions{
         if(name==="store")return call(unit,word,order);
         if(["fetch_add","fetch_sub","fetch_min","fetch_max"].includes(name))return call(word,word,order);
         if(name==="compare_exchange")return call(term("Result",word,word),word,word,order,order);
+      }
+      if(native(t)&&!t.borrow&&integer(t.name)&&!big(t.name)&&(name==="min"||name==="max")&&
+          this.space.ctx.scope.prelude("Ord")&&!this.space.ctx.scope.find(["Ord"])){
+        ensure(args.length===1&&!this.space.used.has("Math"),"invalid Ord arguments");
+        const setup:Row=[],rhs=this.expr(args[0],setup,t);
+        ensure(!setup.length&&!rhs.type.borrow,"invalid integer argument");
+        return value(t,"Math."+name+"("+ts+", "+rhs.ts+")");
+      }
+      if(native(t)&&!t.word&&t.name==="u64"&&["wrapping_add","wrapping_mul"].includes(name)){
+        ensure(args.length===1&&!this.space.used.has("BigInt"),"invalid wrapping operation");
+        const setup:Row=[],rhs=this.expr(args[0],setup,plain(t));
+        ensure(!setup.length&&!rhs.type.borrow,"invalid wrapping argument");
+        return value(plain(t),this.space.helper("u64")+"."+name+"("+ts+", "+rhs.ts+")");
       }
       if(t.word&&["wrapping_add","wrapping_mul"].includes(name)){
         ensure(args.length===1,"invalid wrapping operation");
@@ -114,6 +134,12 @@ export class StandardExpressions extends BodyExpressions{
     const msg=items.shift();
     const text=msg?.kind==="literal"?stringToken(msg.token):undefined;
     ensure(text!==undefined,"format literal required");
+    if(key==="format"&&!text.includes("{:")){
+      const pre:Row=[];
+      const ts=displayTemplate(text,items.map(a=>this.expr(a,pre)),this.locals);
+      ensure(!pre.length,"nonlocal formatting argument");
+      return value(term("String"),this.space.helper("format_str")+ts);
+    }
     const holes=text.match(/\{(?::\?|:0[1-9][0-9]?x)?\}/g)??[];
     ensure(!/[{}]/.test(text.replace(/\{(?::\?|:0[1-9][0-9]?x)?\}/g,""))&&holes.length===items.length,
       "unsupported format arguments");

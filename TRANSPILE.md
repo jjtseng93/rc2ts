@@ -7919,3 +7919,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [建構器](src/body-construct.ts) 核對標準型別來源，由宣告、尾端回傳和實際的 `push`、`extend` 引數推導空向量。`Box` 保留取值及可變位置，`vec![x; n]` 只求值一次，巢狀向量複製與共用參照分開處理。無法證實元素可複製時保留錯誤。
 - [原生集合操作](src/std-construct.ts) 沿用既有可變字串，檢查 UTF‑8 位元組邊界、補充平面碼點、空模式與替換字串。向量使用陣列並在插入、移除、交換、截斷及分割前檢查 Rust 範圍限制。
 - [建構器測試](tests/body-construct.test.ts) 及相關 8 個檔案共 42 項、941 次斷言通過，兩目標混合入口、產物和編譯核心 0 causes。44 函式合成測試的原始分 52.88%，只用於功能與錯誤路徑驗證。
+
+## 2026-12-31 · 隨機程式產生器與 AOT 回歸
+
+- 沿用索引讀取 `include_str!`，檢查 UTF‑8、實際相依路徑和檔案存在性。[字串模板](src/body-template.ts) 保留原字面值、具名擷取、位置及跳脫。[範圍迭代器](src/std-iter.ts) 保留惰性 `map().collect()` 和已消耗的位置。只在能證明精度時把 `u64` 餘數縮回索引。
+- 原本將所有游標類別從共用相容層轉匯出，舊的配置器、解析器與巨集混合入口出現 `unknown-object`。隔離逐版比對後改成由 `@rc2ts/std-iter` 按需載入，原始測試恢復 0 causes。批次大整數引數另重現 `lost-track`，讓 `u64.wrapping_add`、`u64.wrapping_mul` 使用原生 BigInt 固定寬度後歸零。
+- 新增 [generator.rs](compiler/rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.rs) [整檔](output/rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts) 62.58%，[測試](tests/body-generator.test.ts) 涵蓋寬種子、跳脫和非 ASCII。用原版 rustc 1.96.0 編譯原始模組，0 到 2,047 及 4 個邊界種子合計 2,052 個。兩目標設定的 JIT 和 Native 各 11,328,658 位元組完全一致，模組、混合入口、編譯核心皆為 0 causes。
+- 兩架構各 1,144／2,277，原始門檻 1,143、既有人工核准 1，無流失。各 2,527 個輸出檔通過嚴格型別檢查，重新產生 `output/`。架構指翻譯時的 cfg，實際執行主機為 ARM64。

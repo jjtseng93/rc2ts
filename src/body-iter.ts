@@ -130,7 +130,7 @@ function vector(c:Call){
     case "to_vec":case "clone":
       if(name==="clone"&&t.name==="slice")return;
       c.arity(0);
-      ensure(clone(item),"unresolved Clone for "+item.name);
+      ensure(clone(item)||space.scalarCopy(item),"unresolved Clone for "+item.name);
       return value(name==="clone"&&t.name==="array"?plain(t):term("Vec",item),ts+".slice()");
     case "contains":{
       c.arity(1);
@@ -191,7 +191,7 @@ function vector(c:Call){
       }
       ensure(sequence(rhs)&&v.ts!==ts&&v.ts!==c.input.ts,"expected an independent sequence in "+name);
       exact(rhs.args[0],item);
-      if(name==="extend_from_slice")ensure(rhs.borrow&&clone(item),"expected a Clone slice");
+      if(name==="extend_from_slice")ensure(rhs.borrow&&(clone(item)||space.scalarCopy(item)),"expected a Clone slice");
       else if(rhs.borrow)ensure(copy(item),"borrowed extend needs Copy");
       return value(unit,space.helper("Vec")+".extend_from_slice("+ts+", "+v.ts+")");
     }
@@ -465,6 +465,9 @@ function result(c:Call){
 
 // Only slices (and a reversed view of one) support all three operations
 // len, rev and next_back in this adapter. Filtering loses that guarantee.
+export function rangeCursor(space:BodyValues,first:Value,last:Value){
+  return cursor(first.type,space.helper("Iter")+".range("+first.ts+", "+last.ts+")");
+}
 function cursor(item:Term,ts:string,doubleEnded=false,exactSize=doubleEnded){
   const type:Term={...term("Iterator",payload(item)),doubleEnded,exactSize};
   return value(type,ts,true);

@@ -97,6 +97,7 @@ const tokenRuntimeSpecifier="@rc2ts/token-compat";
 // Independent runtime entry points share dependency discovery and lifetime.
 // Each key is stable across incremental rebuilds and standalone directories.
 const namedRuntimes=[
+  {key:"iterRuntimeUsers",spec:"@rc2ts/std-iter",entry:"std-iter.ts"},
   {key:"scannerRuntimeUsers",spec:"@rc2ts/scanner-runtime",entry:"scanner-runtime.ts",parser:true},
   {key:"panicRuntimeUsers",spec:"@rc2ts/panic",entry:"panic.ts"},
   {key:"scalarIntRuntimeUsers",spec:"@rc2ts/scalar-int",entry:"scalar-int.ts"},

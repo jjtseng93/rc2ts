@@ -1,0 +1,22 @@
+// Resolve implicit captures against the Rust scope at compile time. A
+// primitive local can be read in place while keeping all explicit
+// expression evaluations in their original order, once per occurrence.
+import {ensure} from "./body-inputs";
+import {integer,type Value} from "./body-values";
+
+export function displayTemplate(pattern:string,values:Value[],locals:ReadonlyMap<string,Value>){
+  let next=0;
+  const args=[JSON.stringify(pattern)];
+  for(const m of pattern.matchAll(/\{\{|\}\}|\{([\p{ID_Start}_][\p{ID_Continue}]*|)\}|[{}]/gu)){
+    const token=m[0],name=m[1];
+    if(token==="{{"||token==="}}")continue;
+    const v=token==="{}"?values[next++]:name&&locals.get(name);
+    ensure(v&&(token==="{}"||!v.mutable||next===values.length),"missing or mutable format argument "+token);
+    const t=v.type;
+    ensure(!t.binding&&!t.def&&!t.parameter&&(integer(t.name)||["char","bool","str","String"].includes(t.name)),
+      "unresolved Display for "+t.name);
+    args.push(t.name==="String"&&t.borrow==="mut"?v.ts+".text":v.ts);
+  }
+  ensure(next===values.length,"unused format argument");
+  return "("+args.join(", ")+")";
+}

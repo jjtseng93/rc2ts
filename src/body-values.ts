@@ -87,7 +87,7 @@ export function argumentsOf(t:Term){
   return vars;
 }
 
-export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:string;
+export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:string;constraints?:Map<string,string>;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};
 export function id(binding:RecordBinding){
@@ -115,6 +115,11 @@ export abstract class BodyValues{
       if("name" in d)this.used.add(ident(d.name));
       if(d.kind==="use")for(const u of d.uses)if(u.local&&u.local!=="_")this.used.add(ident(u.local));
     }
+  }
+  // A Copy type whose TS representation can be assigned directly.
+  // Copy records still need field-by-field construction.
+  scalarCopy(t:Term){
+    return !t.def&&!t.binding&&!t.parameter&&t.borrow!=="mut"&&primitive(t.name)&&(t.name!=="str"||!!t.borrow);
   }
   helper(name:string,runtime=true){
     ensure(!this.used.has(name),"shadowed library function "+name);

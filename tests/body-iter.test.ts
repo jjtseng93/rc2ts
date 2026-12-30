@@ -5,7 +5,8 @@ import {join} from "node:path";
 import {bodyModule} from "../src/body-emitter";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
-import {Chars,Iter,utf8,Ok,Err} from "../src/compat";
+import {Chars,Ok,Err} from "../src/compat";
+import {Iter,utf8} from "../src/std-iter";
 import {auditProbe,buildProbe} from "./native-audit";
 
 function fixture(dir:string,source:string,arch="arm64"){

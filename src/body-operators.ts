@@ -31,7 +31,12 @@ export function rustLiteral(token:string,expected?:Term,negative=false):Value{
   }
   return value(term(n),n==="f32"?"Math.fround("+sign+raw+")":sign+raw);
 }
-export function castNumber(v:Value,target:Term){
+// A u64 result can return to the JS usize domain only when the
+// expression proves the conversion exact. A remainder is smaller than
+// its non-zero divisor. Do not propagate this fact through a mutable
+// binding, a function return, or arbitrary arithmetic.
+type Sized=Value&{exactIndex?:true};
+export function castNumber(v:Sized,target:Term){
   const from=v.type.name,to=target.name;
   ensure((numeric(from)||from==="char"||from==="bool")&&(numeric(to)||to==="char"),"unsupported scalar cast "+from+" to "+to);
   if(from===to)return v;
@@ -44,13 +49,16 @@ export function castNumber(v:Value,target:Term){
   else if(from==="bool")ts="Number("+ts+")";
   if(big(to)){
     ensure(!from.startsWith("f"),"float to wide integer cast");
-    return value(target,"BigInt.as"+(to[0]==="u"?"Uint":"Int")+"N("+to.slice(1)+", "+(big(from)?ts:"BigInt("+ts+")")+")");
+    const result:Sized=value(target,"BigInt.as"+(to[0]==="u"?"Uint":"Int")+"N("+to.slice(1)+", "+(big(from)?ts:"BigInt("+ts+")")+")");
+    if(to==="u64"&&!target.word&&from==="usize"&&!v.type.borrow)result.exactIndex=true;
+    return result;
   }
   if(to==="f32"||to==="f64"){
     if(big(from))ts="Number("+ts+")";
     return value(target,to==="f32"?"Math.fround("+ts+")":ts);
   }
   if(to==="isize"||to==="usize"){
+    if(from==="u64"&&!v.type.word&&to==="usize"&&v.exactIndex)return value(target,"Number("+ts+")");
     ensure(!big(from)&&integer(from)&&(from[0]===to[0]||to==="isize"),"pointer-sized narrowing");
     return value(target,ts);
   }
@@ -96,12 +104,22 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
   if(["%","/"].includes(arith)&&integer(n)){
     ensure(!assign,"compound integer division");
     // Native BigInt division already truncates toward zero.
-    if(big(n))return expr(arith);
+    if(big(n)){
+      const result:Sized=expr(arith);
+      if(op==="%"&&n==="u64"&&(rhs as Sized).exactIndex)result.exactIndex=true;
+      return result;
+    }
     const den=/^\d+$/.test(right)&&Number(right)>0?right:undefined;
     ensure(den,"division needs a checked denominator");
     return arith==="/"?value(t,"Math.trunc("+left+" / "+right+")"):expr("%");
   }
   if(["|","&","^",">>","<<"].includes(arith)){
+    if(big(n)&&!assign&&(op===">>"||op==="<<")&&/^\d+n?$/.test(right)){
+      const width=Number(n.slice(1));
+      ensure(Number(right.replace(/n$/,""))<width,"unsupported wide shift");
+      const bits=expr(op,t,left,right.endsWith("n")?right:right+"n");
+      return op===">>"?bits:value(t,"BigInt.as"+(n[0]==="i"?"Int":"Uint")+"N("+width+", "+bits.ts+")");
+    }
     ensure(integer(n)&&!n.endsWith("size")&&big(n)===big(rhs.type.name),"unsupported bit operation");
     if(arith===">>"&&n.startsWith("u")&&!big(n))return expr(">>>");
     const result=expr(arith);

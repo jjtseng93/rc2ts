@@ -290,6 +290,9 @@
       "@rc2ts/static": [
         "./../src/host-static.ts"
       ],
+      "@rc2ts/std-iter": [
+        "./../src/std-iter.ts"
+      ],
       "@rc2ts/stdio": [
         "./../src/host-stdio.ts"
       ],
@@ -331,6 +334,12 @@
       ],
       "dep:rustc_ast::expand::typetree::@derive": [
         "./rustc_ast/src/expand/typetree.derive.ts"
+      ],
+      "dep:text:rustc_codegen_gcc/build_system/src/unwinding_difftest/program/main.rs": [
+        "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/main.rs.data.ts"
+      ],
+      "dep:text:rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.rs": [
+        "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.rs.data.ts"
       ],
       "dep:text:rustc_target/src/spec/targets/aarch64_nintendo_switch_freestanding_linker_script.ld": [
         "./rustc_target/src/spec/targets/aarch64_nintendo_switch_freestanding_linker_script.ld.data.ts"
@@ -37323,6 +37332,10 @@
         "rustc_codegen_cranelift/vtable/@api",
         "rustc_middle/ty/vtable/@entries"
       ],
+      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts": [
+        "dep:text:rustc_codegen_gcc/build_system/src/unwinding_difftest/program/main.rs",
+        "dep:text:rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.rs"
+      ],
       "./rustc_codegen_gcc/src/allocator.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -41826,6 +41839,7 @@
       "./rustc_codegen_cranelift/src/pointer.ts",
       "./rustc_codegen_cranelift/src/toolchain.ts",
       "./rustc_codegen_cranelift/src/vtable.ts",
+      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts",
       "./rustc_codegen_gcc/example/dst-field-align.ts",
       "./rustc_codegen_gcc/src/allocator.ts",
       "./rustc_codegen_gcc/src/atomics.ts",
@@ -42958,6 +42972,9 @@
     "tokenRuntimeUsers": [
       "./rustc_ast_lowering/src/contract.ts",
       "./rustc_middle/src/mir/tests.ts"
+    ],
+    "iterRuntimeUsers": [
+      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts"
     ],
     "panicRuntimeUsers": [
       "./rustc_span/src/fatal_error.ts"

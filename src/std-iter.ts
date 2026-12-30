@@ -139,6 +139,7 @@ export class Iter<T extends {}> extends ArrayCursor<T>{
   next():T|null{return this.lo<this.hi?this.items[this.lo++]:null;}
   next_back():T|null{return this.lo<this.hi?this.items[--this.hi]:null;}
   static results<T,E>(values:readonly Result<T,E>[]){return new ResultItems(values);}
+  static range(first:number,end:number){return new NumberRange(first,end);}
   static from(source:Chars):Cursor<string>{return new Forward(source);}
   static option<T extends {}>(item:T|null){return new One(item);}
   static bytes(source:Chars){return new Bytes(source);}
@@ -171,6 +172,28 @@ class Reverse<T extends {}> extends Cursor<T>{
   next(){return this.source.next_back();}
   next_back(){return this.source.next();}
   rev(){return this.source;}
+}
+class NumberRange extends Cursor<number>{
+  override map<U extends {}>(fn:(item:number)=>U){return new RangeMap(this,fn);}
+  constructor(private current:number,private readonly end:number){
+    super();
+    if(!Number.isSafeInteger(current)||!Number.isSafeInteger(end))throw RangeError("invalid integer range");
+  }
+  next(){return this.current<this.end?this.current++:null;}
+}
+// Range mapping stays lazy. Keep the concrete number cursor visible to
+// native Bun when a module also maps over unrelated array element types.
+class RangeMap<U extends {}> extends Cursor<U>{
+  constructor(private readonly source:NumberRange,private readonly fn:(item:number)=>U){super();}
+  next(){
+    const v=this.source.next();
+    return v===null?null:this.fn(v);
+  }
+  override collect(){
+    const result:U[]=[];
+    for(let v=this.source.next();v!==null;v=this.source.next())result.push(this.fn(v));
+    return result;
+  }
 }
 class Forward extends Cursor<string>{
   constructor(private readonly source:Chars){super();}

@@ -7,7 +7,7 @@ import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,rustLiteral,scalarBinary} from "./body-operators";
-import {collectionHint,inferred,iteratorMethod} from "./body-iter";
+import {collectionHint,inferred,iteratorMethod,rangeCursor} from "./body-iter";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,vectorDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
@@ -24,12 +24,19 @@ function nested(base:Value,next:Value,render:(s:string)=>string):Value{
   return base.write?{...next,write:()=>render(write(base))}:next;
 }
 const scalar=(s:string)=>["char","bool","str","String"].includes(s)||numeric(s);
+function coerceSlice(v:Value,t:Term){
+  const a=v.type;
+  if(t.name==="slice"&&t.borrow&&!t.def&&!t.binding&&!t.parameter&&a.borrow&&!a.pointee&&
+      !a.def&&!a.binding&&!a.parameter&&(a.name==="Vec"||a.name==="array")){
+    ensure(t.borrow!=="mut"||a.borrow==="mut","immutable slice source");
+    return {...v,type:borrowed(term("slice",a.args[0]),t.borrow)};
+  }
+  return v;
+}
 function checked(v:Value,t?:Term){
   if(t){
     if(t.borrow&&v.type.borrow&&boxed(v.type)&&!boxed(t))v={...v,type:unboxed(v.type)};
-    if(t.borrow&&t.name==="slice"&&v.type.borrow&&["array","Vec"].includes(v.type.name)&&
-      !v.type.def&&!v.type.parameter&&!v.type.binding)
-      v={...v,type:borrowed(term("slice",v.type.args[0]),v.type.borrow)};
+    v=coerceSlice(v,t);
     if(t.borrow==="shared"&&ownedString(v.type)&&v.type.borrow&&
        (ownedString(t)||t.name==="str"&&!t.def&&!t.binding&&!t.parameter))
       return value(t,v.ts+(v.type.borrow==="mut"?".text":""));
@@ -251,7 +258,7 @@ export class BodyExpressions{
     const provided:Term[]=[];
     const values=args.map((v,i)=>{
       const expected=substitute(fn.args[i],concrete);
-      const arg=this.expr(v,out,infer(expected)?undefined:expected);
+      const arg=infer(expected)?coerceSlice(this.expr(v,out),expected):this.expr(v,out,expected);
       if(infer(expected))unify(concrete,expected,arg.type);
       if(fn.verify)provided.push(arg.type);
       return arg.ts;
@@ -556,6 +563,11 @@ export class BodyExpressions{
         }
         return scalarBinary(operand(x.lhs,left),x.op,operand(x.rhs,right));
       }
+      case "range":{
+        ensure(x.op==="..","unsupported inclusive cursor");
+        const {first,last}=this.bounds(x,out);
+        return rangeCursor(this.space,first,last);
+      }
       case "cast":return castNumber(this.expr(x.value,out),this.space.annotation(x.target,this.vars));
       case "macro":return this.macro(x,out,want);
       case "closure":return this.closure(x,want);
@@ -660,6 +672,22 @@ export class BodyExpressions{
     }
     return out;
   }
+  private bounds(range:Extract<Expr,{kind:"range"}>,out:Row){
+    ensure(range.start&&range.stop,"expected a bounded range");
+    let first:Value,last:Value;
+    // Unsuffixed literal starts are pure. Infer their width from the stop
+    // expression while keeping both evaluations in Rust order at runtime.
+    if(range.start.kind==="literal"&&/^\d[\d_]*$/.test(range.start.token)){
+      last=this.expr(range.stop,out);
+      first=this.expr(range.start,out,last.type);
+    }else{
+      first=this.expr(range.start,out);
+      last=this.expr(range.stop,out,first.type);
+    }
+    ensure(integer(first.type.name)&&!big(first.type.name)&&!first.type.borrow&&!last.type.borrow&&
+      !first.type.def&&!first.type.binding&&!first.type.parameter,"range needs an integer type");
+    return {first,last};
+  }
   private loop(x:Extract<Expr,{kind:"loop"}>){
     ensure(!x.label&&x.body.kind==="block"&&!x.body.modifier,"labelled or modified loop");
     const child=this.fork(),out:Row=[],prologue:Row=[];
@@ -679,11 +707,10 @@ export class BodyExpressions{
       ensure(x.input&&x.pattern,"missing for loop input");
       const p=readPattern(x.pattern),range=x.input;
       if(range.kind==="range"){
-        ensure(range.start&&range.stop&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.mutable,"expected a simple bounded range");
-        const first=this.expr(range.start,out),last=this.expr(range.stop,out,first.type);
-        ensure(integer(first.type.name)&&!big(first.type.name),"range needs an integer type");
-        const id=child.local(p.name);
-        child.bind(p.name,value(first.type,id));
+        ensure(range.stop&&(p.kind==="wild"||p.kind==="binding"&&!p.sub&&!p.byRef&&!p.mutable),"expected a simple bounded range");
+        const {first,last}=this.bounds(range,out);
+        const id=p.kind==="binding"?child.local(p.name):child.fresh();
+        if(p.kind==="binding")child.bind(p.name,value(first.type,id));
         const dynamic=range.stop.kind!=="literal"&&(range.stop.kind!=="path"||last.mutable);
         const end=dynamic?child.fresh():last.ts;
         const init=id+" = "+first.ts+(dynamic?", "+end+" = "+last.ts:"");

@@ -1,5 +1,5 @@
 import {$fixed} from "./std-fixed";
-export {Iter,utf8,ok_or,ok_or_else,type IterView} from "./std-iter";
+export {format_str} from "./std-format-str";
 export {$String,repeatVec,repeatRows,vecOps,replaceStr} from "./std-construct";
 export {span} from "./host-spans";
 import {split_once} from "./host-numbers";
@@ -183,6 +183,12 @@ class CheckedU64 {
   }
 }
 export const u64 = {
+  wrapping_add(lhs:u64,rhs:u64):u64 {
+    return BigInt.asUintN(64,BigInt(lhs)+BigInt(rhs));
+  },
+  wrapping_mul(lhs:u64,rhs:u64):u64 {
+    return BigInt.asUintN(64,BigInt(lhs)*BigInt(rhs));
+  },
   MAX:0xffff_ffff_ffff_ffffn,
   is_power_of_two(x: u64): bool { return x > 0n && (x & (x - 1n)) === 0n; },
   check(n:u64):u64 {

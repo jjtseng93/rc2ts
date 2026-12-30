@@ -10,6 +10,7 @@ import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
 import {StandardImpls} from "./body-trait-impls";
 import {ensure} from "./body-inputs";
+import {stringToken} from "./record-code";
 import {metadataAttribute,attributeError,attributeComment} from "./item-attributes";
 import {types} from "./receiver-types";
 import type {RecordIndex} from "./record-index";
@@ -28,11 +29,12 @@ function comments(item:Item,checked:(attr:Row)=>boolean){
   }
   return lines;
 }
-function constraints(g:Generics){
+function constraints(g:Generics,sig?:Signature){
   ensure(!g.predicates.length,"unresolved where clause");
   return g.params.map(p=>{
-    ensure(p.kind!=="const"&&!p.bounds.length&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
-    return parameterId(p);
+    const bound=sig?.constraints?.get(parameterId(p));
+    ensure(p.kind!=="const"&&(!p.bounds.length||bound)&&(p.kind==="lifetime"||!p.default),"unresolved generic "+p.name);
+    return parameterId(p)+(bound?" extends "+bound:"");
   });
 }
 export type BodyOptions=Pick<ResolveUse,"visibilityLimit"|"binaryRoot"|"compatPath"|"cfg">;
@@ -111,7 +113,7 @@ export class BodyEmitter {
   protected callable(sig:Signature,on?:Term,outer?:Row){
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
-    const generic=constraints(fn);
+    const generic=constraints(fn,sig);
     const expr=this.expressions(vars,result);
     const named:Row=[],prologue:Row=[];
     let prefix="";
@@ -183,15 +185,30 @@ export class BodyEmitter {
     switch(d.kind){
       case "use":return "";
       case "fn":return this.callable(this.space.functions.get(d.name)!);
-      case "struct":case "enum":return this.data(d);
+      case "struct":case "enum":{
+        const ts=this.data(d);
+        if(d.kind==="enum"&&d.cases.every(c=>c.form==="unit"))
+          for(const c of d.cases)this.constants.add(d.name+"::"+c.name);
+        return ts;
+      }
       case "type":{
         ensure(!d.bounds.length&&d.target,"missing alias target "+d.name);
         const t=this.space.resolve(d.target,variables(d));
         return pref+"type "+ident(d.name)+types(constraints(d))+" = "+this.space.spelling(t)+";";
       }
       case "const":case "static":{
-        ensure(this.initializer(d.init!),"constant requires evaluation "+d.name);
         const t=this.space.constants.get(d.name)!;
+        if(d.init?.kind==="macro"){
+          const {path:p,input}=d.init,scope=this.ctx.scope;
+          ensure(!p.qualifier&&p.segments.join("::")==="include_str"&&p.args.every(a=>!a.length)&&
+            scope.prelude("include_str")&&!scope.macro(p.segments),"unsupported constant macro");
+          const name=ident(d.name),file=input.length?stringToken(input[0]):undefined;
+          ensure(file&&!file.includes("\0")&&(input.length===1||input.length===2&&input[1]===",")&&
+            t.name==="str"&&t.borrow==="shared"&&!t.pointee&&!t.binding&&!t.def,"invalid include_str! argument or type");
+          this.constants.add(d.name);
+          return "import "+name+" from "+JSON.stringify(this.ctx.includeText(file))+";"+(pref?"\nexport { "+name+" };":"");
+        }
+        ensure(this.initializer(d.init!),"constant requires evaluation "+d.name);
         const expr=this.expressions(new Map(),t);
         const setup:Row=[];
         const v=expr.expr(d.init!,setup,t);
@@ -228,7 +245,12 @@ export class BodyEmitter {
       ensure(entry&&!entry.args.length&&entry.result===unit&&!entry.fn.params.length,"missing binary main");
       output.push("main();");
     }
-    const names=[...this.space.helpers].map(k=>(this.space.helperValues.has(k)?"":"type ")+k);
+    const names:Row=[],iter:Row=[];
+    for(const k of this.space.helpers){
+      const list=["Iter","utf8","ok_or","ok_or_else","IterView"].includes(k)?iter:names;
+      list.push((this.space.helperValues.has(k)?"":"type ")+k);
+    }
+    if(iter.length)output.unshift('import { '+iter.join(", ")+' } from "@rc2ts/std-iter";');
     if(names.length)output.unshift("import { "+names.join(", ")+" } from "+JSON.stringify(this.opts.compatPath??"@rc2ts/compat")+";");
     const imports=this.space.publish();
     if(imports.length)output.unshift(imports.join("\n"));

@@ -3,8 +3,8 @@
 import {BodyBindings} from "./body-bindings";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
-import {term,ident,type Variables,type Term} from "./body-values";
-import type {Import,Item} from "./body-declarations";
+import {term,ident,parameterId,type Variables,type Term} from "./body-values";
+import type {Import,Item,FnItem} from "./body-declarations";
 import type {BodyType} from "./body-type";
 import type {RecordIndex} from "./record-index";
 import type {Row} from "./item-syntax";
@@ -28,6 +28,30 @@ export class StandardBindings extends BodyBindings{
     this.used.add(key);
     this.native.set(key,key);
     return key;
+  }
+  override scalarCopy(t:Term){
+    if(t.def?.kind==="enum"&&!t.binding&&t.borrow!=="mut"&&t.def.cases.every(c=>c.form==="unit"))
+      return !!this.derives.get(t.name)?.has("Copy");
+    return super.scalarCopy(t);
+  }
+  override signature(fn:FnItem,outer?:Variables){
+    const sig=super.signature(fn,outer),scope=this.ctx.scope;
+    for(const p of fn.params){
+      if(p.kind!=="type"||p.bounds.length!==1)continue;
+      const b=p.bounds[0];
+      if(b.kind!=="trait"||b.negative||b.constant||b.optional||b.async||b.binders.length)continue;
+      const path=b.path;
+      if(path.call||path.qualifier||path.args.some(a=>a.length)||path.segments.join("::")!=="Copy")continue;
+      ensure(scope.prelude("Copy")&&!scope.find(path.segments),"shadowed Copy bound");
+      (sig.constraints??=new Map()).set(parameterId(p),"boolean | number | bigint | string");
+    }
+    if(sig.constraints)sig.verify=concrete=>{
+      for(const name of sig.constraints!.keys()){
+        const t=concrete.get(name);
+        ensure(t&&this.scalarCopy(t),"unverified Copy argument "+name);
+      }
+    };
+    return sig;
   }
   override register(d:Import){
     const scope=this.ctx.scope;
