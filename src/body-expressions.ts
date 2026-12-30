@@ -41,8 +41,9 @@ export class BodyExpressions{
   readonly counter={next:0};
   readonly inside={loop:0,expression:false};
   constructor(readonly space:BodyValues,readonly vars:Variables,readonly result:Term){}
+  protected create(result:Term){return new BodyExpressions(this.space,this.vars,result);}
   protected fork(result=this.result){
-    const branch=new BodyExpressions(this.space,this.vars,result);
+    const branch=this.create(result);
     for(const [name,v] of this.locals)branch.locals.set(name,v);
     for(const name of this.names)branch.names.add(name);
     branch.inside.loop=this.inside.loop;
@@ -82,6 +83,12 @@ export class BodyExpressions{
   private patternPath(p:Path,t:Term):MatchPath|undefined{
     const names=p.segments,name=names.at(-1)!;
     ensure(!p.qualifier&&p.args.every(a=>!a.length),"qualified pattern "+name);
+    if(t.binding&&t.def?.kind==="enum"){
+      const v=this.space.inputVariant(t,names);
+      if(v)return unitEnum(t)?{kind:"constant",ts:ident(t.name)+"."+v.name}:
+        {kind:"variant",tag:JSON.stringify(v.name),fields:spelled(v)};
+      ensure(names.length===1,"unverified external variant "+names.join("::"));
+    }
     if(names.length===1){
       if(name==="None"||name==="Some"||name==="Ok"||name==="Err"){
         ensure(this.space.ctx.scope.prelude(name),"shadowed constructor "+name);
@@ -113,9 +120,11 @@ export class BodyExpressions{
       literal:(word,negative,type)=>checked(rustLiteral(word,type,negative),type).ts,
       field:(t,k,path)=>{
         const name=path?.segments.at(-1);
-        if(name==="Some"&&t.name==="Option"||name==="Ok"&&t.name==="Result")return {type:t.args[0]};
-        if(name==="Err"&&t.name==="Result")return {type:t.args[1]};
-        return this.space.field(t,String(k),name?variant(t,name)?.fields:undefined);
+        const selected=path&&t.binding?this.space.inputVariant(t,path.segments):name?variant(t,name):undefined;
+        const field=name==="Some"&&t.name==="Option"||name==="Ok"&&t.name==="Result"?{type:t.args[0]}:
+          name==="Err"&&t.name==="Result"?{type:t.args[1]}:
+          this.space.field(t,String(k),selected?.fields);
+        return t.borrow?{...field,type:borrowed(field.type,t.borrow)}:field;
       },
       bind:(name,p,source)=>{
         const mutable=p.mutable;
@@ -167,12 +176,14 @@ export class BodyExpressions{
     }
     if(p.segments.length>1){
       const type=this.findType({segments:p.segments.slice(0,-1),args:p.args.slice(0,-1)},want);
-      const id=p.segments.at(-1)!,v=variant(type,id);
+      const id=p.segments.at(-1)!;
+      if(type.binding)ensure(unitEnum(type)&&this.space.inputVariant(type,p.segments),"external constructor required "+key);
+      const v=variant(type,id);
       ensure(v?.form==="unit","unresolved constant "+key);
       return value(type,ident(type.name)+"."+id);
     }
     const type=this.findType(p,want);
-    ensure(type.def?.kind==="struct"&&type.def.form==="unit","unresolved name "+key);
+    ensure(!type.binding&&type.def?.kind==="struct"&&type.def.form==="unit","unresolved name "+key);
     return value(type,"new "+ident(type.name)+"()");
   }
   protected arguments(fn:Signature,args:Expr[],out:Row,want?:Term,concrete:Variables=new Map()){
@@ -231,6 +242,7 @@ export class BodyExpressions{
       }
       variantName=n;
     }else type=this.findType(p,want);
+    ensure(!type.binding,"external tuple constructor required "+key);
     const shape=variantName?variant(type,variantName):type.def?.kind==="struct"?type.def:undefined;
     ensure(shape?.form==="tuple"&&shape.fields.length===args.length,"tuple constructor "+key);
     const list=args.map((v,i)=>this.expr(v,out,this.space.field(type,String(i),shape.fields).type).ts);
@@ -294,7 +306,7 @@ export class BodyExpressions{
     const constructor=this.space.methods.has(t.name);
     return value(t,choice?ident(t.name)+"."+n+"("+init+")":constructor?"new "+ident(t.name)+"("+init+")":init);
   }
-  private macro(e:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
+  protected macro(e:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
     const {path:{segments},input}=e;
     const name=segments.join("::"),scope=this.space.ctx.scope;
     ensure(scope.prelude(name)&&!scope.macro(segments),"unsupported macro "+name);
@@ -369,7 +381,7 @@ export class BodyExpressions{
     if(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_")return v;
     return checked(v,want);
   }
-  private evaluate(x:Expr,out:Row,want?:Term):Value{
+  protected evaluate(x:Expr,out:Row,want?:Term):Value{
     switch(x.kind){
       case "path":return this.path(x.path,want);
       case "literal":return rustLiteral(x.token,want);
@@ -554,8 +566,9 @@ export class BodyExpressions{
       }else{
         const v=this.expr(range,out),item=v.type.args[0];
         ensure(item&&["array","slice","Vec","Iterator"].includes(v.type.name),"expected an iterator");
-        const element=v.type.borrow?borrowed(item,v.type.borrow):item;
-        ensure(v.type.borrow!=="mut"||!scalar(item.name),"mutable iteration needs a scalar place");
+        const borrow=v.type.name==="Iterator"?undefined:v.type.borrow;
+        const element=borrow?borrowed(item,borrow):item;
+        ensure(borrow!=="mut"||!scalar(item.name),"mutable iteration needs a scalar place");
         const id=p.kind==="binding"&&!p.byRef&&!p.sub?child.local(p.name):child.fresh();
         if(p.kind==="binding"&&!p.byRef&&!p.sub)child.bind(p.name,value(element,id,p.mutable));
         else prologue.push(...child.pattern(p,value(element,id)));

@@ -2,7 +2,7 @@
 // particular numeric slots, regions and two reexports of one definition
 // must remain distinguishable until the call has been checked.
 import {type BodyArgument,type BodyType,type BodyParam,parseBodyType} from "./body-type";
-import type {EnumItem,Field,FnItem,Generics,Item,StructItem,TraitItem,TypeItem} from "./body-declarations";
+import type {Case,EnumItem,Field,FnItem,Generics,Item,StructItem,TraitItem,TypeItem} from "./body-declarations";
 import type {RecordBinding,RecordIndex,RecordScope} from "./record-index";
 import {identifierName,tsName} from "./rust-tokens";
 import {types} from "./receiver-types";
@@ -143,6 +143,7 @@ export abstract class BodyValues{
   abstract external(binding:RecordBinding,path:Row,args:Term[],scope:RecordScope):Term;
   abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
+  abstract inputVariant(t:Term,path:Row):Case|undefined;
   argument(arg:BodyArgument,vars:Variables,scope=this.ctx.scope):Term{
     if(arg.kind==="type")return this.resolve(arg.type,vars,scope);
     if(arg.kind==="lifetime"){

@@ -114,3 +114,95 @@ test("a declaration alone cannot supply executable imports or unproven receiver 
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+const tagged=`
+pub enum Event<T> { Empty, Payload(T), Point { x: T, y: T } }
+pub enum Other<T> { Empty, Payload(T), Point { x: T, y: T } }
+`;
+const input=`
+use crate::model::Event as Signal;
+use crate::model::Event::Payload as Value;
+pub fn value_of(signal: &Signal<i32>, alternative: i32) -> i32 {
+    match signal {
+        Signal::Empty => alternative,
+        Value(v) => *v,
+        Signal::Point { x, y } => *x + *y,
+    }
+}
+`;
+
+test("an imported variant retains its owner, field references and actual parameter types",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-variants-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,file,out,run}=await setup(dir,input,tagged,arch);
+      const ts=run(undefined);
+      expect(ts).toContain("switch (signal.tag)");
+      expect(ts).toContain("signal._0");
+      expect(ts).toContain("return x + y");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      const view=await Bun.file(join(out,"src/@consumer.d.ts")).text();
+      expect(view).toContain('tag: "Payload"; _0: T;');
+      expect(view).toContain('tag: "Point"; x: T; y: T;');
+      expect(view).not.toContain("Other");
+      await Bun.write(main,`import {value_of} from "./src/consumer";
+console.log(value_of({tag:"Empty"},42),value_of({tag:"Payload",_0:13},42),value_of({tag:"Point",x:14,y:15},42));
+`);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("42 13 29\n");
+      }
+    }
+    for(const source of [
+      input.replace("Event::Payload","Other::Payload"),
+      input.replace("Signal::Empty","Other::Empty"),
+      input.replace("Signal::Point","Signal::Unknown"),
+      input.replace("x, y","x, z"),
+      input.replace("Value(v)","Value(v,w)"),
+    ]){
+      const {run}=await setup(dir,source,tagged);
+      expect(()=>run(undefined)).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},45000);
+
+test("a glob resolves unit cases through the verified numeric provider",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-glob-variants-"));
+  try{
+    const source=`use crate::model::*;
+pub fn describe(value: Direction) -> i32 {
+    match value {
+        Direction::Left => 1,
+        Direction::Center => 2,
+        Direction::Right => 3,
+    }
+}`;
+    const model="pub enum Direction { Left, Center, Right }";
+    const {index,file,out,run}=await setup(dir,source,model);
+    const ts=run(undefined);
+    expect(ts).toContain("import { Direction }");
+    expect(ts).toContain("case Direction.Center:");
+    await Bun.write(index.target(file),ts);
+    await index.writePaths(new Map([[file,ts]]));
+    const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+    await Bun.write(main,`import {describe} from "./src/consumer";
+console.log(describe(2),describe(0),describe(1));
+`);
+    const {probe,causes,log}=buildProbe(dir,main,cfg);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,main],[probe]]){
+      const r=Bun.spawnSync(cmd,{cwd:out});
+      expect(r.exitCode,r.stderr.toString()).toBe(0);
+      expect(r.stdout.toString()).toBe("3 1 2\n");
+    }
+    for(const bad of [model.replace("pub ",""),model.replace("Left","Wrong"),model.replace("Left","Left(i32)")]){
+      const {run}=await setup(dir,source,bad);
+      expect(()=>run(undefined)).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},45000);

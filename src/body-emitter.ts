@@ -3,7 +3,7 @@
 import {bodyDeclarations,type Item,type FnItem,type Generics,type StructItem,type EnumItem,type ImplItem} from "./body-declarations";
 import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
-import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature} from "./body-values";
+import {ident,parameterId,variables,value,term,unit,same,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
 import {ensure} from "./body-inputs";
 import {metadataAttribute,attributeError,attributeComment} from "./item-attributes";
@@ -38,8 +38,8 @@ export class BodyEmitter {
   readonly docs=new Map<Item,Row>();
   readonly constants=new Set<string>();
   readonly globals=new Set<string>();
-  constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions){
-    this.space=new BodyBindings(ctx,items);
+  constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions,space?:BodyBindings){
+    this.space=space??new BodyBindings(ctx,items);
     for(const d of items)if(d.kind==="use")this.space.register(d);
   }
   private visibility(vis:Visibility){
@@ -91,11 +91,12 @@ export class BodyEmitter {
       default:throw SyntaxError("unsupported module declaration "+d.kind);
     }
   }
-  private callable(sig:Signature,on?:Term){
+  protected expressions(vars:Variables,result:Term){return new BodyExpressions(this.space,vars,result);}
+  protected callable(sig:Signature,on?:Term){
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
     const generic=constraints(fn);
-    const expr=new BodyExpressions(this.space,vars,result);
+    const expr=this.expressions(vars,result);
     const named:Row=[],prologue:Row=[];
     let prefix="";
     if(on){
@@ -170,7 +171,7 @@ export class BodyEmitter {
       case "const":case "static":{
         ensure(this.initializer(d.init!),"constant requires evaluation "+d.name);
         const t=this.space.constants.get(d.name)!;
-        const expr=new BodyExpressions(this.space,new Map(),t);
+        const expr=this.expressions(new Map(),t);
         const setup:Row=[];
         const v=expr.expr(d.init!,setup,t);
         ensure(!setup.length,"constant setup "+d.name);

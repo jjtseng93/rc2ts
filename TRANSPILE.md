@@ -7844,3 +7844,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [集合模組](src/collection-aliases.ts) 核對鎖定的 rustc-hash 和 indexmap 來源、具名再匯出、泛型別名、行內模組與建構器。[巨集](src/macro-transcribers.ts) 保留固定 `ident`、`ty` 參數和 `$crate`。[主機端集合](src/host-hash.ts) 以 Bun 的 Map、Set 儲存鍵值，實作所選 64 位元版本的 FxHasher。使用方仍須核對 Rust 鍵的相等性和 JS 身分相等是否相容。可變值與 Entry 族只提供這份來源需要的介面。直接繼承 Map／Set 的試作有 34 個 AOT causes，採組合後歸零。
 - **已解決**　專供符號鍵及複製語意的投影和新公開別名重名，改用 `::@FxIndexMap` 區分。一般型別投影須核對實際匯出的泛型參數，不能把同名的值或巨集字串當成型別。保留 [canonical_symbols.rs](compiler/rustc_attr_ir/src/canonical_symbols.rs) 60.00%、[resolve.rs](compiler/rustc_middle/src/middle/resolve.rs) 61.74%。
 - [fx.rs](compiler/rustc_data_structures/src/fx.rs) [整檔輸出](output/rustc_data_structures/src/fx.ts) 65.75%。兩個架構各 1,142／2,277，新增一份，既有零流失，1,141 份原始分達標，另有先前核准的一份。新增與有差異的整檔均為 0 causes，跨檔集合呼叫及編譯器核心各為 0。已重新產生 `output/`。[測試](tests/collection-aliases.test.ts) 自建最小標準庫索引及依賴來源，另用實際本機 registry 重測，兩者各 3 項、62 次斷言通過。
+
+## 2026-12-31 · 跨模組 enum 與模式
+
+- [匯入解析](src/body-bindings.ts) 透過原始作用域比對變體的定義模組和 enum 身分。具名別名與萬用匯入仍須能找到可見來源。帶資料的輸入只投影被讀取的欄位和完整標籤集合，借用的值在模式內保留參照層級。數字枚舉須連到實際的數值定義。
+- [反例](tests/body-bindings.test.ts) 包含另一 enum 的同名變體、錯誤欄位、錯誤 arity、缺少可見性和缺少實際函式。4 項、72 次斷言與專案嚴格型別檢查通過，JIT 與 Native 逐值比對一致、0 causes。沒有將單一模式或可讀取的欄位計為整檔。

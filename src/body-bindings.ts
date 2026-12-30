@@ -4,7 +4,7 @@
 import {BodyValues,id,ident,parameterId,show,term,type Term,type Definition} from "./body-values";
 import {BodyInference} from "./body-inference";
 import {ensure} from "./body-inputs";
-import type {Item,Import,Field} from "./body-declarations";
+import type {Item,Import,Field,Case} from "./body-declarations";
 import {sameBinding} from "./input-shapes";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import type {Use} from "./use";
@@ -14,7 +14,8 @@ import {indent} from "./record-code";
 
 type Surface={
   name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
-  methods:Map<string,string>;used:boolean;
+  methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
+  variants?:Map<Case,Map<string,string>>;
 };
 type Link={binding:RecordBinding;name:string;local:string};
 const standard=(t:Term)=>/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64)|Vec|Option|Result)$/.test(t.name);
@@ -27,6 +28,8 @@ function alias(name:string,local:string){return name+(name===local?"":" as "+loc
 export class BodyBindings extends BodyValues{
   readonly infer:BodyInference;
   readonly sources=new Map<string,Use>();
+  private globs:Use[]=[];
+  private variants=new Set<Use>();
   private views=new Map<string,Surface>();
   private symbols=new Set<string>();
   private routes=new Map<string,{name:string;local:string}>();
@@ -40,6 +43,13 @@ export class BodyBindings extends BodyValues{
   }
   register(d:Import){
     for(const u of d.uses){
+      if(u.glob&&!u.vis&&!u.extern){
+        const key=u.path.join("::"),scope=this.ctx.scope,b=scope.find(u.path);
+        ensure(b?.kind==="mod"||b?.kind==="enum"||key==="super"&&scope.parent?.()||key==="crate",
+          "unresolved glob import "+key);
+        this.globs.push(u);
+        continue;
+      }
       ensure(!u.vis&&!u.glob&&!u.extern&&u.local!=="_"&&!this.sources.has(u.local),
         "unsupported import "+u.path.join("::"));
       this.sources.set(u.local,u);
@@ -121,11 +131,44 @@ export class BodyBindings extends BodyValues{
     const result=this.infer.field(t,key,fields);
     ensure(result,"E0609 unknown field "+key+" on "+show(t));
     const v=this.surface(t);
-    ensure(v.def.kind!=="enum","enum requires checked variant projection "+t.name);
     const formal=this.infer.field(this.infer.generic(t),key,fields);
     ensure(formal&&formal.owner===result.owner,"specialized field "+key);
-    put(v.fields,result.name,result.name+": "+this.internal(formal.type)+";");
+    let slots=v.fields;
+    if(v.def.kind==="enum"){
+      const c=v.def.cases.find(a=>a.fields===fields);
+      ensure(c&&v.variants&&v.variants.has(c)&&result.name!=="tag","unverified enum field "+key);
+      slots=v.variants.get(c)!;
+    }
+    put(slots,result.name,result.name+": "+this.internal(formal.type)+";");
     return {name:result.name,type:result.type};
+  }
+  override inputVariant(t:Term,path:Row):Case|undefined{
+    if(!t.binding||t.def?.kind!=="enum")return;
+    const {scope}=this.ctx;
+    const actual=scope.variant(path);
+    if(!actual)return;
+    ensure(actual.owner===t.binding.owner&&actual.name===t.binding.name,"wrong enum for "+path.join("::"));
+    const definition=t.def,entry=definition.cases.find(c=>c.name===actual.variant);
+    ensure(entry,"no such variant "+actual.variant);
+    const v=this.surface(t);
+    const u=this.sources.get(path[0]);
+    if(path.length===1&&u){
+      const via=scope.variant(u.path);
+      ensure(via?.owner===actual.owner&&via.name===actual.name&&via.variant===entry.name,"shadowed variant "+u.local);
+      this.variants.add(u);
+    }
+    if(definition.cases.every(c=>c.form==="unit")){
+      const local=path.slice(0,-1);
+      if(!v.numeric){
+        if(sameBinding(scope.find([t.name]),t.binding))v.numeric=[t.name];
+        else if(local.length&&sameBinding(scope.find(local),t.binding))v.numeric=local;
+      }
+      ensure(v.numeric,"missing numeric enum path "+t.name);
+    }else{
+      if(!v.variants)v.variants=new Map(definition.cases.map(c=>[c,new Map()]));
+    }
+    v.used=true;
+    return entry;
   }
   override inputMethod(t:Term,key:string,mutable:boolean){
     if(!t.binding)return;
@@ -166,7 +209,14 @@ export class BodyBindings extends BodyValues{
       const head=v.name+types(params);
       ensure([...v.fields.keys()].every(k=>!v.methods.has(k)),"overlapping field and method "+v.name);
       const members=[...v.fields.values(),...v.methods.values()];
-      if(members.length)lines.push("export interface "+head+" {\n"+indent(members.join("\n"))+"\n}");
+      if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
+      else if(v.variants){
+        const parts=[...v.variants].map(([c,f])=>"{ readonly tag: "+JSON.stringify(c.name)+"; "+
+          [...f.values()].join(" ")+" }");
+        const body=parts.join("\n| ");
+        const type=members.length?"(\n"+indent(body)+"\n) & {\n"+indent(members.join("\n"))+"\n}":"\n"+indent(body);
+        lines.push("export type "+head+" = "+type+";");
+      }else if(members.length)lines.push("export interface "+head+" {\n"+indent(members.join("\n"))+"\n}");
       else{
         opaque=true;
         const identity=[JSON.stringify(id(v.binding)),...params].join(", ");
@@ -180,7 +230,18 @@ export class BodyBindings extends BodyValues{
   }
   publish(){
     const types=new Map<string,string>(),values=new Map<string,string[]>();
+    const numeric=new Set<string>();
+    for(const v of this.views.values())if(v.numeric){
+      const spec=this.ctx.typeImport(this.ctx.scope,v.numeric);
+      v.spec=spec;
+      const local=ident(v.numeric.length===1?v.numeric[0]:v.name);
+      const names=values.get(spec)??[];
+      names.push(alias(ident(v.binding.name),local));
+      values.set(spec,names);
+      numeric.add(v.name);
+    }
     for(const [key,u] of this.sources){
+      if(this.variants.has(u))continue;
       const b=this.binding(u);
       const dep=this.dependencies.get(ident(key));
       if(dep){
@@ -189,9 +250,10 @@ export class BodyBindings extends BodyValues{
       }
       const v=this.views.get(id(b));
       ensure(v&&v.used,"unconsumed use "+u.path.join("::"));
-      types.set(ident(key),v.name);
+      if(!numeric.has(v.name))types.set(ident(key),v.name);
     }
-    for(const [local,{name}] of this.routes)types.set(local,name);
+    for(const [local,{name}] of this.routes)if(!numeric.has(name))types.set(local,name);
+    ensure(!this.globs.length||types.size||values.size||this.dependencies.size,"unresolved glob bindings");
     for(const dep of this.dependencies.values()){
       const code=this.ctx.load(dep.binding.owner);
       ensure(code&&new Bun.Transpiler({loader:"ts"}).scan(code).exports.includes(dep.name),
