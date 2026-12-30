@@ -60,6 +60,28 @@ fn main() {
     eprint!("done");
     std::process::exit(0);
 }`,[{args:[path],out:data,err:"done"}]);
+    await checkTool(dir,native,"vectors",`fn show(items: &Vec<i32>) {
+    for item in items {
+        println!("{}", item);
+    }
+}
+
+fn main() {
+    let mut values: Vec<i32> = Vec::new();
+    values.push(3);
+    values.push(4);
+    let mut prices = Vec::<usize>::new();
+    prices.push(values.len());
+    show(&values);
+    println!("last {} size {}", values[1], prices[0]);
+    let mut more = Vec::new();
+    more.push(-9);
+    show(&more);
+    let flags = vec![true, false];
+    for flag in flags {
+        println!("{}", flag);
+    }
+}`,[{args:[],out:"3\n4\nlast 4 size 2\n-9\ntrue\nfalse\n"}]);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },300_000);
 

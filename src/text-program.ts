@@ -2,6 +2,7 @@ import {ref,type Ref} from "./record-schema";
 import {indent} from "./record-code";
 import {identifierToken} from "./rust";
 import {parts,ident,type Row,type Item} from "./source-items";
+import {firstPush} from "./item-syntax";
 import {type Locals,value,TextExpressions,pathAt} from "./text-expressions";
 import {numeric,requireType,textItems,tsType,type TextItems,type Peer,type FunctionInfo} from "./text-items";
 import {filePrelude,linesPrelude,printPrelude,resultPrelude,whitespacePrelude,writePrelude,readerPrelude} from "./argument-prelude";
@@ -57,13 +58,17 @@ class TextFunction extends TextExpressions {
     requireType(result.type,output);
     return arg+" => "+result.code;
   }
-  private letStatement(locals:Locals,row:Row,out:Row){
+  private letStatement(locals:Locals,row:Row,out:Row,body:Row,end:number){
     if(!row.includes("=")&&row.includes(">="))row.splice(row.indexOf(">="),1,">","=");
     const eq=row.indexOf("="),mut=row[1]==="mut",at=mut?2:1;
     if(eq<=at||eq!==at+1&&row[at+1]!==":")throw SyntaxError("expected let binding");
     const declared=eq===at+1?undefined:this.items.readType(row.slice(at+2,eq),this.fn.owner);
     const propagate=row.at(-1)==="?";
-    let init=this.expr(locals,row.slice(eq+1,propagate?-1:undefined));
+    const rhs=row.slice(eq+1,propagate?-1:undefined);
+    const pushed=declared?undefined:firstPush(this.items.g,rhs,row[at],body,end);
+    const hint=pushed&&(!identifierToken(pushed[0])||locals.has(pushed[0])||pushed[0]==="true"||pushed[0]==="false")?
+      ref("Vec",[this.expr(locals,pushed).type]):declared;
+    let init=this.expr(locals,rhs,hint);
     if(propagate){
       if(this.fn.result.name!=="Result"||init.type.name!=="Result")throw SyntaxError("E0277 ? requires Result");
       requireType(init.type.args[1],this.fn.result.args[1]);
@@ -158,7 +163,7 @@ class TextFunction extends TextExpressions {
         i=branch.end;out.push(branch.code);continue;
       }
       const end=row.indexOf(";",i),stmt=row.slice(i,end<0?undefined:end);
-      if(head==="let")this.letStatement(locals,stmt,out);
+      if(head==="let")this.letStatement(locals,stmt,out,row,end);
       else if(["+=","-=","="].includes(stmt[1])){
         const local=locals.get(head);
         if(!local?.mutable||!numeric(local.type))throw SyntaxError("E0384 expected mutable counter");

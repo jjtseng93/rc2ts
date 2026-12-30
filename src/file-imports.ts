@@ -15,6 +15,7 @@ export function standardFilePath(path:string){
 export function textOperations(row:string[]){
   for(let i=0;i<row.length;i++){
     const t=row[i];
+    if(t==="Vec"&&(row[i+1]==="<"||row[i+1]==="::")||t==="vec"&&row[i+1]==="!")return true;
     if(t==="read_to_string"||t==="BufReader"||t==="VecDeque"||t==="File"&&row[i+1]==="::"&&row[i+2]==="open")return true;
     if(t==="main"&&row[i-1]==="fn"&&row[i+1]?.startsWith("(")){
       const at=i+(row[i+1]==="("?3:2);

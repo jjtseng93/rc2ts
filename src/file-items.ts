@@ -7,6 +7,15 @@ import {standardFilePath,fileImports} from "./file-imports";
 import {FileCall,ProgramRuntime} from "./program-args";
 
 export const str="&str",size="usize",vector="Vec<&str>",deque="VecDeque<&str>";
+export function vectorOf(element:string){
+  if(element==="integer")element="i32";
+  need(element===str||element==="i32"||element==="u32"||element===size||element==="bool"||element==="u8","unsupported vector element "+element);
+  return "Vec<"+element+">";
+}
+export function elementOf(ty:string){
+  if(ty==="Args"||ty==="argv")return str;
+  return ty.startsWith("Vec<")?ty.slice(4,-1):"";
+}
 export function need(ok:unknown,message:string):asserts ok{
   if(!ok)throw SyntaxError(message);
 }
@@ -74,7 +83,7 @@ export class FileItems {
       if(head==="Self"&&owner)return owner;
       if(this.imports.get(head)==="std::fs::File")return "File";
       if(head==="u8")return "u8";
-      if(head==="String"||head==="str")return str;
+      if(head==="String"||head==="str"||head==="char")return str;
       if(head==="usize"||head==="i32"||head==="u32"||head==="bool"||this.defs.has(head))return head;
       if(head.startsWith("(")){
         const inner=this.g.body(head);
@@ -84,11 +93,11 @@ export class FileItems {
         for(const field of parts(inner))types.push(this.type(field,owner));
         return this.tuple(types);
       }
-      if(head.startsWith("[")&&this.g.body(head).join("")==="String")return "argv";
+      if(head.startsWith("["))return vectorOf(this.type(this.g.body(head)));
     }
     if(row[1]==="<"&&row.at(-1)===">"){
       const params=parts(row.slice(2,-1));
-      if(head==="Vec"&&params.length===1&&this.type(params[0])===str)return vector;
+      if(head==="Vec"&&params.length===1)return vectorOf(this.type(params[0]));
       if(this.imports.get(head)==="std::collections::VecDeque"&&params.length===1&&this.type(params[0])===str)return deque;
       if(head==="Result"&&params.length===2){
         const error=params[1],trait=this.imports.get(error[3]);

@@ -186,6 +186,7 @@ export class TextItems extends SourceItems {
       if(name.startsWith("["))return ref("[]",[this.readType(this.g.body(name))]);
       if(name==="Self"&&owner)return ref(owner);
       if(name==="String")return ref("string");
+      if(name==="char")return ref("str");
       const imported=this.importedTypes.get(name);
       if(imported&&imported!=="Error")return ref(imported);
       if(name==="str"||name==="bool"||numeric(ref(name))||this.records.has(name)||this.importedTypes.has(name))return ref(name);

@@ -7719,3 +7719,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 兩路支援文字佇列、簡單 tuple 回傳和解構、`usize` 解析，以及字串和參數切片的 `{:?}`。為了讓數值一致，目前解析上限採 JS 的安全整數範圍。Debug 跳脫使用 Bun 提供的 Unicode 屬性，Unicode 版本仍可能與不同版本 rustc 有差異。
 - 未修改的 [Luquor/pintail](https://github.com/Luquor/pintail/tree/abd22db68becba533f4d51c2505d00ba403076b6) 原始相似度 72.82%，Native AOT 0 causes。用長行、CRLF、NUL、特殊檔名和 8 萬行輸入與官方 rustc 逐位元組核對，TS、TS AOT 及兩種 LLVM 最佳化共 96 次通過。原作的限制值 0 會保留所有行，譯後也維持此行為。
 - [回歸測試](tests/stream-tools.test.ts) 額外驗證佇列成長、取出後再放入、空佇列與 emoji 連接符。`std::process` 以 use 解析器提供的 `as` 位置區分顯式別名，包含重新指定相同名稱。
+
+## 2026-12-31 · 工具使用的向量
+
+- [宣告及運算式](src/text-expressions.ts) 讀取 `Vec<T>`、`Vec::<T>::new()`、`vec![...]`，空向量亦可從同一作用域第一次 push 的簡單運算元取得元素型別。未指定回傳型別的函式會保留完整主體。[共用解析](src/item-syntax.ts) 會跳過 turbofish，避免把型別引數當成比較式。
+- [LLVM](src/file-slices-llvm.ts) 讓整數與布林向量共用既有向量的容量、索引檢查和切片，依元素寬度載入與儲存。此階段支援文字、字元、布林、i32、u32、usize 和部分 u8 操作。任意巢狀容器、型別參數的完整統一及借用檢查仍待實作。
+- [CLI 測試](tests/cli-tools.test.ts) 包含泛型向量、推導負整數、切片、迴圈、函式參數和型別不符。連同檔案、串流及 minigrep 共 11 項 840 次斷言通過，編譯器核心和產物均為 AOT 0 causes。

@@ -88,10 +88,25 @@ define internal %slice @io.owned(%slice %s) {
   ret %slice %text
 }
 
-define internal void ${fn}push_text"(i64 %v, %slice %s) {
+define internal i64 ${fn}append_text"(i64 %v, %slice %s) {
   %text = call %slice @io.owned(%slice %s)
   call void ${fn}vec_push"(i64 %v, %slice %text)
-  ret void
+  ret i64 %v
+}
+
+define internal i1 ${fn}equal"(%slice %left, %slice %right) {
+  %n = extractvalue %slice %left, 1
+  %m = extractvalue %slice %right, 1
+  %same = icmp eq i64 %n, %m
+  br i1 %same, label %compare, label %no
+no:
+  ret i1 false
+compare:
+  %p = extractvalue %slice %left, 0
+  %q = extractvalue %slice %right, 0
+  %r = call i32 @memcmp(ptr %p, ptr %q, i64 %n)
+  %ok = icmp eq i32 %r, 0
+  ret i1 %ok
 }
 
 define internal %slice ${fn}vec_join"(i64 %v, %slice %separator) {
@@ -138,4 +153,30 @@ return:
   ret %slice %out
 }
 `;
+}
+
+// Scalar vectors reuse the allocation, bounds checks and slicing of
+// Vec<String>. The unused pointer stays null. Only the integer slot is read.
+export function scalarVectorsLLVM(prefix:string,features:Set<string>){
+  const fn='@"crate::'+prefix;
+  let definitions="";
+  for(const key of ["i32","u32","bool","usize"]){
+    const ty=key==="usize"?"i64":key==="bool"?"i1":"i32";
+    if(features.has("append_"+key))definitions+=`
+define internal i64 ${fn}append_${key}"(i64 %v, ${ty} %value) {
+  ${ty==="i64"?"":"%bits = zext "+ty+" %value to i64"}
+  %s = insertvalue %slice zeroinitializer, i64 ${ty==="i64"?"%value":"%bits"}, 1
+  call void ${fn}vec_push"(i64 %v, %slice %s)
+  ret i64 %v
+}
+`;
+    if(features.has("get_"+key))definitions+=`
+define internal ${ty} ${fn}get_${key}"(i64 %v, i64 %index) {
+  %s = call %slice ${fn}vec_get"(i64 %v, i64 %index)
+  %bits = extractvalue %slice %s, 1
+  ${ty==="i64"?"ret i64 %bits":"%value = trunc i64 %bits to "+ty+"\n  ret "+ty+" %value"}
+}
+`;
+  }
+  return definitions;
 }

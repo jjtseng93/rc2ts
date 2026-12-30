@@ -4,7 +4,9 @@ import {recordInitializer} from "./record-syntax";
 import {ident,parts,close,type Row} from "./source-items";
 import {identifierName,identifierToken} from "./rust";
 import {integerDivision} from "./scalar-block";
-import {numeric,requireType,stringType,TextItems,type FunctionInfo} from "./text-items";
+import {numeric,requireType,stringType,TextItems,tsType,type FunctionInfo} from "./text-items";
+import {binaryAt,binaryRank} from "./item-syntax";
+import {decodeRustString} from "./unescape";
 
 export type TextValue={code:string;type:Ref;mutable?:boolean};
 export type Locals=Map<string,TextValue>;
@@ -13,16 +15,6 @@ export function value(type:string|Ref,code:string,mutable=false):TextValue{
 }
 const str=ref("str"),unit=ref("void");
 const result=(ok:Ref,error:Ref=str)=>ref("Result",[ok,error]);
-const precedence=["||","&&","== != < > <= >=","+ -","* / %"];
-function binary(row:Row){
-  let at=0,rank=precedence.length;
-  for(let i=1;i<row.length;i++){
-    if(row[i]==="<"&&row[i-1]==="::"){i=close(row,i);continue;}
-    const r=precedence.findIndex(ops=>ops.split(" ").includes(row[i]));
-    if(r>=0&&r<=rank){at=i;rank=r;}
-  }
-  return {at,rank};
-}
 function arity(name:string,args:unknown[],count:number){
   if(args.length!==count)throw SyntaxError("E0061 "+name+" expects "+count+" arguments");
 }
@@ -72,7 +64,7 @@ export abstract class TextExpressions {
     if(!name.endsWith("ln"))this.items.native.add("write");
     return value(unit,name+"("+[JSON.stringify(fmt),...args].join(", ")+")");
   }
-  private call(locals:Locals,path:Row,group:string):TextValue{
+  private call(locals:Locals,path:Row,group:string,hint?:Ref):TextValue{
     const module=this.items, name=module.path(path),code=path.filter(Boolean).join(".");
     const args=parts(module.g.body(group),true).map(p=>this.expr(locals,p));
     const call=code+"("+args.map(p=>p.code).join(", ")+")";
@@ -83,7 +75,8 @@ export abstract class TextExpressions {
     }
     if(name==="Vec::new"){
       arity(name,args,0);
-      return value(ref("Vec",[str]),call);
+      const type=hint?.name==="Vec"?hint:ref("Vec",[str]);
+      return value(type,code+(stringType(type.args[0])?"":"<"+tsType(type.args[0])+">")+"()");
     }
     if(name==="std::collections::VecDeque::new"||name==="std::collections::VecDeque::with_capacity"){
       checkArgs(name,args,name.endsWith("::new")?[]:[ref("usize")]);
@@ -198,11 +191,16 @@ export abstract class TextExpressions {
     }
     throw SyntaxError("unsupported text method "+key);
   }
-  private primary(locals:Locals,row:Row):{input:TextValue;at:number}{
+  private primary(locals:Locals,row:Row,hint?:Ref):{input:TextValue;at:number}{
     const first=row[0],g=this.items.g,token=stringToken(first);
     if(token!==undefined)return {input:value(str,JSON.stringify(token)),at:1};
+    if(first.startsWith("'")&&first.endsWith("'")){
+      const c=decodeRustString(first.slice(1,-1));
+      if([...c].length!==1)throw SyntaxError("expected a single character");
+      return {input:value(str,JSON.stringify(c)),at:1};
+    }
     if(first==="true"||first==="false")return {input:value("bool",first),at:1};
-    const integer=/^(\d[\d_]*)(i32|u32|usize)?$/.exec(first);
+    const integer=/^(\d[\d_]*)(i32|u32|usize|u8)?$/.exec(first);
     if(integer)return {input:value(integer[2]??"number",integer[1].replaceAll("_","")),at:1};
     if(first.startsWith("(")){
       const body=g.body(first);
@@ -216,20 +214,29 @@ export abstract class TextExpressions {
     }
     if(first==="vec"&&row[1]==="!"&&row[2]?.startsWith("[")){
       const args=parts(g.body(row[2]),true).map(arg=>this.expr(locals,arg));
-      for(const arg of args)requireType(arg.type,str);
-      return {input:value(ref("Vec",[str]),"["+args.map(a=>a.code).join(", ")+"]"),at:3};
+      const elem=hint?.name==="Vec"?hint.args[0]:args[0]?.type??str;
+      for(const arg of args)requireType(arg.type,elem);
+      return {input:value(ref("Vec",[elem]),"["+args.map(a=>a.code).join(", ")+"]"),at:3};
     }
-    const {path,at}=pathAt(row),name=path[0];
+    let {path,at}=pathAt(row);
+    const name=path[0];
+    if(name==="Vec"&&row[at]==="::"&&row[at+1]==="<"){
+      const end=close(row,at+1);
+      if(row[end+1]!=="::"||row[end+2]!=="new")throw SyntaxError("expected Vec constructor");
+      hint=ref("Vec",[this.items.readType(row.slice(at+2,end))]);
+      path.push("new");
+      at=end+3;
+    }
     if(row[at]?.startsWith("(")){
       if(path.length===1&&locals.has(name))throw SyntaxError("E0618 not callable "+name);
-      return {input:this.call(locals,path,row[at]),at:at+1};
+      return {input:this.call(locals,path,row[at],hint),at:at+1};
     }
     const ty=name==="Self"?this.fn.owner:name,fields=this.items.fields.get(ty);
     if(fields&&path.length===1&&row[at]?.startsWith("{")){
       const data=recordInitializer(g.body(row[at]),fields.keys());
       if(data.base)throw SyntaxError("unsupported record update");
       const entries=data.fields.map(({key,value:p})=>{
-        const field=this.expr(locals,p);
+        const field=this.expr(locals,p,fields.get(key));
         requireType(field.type,fields.get(key)!);
         return key===field.code?key:key+": "+field.code;
       });
@@ -239,7 +246,7 @@ export abstract class TextExpressions {
     if(path.length!==1||!local)throw SyntaxError("unresolved name "+path.join("::"));
     return {input:local,at};
   }
-  expr(locals:Locals,row:Row):TextValue{
+  expr(locals:Locals,row:Row,hint?:Ref):TextValue{
     if(!row.length)throw SyntaxError("expected an expression");
     const head=row[0],g=this.items.g;
     if(row.at(-1)==="?"&&this.fn.item.name==="main"&&!this.fn.owner){
@@ -258,7 +265,7 @@ export abstract class TextExpressions {
       requireType(no.type,yes.type);
       return value(yes.type,test.code+" ? "+yes.code+" : "+no.code);
     }
-    const {at:op,rank}=binary(row);
+    const op=binaryAt(row),rank=binaryRank(row[op]);
     if(op){
       const left=this.expr(locals,row.slice(0,op)),right=this.expr(locals,row.slice(op+1));
       requireType(right.type,left.type);
@@ -272,18 +279,23 @@ export abstract class TextExpressions {
       const token=sign==="=="?"===":sign==="!="?"!==":sign;
       return value(rank<3?"bool":left.type,left.code+" "+token+" "+right.code);
     }
-    if(head==="&")return this.expr(locals,row.slice(1));
+    if(head==="&")return this.expr(locals,row.slice(row[1]==="mut"?2:1),hint);
     if(row.at(-2)==="as"&&row.at(-1)==="char"){
       const n=this.expr(locals,row.slice(0,-2));
       requireType(n.type,ref("u8"));
       return value(str,"char("+n.code+")");
+    }
+    if(head==="-"){
+      const rhs=this.expr(locals,row.slice(1));
+      requireType(rhs.type,ref("i32"));
+      return value(ref("i32"),"-"+rhs.code);
     }
     if(head==="!"){
       const rhs=this.expr(locals,row.slice(1));
       requireType(rhs.type,ref("bool"));
       return value("bool","!"+rhs.code);
     }
-    let {input,at}=this.primary(locals,row);
+    let {input,at}=this.primary(locals,row,hint);
     while(at<row.length){
       if(row[at].startsWith("[")){
         if(!["Vec","[]"].includes(input.type.name))throw SyntaxError("bad index");

@@ -65,6 +65,47 @@ export function close(row:Row,i:number){
   throw SyntaxError("missing >");
 }
 
+// Parentheses are balanced groups here. Select the rightmost operator at
+// the lowest precedence. A turbofish is part of a path, not a comparison.
+export function binaryRank(op:string){
+  if(op==="||")return 0;
+  if(op==="&&")return 1;
+  if(op==="=="||op==="!="||op==="<"||op===">"||op==="<="||op===">=")return 2;
+  if(op==="+"||op==="-")return 3;
+  if(op==="*"||op==="/"||op==="%")return 4;
+  return 5;
+}
+export function binaryAt(row:Row){
+  let at=0,rank=5;
+  for(let i=1;i<row.length;i++){
+    const op=row[i];
+    if(op==="<"&&row[i-1]==="::"){i=close(row,i);continue;}
+    const r=binaryRank(op);
+    if(r===5||r>rank)continue;
+    if((op==="*"||op==="-")&&binaryRank(row[i-1])<5)continue;
+    at=i;
+    rank=r;
+  }
+  return at;
+}
+
+// An unannotated empty vector can acquire its element type from a push
+// in the same scope. Inspect the operand, never emit or evaluate it here.
+export function firstPush(g:Groups,init:Row,name:string,body:Row,after:number){
+  const empty=init[0]==="Vec"&&init[1]==="::"&&init[2]==="new"&&init.length===4&&init[3].startsWith("(")&&!g.body(init[3]).length||
+    init[0]==="vec"&&init[1]==="!"&&init.length===3&&init[2].startsWith("[")&&!g.body(init[2]).length;
+  if(!empty||after<0)return;
+  for(let i=after+1;i<body.length;i++){
+    if(body[i]!==name)continue;
+    if(body[i-1]==="let"||body[i-1]==="mut")break;
+    if(body[i+1]==="."&&body[i+2]==="push"&&body[i+3]?.startsWith("(")){
+      const arg=g.body(body[i+3]);
+      if(arg.length===1||arg.length===2&&arg[0]==="-")return arg;
+      break;
+    }
+  }
+}
+
 export function parametersAt(row:Row,i:number){
   const end=row[i]==="<"?close(row,i)+1:i;
   const params=end===i?[]:parts(row.slice(i+1,end-1));
