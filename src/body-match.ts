@@ -7,9 +7,10 @@ import {identifierName} from "./rust-tokens";
 export type MatchValue<T>={ts:string;type:T;mutable?:boolean};
 export type MatchBinding<T>=MatchValue<T>&{node:BindingPattern;source:string};
 type Cases={key:string;values:string[]};
+type Length={fixed:number;rest:boolean};
 export type MatchArm<T>={
   condition:string;bindings:Map<string,MatchBinding<T>>;declarations:string[];
-  case?:{key:string;value:string};cases?:Cases;failure?:string;tuple?:string;
+  case?:{key:string;value:string};cases?:Cases;failure?:string;tuple?:string;lengths?:Length[];
 };
 export type MatchPlan<T>={setup:string[];arms:MatchArm<T>[]};
 // Omitting fields denotes a unit constructor. Zero and [] respectively
@@ -61,7 +62,7 @@ export function matchInput<T>(value:MatchValue<T>,ops:Pick<MatchOps<T>,"fresh">,
 type Access={base:string;key:string|number;tuple:boolean};
 type Place<T>=MatchValue<T>&{access?:Access};
 type Capture<T>={node:BindingPattern;source:Place<T>};
-type Branch<T>={tests:string[];bound:Map<string,Capture<T>>;cases?:Cases};
+type Branch<T>={tests:string[];bound:Map<string,Capture<T>>;cases?:Cases;lengths?:Length[]};
 function branch<T>(test?:string,key?:string,value?:string):Branch<T>{
   return {tests:test?[test]:[],bound:new Map(),cases:key&&value?{key,values:[value]}:undefined};
 }
@@ -75,7 +76,8 @@ function combine<T>(parents:Branch<T>[],children:Branch<T>[]){
       bound.set(name,v);
     }
     const cases=!a.tests.length?b.cases:!b.tests.length?a.cases:undefined;
-    out.push({bound,tests:a.tests.concat(b.tests),cases});
+    const lengths=!a.tests.length?b.lengths:!b.tests.length?a.lengths:undefined;
+    out.push({bound,tests:a.tests.concat(b.tests),cases,lengths});
   }
   return out;
 }
@@ -99,7 +101,8 @@ function alternatives<T>(arms:Branch<T>[],ops:MatchOps<T>){
   const key=first.cases?.key;
   const cases=key&&arms.every(a=>a.cases?.key===key)?{key,values:arms.flatMap(a=>a.cases!.values)}:undefined;
   const tests=arms.some(a=>!a.tests.length)?[]:["("+arms.map(condition).join(" || ")+")"];
-  return [{bound:first.bound,tests,cases}];
+  const lengths=arms.flatMap(a=>a.lengths??[]);
+  return [{bound:first.bound,tests,cases,lengths}];
 }
 
 // Only combine direct projections with identical binding modes. Array
@@ -126,6 +129,18 @@ function compact(lines:string[],parts:Part[]){
   // without a separate, dynamically indexed access in the native build.
   if(code.length<size||tuple&&fields.length===parts.length+1)lines.splice(0,lines.length,code);
   if(tuple)return {base,lhs};
+}
+
+export function exhaustiveSlice<T>(arms:MatchArm<T>[]){
+  const lengths=new Set<number>();
+  let minimum=Infinity;
+  for(const arm of arms)for(const {fixed,rest}of arm.lengths??[]){
+    if(rest)minimum=Math.min(minimum,fixed);
+    else lengths.add(fixed);
+  }
+  if(minimum>lengths.size)return false;
+  for(let i=0;i<minimum;i++)if(!lengths.has(i))return false;
+  return true;
 }
 
 export function matchPattern<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>):MatchPlan<T>{
@@ -203,6 +218,11 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
       const tail=ps.length-i;
       const index=rest<0||i<rest?i:s.length===undefined?len+" - "+tail:s.length-tail;
       arms=combine(arms,walk(p,{type:s.element,ts:v.ts+"["+index+"]",mutable:v.mutable}));
+    }
+    // Only the original slice contributes to exhaustiveness. A payload
+    // test such as [0, ..] does not cover every slice of that length.
+    if(v===value&&s.length===undefined&&(fixed||rest<0)){
+      for(const arm of arms)if(arm.tests.length===1)arm.lengths=[{fixed,rest:rest>=0}];
     }
     return arms;
   }
@@ -319,7 +339,7 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
     const direct=ops.compact?compact(declarations,parts):undefined;
     const tuple=direct?.base===value.ts&&parts.length===bindings.size?direct.lhs:undefined;
     const cases=ops.guarded?undefined:b.cases;
-    return {condition:condition(b),bindings,declarations,cases,failure,tuple,
+    return {condition:condition(b),bindings,declarations,cases,failure,tuple,lengths:ops.guarded?undefined:b.lengths,
       case:cases?.values.length===1?{key:cases.key,value:cases.values[0]}:undefined};
   });
   for(const arm of arms.slice(1))for(const [name,b] of arm.bindings){

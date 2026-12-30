@@ -6,7 +6,8 @@ import {ioResult} from "./body-io";
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
 import {EvaluationOrder} from "./body-evaluation";
-import {matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
+import {splitBindings} from "./body-slice";
+import {exhaustiveSlice,matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
 import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
@@ -216,8 +217,9 @@ export class BodyExpressions{
       },
       tuple:t=>{ensure(t.name==="tuple","tuple expected");return t.args.length;},
       slice:t=>{
-        ensure(["slice","array","Vec"].includes(t.name),"expected sequence pattern");
-        return {element:t.args[0],rest:term("slice",t.args[0]),length:t.length};
+        ensure(["slice","array"].includes(t.name),"expected an array or slice pattern");
+        const project=(item:Term)=>t.borrow?borrowed(item,t.borrow):item;
+        return {element:project(t.args[0]),rest:project(term("slice",t.args[0])),length:t.length};
       },
       deref:(v,m)=>{
         ensure(v.type.borrow&&(!m||v.type.borrow==="mut"),"invalid reference pattern");
@@ -687,7 +689,10 @@ export class BodyExpressions{
         }
         if(c.kind==="field"){
           const base=this.expr(c.base,out,undefined,true);
-          const receiver=nested(base,{...base,ts:group(c.base,base.ts)},s=>group(c.base,s));
+          // An owned call result is a temporary place in Rust. A method
+          // may borrow it mutably even if no local binding was introduced.
+          const temporary=c.base.kind==="call"&&!base.type.borrow&&!base.write&&!base.lease;
+          const receiver=nested(base,{...base,mutable:temporary||base.mutable,ts:group(c.base,base.ts)},s=>group(c.base,s));
           return underLease(receiver,this.method(receiver,c.key,x.args,c.types,out,want));
         }
         throw SyntaxError("callee is not a path or method");
@@ -836,7 +841,11 @@ export class BodyExpressions{
         body.inside.expression=true;
         body.inside.loop=0;
         const code=brace(body.control(x,true));
-        return value(body.tail.type??unit,"(() => "+code+")()");
+        // Without a contextual return type TypeScript widens a tuple
+        // literal into an array whose elements are the union of the slots.
+        const type=body.tail.type??unit;
+        const result=type.name==="tuple"?": "+this.space.spelling(type):"";
+        return value(type,"(()"+result+" => "+code+")()");
       }
       default:throw SyntaxError("unsupported expression "+x.kind);
     }
@@ -910,6 +919,10 @@ export class BodyExpressions{
       return out;
     }
     const plainArms=groups.filter(g=>!g.guard);
+    if(!complete&&t.name==="slice"&&!groups.at(-1)?.guard&&exhaustiveSlice(plainArms.map(g=>g.arm))){
+      complete=true;
+      groups.at(-1)!.arm.condition="true";
+    }
     if(!complete&&plainArms.length>=2&&!groups.at(-1)?.guard){
       const [first,last]=plainArms.slice(-2).map(g=>g.arm.condition);
       const test=source.value.ts;
@@ -1110,6 +1123,31 @@ export class BodyExpressions{
     const hint=s.annotation?.includes("_")?collectionHint(this.space,s.annotation,this.vars):undefined;
     let want=s.annotation&&!hint?this.space.annotation(s.annotation,this.vars):undefined;
     ensure(s.value,"uninitialized local");
+    const split=!s.otherwise&&!s.annotation&&splitBindings(p,s.value);
+    if(split){
+      const source=matchInput(this.expr(split.input,out),this.ops());
+      const no=matchPattern(split.test,source.value,this.ops()),yes=matchPattern(split.success,source.value,this.ops());
+      const a=no.arms[0],b=yes.arms[0];
+      ensure(no.arms.length===1&&yes.arms.length===1&&!a.bindings.size&&b.bindings.size===split.count&&
+        exhaustiveSlice([a,b]),"expected an exhaustive slice split");
+      const branch=this.fork(),lines:Row=[];
+      if(split.fail.kind==="jump")lines.push(...branch.control(split.fail,false));
+      else{
+        const failure=branch.expr(split.fail,lines);
+        ensure(failure.type.name==="!","slice failure must diverge");
+        lines.push(failure.ts+";");
+      }
+      const tuple=term("tuple",...Array.from(b.bindings.values(),v=>v.type));
+      const target=matchPattern(p,value(tuple,this.fresh()),this.ops()),arm=target.arms[0];
+      ensure(target.arms.length===1&&arm.condition==="true"&&arm.bindings.size===split.count,
+        "expected plain tuple bindings");
+      this.install(arm);
+      const names=Array.from(arm.bindings.values(),v=>v.ts);
+      names[split.count-1]="..."+names[split.count-1];
+      const kind=[...arm.bindings.values()].some(v=>v.mutable)?"let":"const";
+      return [...out,...source.setup,...no.setup,"if ("+a.condition+") "+brace(lines),
+        kind+" ["+names.join(", ")+"] = "+source.value.ts+";"];
+    }
     if(!want&&!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned){
       const context=this.emptyCollection(s.value,p.name===returned?this.expected():undefined,hint);
       if(context){
