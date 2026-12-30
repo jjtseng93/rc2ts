@@ -4,7 +4,7 @@ import {BodyBindings} from "./body-bindings";
 import {BodyTracing} from "./body-tracing";
 import {BodyTraits} from "./body-traits";
 import {bindCallables,callType} from "./body-callables";
-import {iterationType} from "./body-iterator-bounds";
+import {iterationType,iteratorObject} from "./body-iterator-bounds";
 import {PathValues} from "./body-path";
 import {HashValues} from "./body-hash";
 import {IndexValues} from "./body-indexed";
@@ -166,6 +166,14 @@ export class StandardBindings extends BodyBindings{
     return super.external(...input);
   }
   override resolve(t:BodyType|undefined,vars:Variables,scope=this.ctx.scope):Term{
+    if(t?.kind==="reference"&&t.target.kind==="dyn"){
+      const iter=iteratorObject(t,vars,scope,ty=>this.resolve(ty,vars,scope));
+      if(iter){
+        ensure(!t.lifetime||t.lifetime==="static"||t.lifetime==="_"||vars.get("$"+t.lifetime)?.region,
+          "unknown iterator lifetime");
+        return iter;
+      }
+    }
     if(t?.kind==="impl"||t?.kind==="dyn"){
       if(t.kind==="dyn"){
         const path=this.paths.bound(t,vars,scope,ty=>this.resolve(ty,vars,scope));

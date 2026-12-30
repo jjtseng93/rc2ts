@@ -98,3 +98,71 @@ test("callback kinds, arity, output and named where predicates are checked",asyn
     ])expect(()=>fixture(dir,bad),bad).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("boxed function aliases preserve dynamic iterator arguments and callable fields",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-boxed-callbacks-"));
+  try{
+    await Bun.write(join(dir,"root/lib.rs"),"");
+    const input=`
+      type NextFn<T> = Box<dyn Fn(&mut T,&mut dyn Iterator<Item=String>)->bool>;
+      type Next<T> = NextFn<T>;
+      pub struct Receiver<T>{pub handler:Next<T>}
+      pub struct Fields { pub value:String }
+      pub fn create()->Receiver<Fields>{
+        Receiver {handler: Box::new(move |fields,args|{
+          if let Some(arg)=args.next() {fields.value=arg;true} else {false}
+        })}
+      }
+      pub fn accept<F: Fn(&mut Fields,&mut dyn Iterator<Item=String>)->bool+'static>(callback:F)->Next<Fields>{
+        Box::new(callback)
+      }
+      pub fn apply(r:&Receiver<Fields>,out:&mut Fields, data:&mut dyn Iterator<Item=String>)->bool{
+        (r.handler)(out,data)
+      }
+      pub fn invoke(f:&Next<Fields>,out:&mut Fields,args:&mut dyn Iterator<Item=String>)->bool{
+        f(out,args)
+      }
+      pub fn init(values:Vec<String>)->Fields{
+        let mut out = Fields { value:String::new() };
+        let mut args=values.into_iter();
+        let decoder=create();
+        apply(&decoder,&mut out,&mut args);
+        out
+      }
+    `;
+    for(const bad of [
+      input.replace("Item=String","Item=bool"),
+      input.replace("move |fields,args|","move |fields|"),
+      input.replace("callback:F","callback:bool"),
+      input.replace("Fn(&mut Fields","FnOnce(&mut Fields"),
+      input.replace("(r.handler)(out,data)","(r.handler)(out,out)"),
+      input.replace("out:&mut Fields","out:&Fields"),
+      input.replace("args.next()","args.no_such_method()"),
+      input.replace("dyn Iterator","dyn IntoIterator"),
+    ])expect(()=>fixture(dir,bad),bad).toThrow(SyntaxError);
+    for(const arch of ["arm64","x64"]){
+      const {ts,dest,index,file,out}=fixture(dir,input,arch);
+      expect(ts).toContain("(r.handler)(out, data)");
+      await Bun.write(dest,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const config=join(out,"tsconfig.json"),entry=join(out,"main.ts");
+      await Bun.write(entry,`import {create,accept,apply,invoke,init} from "./lib";
+import {Iter} from "@rc2ts/std-iter";
+const out=init(["甲🦀","未使用"]);
+console.log(out.value);
+const it=new Iter(["乙","丙"]);
+console.log(apply(create(),out,it),out.value);
+const f=accept((fields,args)=>{fields.value+=args.next()??"?";return true;});
+console.log(invoke(f,out,it),out.value,apply(create(),out,it));`);
+      const report=auditProbe(dir,dest,config);
+      expect(report.causes,report.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("甲🦀\ntrue 乙\ntrue 乙丙 false\n");
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120000);

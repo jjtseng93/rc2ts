@@ -5,6 +5,7 @@ import {hashCollection} from "./body-hash-type";
 import {parts,type Row} from "./item-syntax";
 import {groupEnd} from "./rust-tokens";
 import {container,containerTerm,sameContainer} from "./body-containers";
+import {boxedSignature,callSignature,checkCallKind} from "./body-callables";
 import type {Expr,Path} from "./body-syntax";
 import {borrowed,compatible,never,primitive,term,value,
   type BodyValues,type Term,type Value,type Variables} from "./body-values";
@@ -151,6 +152,16 @@ export function construct(space:BodyValues,vars:Variables,p:Path,args:Expr[],out
     const item=params[0]&&!blank(params[0])?space.annotation(params[0],vars):context;
     if(base==="Box"&&name==="new"){
       arity(1);
+      const callback=want&&!want.borrow&&boxedSignature(space,want);
+      if(want&&callback&&!params.length){
+        const x=expr(args[0],out,args[0].kind==="closure"?callback:undefined);
+        const actual=callSignature(x.type,vars);
+        ensure(actual&&!x.type.borrow,"expected an owned boxed callback");
+        checkCallKind(actual,callback);
+        compatible(actual,callback);
+        ensure(actual.args.every((p,i)=>p.borrow===callback.args[i].borrow),"incompatible boxed callback parameters");
+        return value(want,grouped(args[0],x.ts));
+      }
       const x=expr(args[0],out,item);
       return value(term("Box",x.type),grouped(args[0],x.ts));
     }

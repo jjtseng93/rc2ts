@@ -47,6 +47,16 @@ export function iterationType(bounds:BodyBound[],vars:Variables,scope:RecordScop
   return {...term(into?"IntoIterator":"Iterator",item),opaqueIterator:true,
     doubleEnded:traits.has("DoubleEndedIterator"),exactSize:traits.has("ExactSizeIterator")};
 }
+// The borrowed trait object exposes just the methods promised by its
+// bounds. IntoIterator takes ownership and cannot be called through it.
+export function iteratorObject(t:BodyType,vars:Variables,scope:RecordScope,resolve:(t:BodyType)=>Term){
+  if(t.kind!=="reference"||t.target.kind!=="dyn")return;
+  const iter=iterationType(t.target.bounds,vars,scope,resolve);
+  if(!iter)return;
+  ensure(iter.name==="Iterator"&&t.target.bounds.filter(b=>b.kind==="trait").length===1,
+    "expected a single object-safe iterator bound");
+  return borrowed(iter,t.mutable?"mut":"shared");
+}
 export function iteratorPayload(t:Term):Term{
   ensure(!["Option","()","!"].includes(t.name)&&!t.parameter&&t.def?.kind!=="type","ambiguous nullable item "+t.name);
   if(t.name==="Box")iteratorPayload(t.args[0]);

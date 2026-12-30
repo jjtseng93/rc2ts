@@ -4,7 +4,7 @@ import type {BodyBound,BodyType} from "./body-type";
 import type {RecordScope} from "./record-index";
 import {ensure} from "./body-inputs";
 import {checkIteration,iterationType} from "./body-iterator-bounds";
-import {compatible,parameterId,substitute,term,type BodyValues,type Signature,type Term,type Variables} from "./body-values";
+import {argumentsOf,compatible,parameterId,substitute,term,type BodyValues,type Signature,type Term,type Variables} from "./body-values";
 
 type FnKind="Fn"|"FnMut"|"FnOnce";
 const strength={Fn:3,FnMut:2,FnOnce:1};
@@ -32,6 +32,17 @@ export function callType(bounds:BodyBound[],vars:Variables,scope:RecordScope,res
 export function callSignature(t:Term,vars:Variables):Term|undefined{
   if(t.name==="fn"&&!t.def&&!t.binding&&!t.parameter)return t;
   if(t.parameter)return vars.get(t.name)?.callable;
+}
+export function boxedSignature(space:BodyValues,t:Term):Term|undefined{
+  const seen=new Set<object>();
+  while(!t.binding&&t.def?.kind==="type"&&t.def.target){
+    ensure(!seen.has(t.def)&&t.args.length===t.def.params.length,"invalid callback alias "+t.name);
+    seen.add(t.def);
+    t=space.resolve(t.def.target,argumentsOf(t));
+  }
+  if(t.name!=="Box"||t.binding||t.def||t.parameter||t.args.length!==1)return;
+  const callback=t.args[0];
+  if(!callback.borrow&&callback.name==="fn"&&callback.callKind)return callback;
 }
 export function checkCallKind(found:Term,expected:Term){
   const kind:FnKind=found.callKind??"Fn";

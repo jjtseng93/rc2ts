@@ -17,7 +17,7 @@ import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,col
 import {copy} from "./body-inference";
 import {coerceContainer,containerCall,containerMethod,containerView,handleResult,leaseResult,
   pointerTarget,underLease,type ContainerContext} from "./body-container-calls";
-import {callSignature,checkCallKind} from "./body-callables";
+import {boxedSignature,callSignature,checkCallKind} from "./body-callables";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
   term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
 import {identifierName} from "./rust-tokens";
@@ -347,6 +347,21 @@ export class BodyExpressions{
     fn.verify?.(concrete,provided);
     return {args:"("+values.join(", ")+")",result:substitute(fn.result,concrete)};
   }
+  private invoke(callback:Value,args:Expr[],out:Row,name:string,local:boolean){
+    const type=callSignature(callback.type,this.vars)??boxedSignature(this.space,callback.type);
+    ensure(type&&type.args.length===args.length+1,"non-callable "+name);
+    if(type.callKind==="FnMut")ensure(callback.mutable&&callback.type.borrow!=="shared","immutable callback "+name);
+    if(type.callKind==="FnOnce"){
+      ensure(local&&!callback.type.borrow&&!this.consumed.has(callback)&&!this.inside.loop,"reused consuming callback "+name);
+      this.consumed.add(callback);
+    }
+    const inputs=args.map((v,i)=>{
+      const param=type.args[i],arg=this.expr(v,out,param);
+      ensure(param.borrow!=="mut"||arg.type.borrow==="mut","expected mutable callback argument "+i);
+      return arg.ts;
+    });
+    return value(type.args.at(-1)!,callback.ts+"("+inputs.join(", ")+")");
+  }
   protected call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const names=p.segments,key=names.join("::"),n=names.at(-1)!;
     ensure(names.length===1||!this.shadowed(p),"shadowed callable namespace "+names[0]);
@@ -358,14 +373,8 @@ export class BodyExpressions{
     if(built)return built;
     const local=this.locals.get(key);
     if(local){
-      const type=callSignature(local.type,this.vars);
-      ensure(type&&type.args.length===args.length+1&&!fish.length,"non-callable "+key);
-      if(type.callKind==="FnMut")ensure(local.mutable&&local.type.borrow!=="shared","immutable callback "+key);
-      if(type.callKind==="FnOnce"){
-        ensure(!local.type.borrow&&!this.consumed.has(local)&&!this.inside.loop,"reused consuming callback "+key);
-        this.consumed.add(local);
-      }
-      return value(type.args.at(-1)!,local.ts+"("+args.map((v,i)=>this.expr(v,out,type.args[i]).ts).join(", ")+")");
+      ensure(!fish.length,"unexpected callback parameters");
+      return this.invoke(local,args,out,key,true);
     }
     const imported=this.items?.imports.resolve(p,this,want);
     if(imported){
@@ -635,6 +644,11 @@ export class BodyExpressions{
       case "call":{
         const c=x.callee;
         if(c.kind==="path")return this.call(c.path,x.args,out,want);
+        if(c.kind==="group"&&c.inner.kind==="field"){
+          const fn=this.expr(c.inner,out,undefined,true);
+          ensure(!fn.handle&&!fn.lease&&!fn.write,"invalid callable field");
+          return this.invoke({...fn,ts:"("+fn.ts+")"},x.args,out,c.inner.key,false);
+        }
         if(c.kind==="field"){
           const base=this.expr(c.base,out,undefined,true);
           const receiver=nested(base,{...base,ts:group(c.base,base.ts)},s=>group(c.base,s));

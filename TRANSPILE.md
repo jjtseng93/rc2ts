@@ -8110,3 +8110,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 * 透過實際定義辨識 `std::collections` 與原有 Fx 別名。標準集合使用 Bun 的 Map、Set，不提供未實作的 RandomState 或雜湊輸出。支援 `iter`、`keys`、`values`、`into_iter`、`from`、`from_iter`、`collect`、`extend`，保留 tuple 中各自的借用型別。建立迭代器時會取得條目快照，後續回呼按需執行，順序採 Rust 雜湊集合允許的任意順序。
 * `tests/body-std-hash.test.ts` 與相鄰 6 份測試檔共 30 項通過，兩種 cfg 的主檔及混合呼叫端均為 0 causes。
+
+### 動態回呼和借用中的 Iterator
+
+* 透過 `Box<dyn Fn…>` 的實際簽章傳遞回呼，檢查參數、回傳、借用和 Fn 類別。支援呼叫區域變數與括號中的回呼欄位。`&mut dyn Iterator<Item = T>` 沿用原迭代器，回呼與呼叫端交錯取值時不會重頭開始。
+* `tests/body-callables.test.ts` 涵蓋正反例、兩種 cfg、JIT 與 AOT。相關 11 份測試檔共 46 項通過，嚴格型別檢查及編譯核心 0 causes 通過。

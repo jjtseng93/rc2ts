@@ -2,7 +2,7 @@
 // represents checked types in the expression evaluator's own vocabulary.
 import type {Term,Variables,Signature,Definition} from "./body-values";
 import {callType} from "./body-callables";
-import {iterationType} from "./body-iterator-bounds";
+import {iterationType,iteratorObject} from "./body-iterator-bounds";
 import {associatedFields} from "./body-associated-fields";
 import {BodyCatalog,namedBodyType,type BodySubstitutions} from "./body-catalog";
 import type {BodyType,BodyArgument,BodyParam} from "./body-type";
@@ -291,6 +291,8 @@ export class BodyInference{
       case "never":return value("!");
       case "reference":{
         const lifetime=type.lifetime?region(type.lifetime,vars):undefined;
+        const iter=iteratorObject(type,vars,scope,t=>this.resolve(t,vars,scope));
+        if(iter)return {...iter,lifetime};
         const target=this.resolve(type.target,vars,scope);
         check(!target.borrow||!type.mutable,"nested mutable reference requires its own place");
         return {...target,borrow:type.mutable?"mut":"shared",lifetime,pointee:target.borrow?target:undefined};
