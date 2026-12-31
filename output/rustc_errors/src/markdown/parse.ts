@@ -317,7 +317,7 @@ function normalize(stream: MdStream, linkdefs: MdTree[]): MdStream {
         || (matches(w[1].kind, "PlainText") && !str.trim(w[1].txt) &&
             should_break(w[0], w[2]) !== BreakRule.Optional)
     )).collect();
-    const $iter = iter.once(true).chain(to_keep).chain(iter.once(true));
+    const $iter = iter.once(true).chain_slice(to_keep).chain(iter.once(true));
     new_stream.retain(_ => $iter.next().unwrap());
 
     let insertions = 0;

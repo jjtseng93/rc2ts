@@ -8,6 +8,9 @@
       "./cast.imports": [
         "./rustc_middle/src/ty/cast.imports.ts"
       ],
+      "./mod.api": [
+        "./rustc_errors/src/markdown/mod.api.ts"
+      ],
       "./opaque.byte": [
         "./rustc_serialize/src/opaque.byte.ts"
       ],
@@ -346,6 +349,9 @@
       ],
       "dep:text:rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.rs": [
         "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.rs.data.ts"
+      ],
+      "dep:text:rustc_errors/src/markdown/tests/input.md": [
+        "./rustc_errors/src/markdown/tests/input.md.data.ts"
       ],
       "dep:text:rustc_target/src/spec/targets/aarch64_nintendo_switch_freestanding_linker_script.ld": [
         "./rustc_target/src/spec/targets/aarch64_nintendo_switch_freestanding_linker_script.ld.data.ts"
@@ -2636,6 +2642,18 @@
       "rustc_errors::formatting::format_diag_messages": [
         "./rustc_errors/src/formatting.ts"
       ],
+      "rustc_errors::markdown": [
+        "./rustc_errors/src/markdown/mod.ts"
+      ],
+      "rustc_errors::markdown::create_stdout_bufwtr": [
+        "./rustc_errors/src/markdown/mod.ts"
+      ],
+      "rustc_errors::markdown::MdStream": [
+        "./rustc_errors/src/markdown/mod.ts"
+      ],
+      "rustc_errors::markdown::MdTree": [
+        "./rustc_errors/src/markdown/mod.ts"
+      ],
       "rustc_errors::MultiSpan": [
         "./rustc_error_messages/src/lib.types.d.ts"
       ],
@@ -3145,6 +3163,9 @@
       ],
       "rustc_lexer::validate_raw_str": [
         "./rustc_lexer/src/lib.ts"
+      ],
+      "rustc_lint_defs": [
+        "./@deps/compiler/rustc_lint_defs.exports.d.ts"
       ],
       "rustc_lint_defs::{LintName}": [
         "./rustc_lint_defs/src/lint_name.types.d.ts"
@@ -7148,8 +7169,14 @@
       "type:rustc_lint_defs::Lint": [
         "./rustc_lint_defs/src/lib.types.d.ts"
       ],
+      "type:rustc_lint_defs::LintPass::@input": [
+        "./rustc_lint_defs/src/lib.LintPass.input.d.ts"
+      ],
       "type:rustc_lint_defs::ToolOptions": [
         "./rustc_lint_defs/src/lib.types.d.ts"
+      ],
+      "type:rustc_lint::context::@inputs": [
+        "./rustc_lint/src/@context.d.ts"
       ],
       "type:rustc_lint::early::diagnostics::@inputs": [
         "./rustc_lint/src/early/@diagnostics.d.ts"
@@ -9702,6 +9729,9 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_errors/src/markdown/mod.ts": [
+        "type:rustc_errors::markdown::MdStream::@input"
+      ],
       "./rustc_errors/src/markdown/parse.ts": [
         "type:rustc_errors::markdown::MdStream::@input"
       ],
@@ -9889,6 +9919,10 @@
       ],
       "./rustc_lint/src/noop_method_call.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
+      "./rustc_lint/src/passes.ts": [
+        "type:rustc_lint::context::@inputs",
+        "type:rustc_lint_defs::LintPass::@input"
       ],
       "./rustc_lint/src/precedence.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
@@ -20369,6 +20403,15 @@
           "source": "type:rustc_ast::attr::version::RustcVersion::@input",
           "name": "RustcVersion",
           "local": "RustcVersion"
+        }
+      ],
+      "./rustc_lint/src/passes.ts": [
+        {
+          "module": "rustc_lint_defs",
+          "pkg": "compiler",
+          "source": "type:rustc_lint_defs::LintPass::@input",
+          "name": "LintPass",
+          "local": "LintPass"
         }
       ],
       "./rustc_lint/src/precedence.ts": [
@@ -38094,11 +38137,18 @@
       "./rustc_errors/src/formatting.ts": [
         "rustc_error_messages/@fluent"
       ],
+      "./rustc_errors/src/markdown/mod.ts": [
+        "./mod.api",
+        "rustc_errors/markdown/@trees"
+      ],
       "./rustc_errors/src/markdown/parse.ts": [
         "rustc_errors/markdown/@trees"
       ],
       "./rustc_errors/src/markdown/tests/parse.ts": [
         "rustc_errors/markdown/@trees"
+      ],
+      "./rustc_errors/src/markdown/tests/term.ts": [
+        "dep:text:rustc_errors/src/markdown/tests/input.md"
       ],
       "./rustc_feature/src/accepted.ts": [
         "rustc_feature/@Feature.to_nonzero"
@@ -43256,9 +43306,11 @@
       "./rustc_index/src/idx.ts"
     ],
     "termUsers": [
+      "./rustc_errors/src/markdown/mod.ts",
       "./rustc_errors/src/markdown/parse.ts",
       "./rustc_errors/src/markdown/term.ts",
-      "./rustc_errors/src/markdown/tests/parse.ts"
+      "./rustc_errors/src/markdown/tests/parse.ts",
+      "./rustc_errors/src/markdown/tests/term.ts"
     ],
     "argsUsers": [
       "./rustc_driver_impl/src/args.ts"

@@ -8395,3 +8395,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 已解決輸入生命週期省略。實作可接受 `&Frame<'_>`，而宣告限定 `&'x Frame<'x>`。依每個 `'_` 書寫位置各自建立輸入變數，再對照原 trait，只有省略的位置可由該輸入約束填入。不能藉此放寬結果、可變性、明示的實作生命週期或回呼內的獨立作用域。
 - 原版 rustc 對相同範例接受各自省略的兩個輸入，拒絕改成 `'static` 及將任意借用綁死在外層的實作。TS 測試同時核對改錯輸出、共享／可變借用和兩個輸入，32 項測試與 Native AOT 0 causes 通過。
+
+### Markdown 與 lint callback 的實際接收者
+
+- `rustc_errors/src/markdown/mod.rs` 讓 `MdStream<$a> extends Stream<MdTree<$a>>` 直接接收 `ast.write_anstream_buf(...)`，保留 Vec 與巢狀 tree 的語意。`parse.rs` 的 `once(true).chain_slice(to_keep)` 逐個取值，parse 仍有 61.57%。主檔 60.16%，`tests/term.rs` 71.58%。兩個 stdout handle 共用 UTF-8 行緩衝、終端色彩與結束時 flush。空輸出保留換行。
+- 上游 Markdown 快照的寫回只由明確的 `RUSTC_BLESS` 觸發。JIT 從模組目錄、AOT 從執行檔旁的 checkout 核對來源和 Cargo.toml 摘要。測試移動後的 checkout、缺少來源、符號連結、歧義與寫入失敗。套件無須內嵌主機絕對路徑。獨立的快照測試在缺少來源時拒絕寫回。
+- `rustc_lint/src/passes.rs` 60.29%。六個 callback 巨集共用有型別的實作，核對 4,704 個展開 token 及 Early/Late 的預設方法與覆寫。額外實驗若在同一個手寫 TS 消費端展開兩個物件後立即覆寫同名方法，Bun AOT 報 2 個 `many-functions`。實際輸出與有明確接收型別的混用測試均為 0，該實驗寫法不納入。
+- ARM64 和 x64 分別 1,156 / 2,277，新增三檔，無原有整檔退出。兩邊變動的六個可執行 TS 均為 0 causes，核心、嚴格檢查與改名測試通過。`.api.ts`、輸入宣告、測試資料與局部展開不另計。

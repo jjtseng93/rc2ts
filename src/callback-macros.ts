@@ -21,7 +21,7 @@ function spelling(tokens:string[]){
   if(check.length===tokens.length&&check.every((t,i)=>t===tokens[i]))return text;
 }
 
-function methodList(name:string,tokens:string[],rule:Rule){
+export function callbackMethods(tokens:string[],rule:Rule){
   const {pattern,expansion}=rule;
   if(pattern.length!==9||pattern[4]!==","||pattern[5]!=="$"||!identifierToken(pattern[6])||
      pattern[1]===pattern[6]||pattern[7]!==":"||pattern[8]!=="tt")return;
@@ -30,7 +30,7 @@ function methodList(name:string,tokens:string[],rule:Rule){
   const called=expandImports([rule],[pattern[1],",","[","]"]);
   if(!called||called[0]!==pattern[1]||called.slice(1,7).join("")!=="!([],["||
      called.length!==expansion.length-1||called.some((t,i)=>i>=7&&t!==expansion[i+1]))return;
-  const list=called.slice(7,-3),rows:string[]=[];
+  const list=called.slice(7,-3),rows:string[]=[],methods:{name:string;fields:[string,string][]}[]=[];
   let pos=0;
   const comments=new Map<number,string[]>();
   // The method list starts after the matcher, arrow, outer group, and
@@ -47,19 +47,27 @@ function methodList(name:string,tokens:string[],rule:Rule){
     const h=functionHeader(list,i);
     if(!h||list[h.body]!==";"||h.generics.length||h.predicates.length||h.result.length||
        list[i+2]!=="("||groupEnd(list,i+2)!==h.body||list[h.body-2]===",")return;
-    const params:string[]=[];
+    const params:[string,string][]=[];
     for(const param of h.params){
       const field=parameter(param);
       if(!field||field.mutable||field.type.includes("$"))return;
       const type=spelling(field.type);
       if(!type)return;
-      params.push(JSON.stringify([field.name,type]));
+      params.push([field.name,type]);
     }
     while(i<=h.body)notes(i++);
-    rows.push("        ["+[JSON.stringify(h.name),...params].join(", ")+"],");
+    methods.push({name:h.name,fields:params});
+    rows.push("        ["+[JSON.stringify(h.name),...params.map(p=>JSON.stringify(p))].join(", ")+"],");
   }
   notes(list.length);
   const callback="$"+memberName(pattern[1]),args="$"+memberName(pattern[6]);
+  return {rows,methods,callback,args};
+}
+
+function methodList(name:string,tokens:string[],rule:Rule){
+  const list=callbackMethods(tokens,rule);
+  if(!list)return;
+  const {callback,args,rows}=list;
   return [
     "export function "+typeName(name)+"<T, R>(",
     "    "+callback+": (args: T, methods: readonly [string, ...[string, string][]][]) => R,",

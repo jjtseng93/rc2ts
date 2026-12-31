@@ -9,15 +9,18 @@ class Next<T>{
   unwrap(){if(this.value===null)throw Error("unwrapped None");return this.value;}
 }
 class Once<T>{
-  constructor(private readonly items:T[]){}
-  private pos=0;
-  chain(source:readonly T[]|Once<T>){
-    if(source instanceof Once){
-      while(source.pos<source.items.length)this.items.push(source.items[source.pos++]);
-    }else for(let i=0;i<source.length;i++)this.items.push(source.at(i)!);
+  readonly #items:T[];
+  constructor(items:T[]){this.#items=items;}
+  #pos=0;
+  chain_slice(source:readonly T[]){
+    for(let i=0;i<source.length;i++)this.#items.push(source.at(i)!);
     return this;
   }
-  next(){return new Next(this.pos<this.items.length?this.items[this.pos++]:null);}
+  chain(source:Once<T>){
+    while(source.#pos<source.#items.length)this.#items.push(source.#items.at(source.#pos++)!);
+    return this;
+  }
+  next(){return new Next(this.#pos<this.#items.length?this.#items.at(this.#pos++)!:null);}
 }
 export const iter={once<T>(value:T){return new Once([value]);}};
 

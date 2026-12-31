@@ -4,13 +4,29 @@ export {Effects,Style} from "./host-style";
 export * from "./host-term-bytes";
 export {type u8,type usize,Ok,Err,Some,None,Option} from "./compat";
 
-export namespace io {export type Result=import("./compat").Result<void,Error>;}
+import {stdout as standardOutput,cleanup as shutdown} from "./host-term-stdout";
+export {anstream,eprintln,bytes} from "./host-term-stdout";
+export {PathBuf,fs,env,lines,assert,assert_eq,utf8,unwrap,equal_bytes,manifestDir} from "./host-term-tests";
+export namespace io {
+  export type Result<T=void>=import("./compat").Result<T,Error>;
+  export const stdout=standardOutput;
+  export const cleanup=shutdown;
+}
+// The terminal writer stores its counters in thread_local! cells. A Rust
+// test gets fresh initial values even if an earlier test failed or returned
+// without resetting its cursor. Restore the caller on unwinding.
+let cells=new WeakMap<Cell,usize>();
+export function test_thread(){
+  const outer=cells;
+  cells=new WeakMap<Cell,usize>();
+  return ()=>{cells=outer;};
+}
 export class Cell {
-  constructor(private current:usize){}
-  get(){return this.current;}
+  constructor(private initial:usize){}
+  get(){return cells.get(this)??this.initial;}
   set(value:usize){
     if(value<0||!Number.isSafeInteger(value))throw RangeError("invalid usize");
-    this.current=value;
+    cells.set(this,value);
   }
 }
 class Foreground {

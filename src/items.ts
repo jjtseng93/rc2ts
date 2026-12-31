@@ -236,6 +236,7 @@ import {patternLints} from "./pattern-lints";
 import {attributeStability} from "./attribute-stability";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
+import {passMacros} from "./macro-passes";
 import {callbackMacros} from "./callback-macros";
 import {flagSetModule} from "./payload-flag-set";
 import {integerTraits} from "./integer-traits";
@@ -639,6 +640,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     }
     const callbacks=callbackMacros(tokens);
     if(callbacks)return callbacks;
+    const passes=passMacros(source,tokens,resolveUse.recordIndex);
+    if(passes)return passes;
     const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
     const mixedMacros=macroFunctions(source,tokens,resolveUse.recordIndex,text=>

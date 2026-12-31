@@ -136,7 +136,7 @@ const @keep: boolean[] = @out.windows(3).map(@w => !(
     || (matches(@w[1].kind, "PlainText") && !str.trim(@w[1].txt) &&
         @should_break(@w[0], @w[2]) !== @rule.Optional)
 )).collect();
-const $iter = iter.once(true).chain(@keep).chain(iter.once(true));
+const $iter = iter.once(true).chain_slice(@keep).chain(iter.once(true));
 @out.retain(_ => $iter.next().unwrap());
 
 let @insertions = 0;
