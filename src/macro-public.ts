@@ -74,7 +74,7 @@ export function macroNotes(read:(end:number)=>Row){
 }
 export function publicMacros(source:string,tokens:Row){
   const active=tokens.filter(t=>!t.startsWith("//"));
-  if(active[0]!=="pub"||active[1]!=="macro")return;
+  if(active[0]!=="pub"||active[1]!=="macro"||!active.includes("tt"))return;
   const group=implementationItems(tokens,["macro"],false);
   if(!group||group.groups.length||!group.items.length)return;
   const offsets:number[]=[],raw=rustTokens(source,false,offsets),notes=macroNotes(group.notes);

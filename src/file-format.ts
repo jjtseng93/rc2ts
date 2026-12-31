@@ -1,6 +1,7 @@
 import {Groups,split} from "./source-groups";
 import {identifierToken} from "./rust-tokens";
-import {decodeRustString,decodeRustBytes} from "./unescape";
+import {decodeRustString} from "./unescape";
+export {byteString} from "./unescape";
 
 // An unsuffixed integer remains an integer even when the other operand
 // is f64. Ignore Rust digit separators and avoid JS legacy octal literals.
@@ -30,13 +31,6 @@ export function hexWrite(g:Groups,group:string){
   const width=Number(m[3]??0);
   if(width>64)throw SyntaxError("unsupported hexadecimal width");
   return new HexWrite(target[0],m[2]?[m[2]]:args[2],m[1],width,m[4]==="X",m[5]);
-}
-export function byteString(token:string){
-  if(token.startsWith('b"')&&token.endsWith('"'))return decodeRustBytes(token.slice(2,-1));
-  const raw=/^br(#{0,255})"([\s\S]*)"\1$/.exec(token);
-  if(!raw)return;
-  if(/[^\x00-\x7f]/.test(raw[2]))throw SyntaxError("non-ASCII raw byte string");
-  return raw[2];
 }
 
 export class CharRange{

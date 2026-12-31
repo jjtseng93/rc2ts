@@ -3,7 +3,7 @@
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {parseBodyType} from "./body-type";
-import {byteString} from "./file-format";
+import {byteString} from "./unescape";
 import {cowText} from "./body-cow";
 import {borrowed,ident,same,str,term,value,type BodyValues,type Term,type Value,type Variables} from "./body-values";
 import type {Expr,Path} from "./body-syntax";

@@ -8,6 +8,16 @@ function hex(c:number){
 }
 export function decodeRustString(s:string){return decode(s,false);}
 
+// Keep both byte-string forms available before a Rust lexer has been
+// generated. The file formatter also depends on the generated lexer.
+export function byteString(token:string){
+  if(token.startsWith('b"')&&token.endsWith('"'))return decodeRustBytes(token.slice(2,-1));
+  const raw=/^br(#{0,255})"([\s\S]*)"\1$/.exec(token);
+  if(!raw)return;
+  if(/[^\x00-\x7f]/.test(raw[2]))throw SyntaxError("non-ASCII raw byte string");
+  return raw[2];
+}
+
 // A cooked byte string admits escaped bytes up to 0xff but no literal
 // non-ASCII scalar or Unicode escape. Each output code unit is one byte.
 export function decodeRustBytes(s:string){
