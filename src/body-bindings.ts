@@ -576,6 +576,9 @@ export class BodyBindings extends BodyValues{
     if(this.internalTypes.size)lines.unshift('import type { '+[...this.internalTypes].join(", ")+' } from "@rc2ts/compat";');
     return lines.join("\n")+"\n";
   }
+  // A specialized emitter may consume an explicitly checked subset of
+  // a glob itself. Registration and indexed source equality still apply.
+  protected consumedGlob(_u:Use){return false;}
   publish(){
     const types=new Map<string,string>(),values=new Map<string,string[]>();
     // A snippet may have a different set of imports than the enclosing
@@ -631,7 +634,7 @@ export class BodyBindings extends BodyValues{
       if(dep)ensure(this.views.get(id(dep.binding))?.name===name,"different type and value imports "+local);
       else types.set(local,name);
     }
-    ensure(!this.globs.some(u=>!u.vis)||types.size||values.size||this.dependencies.size,"unresolved glob bindings");
+    ensure(!this.globs.some(u=>!u.vis&&!this.consumedGlob(u))||types.size||values.size||this.dependencies.size,"unresolved glob bindings");
     for(const dep of this.dependencies.values()){
       this.ctx.verifyValueExport?.(dep.path,dep.binding);
       const code=this.ctx.load(dep.binding.owner);

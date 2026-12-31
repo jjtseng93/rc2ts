@@ -1,6 +1,7 @@
 import {publicMacros} from "./macro-public";
 import {diagnosticHook} from "./macro-diagnostic";
 import {publicDiagnostics} from "./diagnostic-reports";
+import {diagnosticBodies} from "./diagnostic-bodies";
 import {bytePointers} from "./byte-pointers";
 import {derefProgram} from "./host-deref";
 import {byteRecords} from "./byte-records";
@@ -95,6 +96,14 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     if(macros)return macros;
     const hook=diagnosticHook(source,tokens,resolveUse?.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(hook)return hook;
+  }
+  if(!declarations&&resolveUse?.recordIndex&&tokens.includes("derive")&&
+      (tokens.includes("Diagnostic")||tokens.includes("Subdiagnostic"))&&tokens.includes("fn")){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)try{
+      const records=diagnosticBodies(resolveUse.recordIndex(),source,ready.tokens);
+      if(records)return records;
+    }catch(e){if(!(e instanceof SyntaxError))throw e;}
   }
   if(!declarations&&resolveUse?.recordIndex&&tokens.includes("Diagnostic")&&tokens.includes("derive")&&!tokens.includes("impl")){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());

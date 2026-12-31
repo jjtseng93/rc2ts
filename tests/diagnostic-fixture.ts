@@ -15,7 +15,7 @@ export async function diagnosticFixture(dir:string){
     for(const name of ["core","std"])await Bun.write(join(sys,name,"Cargo.toml"),
       '[package]\nname="'+name+'"\nversion="1.0.0"\nedition="2021"\n'+
       (name==="std"?'[dependencies]\ncore={path="../core"}\n':""));
-    await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::{fmt,io,num,error}; pub mod path;");
+    await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::{fmt,io,num,error}; pub mod path; pub mod str {}");
     await Bun.write(join(sys,"core/src/lib.rs"),"pub mod fmt; pub mod io; pub mod num; pub mod error;");
     await Bun.write(join(sys,"core/src/error.rs"),"pub trait Error {}");
     await Bun.write(join(sys,"core/src/fmt.rs"),"pub trait Debug { fn fmt(&self,f:&mut Formatter<'_>)->Result; }"+

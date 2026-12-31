@@ -240,7 +240,7 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
 }
 
 export function expansion(ctx:RecordIndex,model:DiagnosticSchema,lints:Set<string>,sub:boolean,
-    available:Set<string>,manualSubs:Set<string>,key="api",extra?:{api:Row;methods:Set<string>}){
+    available:Set<string>,manualSubs:Set<string>,key="api",extra?:{api:Row;methods:Set<string>},dispatch:Row=[]){
   const s=ctx.scope,methods=deriveBodies(model,available);
   diagnosticInputs(ctx,model,lints,sub,key,extra?.api);
   const api=["Diag","DiagCtxtHandle","Level","ErrCode","Loc","msg","Sublevel","MultiSpan","MultipartSpan","IntoDiagArg"];
@@ -268,7 +268,7 @@ export function expansion(ctx:RecordIndex,model:DiagnosticSchema,lints:Set<strin
       ['import { Debug, type Formatter, type Result } from "@rc2ts/atomic-words";']:[],
     ...runtime.length?["import { "+runtime.join(", ")+" } from "+q(ctx.relative(s))+";"]:[],
     "import { "+api.join(", ")+" } from "+q(ctx.relative(s,key))+";",
-    methods,
+    methods,...dispatch,
     ""
   ].join("\n"));
 }
@@ -298,8 +298,8 @@ export function diagnosticPayloads(ctx:RecordIndex,rows:Declaration[],
   for(const id of inputs)claim(id);
   for(const id of derives)claim(id);
   model.staticTags=true;
-  return {model,inputs,derives,emit(key="rt"){
-    expansion(ctx,model,new Set(),derives.has("Subdiagnostic"),new Set(),new Set(),key,display);
+  return {model,inputs,derives,emit(key="rt",dispatch:Row=[]){
+    expansion(ctx,model,new Set(),derives.has("Subdiagnostic"),new Set(),new Set(),key,display,dispatch);
   },sources:display.sources};
 }
 

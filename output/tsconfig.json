@@ -575,6 +575,12 @@
       "enum:rustc_target::spec::PanicStrategy": [
         "./rustc_target/src/spec/mod.PanicStrategy.enum.ts"
       ],
+      "enum:rustc_target::spec::SplitDebuginfo": [
+        "./rustc_target/src/spec/mod.SplitDebuginfo.enum.ts"
+      ],
+      "enum:rustc_target::spec::StackProtector": [
+        "./rustc_target/src/spec/mod.StackProtector.enum.ts"
+      ],
       "enum:rustc_target::spec::SymbolVisibility": [
         "./rustc_target/src/spec/mod.SymbolVisibility.enum.ts"
       ],
@@ -5603,6 +5609,36 @@
       "rustc_session::DataTypeKind": [
         "./rustc_session/src/code_stats.ts"
       ],
+      "rustc_session::diagnostics": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::add_feature_diagnostics": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::add_feature_diagnostics_for_issue": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::create_lit_error": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::feature_err": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::feature_err_issue": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::feature_err_unstable_feature_bound": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::feature_warn": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::feature_warn_issue": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
+      "rustc_session::diagnostics::report_lit_error": [
+        "./rustc_session/src/diagnostics.ts"
+      ],
       "rustc_session::FieldInfo": [
         "./rustc_session/src/code_stats.ts"
       ],
@@ -5657,11 +5693,20 @@
       "rustc_session/config/sigpipe": [
         "./rustc_session/src/config/sigpipe.ts"
       ],
+      "rustc_session/diagnostics/@api": [
+        "./rustc_session/src/diagnostics.api.ts"
+      ],
+      "rustc_session/diagnostics/@derive": [
+        "./rustc_session/src/diagnostics.derive.ts"
+      ],
       "rustc_session/diagnostics/@features": [
         "./rustc_session/src/diagnostics.features.ts"
       ],
       "rustc_session/diagnostics/@gate": [
         "./rustc_session/src/diagnostics.gate.ts"
+      ],
+      "rustc_session/diagnostics/@session": [
+        "./rustc_session/src/diagnostics.session.ts"
       ],
       "rustc_session/filesearch/@paths": [
         "./rustc_session/src/filesearch.paths.ts"
@@ -11893,6 +11938,14 @@
       "./rustc_session/src/config/native_libs.ts": [
         "type:rustc_feature::UnstableFeatures::@input",
         "type:rustc_session::session::EarlyDiagCtxt::@input"
+      ],
+      "./rustc_session/src/diagnostics.ts": [
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_session/src/search_paths.ts": [
         "type:rustc_session::session::EarlyDiagCtxt::@input",
@@ -34383,6 +34436,50 @@
           "local": "Symbol"
         }
       ],
+      "./rustc_session/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
       "./rustc_symbol_mangling/src/test.ts": [
         {
           "module": "rustc_span/def_id",
@@ -37180,6 +37277,12 @@
         "enum:rustc_middle::ty::instance::ReifyReason",
         "enum:rustc_type_ir::Variance"
       ],
+      "./rustc_session/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel",
+        "enum:rustc_target::spec::SplitDebuginfo",
+        "enum:rustc_target::spec::StackProtector"
+      ],
       "./rustc_target/src/spec/consistency.ts": [
         "enum:rustc_target::spec::TargetKind"
       ],
@@ -39831,6 +39934,14 @@
       "./rustc_session/src/config/print_request.ts": [
         "rustc_session/config/@nightly_options",
         "rustc_session/config/@partial"
+      ],
+      "./rustc_session/src/diagnostics.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_session/diagnostics/@api",
+        "rustc_session/diagnostics/@derive",
+        "rustc_session/diagnostics/@session"
       ],
       "./rustc_session/src/search_paths.ts": [
         "rustc_session/filesearch/@paths",
@@ -42882,6 +42993,7 @@
       "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_resolve/src/late/weak_lang_items.ts",
       "./rustc_session/src/code_stats.ts",
+      "./rustc_session/src/diagnostics.ts",
       "./rustc_span/src/caching_source_map_view.ts",
       "./rustc_span/src/edit_distance.ts",
       "./rustc_span/src/edit_distance/tests.ts",
@@ -43749,6 +43861,7 @@
       "./rustc_session/src/config/externs/tests.ts",
       "./rustc_session/src/config/native_libs.ts",
       "./rustc_session/src/config/native_libs/tests.ts",
+      "./rustc_session/src/diagnostics.ts",
       "./rustc_session/src/macros.ts",
       "./rustc_session/src/search_paths.ts",
       "./rustc_session/src/utils.ts",
@@ -43797,6 +43910,7 @@
     ],
     "iterRuntimeUsers": [
       "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts",
+      "./rustc_session/src/diagnostics.ts",
       "./rustc_target/src/spec/consistency.ts"
     ],
     "panicRuntimeUsers": [
@@ -43941,6 +44055,7 @@
       "./rustc_next_trait_solver/src/delegate.ts",
       "./rustc_parse/src/diagnostics.ts",
       "./rustc_passes/src/diagnostics.ts",
+      "./rustc_session/src/diagnostics.ts",
       "./rustc_trait_selection/src/diagnostics/note_and_explain.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/mismatched_static_lifetime.ts",
       "./rustc_trait_selection/src/error_reporting/infer/nice_region_error/placeholder_relation.ts",

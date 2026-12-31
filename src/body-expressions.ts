@@ -1040,6 +1040,7 @@ export class BodyExpressions{
   private needsExit(tail:boolean){
     return !tail||this.tail?.name||!this.expected()||this.expected()?.name==="()";
   }
+  protected variantClasses(_type:Term):ReadonlyMap<string,string>|undefined{return;}
   private select(x:Extract<Expr,{kind:"match"}>,tail:boolean){
     const out:Row=[],source=matchInput(this.expr(x.value,out),this.ops());
     out.push(...source.setup);
@@ -1082,6 +1083,27 @@ export class BodyExpressions{
     const direct=key&&groups.every(g=>!g.guard&&(g.arm.condition==="true"||g.arm.cases?.key===key));
     if(direct&&!this.inside.loop){
       ensure(complete||!required.size&&(!!t.def||!!cowTarget(t)||t.name==="bool"||t.name==="Result"),"non-exhaustive match");
+      const classes=this.variantClasses(t);
+      if(classes){
+        ensure(key===source.value.ts+".tag","unexpected class discriminant");
+        const branches=groups.map(({arm,lines})=>{
+          if(!arm.cases)return brace(lines);
+          const tests=arm.cases.values.map(id=>{
+            const ctor=classes.get(id);
+            ensure(ctor,"unverified class variant "+id);
+            return source.value.ts+" instanceof "+ctor;
+          });
+          return "if ("+tests.join(" || ")+") "+brace(lines);
+        });
+        if(!this.needsExit(tail)){
+          out.push(...branches);
+          if(!complete)out.push("return "+this.space.helper("unreachable")+"();");
+        }else{
+          if(!complete)branches.push("{ "+this.space.helper("unreachable")+"(); }");
+          out.push(branches.join(" else "));
+        }
+        return out;
+      }
       const lines=groups.map(({arm,lines})=>{
         const labels=arm.cases?arm.cases.values.map(v=>"case "+v+":").join("\n"):"default:";
         if(!tail||this.expected()?.name==="()"||this.tail?.name)lines.push("break;");
