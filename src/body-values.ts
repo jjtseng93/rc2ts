@@ -32,6 +32,9 @@ export type Value={type:Term;ts:string;assign?:(rhs:string)=>string;mutable?:boo
   // A fresh, owned sequence. Any bound cursor or applied adapter loses
   // this shortcut so its current position and side effects are preserved.
   intoItems?:string;
+  // The closure has a single argument and returns its representation
+  // unchanged, with no setup, captures or executable conversions.
+  identity?:true;
   lease?:{name:string;init?:string;root:boolean}};
 export type FieldAccess={type:Term;name?:string;path?:string;write?:()=>string};
 export type Variables=Map<string,Term>;

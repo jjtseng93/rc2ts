@@ -290,6 +290,7 @@ class RangeMap<U extends {}> extends Cursor<U>{
 class Forward extends Cursor<string>{
   constructor(private readonly source:Chars){super();}
   next(){return this.source.next();}
+  override all(test:(c:string)=>boolean){return this.source.all(test);}
 }
 class Peekable<T extends {}> extends Cursor<T>{
   private lookahead:T|null|undefined;
@@ -515,13 +516,42 @@ class Lines extends Cursor<string>{
     return this.input.slice(start,lf>start&&this.input[lf-1]==="\r"?lf-1:lf);
   }
 }
+// A Rust char array is a set of single-scalar separators, never a string
+// formed by joining its entries. Keep internal slice bounds in UTF-16 and
+// convert to UTF-8 only when returning a Rust position.
+type Pattern=string|readonly string[];
+function edge(input:string,chars:readonly string[],at:number,back:boolean){
+  let i=back?at-1:at;
+  if(i<0||i>=input.length)return 0;
+  const last=input.charCodeAt(i);
+  if(back&&last>=0xdc00&&last<=0xdfff)i--;
+  const scalar=String.fromCodePoint(input.codePointAt(i)!);
+  return chars.includes(scalar)?scalar.length:0;
+}
+function locate(input:string,pattern:Pattern,back:boolean,lo=0,hi=input.length):[number,number]|null{
+  if(typeof pattern==="string"){
+    const i=back?input.lastIndexOf(pattern,hi-pattern.length):input.indexOf(pattern,lo);
+    return i<lo||i+pattern.length>hi?null:[i,i+pattern.length];
+  }
+  if(!pattern.length)return null;
+  while(lo<hi){
+    const size=edge(input,pattern,back?hi:lo,back);
+    if(size)return back?[hi-size,hi]:[lo,lo+size];
+    if(back){
+      const c=input.charCodeAt(hi-1);
+      hi-=c>=0xdc00&&c<=0xdfff?2:1;
+    }else lo+=input.codePointAt(lo)!>0xffff?2:1;
+  }
+  return null;
+}
 class Split extends Cursor<string>{
   private lo=0;
   private hi:number;
   private first=true;
   private done=false;
-  constructor(private readonly input:string,private readonly sep:string,private readonly reverse:boolean){
+  constructor(private readonly input:string,private readonly sep:Pattern,private readonly reverse:boolean){
     super();this.hi=input.length;
+    if(typeof sep!=="string")this.sep=sep.slice();
   }
   next(){return this.part(this.reverse);}
   next_back(){return this.part(!this.reverse);}
@@ -529,7 +559,7 @@ class Split extends Cursor<string>{
   private part(back:boolean):string|null{
     if(this.done)return null;
     const {lo,hi,input,sep}=this;
-    if(!sep.length){
+    if(sep===""){
       // Rust's empty pattern splits at scalar boundaries, including both
       // ends. A JS split("") would break astral characters in two.
       if(this.first){this.first=false;return "";}
@@ -542,11 +572,12 @@ class Split extends Cursor<string>{
       this.lo+=input.codePointAt(lo)!>0xffff?2:1;
       return input.slice(lo,this.lo);
     }
-    const index=back?input.lastIndexOf(sep,hi-sep.length):input.indexOf(sep,lo);
-    if(index<lo||index+sep.length>hi){this.done=true;return input.slice(lo,hi);}
-    if(back){this.hi=index;return input.slice(index+sep.length,hi);}
-    this.lo=index+sep.length;
-    return input.slice(lo,index);
+    const found=locate(input,sep,back,lo,hi);
+    if(!found){this.done=true;return input.slice(lo,hi);}
+    const [start,end]=found;
+    if(back){this.hi=start;return input.slice(end,hi);}
+    this.lo=end;
+    return input.slice(lo,start);
   }
 }
 class ReverseSplit extends Cursor<string>{
@@ -608,27 +639,39 @@ class Utf8{
     const value=new ByteString(this.input);
     return [value.slice(0,at),value.slice(at)];
   }
-  split(sep:string){return new Split(this.input,sep,false);}
-  rsplit(sep:string){return new Split(this.input,sep,true);}
+  split(sep:Pattern){return new Split(this.input,sep,false);}
+  rsplit(sep:Pattern){return new Split(this.input,sep,true);}
   lines(){return new Lines(this.input);}
-  split_once(sep:string){return text.split_once(this.input,sep);}
-  rsplit_once(sep:string):[string,string]|null{
-    const i=this.input.lastIndexOf(sep);
-    return i<0?null:[this.input.slice(0,i),this.input.slice(i+sep.length)];
+  split_once(sep:Pattern){return this.once(sep,false);}
+  rsplit_once(sep:Pattern){return this.once(sep,true);}
+  private once(sep:Pattern,back:boolean):[string,string]|null{
+    const found=locate(this.input,sep,back);
+    return found?[this.input.slice(0,found[0]),this.input.slice(found[1])]:null;
   }
-  strip_suffix(suffix:string){
-    return this.input.endsWith(suffix)?this.input.slice(0,this.input.length-suffix.length):null;
+  contains(chars:readonly string[]){return locate(this.input,chars,false)!==null;}
+  starts_with(chars:readonly string[]){return edge(this.input,chars,0,false)!==0;}
+  ends_with(chars:readonly string[]){return edge(this.input,chars,this.input.length,true)!==0;}
+  strip_prefix(chars:readonly string[]){
+    const n=edge(this.input,chars,0,false);
+    return n?this.input.slice(n):null;
   }
-  find(pattern:string){return this.offset(this.input.indexOf(pattern));}
-  rfind(pattern:string){return this.offset(this.input.lastIndexOf(pattern));}
-  private offset(index:number){
-    return index<0?null:Buffer.byteLength(this.input.slice(0,index));
+  strip_suffix(suffix:Pattern){
+    if(typeof suffix==="string")return this.input.endsWith(suffix)?this.input.slice(0,this.input.length-suffix.length):null;
+    const n=edge(this.input,suffix,this.input.length,true);
+    return n?this.input.slice(0,-n):null;
   }
-  trim_matches(ch:string){
-    if(!ch.length)throw RangeError("expected a character");
-    let begin=0,end=this.input.length;
-    while(begin<end&&this.input.startsWith(ch,begin))begin+=ch.length;
-    while(begin<end&&this.input.endsWith(ch,end))end-=ch.length;
+  find(pattern:Pattern){return this.offset(pattern,false);}
+  rfind(pattern:Pattern){return this.offset(pattern,true);}
+  private offset(pattern:Pattern,back:boolean){
+    const match=locate(this.input,pattern,back);
+    return match?Buffer.byteLength(this.input.slice(0,match[0])):null;
+  }
+  trim_matches(pattern:Pattern){
+    if(pattern==="")throw RangeError("expected a character");
+    const chars=typeof pattern==="string"?[pattern]:pattern;
+    let begin=0,end=this.input.length,n:number;
+    while(begin<end&&(n=edge(this.input,chars,begin,false)))begin+=n;
+    while(begin<end&&(n=edge(this.input,chars,end,true)))end-=n;
     return this.input.slice(begin,end);
   }
 }

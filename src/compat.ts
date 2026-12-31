@@ -905,16 +905,27 @@ export function str(text: str, byteOffset: usize = 0): Str {
   return new Chars(text).as_str_from(byteOffset);
 }
 
-// Reuse one predicate body for every radix. Rust never calls it on empty input.
+// Rust accepts ASCII digits and letters in either case up to radix 36.
+export function to_digit(c:char,radix:u32):Option<u32>{
+  if(!Number.isInteger(radix)||radix<2||radix>36)rangePanic("radix must lie in [2, 36]");
+  if(c.length!==1)return None;
+  const n=c.charCodeAt(0),lower=n|32;
+  const digit=n>=48&&n<=57?n-48:lower>=97&&lower<=122?lower-87:36;
+  return digit<radix?digit:None;
+}
+// Do not validate the radix before the predicate is actually invoked.
 export function is_digit(radix:u32) {
-  return (c:char):bool=>{
-    if(!Number.isInteger(radix)||radix<2||radix>36)throw RangeError("radix must lie in [2, 36]");
-    const n=c.charCodeAt(0);
-    if(c.length!==1)return false;
-    if(n>=48&&n<=57)return n-48<radix;
-    const lower=n|32;
-    return lower>=97&&lower<=122&&lower-87<radix;
-  };
+  return (c:char):bool=>to_digit(c,radix)!==None;
+}
+
+// Literal arms have no side effects. Preserve first-match ordering and
+// leave a diverging catch-all in the caller's control flow.
+export function matchScalar<K extends string|number|bigint|boolean>(value:K,...arms:[K,number][]):Option<number>{
+  for(const [key,result] of arms)if(key===value)return result;
+  return None;
+}
+export function charTest(include:boolean,...values:char[]){
+  return (c:char)=>values.includes(c)===include;
 }
 
 // Rust String::insert uses byte positions. Slice JS strings only after

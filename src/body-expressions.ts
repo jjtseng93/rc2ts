@@ -707,7 +707,11 @@ export class BodyExpressions{
     const arrow=binder+params+(x.result?": "+this.space.spelling(ty):"")+" => "+code;
     const output=term("fn",...types,ty);
     if(binder)output.callbackRegions=fn!.callbackRegions;
-    if(!snapshots.size)return value(output,arrow);
+    if(!snapshots.size){
+      const fn=value(output,arrow);
+      if(!out.length&&args.length===1&&code===args[0])fn.identity=true;
+      return fn;
+    }
     const saved=Array.from(snapshots,([name,source])=>"let "+name+" = "+source+";");
     return value(output,"((): "+this.space.spelling(output)+" => "+brace([...saved,"return "+arrow+";"])+")()");
   }
@@ -1363,11 +1367,34 @@ export class BodyExpressions{
         (s.value.kind==="if"||s.value.kind==="match"||s.value.kind==="block")){
       const branch=this.fork(),name=this.local(p.name);
       branch.names.add(name);
+      if(!s.annotation&&!p.mutable&&s.value.kind==="match"){
+        const table=literalArms(s.value);
+        if(table){
+          const input=this.expr(s.value.value,out),ops=this.ops();
+          const pairs=table.arms.map(({key,token})=>{
+            const test=ops.literal(key.token,key.negative,input.type);
+            return "["+test+", "+rustLiteral(token).ts+"]";
+          });
+          const failure=branch.control(table.failure,false);
+          const [first,...rest]=table.arms.map(a=>a.token);
+          this.bind(p.name,integerLocal(name,false,first,...rest));
+          return [...out,"let "+name+" = "+this.space.helper("matchScalar")+"("+input.ts+", "+pairs.join(", ")+");",
+            "if ("+name+" === null) "+brace(failure)];
+        }
+      }
       branch.tail={name,type:want};
       const body=branch.control(s.value,true);
       const type=branch.tail.type;
       ensure(type&&type.name!=="()","expected value for "+p.name);
       if(hint)inferred(hint,type);
+      if(!s.annotation&&type.name==="i32"){
+        const literals:Row=[];
+        if(integerBranches(s.value,literals)&&literals.length){
+          const local=integerLocal(name,p.mutable,literals[0],...literals.slice(1));
+          this.bind(p.name,local);
+          return ()=>["let "+name+": "+this.space.spelling(local.type)+";",...(s.value!.kind==="block"?[brace(body)]:body)];
+        }
+      }
       this.bind(p.name,value(type,name,p.mutable||type.borrow==="mut"));
       return ["let "+name+": "+this.space.spelling(type)+";",...(s.value.kind==="block"?[brace(body)]:body)];
     }
@@ -1448,6 +1475,40 @@ export class BodyExpressions{
     }
     if(block&&block!==outer)block.macros.finish();
     return lines.flatMap(line=>typeof line==="function"?line():[line]);
+  }
+}
+// This compact form is a value-producing match. Restrict both sides to
+// literals so reifying the list of pairs cannot evaluate an unchosen arm.
+function literalArms(x:Extract<Expr,{kind:"match"}>){
+  const last=x.arms.at(-1);
+  if(!last||x.arms.length<2||x.arms.some(a=>a.attrs.length||a.guard)||
+      readPattern(last.pattern).kind!=="wild"||last.body.kind!=="jump"||last.body.op!=="return")return;
+  const arms=[];
+  for(const arm of x.arms.slice(0,-1)){
+    const key=readPattern(arm.pattern);
+    if(key.kind!=="literal"||arm.body.kind!=="literal"||!/^\d[\d_]*$/.test(arm.body.token))return;
+    arms.push({key,token:arm.body.token});
+  }
+  return {arms,failure:last.body};
+}
+// An unsuffixed integer can get its width from a later use of the local.
+// Only defer a branch when every value path is still an integer literal.
+function integerBranches(x:Expr,tokens:Row):boolean{
+  switch(x.kind){
+    case "jump":return !x.label;
+    case "group":return integerBranches(x.inner,tokens);
+    case "literal":
+      if(!/^\d[\d_]*$/.test(x.token))return false;
+      tokens.push(x.token);
+      return true;
+    case "match":return x.arms.every(a=>integerBranches(a.body,tokens));
+    case "if":return !!x.no&&integerBranches(x.yes,tokens)&&integerBranches(x.no,tokens);
+    case "block":{
+      const last=x.statements.at(-1);
+      return !x.modifier&&!x.label&&last?.kind==="expr"&&(!last.semi||last.value.kind==="jump")&&
+        integerBranches(last.value,tokens);
+    }
+    default:return false;
   }
 }
 function diverges(x:Expr):boolean{

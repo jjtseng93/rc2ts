@@ -36,6 +36,7 @@ export class StandardExpressions extends BodyExpressions{
     return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","utf8","whileSome","File","BufReader","index","setIndex","pushIndexed",
       "format_str","format_args","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed",
       "divInt","remInt","divBig","remBig",
+      "to_digit","charTest","matchScalar",
       "panic","unreachable","unimplemented","assert","assert_eq","assert_ne","debug_assert","debug_assert_eq"].includes(id);
   }
   override pattern(p:Pattern,init:Value,annotation?:Term){

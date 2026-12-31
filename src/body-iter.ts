@@ -5,6 +5,7 @@ import {ioResult,mappedIo} from "./body-io";
 import {checkIteration,iteration,iteratorPayload as payload,sourceItem} from "./body-iterator-bounds";
 import {inferEmpty,open} from "./body-construct";
 import {parseBodyType,type BodyType} from "./body-type";
+import {rustLiteral} from "./body-operators";
 import type {Expr} from "./body-syntax";
 import {big,bool,borrowed,compatible,integer,plain,primitive,str,term,unit,value,
   type BodyValues,type Term,type Value,type Variables} from "./body-values";
@@ -87,7 +88,7 @@ class Call{
     inputs.forEach((t,k)=>exact(sig.args[k],t));
     const output=sig.args.at(-1)!;
     if(result)exact(output,result);
-    return {ts:v.ts,output};
+    return {ts:v.ts,output,identity:arg.kind==="closure"&&v.identity};
   }
   // Conditional expressions evaluate only one arm, so the function value
   // itself must be safe to construct inside that arm.
@@ -324,21 +325,28 @@ function strings(c:Call){
     case "split_once":case "rsplit_once":case "trim_matches":
     case "contains":case "starts_with":case "ends_with":case "strip_prefix":{
       c.arity(1);
-      const v=c.arg(0);
+      const arg=c.args[0],borrow=arg.kind==="unary"&&arg.op==="&",pattern=borrow?arg.value:arg;
+      const empty=pattern.kind==="array"&&!pattern.items.length;
+      const hint=borrow?borrowed(term("slice",term("char")),"shared"):{...term("array",term("char")),length:0};
+      const v=c.arg(0,empty?hint:undefined);
       const ch=v.type.name==="char"&&!v.type.borrow;
-      ensure(builtIn(v.type)&&(ch||text(v.type)&&v.type.borrow),"unsupported string pattern");
+      const item=v.type.args[0];
+      const list=builtIn(v.type)&&(v.type.name==="array"||v.type.name==="slice"&&v.type.borrow==="shared")&&
+        v.type.borrow!=="mut"&&builtIn(item)&&item.name==="char"&&!item.borrow;
+      ensure(list||builtIn(v.type)&&(ch||text(v.type)&&v.type.borrow),"unsupported string pattern");
       const call=()=>utf8()+"("+v.ts+")";
       if(name==="trim_matches"){
-        ensure(ch,"trim_matches requires one scalar");
+        ensure(ch||list,"trim_matches requires a scalar pattern");
         return value(refStr,call());
       }
       // A multi-character substring can overlap itself. Only a scalar
       // separator exposes the same partition in both directions.
-      if(name==="split"||name==="rsplit")return cursor(refStr,call(),ch,false);
+      if(name==="split"||name==="rsplit")return cursor(refStr,call(),ch||list,false);
       if(name==="split_once"||name==="rsplit_once")return value(option(term("tuple",refStr,refStr)),call());
       if(name==="find"||name==="rfind")return value(option(usize),call());
-      if(name==="strip_suffix")return value(option(refStr),call());
+      if(name==="strip_suffix"||name==="strip_prefix"&&list)return value(option(refStr),call());
       if(name==="strip_prefix")return value(option(refStr),space.helper("str")+"("+ts+").strip_prefix("+v.ts+").value");
+      if(list)return value(bool,call());
       const op=name==="contains"?"includes":name==="starts_with"?"startsWith":"endsWith";
       return value(bool,ts+"."+op+"("+v.ts+")");
     }
@@ -358,6 +366,17 @@ function strings(c:Call){
 function character(c:Call){
   const {name,input:{type,ts},space}=c;
   const ch=type.name==="char";
+  if(ch&&(name==="to_digit"||name==="is_digit")){
+    c.arity(1);
+    const radix=c.arg(0,term("u32"));
+    const digit=space.helper("to_digit")+"("+ts+", "+radix.ts+")";
+    return name==="to_digit"?value(option(term("u32")),digit):value(bool,"("+digit+" !== null)");
+  }
+  if(ch&&(name==="to_ascii_lowercase"||name==="to_ascii_uppercase")){
+    c.arity(0);
+    return value(term("char"),ts+(name==="to_ascii_lowercase"?
+      ".replace(/[A-Z]/, c => c.toLowerCase())":".replace(/[a-z]/, c => c.toUpperCase())"));
+  }
   if(ch&&name==="len_utf8"){c.arity(0);return value(usize,space.helper("str")+"("+ts+").len()");}
   if(ch&&name==="len_utf16"){c.arity(0);return value(usize,ts+".length");}
   if(ch&&name==="is_whitespace"){c.arity(0);return value(bool,"/^\\p{White_Space}$/u.test("+ts+")");}
@@ -612,6 +631,35 @@ function collected(c:Call,item:Term){
   ensure(target.name==="String"&&builtIn(item)&&(item.name==="char"||text(item)),"unresolved FromIterator");
   return value(target,ts+'.collect().join("")');
 }
+function parameter(x:Expr,id:string){
+  return x.kind==="path"&&!x.path.qualifier&&x.path.segments.length===1&&x.path.segments[0]===id&&!x.path.args[0].length;
+}
+// Compare only an already-checked char parameter and literal scalars.
+// Any capture or executable right-hand side must stay in the callback.
+function charPredicate(c:Call,item:Term){
+  const fn=c.args[0];
+  if(!builtIn(item)||item.borrow||item.name!=="char"||fn.kind!=="closure"||fn.params[0].length!==1)return;
+  const values:Row=[];
+  const id=fn.params[0][0];
+  let include:boolean|undefined;
+  function read(x:Expr):boolean{
+    if(x.kind==="group")return read(x.inner);
+    if(x.kind!=="binary")return false;
+    if(x.op==="&&"||x.op==="||"){
+      include??=x.op==="||";
+      return include===(x.op==="||")&&read(x.lhs)&&read(x.rhs);
+    }
+    if(x.op!=="=="&&x.op!=="!=")return false;
+    include??=x.op==="==";
+    const a=x.lhs,b=x.rhs;
+    if(include!==(x.op==="==")||a.kind!=="unary"||a.op!=="*"||!parameter(a.value,id)||
+       b.kind!=="literal"||!b.token.startsWith("'"))return false;
+    values.push(rustLiteral(b.token).ts);
+    return true;
+  }
+  if(read(fn.body))return c.space.helper("charTest")+"("+include+", "+values.join(", ")+")";
+}
+
 function iterator(c:Call){
   const {input:{type},name,space,want}=c;
   let {ts}=c.input;
@@ -659,6 +707,10 @@ function iterator(c:Call){
       if(name==="find_map")ts=c.mut();
       const f=c.callback(0,[item],name==="find_map"?want:undefined);
       if(name==="map"){
+        // &str and String are immutable JS strings. The type conversion
+        // still changes the ownership of the cursor's returned values.
+        if(f.identity&&text(item)&&item.borrow==="shared"&&text(f.output)&&
+          f.output.name==="String"&&!f.output.borrow)return cursor(f.output,ts,doubleEnded,exactSize);
         // TS otherwise widens an inferred tuple from a callback to T[].
         const tuple=f.output.name==="tuple"&&builtIn(f.output);
         const method=(tuple?".map<"+space.spelling(f.output)+">":".map")+"("+f.ts+")";
@@ -685,7 +737,8 @@ function iterator(c:Call){
       c.arity(1);
       if(name==="find")ts=c.mut();
       const f=c.callback(0,[borrowed(item,"shared")],bool);
-      return name==="find"?pulled(item,call(f.ts)):cursor(item,call(f.ts));
+      const test=charPredicate(c,item)??f.ts;
+      return name==="find"?pulled(item,call(test)):cursor(item,call(test));
     }
     case "all":case "any":case "position":{
       c.arity(1);ts=c.mut();
@@ -739,6 +792,8 @@ export function iteratorMethod(space:BodyValues,input:Value,name:string,args:Exp
     const target=expected(want,"Option");
     if(name==="then"){
       const f=c.callback(0,[],target);
+      if(c.args[0].kind==="closure"&&!c.args[0].move)
+        return value(option(f.output),"("+input.ts+" ? ("+f.ts+")() : null)");
       return value(option(f.output),space.helper("then_lazy")+"("+input.ts+", "+f.ts+")");
     }
     const arg=c.arg(0,target);
