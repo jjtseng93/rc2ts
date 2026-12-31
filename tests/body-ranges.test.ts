@@ -8,6 +8,10 @@ import {Range} from "../src/std-iter";
 
 const ops="pub struct Range<I>{pub start:I,pub end:I,}";
 const source=`use std::ops::Range as Window;
+pub struct Position{pub line:usize}
+pub fn at(line:usize)->Position{Position{line}}
+pub fn limits(lo:Position,hi:Position)->Window<Position>{lo..hi}
+pub fn last_line(r:&Window<Position>)->usize{r.end.line}
 pub fn window(first:usize,last:usize)->Window<usize>{first..last}
 pub fn fixed()->Window<u8>{1..4}
 pub fn advance(input:&mut Window<usize>)->usize {
@@ -43,7 +47,9 @@ test("ops::Range retains both fields and shares its exact-size double-ended curs
       const {ts,out,main,target,cfg}=await standardFixture(dir,rs,arch,{modules:{ops}});
       expect(ts).toContain(arch==="arm64"?"Range as Window":"import { Range }");
       expect(ts).toContain("input.clone().rev()");
-      await Bun.write(main,`import {window,fixed,advance,trim,rewind,bounds,hits,reverse,signed} from "./src/subject";
+      await Bun.write(main,`import {window,fixed,advance,trim,rewind,bounds,hits,reverse,signed,limits,last_line,at} from "./src/subject";
+const lo=at(2),hi=at(12),lines=limits(lo,hi);
+if(lines.start!==lo||lines.end!==hi||last_line(lines)!==12)throw Error("record endpoints");
 const r=window(2,6),small=fixed(),empty=window(7,3);
 console.log(small.start,small.end,hits(r,2),hits(r,6),signed(-3,3));
 console.log(advance(r),trim(r),reverse(r).join(","),bounds(r).join(","));
@@ -75,6 +81,8 @@ test("wrong Range definitions, invalid operands and shared mutation are refused"
       rs.replace("1..n","1..=n"),rs.replace("1..n","1u16..n"),rs.replaceAll("u8","u64"),
       source.replace("input.contains(&index)","input.contains(index)"),
       source.replace("input:&mut","input:&"),source.replace("Window<usize>","Window<f32>"),
+      source.replace("r.end.line","r.len()"),
+      source.replace("r.end.line","r.next().unwrap().line"),
     ])await expect(standardFixture(dir,wrong,"arm64",{modules:{ops}})).rejects.toThrow(SyntaxError);
     await expect(standardFixture(dir,rs.replace("std::ops","std::range"),"arm64",{modules:{range:ops}})).rejects.toThrow(SyntaxError);
     expect(()=>new Range(0.5,2)).toThrow(RangeError);

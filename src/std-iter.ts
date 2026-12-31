@@ -297,7 +297,10 @@ class ReverseFilterMap<T extends {},U extends {}> extends Cursor<U>{
 }
 // A half-open ops::Range is the iterator itself. Its fields always reflect
 // what is still available, even after an interleaved next and next_back.
-export class Range<I extends number=number> extends ArrayCursor<I>{
+// A record can be an endpoint without implementing Step. Keep the public
+// fields even when there is no iterator contract for those values.
+export type Range<I=number>=[I] extends [number]?NumberRange<I>:{start:I;end:I};
+class NumberRange<I extends number=number> extends ArrayCursor<I>{
   override map<U extends {}>(fn:(item:I)=>U){return new RangeMap(this,fn);}
   constructor(public start:I,public end:I){
     super();
@@ -313,12 +316,13 @@ export class Range<I extends number=number> extends ArrayCursor<I>{
     if(!Number.isSafeInteger(n))throw RangeError("range length exceeds safe integer precision");
     return n;
   }
-  clone(){return new Range(this.start,this.end);}
+  clone(){return new NumberRange(this.start,this.end);}
 }
+export const Range=NumberRange;
 // Range mapping stays lazy. Keep the concrete number cursor visible to
 // native Bun when a module also maps over unrelated array element types.
 class RangeMap<I extends number,U extends {}> extends Cursor<U>{
-  constructor(private readonly source:Range<I>,private readonly fn:(item:I)=>U){super();}
+  constructor(private readonly source:NumberRange<I>,private readonly fn:(item:I)=>U){super();}
   next(){
     const v=this.source.next();
     return v===null?null:this.fn(v);

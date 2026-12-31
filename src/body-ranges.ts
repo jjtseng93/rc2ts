@@ -34,7 +34,20 @@ function verify(b:RecordBinding){
   ensure(hits===1,"ambiguous Range declaration");
   verified.add(b.owner);
 }
-export const numericRange=(t:Term)=>t.args.length===1&&isRange(t.binding);
+export const boundedRange=(t:Term)=>t.args.length===1&&isRange(t.binding);
+const integerEnd=(item:Term)=>integer(item.name)&&!big(item.name)&&!item.word&&!item.borrow&&
+  !item.parameter&&!item.def&&!item.binding;
+// Idx alone only supports indexing. A custom implementation of Step may
+// skip values. Only the verified step-by-one expansion can use this cursor.
+export function orderedEnd(item:Term){
+  const b=item.binding;
+  if(item.borrow||item.indexed!=="Idx"||!b?.indexType||!b.indexMax)return false;
+  const schema=b.owner.orderedIndex?.([b.name]);
+  return schema?.name===b.name&&schema.max===b.indexMax;
+}
+export const stepRange=(t:Term)=>boundedRange(t)&&(integerEnd(t.args[0])||orderedEnd(t.args[0]));
+export const recordEnd=(item:Term)=>!item.borrow&&!item.indexed&&item.def?.kind==="struct"&&
+  (!item.binding||item.binding.owner.local&&!item.binding.indexType);
 
 export class RangeValues{
   private local?:string;
@@ -55,8 +68,7 @@ export class RangeValues{
     if(!isRange(b))return;
     verify(b);
     const [item]=args;
-    ensure(args.length===1&&integer(item.name)&&!big(item.name)&&!item.word&&!item.borrow&&
-      !item.parameter&&!item.def&&!item.binding,"expected an integer range");
+    ensure(args.length===1&&(integerEnd(item)||orderedEnd(item)||recordEnd(item)),"unsupported Range endpoint");
     return {...term("Range",item),binding:b};
   }
   private reference(t:Term,runtime:boolean){
@@ -71,18 +83,21 @@ export class RangeValues{
     return this.local;
   }
   spelling(t:Term){
-    if(numericRange(t))return this.reference(t,false)+"<"+this.space.spelling(t.args[0])+">";
+    if(boundedRange(t))return this.reference(t,false)+"<"+this.space.spelling(t.args[0])+">";
   }
   projection(t:Term,args:Row){
-    if(numericRange(t))return 'import("@rc2ts/std-iter").Range<'+args[0]+'>';
+    if(boundedRange(t))return 'import("@rc2ts/std-iter").Range<'+args[0]+'>';
   }
   field(t:Term,name:string){
-    if(numericRange(t)&&(name==="start"||name==="end"))return {type:t.args[0],name};
+    if(boundedRange(t)&&(name==="start"||name==="end"))return {type:t.args[0],name};
   }
   literal(first:Value,last:Value,want?:Term){
-    const b=want&&numericRange(want)?want.binding:this.decl;
+    const b=want&&boundedRange(want)?want.binding:this.decl??
+      (first.type.binding||first.type.def?this.space.ctx.scope.find(["core","ops","Range"]):undefined);
     if(!b)return;
     const t=this.external(b,[first.type])!;
+    ensure(t,"unresolved ops::Range");
+    if(recordEnd(first.type))return value(t,"({start: "+first.ts+", end: "+last.ts+"})",true);
     const ctor=this.reference(t,true)+"<"+this.space.spelling(first.type)+">";
     return value(t,"new "+ctor+"("+first.ts+", "+last.ts+")",true);
   }

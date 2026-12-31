@@ -18,7 +18,7 @@ import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,compareInteger,expectInteger,integerLocal,pendingInteger,rustLiteral,scalarBinary} from "./body-operators";
 import {coerceIterator,collectionHint,exact,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
-import {numericRange} from "./body-ranges";
+import {boundedRange,orderedEnd,recordEnd} from "./body-ranges";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
@@ -988,7 +988,7 @@ export class BodyExpressions{
       }
       case "range":{
         ensure(x.op==="..","unsupported inclusive cursor");
-        const {first,last}=this.bounds(x,out,want&&numericRange(want)?want.args[0]:undefined);
+        const {first,last}=this.bounds(x,out,want&&boundedRange(want)?want.args[0]:undefined,true);
         return this.range(first,last,want);
       }
       case "cast":return castNumber(this.expr(x.value,out),this.space.annotation(x.target,this.vars));
@@ -1153,8 +1153,11 @@ export class BodyExpressions{
     }
     return out;
   }
-  protected range(first:Value,last:Value,want?:Term){return rangeCursor(this.space,first,last);}
-  private bounds(range:Extract<Expr,{kind:"range"}>,out:Row,expected?:Term){
+  protected range(first:Value,last:Value,want?:Term){
+    ensure(!first.type.binding&&!first.type.def,"missing standard Range");
+    return rangeCursor(this.space,first,last);
+  }
+  private bounds(range:Extract<Expr,{kind:"range"}>,out:Row,expected?:Term,stored=false){
     this.order.exits(range);
     ensure(range.start&&range.stop,"expected a bounded range");
     let first:Value,last:Value;
@@ -1167,8 +1170,9 @@ export class BodyExpressions{
       first=this.expr(range.start,out,expected);
       last=this.expr(range.stop,out,first.type);
     }
-    ensure(integer(first.type.name)&&!big(first.type.name)&&!first.type.word&&!first.type.borrow&&!last.type.borrow&&
-      !first.type.def&&!first.type.binding&&!first.type.parameter,"range needs an integer type");
+    const t=first.type;
+    ensure(!t.borrow&&!last.type.borrow&&(stored&&(orderedEnd(t)||recordEnd(t))||
+      integer(t.name)&&!big(t.name)&&!t.word&&!t.def&&!t.binding&&!t.parameter),"invalid range endpoints");
     return {first,last};
   }
   protected forSource(v:Value){return v;}

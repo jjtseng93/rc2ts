@@ -9,6 +9,10 @@ import {hostCfg,rustTokens} from "../src/rust";
 import {auditProbe,buildProbe} from "./native-audit";
 
 const source=`
+use std::ops::Range;
+pub fn interval(lo:RowId,hi:RowId)->Range<RowId>{lo..hi}
+pub fn take_last(keys:&mut Range<RowId>)->Option<RowId>{keys.next_back()}
+pub fn includes(keys:&Range<RowId>,i:RowId)->bool{keys.contains(&i)}
 use rustc_index::{Idx,IndexVec as Rows,IndexSlice};
 use crate::keys::{RowId,OwnerId,Shelf,Slot,Foreign,FIRST_ROW as ORIGIN,LAST_SLOT};
 pub fn origin()->RowId { ORIGIN }
@@ -52,11 +56,15 @@ pub fn maybe(rows:&Rows<RowId,usize>,key:RowId)->Option<&usize> { rows.get(key) 
 pub fn select(rows:&Rows<RowId,usize>,n:usize)->usize { rows[RowId::from_usize(n)] }
 `;
 const entry=`
+import {interval,take_last,includes} from "./run";
 import {origin,choose_second,is_last,use_own,zero,maximum,same_slot,custom,by_slot,last,read,projected,owner,store,lookup,ordinal,primitive,create,compare,as_slice,coerce,
   modify,wrap,append,appended,empty,typed,next,dimensions,count,maybe,select,ids,named} from "./run";
 import {RowId} from "dep:sample/keys/RowId";
 import {OwnerId} from "dep:sample/keys/OwnerId";
 const rows=wrap([19,27,41]),a=create(0),b=create(1),c=create(2);
+const range=interval(a,c);
+if(!includes(range,b)||includes(range,c)||take_last(range)!==b||includes(range,b)||
+   range.end!==b||take_last(range)!==a||take_last(range)!==null)throw Error("ordinal range");
 class Slot {
   constructor(readonly ordinal:number){}
   index(){return this.ordinal;}
@@ -190,6 +198,9 @@ test("verified rustc_index projections, key identity, mutable slices and checked
         expect(run.exitCode).toBe(0);
       }
       for(const bad of [
+        "fn bad(keys:Range<RowId>)->usize{keys.len()}",
+        "fn bad(a:OwnerId,b:OwnerId)->Range<OwnerId>{a..b}",
+        "fn bad(a:RowId,b:OwnerId)->Range<RowId>{a..b}",
         "fn bad(v:&Rows<RowId,usize>)->impl Iterator<Item=OwnerId>{v.indices()}",
         "fn bad(v:&Rows<Slot,usize>)->impl Iterator<Item=Slot>{v.indices()}",
         "fn bad<I:Idx>(v:&Rows<I,usize>)->impl Iterator<Item=I>{v.indices()}",

@@ -1,7 +1,7 @@
 import {byteLiteral} from "./body-utf8";
 import {pathBound} from "./body-path";
 import {cowView} from "./body-cow";
-import {numericRange} from "./body-ranges";
+import {boundedRange,stepRange} from "./body-ranges";
 import {iteration} from "./body-iterator-bounds";
 import {BodyExpressions,parseArg} from "./body-expressions";
 import {defaultArguments} from "./body-bound-default";
@@ -153,7 +153,8 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {ts,type:t}=input;
-    if(numericRange(t)){
+    if(boundedRange(t)){
+      ensure(stepRange(t),"unsupported range method on record endpoints");
       if(!args.length&&!typeArgs.length&&(name==="clone"||name==="is_empty")){
         return value(name==="clone"?plain(t):bool,ts+"."+name+"()",true);
       }
