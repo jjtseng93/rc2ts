@@ -11,7 +11,7 @@ import type {Row} from "./item-syntax";
 import type {RecordBinding,RecordScope} from "./record-index";
 
 const checked=new WeakMap<RecordScope,boolean>();
-const attributes=new Set(["must_use","inline","track_caller","stable","rustc_diagnostic_item","lang"]);
+const attributes=new Set(["must_use","inline","track_caller","stable","rustc_diagnostic_item","lang","rustc_conversion_suggestion"]);
 function methodBody(row:Row){
   const code:Row=[];
   for(let i=0;i<row.length;i++){
@@ -66,6 +66,42 @@ export function standardInto(scope:RecordScope,path:Row,binding:RecordBinding|un
 export function standardFrom(trait:RecordBinding){
   return trait.kind==="trait"&&trait.name==="From"&&!trait.owner.local&&trait.owner.id==="core::convert"&&
     trait.external==="core::convert::From"&&blanket(trait.owner);
+}
+
+const strings=new WeakMap<RecordScope,boolean>();
+function displayToString(scope:RecordScope){
+  const known=strings.get(scope);
+  if(known!==undefined)return known;
+  const row=scope.libraryTokens?.();
+  if(!row||scope.find(["fmt","Display"])?.external!=="core::fmt::Display")return false;
+  let intro=0,blanket=0;
+  for(let i=0;i<row.length;i++){
+    if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+    if(row[i]==="pub"&&row[i+1]==="trait"&&row[i+2]==="ToString"&&row[i+3]==="{"){
+      const end=groupEnd(row,i+3);
+      if(methodBody(row.slice(i+4,end-1))==="fn to_string ( & self ) -> String ;")intro++;
+    }
+    if(row[i]!=="impl"||row[i+1]!=="<")continue;
+    const t=row[i+2];
+    if(row.slice(i,i+15).join(" ")!=="impl < "+t+" : fmt :: Display + ? Sized > ToString for "+t+" {")continue;
+    const end=groupEnd(row,i+14);
+    if(methodBody(row.slice(i+15,end-1))==="fn to_string ( & self ) -> String { < Self as SpecToString > :: spec_to_string ( self ) }")
+      blanket++;
+  }
+  const ok=intro===1&&blanket===1;
+  strings.set(scope,ok);
+  return ok;
+}
+export function standardToString(scope:RecordScope,path:Row,trait?:RecordBinding){
+  if(!trait&&path.length===1&&path[0]==="ToString"&&scope.prelude("ToString")&&
+      scope.libraryItem?.("ToString")==="alloc::string::ToString")
+    trait=scope.find(["std","string","ToString"])??scope.find(["alloc","string","ToString"]);
+  if(trait?.external==="alloc::string::ToString"&&trait.kind==="trait"&&
+      trait.owner.id==="alloc::string"&&!trait.owner.local&&displayToString(trait.owner))return trait;
+}
+
+export function forwardedInput(binding?:RecordBinding){
+  return binding?.external==="core::convert::Into"||binding?.external==="alloc::string::ToString";
 }
 
 // The receiver of an imported method accepts the original input, and

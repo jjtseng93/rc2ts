@@ -22,6 +22,7 @@ import {boundedRange,orderedEnd,recordEnd} from "./body-ranges";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyInitializer,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy,type InferredTerm} from "./body-inference";
+import {forwardedInput} from "./body-into";
 import {coerceContainer,containerCall,containerMethod,containerVector,containerView,handleResult,leaseResult,
   pointerTarget,underLease,type ContainerContext} from "./body-container-calls";
 import {boxedSignature,callSignature,checkCallKind} from "./body-callables";
@@ -393,7 +394,7 @@ export class BodyExpressions{
         if(fn.verify)provided.push(arg.type);
         return arg.ts;
       }
-      if(fn.forwardInto&&fn.verify&&fn.conversions?.get(i)?.external==="core::convert::Into"){
+      if(fn.forwardInputs&&fn.verify&&forwardedInput(fn.conversions?.get(i))){
         const input=this.expr(v,out);
         // Only a literal proves 'static here. Never extend a borrow from
         // an arbitrary parameter to meet a From<&'static str> requirement.
@@ -768,7 +769,7 @@ export class BodyExpressions{
     v=handleResult(this.space,v,place===true,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
     if(conversion&&want&&v.type.name!=="!"&&this.space.convertArgument){
-      if(conversion.external==="core::convert::Into")exact(v.type,want);
+      if(forwardedInput(conversion))exact(v.type,want);
       else if(v.type.borrow||!same(v.type,want))
         v=this.space.convertArgument({...v,ts:group(x,v.ts)},want,conversion);
     }

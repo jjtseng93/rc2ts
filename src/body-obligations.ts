@@ -259,7 +259,12 @@ export class BodyObligations{
       check(provided.length===actual.args.length,"wrong argument count "+actual.fn.name);
       actual.args.forEach((t,i)=>{
         const target=substitute(t,local),found=provided[i],trait=actual.conversions?.get(i);
-        if(trait?.external==="core::convert::Into"&&!same(found,target)&&found.name!=="!"){
+        if(trait?.external==="alloc::string::ToString"&&found.name!=="!"){
+          check(sameBinding(formal.conversions?.get(i),trait)&&!found.binding&&!found.def&&!found.parameter&&
+            !found.args.length&&!found.pointee&&(found.name==="str"&&found.borrow==="shared"||
+              found.name==="String"&&found.borrow!=="mut"),"unverified ToString input "+found.name);
+          forwarded.set(i,found);
+        }else if(trait?.external==="core::convert::Into"&&!same(found,target)&&found.name!=="!"){
           check(sameBinding(formal.conversions?.get(i),trait),"unverified Into parameter");
           proveFrom(this.infer,trait,target,found,same);
           forwarded.set(i,rebase(found,receiver,generic));

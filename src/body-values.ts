@@ -142,7 +142,7 @@ export type Signature={fn:FnItem;args:Term[];result:Term;vars:Variables;path?:st
   inputRegions?:string[];
   traitGuard?:string;
   conversions?:ReadonlyMap<number,RecordBinding>;
-  forwardInto?:boolean;
+  forwardInputs?:boolean;
   verifiedWhere?:boolean;
   verify?:(concrete:Variables,provided:Term[])=>void};
 export type MethodSet={on:Term;vars:Variables;items:Map<string,Signature>};

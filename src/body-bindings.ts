@@ -9,6 +9,7 @@ import {BodyObligations,sameRow} from "./body-obligations";
 import {inputFormatter} from "./body-format-input";
 import {specializeInput,instanceGuard} from "./body-specialized";
 import {BodyDeref,type DerefStep} from "./body-deref";
+import {forwardedInput} from "./body-into";
 import {container,requireOperation} from "./body-containers";
 import {metadataAttribute} from "./item-attributes";
 import {BodyNamespaces} from "./body-namespaces";
@@ -473,18 +474,18 @@ export class BodyBindings extends BodyValues{
     const path=this.project(steps,result.fn.receiver.kind==="mut");
     const traitGuard=result.trait&&this.traitInput?.(receiver,result);
     ensure(!result.trait||traitGuard,"unverified trait call "+key);
-    const forwardInto=!!method&&!result.trait&&!!result.conversions&&
-      [...result.conversions.values()].some(b=>b.external==="core::convert::Into");
-    return {...result,path,traitGuard,forwardInto,verify:(concrete,provided)=>{
+    const forwardInputs=!!method&&!result.trait&&!!result.conversions&&
+      [...result.conversions.values()].some(forwardedInput);
+    return {...result,path,traitGuard,forwardInputs,verify:(concrete,provided)=>{
       const signature=method?this.obligations.project(receiver,result,method,concrete,provided,
         !result.trait&&!result.fn.params.length&&receiver.args.some(a=>a.binding)?{mutable}:undefined):
         specializeInput(this.infer,this.obligations,receiver,result,mutable,concrete,provided);
       const args=signature.args.map((a,i)=>"x"+i+": "+this.internal(a));
       const text=key+(signature.on?"":types(signature.params))+"("+args.join(", ")+"): "+this.internal(signature.result)+";";
       if(!signature.on){
-        if(forwardInto){
+        if(forwardInputs){
           const sources=v.overloads??=new Map(),row=sources.get(key);
-          ensure(row?sameRow(row,result.fn.row):!v.methods.has(key),"inconsistent Into method "+key);
+          ensure(row?sameRow(row,result.fn.row):!v.methods.has(key),"inconsistent opaque method "+key);
           sources.set(key,result.fn.row);
           const lines=new Set(v.methods.get(key)?.split("\n"));
           lines.add(text);

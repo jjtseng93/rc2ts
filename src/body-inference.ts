@@ -13,7 +13,7 @@ import {metadataAttribute} from "./item-attributes";
 import {tsName} from "./rust-tokens";
 import {container,containerTerm,sameContainer} from "./body-containers";
 import {phantom} from "./body-marker";
-import {standardInto} from "./body-into";
+import {standardInto,standardToString} from "./body-into";
 
 export type InferredTerm=Term&{lifetime?:Term;constant?:boolean};
 export type InferredField={type:InferredTerm;name:string;owner:RecordScope;field:Field};
@@ -437,16 +437,21 @@ export class BodyInference{
     check(t.bounds.length===1&&bound.kind==="trait"&&!bound.optional&&!bound.negative&&
       !bound.async&&!bound.constant&&!bound.binders.length,"unsupported opaque input bound");
     const path=bound.path,args=path.args.at(-1)!;
-    check(!path.qualifier&&!path.call&&path.args.slice(0,-1).every(a=>!a.length)&&args.length===1&&
-      args[0].kind==="type","unsupported opaque input arguments");
+    check(!path.qualifier&&!path.call&&path.args.slice(0,-1).every(a=>!a.length),"unsupported opaque input arguments");
     const scope=this.catalog.scopeOf(path,owner),trait=scope.find(path.segments);
-    const standard=standardInto(scope,path.segments,trait);
-    if(standard){
+    const string=!args.length&&standardToString(scope,path.segments,trait);
+    if(string){
+      conversion(string);
+      return standard("String",[]);
+    }
+    check(args.length===1&&args[0].kind==="type","unsupported opaque input arguments");
+    const into=standardInto(scope,path.segments,trait);
+    if(into){
       const input=this.resolve(args[0].type,vars,scope);
       const known=(v:Term):boolean=>!v.pointee&&!v.callable&&!v.opaqueIterator&&!v.borrow&&
         (v.region||!v.parameter&&v.name!=="_"&&v.name!=="!"&&v.args.every(known));
       check(known(input),"non-concrete Into target "+input.name);
-      conversion(standard);
+      conversion(into);
       return input;
     }
     check(trait?.kind==="trait"&&trait.owner.local&&identityConversion(trait,this.catalog.declaration(trait,scope)),

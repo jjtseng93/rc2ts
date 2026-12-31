@@ -85,3 +85,50 @@ test("Into checks canonical traits, both blankets, exact From evidence and strin
     ])await expect(translate(inputs,convert,source+extra)).rejects.toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+const strings=`use core::fmt;
+pub struct String {}
+pub trait ToString {fn to_string(&self)->String;}
+impl<T:fmt::Display+?Sized> ToString for T {
+    fn to_string(&self)->String { <Self as SpecToString>::spec_to_string(self) }
+}`;
+const labels=`pub struct Labels {}
+impl Labels {
+    pub fn display(&self, label:impl ToString)->String {label.to_string()}
+}`;
+const calls=`use crate::inputs::Labels;
+pub fn update(s:&Labels, label:&str)->String {s.display(label)}
+pub fn owned(s:&Labels, label:String)->String {s.display(label)}
+pub fn literal(s:&Labels)->String {s.display("🧭")}
+`;
+test("ToString accepts the original borrowed or owned text at the call site",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-to-string-"));
+  try{
+    const options={alloc:{string:strings},modules:{fmt:"pub trait Display {}"},inputs:labels,
+      prelude:"pub use alloc::string::ToString;"};
+    for(const arch of ["arm64","x64"]){
+      const {ts,main,out,target,cfg}=await standardFixture(dir,calls,arch,options);
+      expect(ts.match(/s\.display\(label\)/g)).toHaveLength(2);
+      await Bun.write(main,`import {update,owned,literal} from "./src/subject";
+const labels={display(value:string){return "#"+value;}};
+console.log(update(labels,"茶"),owned(labels,"🦀"),literal(labels));`);
+      const typed=Bun.spawnSync([process.execPath,"check","--no-script","--strict","--no-follow-imports",target,main],{cwd:out});
+      expect(typed.exitCode,typed.stdout.toString()+typed.stderr.toString()).toBe(0);
+      const module=auditProbe(dir,target,cfg),mixed=buildProbe(dir,main,cfg);
+      expect(module.causes,module.log).toBe(0);
+      expect(mixed.causes,mixed.log).toBe(0);
+      for(const cmd of [[process.execPath,main],[mixed.probe]]){
+        const res=Bun.spawnSync(cmd,{cwd:out});
+        expect(res.exitCode,res.stderr.toString()).toBe(0);
+        expect(res.stdout.toString()).toBe("#茶 #🦀 #🧭\n");
+      }
+    }
+    for(const args of [
+      {...options,alloc:{string:strings.replace("fmt::Display","fmt::Debug")}},
+      {...options,inputs:"pub trait ToString {} "+labels},
+      {...options,alloc:{string:strings.replace("fn to_string(&self)->String;","fn other(&self)->String;")}}
+    ])await expect(standardFixture(dir,calls,"arm64",args)).rejects.toThrow(SyntaxError);
+    const fake="pub struct Text{pub n:u32} pub fn bad(s:&Labels,x:Text)->String{s.display(x)}";
+    await expect(standardFixture(dir,calls+fake,"arm64",options)).rejects.toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);
