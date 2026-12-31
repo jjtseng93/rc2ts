@@ -102,6 +102,16 @@ function checkIndex(root:RecordScope){
   return {trait,slice,vec};
 }
 
+export function verifiedIndexIterator(b:RecordBinding,name:"indices"|"iter_enumerated"){
+  const {slice,vec}=verifiedIndex(b),methods=inherent(slice);
+  ensure(!sameBinding(b,vec)||!inherent(vec).has(name),"shadowed index method "+name);
+  member(methods,name==="indices"?
+    `fn indices(&self,)->impl DoubleEndedIterator<Item=I>+ExactSizeIterator+Clone+'static{
+      let _=I::new(self.len()); (0..self.len()).map(|n| I::new(n))}`:
+    `fn iter_enumerated(&self)->impl DoubleEndedIterator<Item=(I,&T)>+ExactSizeIterator{
+      let _=I::new(self.len()); self.raw.iter().enumerate().map(|(n,t)|(I::new(n),t))}`);
+}
+
 const checked=new WeakMap<RecordScope,ReturnType<typeof checkIndex>>();
 export function verifiedIndex(b:RecordBinding){
   const root=b.owner.parent?.();

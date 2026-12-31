@@ -105,10 +105,12 @@ export function indexModule(index:IndexType,identity:string,aliases:Map<string,s
     for (const [id,value] of constants) lines.push(`export const ${id}: ${ty} = ${value} as ${ty};`);
     // The namespace object is not populated until initialization ends.
     // Calls from MAX and ZERO must target hoisted local functions.
+    // Normalize unsigned results inside from_u32. Initializers then see
+    // a number even if other keys use a different range of u32 values.
     lines.push("",`${local==="Self" ? "" : "export "}namespace ${local} {
     export const MAX_AS_U32: u32 = ${max};
-    export const MAX: Self = from_u32(${max}) >>> 0 as Self;
-    export const ZERO: Self = from_u32(0) >>> 0 as Self;
+    export const MAX: Self = from_u32(${max});
+    export const ZERO: Self = from_u32(0);
 
     export const from_usize = (value: usize): Self => {
         assert(value <= (${max} as usize));
@@ -116,7 +118,7 @@ export function indexModule(index:IndexType,identity:string,aliases:Map<string,s
     }
     export function from_u32(value: u32): Self {
         assert(value <= ${max});
-        return from_u32_unchecked(value);
+        return from_u32_unchecked(value) >>> 0 as Self;
     }
     export const from_u16 = (value: u16): Self => {
         value = u16(value) as u32;

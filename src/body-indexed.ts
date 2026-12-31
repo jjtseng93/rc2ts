@@ -5,7 +5,8 @@ import {sameBinding} from "./input-shapes";
 import {rustTokens} from "./rust";
 import {selfType} from "./associated-functions";
 import {indexBrand} from "./index-type";
-import {indexKind,verifiedIndex} from "./body-index-source";
+import {indexKind,verifiedIndex,verifiedIndexIterator} from "./body-index-source";
+import {cursor} from "./body-iter";
 import {borrowed,compatible,id,ident,parameterId,same,term,value,
   type Signature,type Term,type Value,type Variables} from "./body-values";
 import type {BodyBindings} from "./body-bindings";
@@ -251,6 +252,10 @@ export class IndexValues{
     }
     return lines;
   }
+  private maximum(key:Term){
+    ensure(validKey(key)&&!key.parameter,"unknown Idx maximum");
+    return key.binding?this.key(key.binding,true)+".MAX_AS_U32":key.name==="usize"?"Number.MAX_SAFE_INTEGER":"0xffff_ffff";
+  }
   private create(t:Term,ordinal:string){
     ensure(validKey(t)&&!t.parameter,"unknown Idx constructor "+t.name);
     if(t.binding)return value(t,this.key(t.binding,true)+".from_usize("+ordinal+")");
@@ -352,12 +357,16 @@ export class IndexValues{
         return value(borrowed(this.external(slice,t.args)!,mut?"mut":"shared"),mut?mutable():ts,mut);
       }
       if(name==="push"&&args.length===1){
-        ensure(validKey(key)&&!key.parameter,"unknown Idx maximum");
         const target=mutable(),arg=emit(args[0],out,item);
         ensure(!!arg.type.borrow===!!item.borrow,"invalid pushed reference");
-        const max=key.binding?this.key(key.binding,true)+".MAX_AS_U32":key.name==="usize"?"Number.MAX_SAFE_INTEGER":"0xffff_ffff";
+        const max=this.maximum(key);
         return value(key,this.space.helper("pushIndexed")+"("+target+", "+arg.ts+", "+max+")");
       }
+    }
+    if(!args.length&&(name==="indices"||name==="iter_enumerated")){
+      verifiedIndexIterator(t.binding!,name);
+      const payload=name==="indices"?key:term("tuple",key,borrowed(item,"shared"));
+      return cursor(payload,this.space.helper("Iter")+"."+name+"("+ts+", "+this.maximum(key)+")",true);
     }
     if(!args.length&&name==="next_index")return this.create(key,ts+".length");
     if(name==="get"&&args.length===1){

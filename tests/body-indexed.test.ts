@@ -45,12 +45,15 @@ pub fn typed()->RowId { let mut rows:Rows<RowId,u32>=Rows::new(); rows.push(3) }
 pub fn next(rows:&Rows<RowId,usize>)->RowId { rows.next_index() }
 pub fn dimensions(rows:&Rows<RowId,usize>)->usize { rows.len() }
 pub fn count(rows:&Rows<RowId,usize>)->usize { rows.iter().count() }
+pub fn ids(rows:&Rows<RowId,usize>)->impl DoubleEndedIterator<Item=RowId>+ExactSizeIterator { rows.indices() }
+pub fn named(rows:&IndexSlice<RowId,usize>)->impl DoubleEndedIterator<Item=(RowId,&usize)>+ExactSizeIterator { rows.iter_enumerated() }
 pub fn maybe(rows:&Rows<RowId,usize>,key:RowId)->Option<&usize> { rows.get(key) }
 pub fn select(rows:&Rows<RowId,usize>,n:usize)->usize { rows[RowId::from_usize(n)] }
 `;
 const entry=`
 import {origin,choose_second,is_last,use_own,zero,maximum,same_slot,custom,by_slot,last,read,projected,owner,store,lookup,ordinal,primitive,create,compare,as_slice,coerce,
-  modify,wrap,append,appended,empty,typed,next,dimensions,count,maybe,select} from "./run";
+  modify,wrap,append,appended,empty,typed,next,dimensions,count,maybe,select,ids,named} from "./run";
+import {RowId} from "dep:sample/keys/RowId";
 import {OwnerId} from "dep:sample/keys/OwnerId";
 const rows=wrap([19,27,41]),a=create(0),b=create(1),c=create(2);
 class Slot {
@@ -63,9 +66,16 @@ if(origin()!==a||choose_second(rows)!==27||is_last(slot)||!is_last(new Slot(0xff
 if(use_own(slot)!==4||!zero(new Slot(0))||zero(slot)||maximum(slot)||!maximum(new Slot(0xffff_ff00)))throw Error("constants");
 if(!same_slot(slot,new Slot(1))||same_slot(slot,new Slot(2)))throw Error("key equality");
 if(custom(slot,9)!==10||by_slot([8,17],slot)!==17||last(rows)!==41)throw Error("nominal key");
+const keys=ids(rows),pairs=named(rows);
+if(keys.next()!==a||keys.next_back()!==c||keys.len()!==1||keys.next()!==b||keys.next()!==null)
+  throw Error("indices");
+if(pairs.len()!==3||pairs.next()![1]!==19||pairs.next_back()![0]!==c)throw Error("pair");
 if(!compare(a,a)||!compare(a,b)||compare(c,b))throw Error("compare");
 if(read(rows,b)!==27||primitive([7],0)!==7||lookup(rows,c)!==41||ordinal(b)!==1)throw Error("read");
 store(rows,b,37);
+const later=pairs.next()!;
+if(later[0]!==b||later[1]!==37||pairs.next()!==null)throw Error("stale pair");
+if(ids(empty()).next()!==null||named(empty()).next_back()!==null)throw Error("empty indices");
 if(maybe(rows,b)!==37||maybe(rows,create(10))!==null||select(rows,1)!==37)throw Error("get");
 if(as_slice(rows)!==rows||coerce(rows)!==rows||owner([1,2],OwnerId.from_usize(1))!==2)throw Error("slice");
 modify(rows,a,13);
@@ -77,7 +87,13 @@ let caught=0;
 try{read(rows,create(5))}catch{caught++}
 try{store(rows,create(5),91)}catch{caught++}
 try{create(0xffff_ffff)}catch{caught++}
-if(caught!==3||rows.length!==5||rows[1]!==37||rows[3]!==61)throw Error("bounds");
+if(RowId.ZERO!==a||RowId.MAX!==65535||create(65535)!==RowId.MAX)throw Error("narrow range");
+if(OwnerId.from_u32(0x8000_0000)!==0x8000_0000||OwnerId.MAX!==0xffff_ff00)throw Error("unsigned range");
+try{RowId.from_u32(65536)}catch{caught++}
+const tooLong=wrap(new Array<number>(65536).fill(0));
+try{ids(tooLong)}catch{caught++}
+try{named(tooLong)}catch{caught++}
+if(caught!==6||rows.length!==5||rows[1]!==37||rows[3]!==61)throw Error("bounds");
 `;
 
 function fixture(base:string,changed=false){
@@ -104,7 +120,7 @@ rustc_index={path="../rustc_index"}
 `);
   put("sample/src/lib.rs","pub mod keys; pub mod run;");
   put("sample/src/keys.rs",`
-    rustc_index::newtype_index!{#[orderable] pub struct RowId {const NEXT_ROW=1;}}
+    rustc_index::newtype_index!{#[orderable] #[max = 0x0000_FFFF] pub struct RowId {const NEXT_ROW=1;}}
     pub const FIRST_ROW:RowId=RowId::ZERO;
     const PRIVATE_ROW:RowId=RowId::ZERO;
     pub const LAST_SLOT:Slot=Slot::MAX;
@@ -148,6 +164,8 @@ test("verified rustc_index projections, key identity, mutable slices and checked
       expect(ts).toContain("$Slot.ZERO === a.index()");
       expect(ts).toContain("a.index() === $Slot.MAX");
       expect(ts).toContain("index(rows, key)");
+      expect(ts).toContain("Iter.indices(rows, RowId.MAX_AS_U32)");
+      expect(ts).toContain("Iter.iter_enumerated(rows, RowId.MAX_AS_U32)");
       expect(ts).toContain("setIndex(n, rows, key)");
       expect(ts).toContain("lookup<I extends Idx>");
       await Bun.write(target,ts);
@@ -164,6 +182,10 @@ test("verified rustc_index projections, key identity, mutable slices and checked
         expect(run.exitCode).toBe(0);
       }
       for(const bad of [
+        "fn bad(v:&Rows<RowId,usize>)->impl Iterator<Item=OwnerId>{v.indices()}",
+        "fn bad(v:&Rows<Slot,usize>)->impl Iterator<Item=Slot>{v.indices()}",
+        "fn bad<I:Idx>(v:&Rows<I,usize>)->impl Iterator<Item=I>{v.indices()}",
+        "fn bad(v:&Rows<RowId,usize>)->impl Iterator<Item=(RowId,&mut usize)>{v.iter_enumerated()}",
         "fn bad(v:&Rows<RowId,usize>,k:OwnerId)->usize{v[k]}",
         "fn bad(v:&Rows<RowId,usize>,k:usize)->usize{v[k]}",
         "fn bad(v:&Rows<u32,usize>,k:usize)->usize{v[k]}",
@@ -185,6 +207,17 @@ test("verified rustc_index projections, key identity, mutable slices and checked
         "fn bad(v:&Rows<Slot,usize>,k:RowId)->usize{v[k]}",
         "fn bad(a:OwnerId,b:OwnerId)->bool{a<b}",
       ])expect(()=>emit(source+bad)).toThrow();
+    }
+    const slice=join(base,"rustc_index/src/slice.rs");
+    const code=readFileSync(slice,"utf8");
+    for(const [expression,changed] of [
+      ["(0..self.len()).map(|n| I::new(n))","(0..self.len()).map(|n| I::new(0))"],
+      ["(I::new(n), t)","(I::new(1), t)"]
+    ]){
+      writeFileSync(slice,code.replace(expression,changed));
+      const idx=moduleIndex(base,join(dir,"remapped"),hostCfg(),new Map(),resolve("../rust/library"));
+      const r=idx.resolver(file,idx.target(file),()=>undefined,true);
+      expect(()=>bodyModule(rustTokens(source,true),r.recordIndex!(),r)).toThrow(/unverified index method/);
     }
     fixture(base,true);
     const idx=moduleIndex(base,join(dir,"invalid"),hostCfg(),new Map(),resolve("../rust/library"));

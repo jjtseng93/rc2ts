@@ -198,7 +198,37 @@ class Rows<T extends readonly unknown[]> extends ArrayCursor<T>{
   next():T|null{return this.at<this.end?this.rows[this.at++]:null;}
   next_back():T|null{return this.at<this.end?this.rows[--this.end]:null;}
 }
+// rustc_index validates I::new(len) before returning either iterator.
+// Capture the length now, but read the elements only on next/next_back.
+class Indices<I extends number> extends ArrayCursor<I>{
+  private lo=0;
+  constructor(private hi:number,max:number){
+    super();
+    if(hi>max)throw RangeError("index out of range");
+  }
+  len(){return this.hi-this.lo;}
+  next(){return this.lo<this.hi?this.lo++ as I:null;}
+  next_back(){return this.lo<this.hi?--this.hi as I:null;}
+}
+class EnumeratedItems<I extends number,T> extends ArrayCursor<[I,T]>{
+  private readonly indices:Indices<I>;
+  constructor(private readonly items:readonly T[],max:number){
+    super();this.indices=new Indices<I>(items.length,max);
+  }
+  len(){return this.indices.len();}
+  next():[I,T]|null{
+    const i=this.indices.next();
+    return i===null?null:[i,this.items[i]];
+  }
+  next_back():[I,T]|null{
+    const i=this.indices.next_back();
+    return i===null?null:[i,this.items[i]];
+  }
+}
+type IndexedItems<I,T>=Readonly<import("./collections").IndexVec<I,T>>;
 export class Iter<T extends {}> extends ArrayCursor<T>{
+  static indices<I extends number,T>(items:IndexedItems<I,T>,max:number){return new Indices<I>(items.length,max);}
+  static iter_enumerated<I extends number,T>(items:IndexedItems<I,T>,max:number){return new EnumeratedItems<I,T>(items,max);}
   static rows<T extends readonly unknown[]>(items:readonly T[]){return new Rows(items);}
   static cursors<T extends {}>(source:Cursor<T>){return new CursorSource(source);}
   static slice<T extends {}>(items:readonly T[]){return new SliceSource(items);}
