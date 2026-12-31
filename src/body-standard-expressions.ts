@@ -245,7 +245,7 @@ export class StandardExpressions extends BodyExpressions{
       const f=writer(this.space,this.expr(target,setup)),newline=key==="writeln";
       const text=msg?.kind==="literal"?stringToken(msg.token):!msg&&newline?"":undefined;
       ensure(text!==undefined,"literal format string required");
-      const call=writeCall(this.space,f,text+(newline?"\n":""),items.map(a=>this.expr(a,setup)),this.locals);
+      const call=writeCall(this.space,f,text+(newline?"\n":""),items.map(a=>this.expr(a,setup,undefined,"implicit")),this.locals);
       ensure(!setup.length,"nonlocal write argument");
       return value(written,call);
     }
@@ -254,7 +254,8 @@ export class StandardExpressions extends BodyExpressions{
     const text=msg?.kind==="literal"?stringToken(msg.token):undefined;
     ensure(text!==undefined,"format literal required");
     const setup:Row=[];
-    const expressions=items.map(a=>this.expr(a,setup));
+    if(key==="format"&&!items.length&&!/[{}]/.test(text))return value(term("String"),JSON.stringify(text));
+    const expressions=items.map(a=>this.expr(a,setup,undefined,"implicit"));
     ensure(!setup.length,"nonlocal formatting argument");
     if(key==="format"){
       const native=this.space.debugValues.template(text,expressions,this.locals);

@@ -43,6 +43,7 @@ export class HashValues{
   private readonly names=new Map<string,string>();
   private readonly values=new Set<string>();
   private readonly checked=new Set<RecordScope>();
+  private readonly pendingText=new Set<Term>();
   constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
   private verify(b:RecordBinding){
     const owner=b.owner;
@@ -103,6 +104,10 @@ export class HashValues{
     return 'import("@rc2ts/hash").'+t.binding.name+types(args);
   }
   publish(){
+    // A lookup borrows its key. It cannot choose between String and &str.
+    // Require a separate constraint to resolve the empty collection.
+    for(const k of this.pendingText)ensure(text(k)&&!k.pointee&&
+      (k.name==="str"?k.borrow==="shared":!k.borrow),"unverified Borrow<str> key");
     if(!this.names.size)return;
     const list=Array.from(this.names,([key,id])=>(this.values.has(key)?"":"type ")+key+(key===id?"":" as "+id));
     return 'import { '+list.join(", ")+' } from "@rc2ts/hash";';
@@ -272,7 +277,14 @@ export class HashValues{
       return invoke(option(item),true,k.ts,v.ts);
     }
     if(args.length===1){
-      if(name===(isMap?"contains_key":"contains"))return invoke(bool,false,lookup(key,args[0],emit));
+      if(name===(isMap?"contains_key":"contains")){
+        if(!open(key))return invoke(bool,false,lookup(key,args[0],emit));
+        const v=argument(args[0],emit),q=v.type;
+        ensure(text(q)&&q.name==="str"&&q.borrow==="shared"&&!q.pointee,"unresolved lookup key");
+        this.pendingText.add(key);
+        // Both proven representations use the same scalar text key.
+        return value(bool,hashCall(this.space,{...t,args:[q,...t.args.slice(1)]},ts,name,[v.ts]));
+      }
       if(name==="remove")return invoke(isMap?option(item):bool,true,lookup(key,args[0],emit));
       if(isMap&&name==="get")return invoke(option(borrowed(item,"shared")),false,lookup(key,args[0],emit));
     }

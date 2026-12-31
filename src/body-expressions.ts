@@ -607,7 +607,7 @@ export class BodyExpressions{
     if(name==="matches"){
       const [x,p,...extra]=parts(input,true);
       ensure(x&&p&&!extra.length,"expected matches! input");
-      const a=matchPattern(readPattern(p),this.expr(parseArg(x),out,undefined,"compare"),this.ops());
+      const a=matchPattern(readPattern(p),this.expr(parseArg(x),out,undefined,"implicit"),this.ops());
       ensure(!a.arms.some(v=>v.declarations.length),"unexpected guard bindings");
       const test=a.arms.map(v=>"("+v.condition+")").join(" || ");
       return value(bool,a.setup.length?"(() => "+brace([...a.setup,"return "+test+";"]) +")()":"("+test+")");
@@ -695,15 +695,15 @@ export class BodyExpressions{
     const saved=Array.from(snapshots,([name,source])=>"let "+name+" = "+source+";");
     return value(output,"((): "+this.space.spelling(output)+" => "+brace([...saved,"return "+arrow+";"])+")()");
   }
-  expr(x:Expr,out:Row,want?:Term,place:boolean|"compare"=false,context?:ContainerContext,conversion?:RecordBinding):Value{
+  expr(x:Expr,out:Row,want?:Term,place:boolean|"implicit"=false,context?:ContainerContext,conversion?:RecordBinding):Value{
     ensure(x.kind!=="macro"||!this.items?.macros.has(x),"value use of block macro");
     const before=out.length;
     this.order.exits(x);
     let v=coerceContainer(this.evaluate(x,out,want),want);
     if(x.kind==="macro"&&x.input.includes("?"))ensure(before===out.length,"try in a deferred macro argument");
     if(x.kind==="index"&&x.index.kind==="range"&&v.type.name==="str")ensure(place===true,"cannot move an unsized str");
-    // Comparisons borrow both operands implicitly. This does not extend
-    // a guard lifetime or permit a move from a Deref target.
+    // Comparisons, read-only patterns and format arguments borrow their
+    // operands implicitly. Guard lifetimes must still be checked.
     if(place!==true)v=leaseResult(v,context,before===out.length);
     v=handleResult(this.space,v,place===true,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
@@ -862,7 +862,7 @@ export class BodyExpressions{
         const compare=["&&","||","==","!=","<","<=",">",">="].includes(x.op);
         const target=compare||want?.name==="()"?undefined:want;
         const assign=!compare&&x.op.endsWith("=");
-        const borrow=compare&&x.op!=="&&"&&x.op!=="||"?"compare":false;
+        const borrow=compare&&x.op!=="&&"&&x.op!=="||"?"implicit":false;
         let left=this.expr(x.lhs,out,target,assign||borrow);
         if(assign&&left.write)left={...left,ts:write(left)};
         if(x.op==="=="||x.op==="!="){

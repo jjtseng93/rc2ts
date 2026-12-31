@@ -101,8 +101,8 @@ pub enum Level { Normal, Custom(u8) }
 const checks=`use crate::model::{MediaType as Media, Level};
 pub fn plain(m:&Media)->bool{*m==Media::PlainText}
 pub fn custom(m:&Media)->bool{matches!(m, Media::Other(_))}
-pub fn video(m:&Media)->bool{Media::WebmVideo==*m}
-pub fn other(m:&Media)->bool{m!=&Media::WebmVideo}
+pub fn video(m:&Media)->bool{(Media::WebmVideo)==(*m)}
+pub fn other(m:&Media)->bool{m!=(&(Media::WebmVideo))}
 pub fn image(m:&Media)->bool{matches!(m,Media::JpegImage|Media::PngImage)}
 pub fn normal(v:&Level)->bool{*v==Level::Normal}`;
 test("a final Cow payload uses the expanded provider's numeric tag, ordinary records retain string tags",async()=>{

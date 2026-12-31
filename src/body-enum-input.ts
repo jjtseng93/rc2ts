@@ -48,10 +48,12 @@ export function numericCases(t:Term,layout:{members:ReadonlySet<string>;construc
 // evaluation of the other operand exactly once. In ordinary record inputs
 // the tag is a string. A numeric macro input uses its actual imported value.
 export function compareUnit(space:BodyValues,t:Term,text:string,rhs:Expr,op:string,shadowed:(path:Path)=>boolean){
-  const borrow=rhs.kind==="unary"&&rhs.op==="&";
-  const path=borrow?rhs.value:rhs;
+  while(rhs.kind==="group")rhs=rhs.inner;
+  const reference=rhs.kind==="unary"&&rhs.op==="&"?rhs:undefined;
+  let path=reference?.value??rhs;
+  while(path.kind==="group")path=path.inner;
   if(path.kind!=="path"||!t.binding||t.def?.kind!=="enum"||t.pointee||
-    t.borrow!==(borrow?"shared":undefined)||t.def.cases.every(c=>c.form==="unit"))return;
+    t.borrow!==(reference?"shared":undefined)||t.def.cases.every(c=>c.form==="unit"))return;
   const p=path.path;
   if(p.qualifier||p.args.some(a=>a.length)||shadowed(p)||!derivedEnumInput(t,"PartialEq"))return;
   const variant=space.ctx.scope.variant(p.segments);

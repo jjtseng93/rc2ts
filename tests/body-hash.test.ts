@@ -31,9 +31,25 @@ pub fn by_ordinal(n:u32)->bool{let mut rows=FxHashSet::<u32>::default();rows.ins
 pub fn typed(k:u32)->bool{let mut rows:Table<u32,usize>=Default::default();rows.insert(k,0);rows.contains_key(&k)}
 pub fn map_zero(k:u32)->usize{let mut rows=Table::<u32,usize>::default();rows.insert(k,1);rows.get(&k).copied().unwrap_or(0)}
 pub fn lookup_text<'a>(t:&'a Table<String,usize>,k:&str)->Option<&'a usize>{t.get(k)}
+pub fn later(k:&str)->bool{
+    let mut keys=FxHashSet::default();
+    let first=keys.contains(k);
+    keys.insert(k);
+    !first && keys.contains(k)
+}
+pub fn owned_later(k:&str,s:String)->bool{
+    let mut table=Table::default();
+    if table.contains_key(k) {return false;}
+    table.insert(s,9u32);
+    table.contains_key(k)
+}
 pub fn reference<'a>(t:&'a Table<&str,usize>,k:&str)->Option<&'a usize>{t.get(k)}
 `;
 const failures=[
+  "pub fn no_key(k:&str)->bool{let keys=FxHashSet::default();keys.contains(k)}",
+  "pub fn wrong_key(k:&str){let mut keys=FxHashSet::default();keys.contains(k);keys.insert(1u32);}",
+  "pub fn wrong_ref(k:&str,s:&String){let mut keys=FxHashSet::default();keys.contains(k);keys.insert(s);}",
+  "pub fn wrong_hint(k:usize,s:&str){let mut keys=FxHashSet::default();keys.contains(&k);keys.insert(s);}",
   "pub fn bad_key(m:&Table<u32,usize>,k:usize)->usize{m[&k]}",
   "pub fn bad_ref(m:&Table<u32,usize>,k:u32)->usize{m[k]}",
   "pub fn bad_write(m:&Table<u32,usize>,k:u32){m.insert(k,0);}",
@@ -49,8 +65,9 @@ const failures=[
   "pub fn bad_alias()->Table<u32,u8>{FxHashSet::default()}",
 ];
 const entry=`
-import {create,by_builder,empty,push,lookup,has,remove,at,size,reset,insert,contains,$delete,inferred,deferred,hinted,set_size,by_ordinal,typed,map_zero,lookup_text,reference} from "./lib";
+import {create,by_builder,empty,push,lookup,has,remove,at,size,reset,insert,contains,$delete,inferred,deferred,hinted,set_size,by_ordinal,typed,map_zero,lookup_text,reference,later,owned_later} from "./lib";
 import {FxHashMap} from "@rc2ts/hash";
+if(!later("🦀")||!owned_later("a","a")||owned_later("a","b"))throw Error("delayed key");
 const t=create(),b=by_builder(),s=empty();
 if(!b.is_empty()||push(t,1,0)!==null||lookup(t,1)!==0||!has(t,1)||has(t,2)||size(t)!==1)throw Error("new");
 if(push(t,1,19)!==0||at(t,1)!==19||remove(t,1)!==19||remove(t,1)!==null||lookup(t,1)!==null)throw Error("replace");
