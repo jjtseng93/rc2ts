@@ -4,6 +4,7 @@ import {ensure} from "./body-inputs";
 import {ioResult,mappedIo} from "./body-io";
 import {checkIteration,iteration,iteratorPayload as payload,sourceItem} from "./body-iterator-bounds";
 import {inferEmpty,open} from "./body-construct";
+import {containerVector} from "./body-container-calls";
 import {parseBodyType,type BodyType} from "./body-type";
 import {rustLiteral} from "./body-operators";
 import type {Expr} from "./body-syntax";
@@ -420,6 +421,16 @@ function optional(c:Call){
     case "iter":case "into_iter":{
       c.arity(0);
       return cursor(sourceItem(t,name),space.helper("Iter")+".option("+ts+")",true);
+    }
+    case "into_flat_iter":{
+      c.arity(0);
+      ensure(!t.borrow&&!item.pointee,"borrowed Option flatten");
+      const v=containerVector(value(item,ts),"into_iter",true);
+      const source=v?.type??item;
+      ensure(sequence(source),"unverified OptionFlatten input");
+      const got=sourceItem(source,"into_iter"),snapshot=source.name==="array"&&!source.borrow&&copy(got);
+      const items=snapshot?"("+ts+")?.slice()":v?.ts??ts;
+      return cursor(got,space.helper("Iter")+".into_flat_iter("+items+")",true);
     }
     case "ok_or":case "ok_or_else":{
       c.arity(1);

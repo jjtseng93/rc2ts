@@ -35,7 +35,7 @@ export function storageType(t:Term,spelling:(t:Term)=>string){
   return "["+spelling(t.args[0])+", "+t.length+"]";
 }
 
-function iteratorImpl(rows:readonly Declaration[],trait:string,receiver:string,borrow?:Term["borrow"]){
+function iteratorImpl(rows:readonly Declaration[],trait:string,receiver:string,array:boolean,borrow?:Term["borrow"]){
   let match:ImplItem|undefined;
   for(const d of rows){
     const head=d.row.slice(d.start,d.row.indexOf("{",d.start));
@@ -44,7 +44,7 @@ function iteratorImpl(rows:readonly Declaration[],trait:string,receiver:string,b
     if(item.kind!=="impl"||item.trait?.row.join("")!==trait||item.negative||item.modifiers.length||
       item.predicates.length||item.params.length!==(borrow?2:1))continue;
     const type=item.params.at(-1)!,life=item.params[0];
-    if(type.kind!=="type"||type.row.join("")!==type.name+":Array"||
+    if(type.kind!=="type"||type.row.join("")!==type.name+(array?":Array":"")||
       borrow&&(life.kind!=="lifetime"||life.row.join("")!=="'"+life.name))continue;
     const ref=borrow?"&'"+life.name+(borrow==="mut"?"mut":""):"";
     if(item.self.row.join("")!==ref+receiver+"<"+type.name+">")continue;
@@ -68,27 +68,29 @@ function iteratorFn(impl:ImplItem,name:string,receiver:"owned"|"mut",out:string)
 // IntoIterator for each receiver is a distinct contract. A borrowed vector
 // selects a standard slice cursor. An owned cursor must prove the capabilities
 // that the generated Iter exposes, including double-ended and exact size.
-export function arrayIteration(owner:RecordScope,rows:readonly Declaration[],borrow?:Term["borrow"]){
+export function arrayIteration(owner:RecordScope,rows:readonly Declaration[],kind:"SmallVec"|"ThinVec",borrow?:Term["borrow"]){
   if(owner.libraryItem?.("IntoIterator")!=="core::iter::traits::collect::IntoIterator")return false;
-  const hit=iteratorImpl(rows,"IntoIterator","SmallVec",borrow);
-  if(!hit||!iteratorFn(hit,"into_iter","owned","Self::IntoIter"))return false;
-  const item=hit.params.at(-1)!.name,element=item+"::Item";
+  const array=kind==="SmallVec",hit=iteratorImpl(rows,"IntoIterator",kind,array,borrow);
+  if(!hit)return false;
+  const item=hit.params.at(-1)!.name,element=item+(array?"::Item":"");
+  const cursorType=(ty:string)=>associated(hit,"IntoIter",ty)&&
+    (iteratorFn(hit,"into_iter","owned","Self::IntoIter")||iteratorFn(hit,"into_iter","owned",ty));
   if(borrow){
     const lifetime="'"+hit.params[0].name,mut=borrow==="mut";
     const id=mut?"IterMut":"Iter",iter=owner.find(["slice",id]);
     return iter?.name===id&&iter.kind==="struct"&&iter.external==="core::slice::iter::"+id&&
       associated(hit,"Item","&"+lifetime+(mut?"mut":"")+element)&&
-      associated(hit,"IntoIter","slice::"+id+"<"+lifetime+","+element+">");
+      cursorType("slice::"+id+"<"+lifetime+","+element+">");
   }
   const local=owner.find(["IntoIter"]);
   if(local?.kind!=="struct"||local.owner!==owner||local.name!=="IntoIter"||
-    !associated(hit,"Item",element)||!associated(hit,"IntoIter","IntoIter<"+item+">"))return false;
+    !associated(hit,"Item",element)||!cursorType("IntoIter<"+item+">"))return false;
   for(const [trait,module,method] of [["Iterator","iterator","next"],["DoubleEndedIterator","double_ended","next_back"],
       ["ExactSizeIterator","exact_size",""]]){
     if(owner.libraryItem?.(trait)!=="core::iter::traits::"+module+"::"+trait)return false;
-    const cursor=iteratorImpl(rows,trait,"IntoIter");
+    const cursor=iteratorImpl(rows,trait,"IntoIter",array);
     if(!cursor)return false;
-    const ty=cursor.params[0].name+"::Item";
+    const ty=cursor.params[0].name+(array?"::Item":"");
     if(trait==="Iterator"&&!associated(cursor,"Item",ty)||
        method&&!iteratorFn(cursor,method,"mut","Option<"+ty+">"))return false;
   }

@@ -1236,10 +1236,19 @@ export class BodyExpressions{
         const borrow=cursor?undefined:source.borrow;
         const element=borrow?borrowed(item,borrow):item;
         ensure(borrow!=="mut"||!scalar(item.name),"mutable iteration needs a scalar place");
-        let id=p.kind==="binding"&&!p.byRef&&!p.sub?child.local(p.name):child.fresh();
-        if(p.kind==="binding"&&!p.byRef&&!p.sub)child.bind(p.name,value(element,id,p.mutable));
-        else id=child.parameter(p,value(element,id),prologue);
-        header="for (let "+id+" of "+v.ts+")";
+        let id=p.kind==="binding"&&!p.byRef&&!p.sub?child.local(p.name):child.fresh(),items=v.ts;
+        if(p.kind==="binding"&&!p.byRef&&!p.sub){
+          // &mut Record carries the original object even for an immutable
+          // binding. A scalar from a JS iterator cannot be a writable place.
+          const record=element.borrow==="mut"&&!element.pointee&&element.def?.kind==="struct"&&element.def.form==="struct"&&
+            !element.indexed&&!element.binding?.flags&&!element.binding?.symbolType;
+          if(record){
+            ensure(id!=="Iter"&&!this.names.has("Iter"),"shadowed mutable iterator");
+            items=this.space.helper("Iter")+".mutable("+items+")";
+          }
+          child.bind(p.name,value(element,id,p.mutable||record));
+        }else id=child.parameter(p,value(element,id),prologue);
+        header="for (let "+id+" of "+items+")";
       }
     }
     out.push(header+" "+brace([...prologue,...child.statements(x.body.statements,false)]));

@@ -164,15 +164,15 @@ function checkTrait(owner:RecordScope,name:string){
 }
 export function containerIteration(t:Term):Term{
   const c=t.container;
-  check(c?.kind==="SmallVec"&&!t.pointee,"unverified container IntoIterator receiver");
+  check((c?.kind==="SmallVec"||c?.kind==="ThinVec")&&!t.pointee,"unverified container IntoIterator receiver");
   const owner=c.source.owner,keys=verified.get(owner)?.get(c.kind);
-  check(keys&&sameBinding(owner.find([c.source.name]),c.source),"unverified SmallVec");
+  check(keys&&sameBinding(owner.find([c.source.name]),c.source),"unverified "+c.kind);
   const key="into_iter:"+(t.borrow??"owned");
   if(!keys.has(key)){
-    check(arrayIteration(owner,declarations(owner).implementations,t.borrow),"unverified SmallVec "+key);
+    check(arrayIteration(owner,declarations(owner).implementations,c.kind,t.borrow),"unverified "+c.kind+" "+key);
     keys.add(key);
   }
-  return {...t,name:"Vec",args:[t.args[0].args[0]],container:undefined};
+  return {...t,name:"Vec",args:c.kind==="SmallVec"?[t.args[0].args[0]]:t.args,container:undefined};
 }
 export function requireOperation(c:Container,name:string){
   const {kind,source:b}=c,owner=b.owner;

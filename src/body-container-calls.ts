@@ -114,10 +114,18 @@ export function pointerTarget(input:Value):Value|undefined{
   const lease=input.lease??(input.handle==="scoped"||input.handle==="loan"?{name:input.ts,root:true}:undefined);
   return {...value(borrowed(item,"shared"),input.ts+".value",false),write:readOnly,lease};
 }
-// Verified SmallVec operations share the existing vector expression path.
+// Verified container operations share the existing vector expression path.
 // Do not offer unrelated Vec methods such as capacity or split_off.
-export function containerVector(input:Value,name:string):Value|undefined{
+export function containerVector(input:Value,name:string,optional=false):Value|undefined{
   const t=input.type,c=t.container;
+  if(c?.kind==="ThinVec"&&name==="into_iter"){
+    const type=containerIteration(t);
+    ensure(t.borrow||!input.write&&!input.lease,"cannot move out of a borrowed ThinVec");
+    const method=t.borrow==="mut"?"as_mut_slice":t.borrow?"as_slice":"drain";
+    if(t.borrow)requireOperation(c,method);
+    const receiver=t.borrow==="mut"?input.write?.()??input.ts:input.ts;
+    return {...input,type,ts:(optional?"("+receiver+")?.":receiver+".")+method+"()",write:undefined};
+  }
   if(c?.kind!=="SmallVec")return;
   if(name==="into_iter")return {...input,type:containerIteration(t)};
   if(!["push","pop","len","is_empty","clear","insert","truncate","remove",

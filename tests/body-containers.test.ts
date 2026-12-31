@@ -77,6 +77,13 @@ function setup(dir:string,source:string,arch="arm64",cells=cell,thin=vector,mode
   }
   crate(join(sys,"core"),"core",`
 pub mod cell;
+pub mod iter { pub mod traits {
+    pub mod collect {pub trait IntoIterator {type Item;type IntoIter;fn into_iter(self)->Self::IntoIter;}}
+    pub mod iterator {pub trait Iterator {type Item;fn next(&mut self)->Option<Self::Item>;}}
+    pub mod double_ended {pub trait DoubleEndedIterator:super::iterator::Iterator {fn next_back(&mut self)->Option<Self::Item>;}}
+    pub mod exact_size {pub trait ExactSizeIterator:super::iterator::Iterator {}}
+} }
+pub mod slice {pub mod iter {pub struct Iter<'r,T>(&'r [T]);pub struct IterMut<'r,T>(&'r mut [T]);} pub use self::iter::{Iter,IterMut};}
 pub mod clone { pub trait Clone {fn clone(&self)->Self;} }
 pub mod marker { pub trait Copy {} }
 pub mod default { pub trait Default {fn default()->Self;} }
@@ -367,3 +374,96 @@ console.log(update(numbers,9),numbers.as_slice().join(","),count(text),text.as_s
     ])expect(setup(dir,code,"arm64",cell,storage,defs).emit).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120000);
+
+const iterableVector=vector+`
+use core::iter::traits::{collect::IntoIterator,iterator::Iterator,double_ended::DoubleEndedIterator,exact_size::ExactSizeIterator};
+use core::slice;
+pub struct IntoIter<T>(ThinVec<T>);
+impl<T> Iterator for IntoIter<T> {
+    type Item=T;
+    fn next(&mut self)->Option<T>{if self.0.is_empty(){None}else{Some(self.0.0.remove(0))}}
+}
+impl<T> DoubleEndedIterator for IntoIter<T>{fn next_back(&mut self)->Option<T>{self.0.pop()}}
+impl<T> ExactSizeIterator for IntoIter<T>{}
+impl<T> IntoIterator for ThinVec<T> {
+    type Item=T;
+    type IntoIter=IntoIter<T>;
+    fn into_iter(self)->IntoIter<T>{IntoIter(self)}
+}
+impl<'q,T> IntoIterator for &'q ThinVec<T>{
+    type Item=&'q T;
+    type IntoIter=slice::Iter<'q,T>;
+    fn into_iter(self)->slice::Iter<'q,T>{self.iter()}
+}
+impl<'q,T> IntoIterator for &'q mut ThinVec<T>{
+    type Item=&'q mut T;
+    type IntoIter=slice::IterMut<'q,T>;
+    fn into_iter(self)->slice::IterMut<'q,T>{self.iter_mut()}
+}`;
+const loops=`
+use thin_vec::ThinVec as Bag;
+use crate::model::Counter;
+pub fn add(v:&Bag<i32>)->i32 {let mut n=0; for i in v {n+=*i;} n}
+pub fn last(v:&Bag<i32>)->Option<&i32>{v.into_iter().next_back()}
+pub fn front(v:Bag<i32>)->Option<i32>{v.into_iter().next()}
+pub fn increment(input:&mut Bag<Counter>){for c in input {c.count+=1;}}
+pub fn read(v:Option<&Bag<i32>>)->Option<&i32>{v.into_flat_iter().next_back()}
+pub fn total(v:Option<Bag<i32>>)->i32{let mut n=0;for i in v.into_flat_iter(){n+=i;} n}
+pub fn from_slice(v:Option<&[i32]>)->Option<&i32>{v.into_flat_iter().next()}`;
+test("ThinVec consumes owned storage and borrows through original typed cursors",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-thin-it-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,emit}=setup(dir,loops,arch,cell,iterableVector);
+      const code=emit(),target=index.target(file);
+      expect(code).toContain("for (let i of new Iter(v.as_slice()))");
+      expect(code).toContain("new Iter(v.drain()).next()");
+      expect(code).toContain("Iter.mutable(input.as_mut_slice())");
+      expect(code).toContain("Iter.into_flat_iter((v)?.as_slice())");
+      expect(code).toContain("Iter.into_flat_iter((v)?.drain())");
+      await Bun.write(target,code);
+      await index.writePaths(new Map([[file,code]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {add,last,front,increment,read,total,from_slice} from "./src/consumer";
+import {ThinVec} from "@rc2ts/collections";
+const nums=ThinVec.collect([4,2,7]),empty=ThinVec.new<number>();
+if(add(nums)!==13||last(nums)!==7||read(nums)!==7||read(empty)!==null||read(null)!==null||last(empty)!==null)throw Error("borrow");
+if(from_slice([3])!==3||from_slice([])!==null||from_slice(null)!==null)throw Error("slice");
+if(total(nums)!==13||nums.len()!==0||total(null)!==0)throw Error("flatten");
+const next=ThinVec.collect([9,10]);
+if(front(next)!==9||next.len()!==0)throw Error("owned");
+const first={count:4},second={count:7},items=ThinVec.collect([first,second]);
+increment(items);
+if(first.count!==5||second.count!==8||items.len()!==2)throw Error("mut");`);
+      const a=auditProbe(dir,target,cfg);
+      expect(a.causes,a.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const command of [[process.execPath,main],[probe]]){
+        const result=Bun.spawnSync(command,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+      }
+      const invalid=join(out,"invalid.js");
+      await Bun.write(invalid,`import {increment} from "./src/consumer";
+import {ThinVec} from "@rc2ts/collections";
+try { increment(ThinVec.collect([3])); throw Error("accepted a scalar"); }
+catch(e) { if(!(e instanceof TypeError)||e.message!=="expected mutable record")throw e; }`);
+      const bad=Bun.spawnSync([process.execPath,invalid],{cwd:out});
+      expect(bad.exitCode,bad.stderr.toString()).toBe(0);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
+
+test("ThinVec requires each concrete IntoIterator contract, method result and lifetime",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-thin-it-invalid-"));
+  try{
+    for(const [from,to] of [
+      ["for &'q mut ThinVec<T>","for &'q mut [T]"],["&'q T;","&'static T;"],
+      ["fn into_iter(self)->slice::Iter","fn changed(self)->slice::Iter"],
+      ["impl<T> DoubleEndedIterator","impl<T> Iterator"],["type IntoIter=IntoIter<T>;","type IntoIter=T;"],
+      ["slice::Iter<'q,T>;","slice::Iter<'q,u32>;"],["->IntoIter<T>","->Option<T>"]
+    ])expect(setup(dir,loops,"arm64",cell,iterableVector.replace(from,to)).emit).toThrow(SyntaxError);
+    const wrong="pub fn flat(v:Option<&i32>){let i=v.into_flat_iter();}";
+    expect(setup(dir,wrong).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

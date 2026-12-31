@@ -249,6 +249,19 @@ export class Iter<T extends {}> extends ArrayCursor<T>{
   static range(first:number,end:number){return new Range(first,end);}
   static from(source:Chars):Cursor<string>{return new Forward(source);}
   static option<T extends {}>(item:T|null){return new One(item);}
+  // Each borrowed record must be a writable object. Keep the same reference
+  // and leave later elements untouched if the loop exits early.
+  static *mutable<T extends object>(values:Iterable<T>){
+    for(const item of values){
+      if(typeof item!=="object"||item===null)throw TypeError("expected mutable record");
+      yield item;
+    }
+  }
+  // OptionFlatten constructs its single inner iterator immediately, but
+  // does not read an element until next() or next_back() is requested.
+  static into_flat_iter<T extends {}>(items:readonly T[]|null|undefined){
+    return new Iter<T>(items??[]);
+  }
   static bytes(source:Chars){return new Bytes(source);}
   static windows<T>(items:readonly T[],size:number){return new Sections(items,size,false);}
   static chunks<T>(items:readonly T[],size:number){return new Sections(items,size,true);}

@@ -3,6 +3,7 @@ import {pathBound} from "./body-path";
 import {cowView} from "./body-cow";
 import {boundedRange,stepRange} from "./body-ranges";
 import {iteration} from "./body-iterator-bounds";
+import {containerVector} from "./body-container-calls";
 import {BodyExpressions,parseArg} from "./body-expressions";
 import {defaultArguments} from "./body-bound-default";
 import type {Signature} from "./body-values";
@@ -69,7 +70,11 @@ export class StandardExpressions extends BodyExpressions{
   protected override emptyCollection(x:Expr,context?:Term,hint?:Term){
     return this.space.hashes.empty(x,this.vars,context,hint)??super.emptyCollection(x,context,hint);
   }
-  protected override forSource(v:Value){return this.space.hashes.forSource(v)??v;}
+  protected override forSource(v:Value){
+    if(v.type.container?.kind==="ThinVec")return v.type.borrow==="mut"?containerVector(v,"into_iter")!:
+      this.method(v,"into_iter",[],[],[]);
+    return this.space.hashes.forSource(v)??v;
+  }
   protected override indexValue(input:Value,index:Expr,out:Row){
     return this.space.hashes.index(input,index,(x,o,t)=>this.expr(x,o,t))??super.indexValue(input,index,out);
   }
