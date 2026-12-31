@@ -259,6 +259,22 @@ class MapStorage<K,V>{
 class SetStorage<T>{
   private readonly data=new Set<T>();
   private projected?:Map<Identity,T>;
+  // Ordinary hash sets do not pay for ordinal access. Materialize the
+  // insertion order on demand, and keep subsequent appends constant time.
+  private slots?:{values:T[];positions:Map<T|Identity,number>};
+  private order(){
+    if(this.slots)return this.slots;
+    const values:T[]=[],positions=new Map<T|Identity,number>();
+    if(this.projected)for(const [id,item] of this.projected){
+      positions.set(id,values.length);
+      values.push(item);
+    }
+    for(const item of this.data){
+      positions.set(item,values.length);
+      values.push(item);
+    }
+    return this.slots={values,positions};
+  }
   private verify(id?:Identity){
     if(id===undefined?this.projected?.size:this.data.size)throw TypeError("inconsistent set key representation");
   }
@@ -271,21 +287,26 @@ class SetStorage<T>{
   into_iter<U extends {}>(this:SetStorage<U>){return this.iter();}
   len(){return this.data.size+(this.projected?.size??0);}
   is_empty(){return this.len()===0;}
-  clear(){this.data.clear();this.projected?.clear();}
+  clear(){this.data.clear();this.projected?.clear();this.slots=undefined;}
   contains(value:T,id?:Identity){
     this.verify(id);
     return id===undefined?this.data.has(value):this.projected?.has(id)??false;
   }
   remove(value:T,id?:Identity){
     this.verify(id);
-    return id===undefined?this.data.delete(value):this.projected?.delete(id)??false;
+    const removed=id===undefined?this.data.delete(value):this.projected?.delete(id)??false;
+    if(removed)this.slots=undefined;
+    return removed;
   }
   shift_remove(value:T,id?:Identity){return this.remove(value,id);}
   get_index(index:number){
-    let i=0;
-    if(this.projected)for(const item of this.projected.values())if(i++===index)return item;
-    for(const item of this.data)if(i++===index)return item;
-    return null;
+    return Number.isInteger(index)&&index>=0&&index<this.len()?this.order().values[index]:null;
+  }
+  insert_full(value:T,id?:Identity):[number,boolean]{
+    const inserted=this.insert(value,id);
+    const index=this.order().positions.get(id===undefined?value:id);
+    if(index===undefined)throw Error("missing index for inserted value");
+    return [index,inserted];
   }
   extend_iter(items:Iterator<NonNullable<T>>){
     for(let item=items.next();item!==null;item=items.next())this.insert(item);
@@ -299,11 +320,17 @@ class SetStorage<T>{
       const rows=this.projected??=new Map<Identity,T>();
       if(rows.has(id))return false;
       rows.set(id,value);
-      return true;
+    }else{
+      const size=this.data.size;
+      this.data.add(value);
+      if(size===this.data.size)return false;
     }
-    const size=this.data.size;
-    this.data.add(value);
-    return size!==this.data.size;
+    if(this.slots){
+      const {values,positions}=this.slots;
+      positions.set(id===undefined?value:id,values.length);
+      values.push(value);
+    }
+    return true;
   }
   get_full_mut2(value:T):[number,T]|null{
     this.verify();
@@ -317,7 +344,7 @@ class SetStorage<T>{
     for(const item of this.data)if(i++===index)return item;
     return null;
   }
-  retain2(keep:(item:T)=>boolean){this.verify();for(const item of this.data)if(!keep(item))this.data.delete(item);}
+  retain2(keep:(item:T)=>boolean){this.verify();for(const item of this.data)if(!keep(item))this.remove(item);}
 }
 // Standard maps use host storage directly. The translator rejects methods
 // that would observe the standard library's RandomState or hash output.

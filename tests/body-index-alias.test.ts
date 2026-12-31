@@ -35,6 +35,7 @@ impl<${p},S> ${ty} {
     pub fn keys(&self)->Keys<'_,K,V>{todo!()}
     pub fn values(&self)->Values<'_,K,V>{todo!()}`:
     `pub fn insert(&mut self,value:T)->bool{todo!()}
+    pub fn insert_full(&mut self,value:T)->(usize,bool){todo!()}
     pub fn contains<Q>(&self,value:&Q)->bool{todo!()}
     pub fn shift_remove<Q>(&mut self,value:&Q)->bool{todo!()}`}
 }
@@ -57,6 +58,7 @@ pub fn update(t:&mut Table<String,u32>,k:String,v:u32){*t.entry(k).or_default()+
 pub fn remove(t:&mut Table<String,u32>,k:&str)->Option<u32>{t.shift_remove(k)}
 pub fn get(t:&Table<String,u32>,i:usize)->Option<(&String,&u32)>{t.get_index(i)}
 pub fn add(t:&mut Items<u32>,v:u32)->bool{t.insert(v)}
+pub fn add_full(t:&mut Items<u32>,v:u32)->(usize,bool){t.insert_full(v)}
 pub fn erase(t:&mut Items<u32>,v:u32)->bool{t.shift_remove(&v)}
 pub fn nth(t:&Items<u32>,i:usize)->Option<&u32>{t.get_index(i)}
 pub fn from(values:Vec<u32>)->Items<u32>{values.into_iter().collect()}
@@ -89,7 +91,7 @@ test("renamed indexmap aliases select the original hasher and maintain index ord
       await Bun.write(target,code);
       await index.writePaths(new Map([[file,code]]));
       const main=join(out,"entry.ts"),cfg=join(out,"tsconfig.json");
-      await Bun.write(main,`import {create,make_set,insert,remove,get,add,erase,nth,from,seed,update} from "./src/site";
+      await Bun.write(main,`import {create,make_set,insert,remove,get,add,add_full,erase,nth,from,seed,update} from "./src/site";
 const m=create(),s=make_set();
 for(const k of ["甲","🦀","乙","中文"]){insert(m,k,m.len());}
 console.log(insert(m,"甲",5),remove(m,"🦀"),remove(m,"🦀"),seed(m)===m.hasher());
@@ -98,7 +100,12 @@ update(m,"乙",1);update(m,"🦀",7);
 console.log(JSON.stringify([get(m,1),get(m,3)]));
 for(const n of [9,0,7,8,7])add(s,n);
 console.log(add(s,9),erase(s,0),erase(s,0),nth(s,1),nth(s,2),nth(s,3));
-console.log(nth(from([4,2,4,0]),2));`);
+console.log(nth(from([4,2,4,0]),2));
+const a=from([0,3,1,7,3]);
+if(JSON.stringify([add_full(a,1),add_full(a,5),add_full(a,5)])!=="[[2,false],[4,true],[4,false]]")throw Error("positions");
+if(!erase(a,0)||nth(a,1)!==1||add_full(a,5)[0]!==3||add_full(a,0)[0]!==4)throw Error("removed ordinal");
+a.clear();
+if(add_full(a,7)[0]!==0||nth(a,1)!==null||!add(a,9)||nth(a,1)!==9)throw Error("mixed insert");`);
       expect(auditProbe(dir,target,cfg).causes).toBe(0);
       const {probe,causes,log}=buildProbe(dir,main,cfg);
       expect(causes,log).toBe(0);
@@ -118,6 +125,8 @@ console.log(nth(from([4,2,4,0]),2));`);
     ])expect((await sample("arm64",decl)).emit,decl).toThrow(SyntaxError);
     for(const bad of [
       src.replace("t.shift_remove(k)","t.remove(k)"),
+      src.replace("t.insert_full(v)","t.insert_full(v,v)"),
+      src.replace("fn add_full(t:&mut Items","fn add_full(t:&Items"),
       src.replace("t.shift_remove(k)","t.swap_remove(k)"),
       src.replace("i:usize","i:u32"),
       src.replaceAll("Items<u32>","Items<f32>"),
@@ -126,3 +135,26 @@ console.log(nth(from([4,2,4,0]),2));`);
     ])expect((await sample("arm64",aliases,bad)).emit,bad).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("ordinal lookups keep the first representative and follow mixed insert and removal",async()=>{
+  const {FxIndexSet}=await import("../src/host-hash");
+  const set=FxIndexSet.default<{id:number,text:string}>();
+  const first={id:1,text:"甲"},next={id:2,text:"乙"};
+  set.insert(first,1);
+  expect(set.insert_full(next,2)).toEqual([1,true]);
+  expect(set.insert_full({id:1,text:"🦀"},1)).toEqual([0,false]);
+  expect(set.get_index(0)).toBe(first);
+  set.shift_remove(first,1);
+  expect(set.get_index(0)).toBe(next);
+  expect(set.insert_full(first,1)).toEqual([1,true]);
+  expect(set.get_index(-1)).toBeNull();
+  expect(set.get_index(0.5)).toBeNull();
+  expect(()=>set.insert_full(first)).toThrow("inconsistent set key representation");
+  set.clear();
+  expect(set.insert_full(first)).toEqual([0,true]);
+  expect(set.insert_full(next)).toEqual([1,true]);
+  set.retain2(v=>v===next);
+  expect(set.get_index(0)).toBe(next);
+  expect(set.get_index(1)).toBeNull();
+  expect(set.insert_full(next)).toEqual([0,false]);
+});

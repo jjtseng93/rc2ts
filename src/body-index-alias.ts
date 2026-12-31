@@ -28,6 +28,7 @@ function storage(b:RecordBinding){
     "pub fn hasher(&self)->&S","pub fn iter(&self)->Iter<'_,"+(map?"K,V":"T")+">",
     "pub fn get_index(&self,index:usize)->Option<"+(map?"(&K,&V)":"&T")+">",
     map?"pub fn insert(&mut self,key:K,value:V)->Option<V>":"pub fn insert(&mut self,value:T)->bool",
+    ...map?[]:["pub fn insert_full(&mut self,value:T)->(usize,bool)"],
     map?"pub fn contains_key<Q>(&self,key:&Q)->bool":"pub fn contains<Q>(&self,value:&Q)->bool",
     map?"pub fn shift_remove<Q>(&mut self,key:&Q)->Option<V>":"pub fn shift_remove<Q>(&mut self,value:&Q)->bool",
     ...map?["pub fn get<Q>(&self,key:&Q)->Option<&V>","pub fn keys(&self)","pub fn values(&self)",

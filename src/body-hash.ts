@@ -341,6 +341,11 @@ export class HashValues{
       const v=this.source(plain(t),name,args[0],emit);
       return value(unit,write()+(v.cursor?".extend_iter(":".extend(")+v.ts+")");
     }
+    if(name==="insert_full"&&b.indexBuilder&&!isMap){
+      ensure(args.length===1,"invalid indexed set insertion arity");
+      const k=argument(args[0],emit,key);
+      return invoke(term("tuple",term("usize"),bool),true,k.ts);
+    }
     if(name==="insert"){
       ensure(args.length===(isMap?2:1),"invalid hash insertion arity");
       const k=argument(args[0],emit,key);
