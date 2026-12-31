@@ -27,7 +27,7 @@ export function matchesTag(value:string|number|null,...names:(string|number)[]){
 export type Attribute={readonly tag:0;readonly v0:number|{readonly tag:number}}|{readonly tag:1|2};
 export function find_attr<C>(tcx:C,id:{get_attrs(cx:C):readonly Attribute[]},kind:number){
   for(const attr of id.get_attrs(tcx)){
-    if("v0" in attr&&attr.tag===0&&attr.v0===kind)return true;
+    if(attr.tag===0&&"v0" in attr&&attr.v0===kind)return true;
   }
   return false;
 }
@@ -64,7 +64,7 @@ export function find_data_attr<C,A extends {readonly tag:number}>(tcx:C,
   id:{get_attrs(cx:C):readonly ({readonly tag:0;readonly v0:number|A}|{readonly tag:1|2})[]},
   accept:(attribute:A)=>boolean){
   for(const attr of id.get_attrs(tcx)){
-    if(!("v0" in attr)||attr.tag!==0)continue;
+    if(attr.tag!==0||!("v0" in attr))continue;
     const value=attr.v0;
     if(typeof value!=="number"&&accept(value))return true;
   }
@@ -80,7 +80,7 @@ export function find_value_attr<C,A extends {readonly tag:number},V extends {}>(
   id:{get_attrs(cx:C):readonly ({readonly tag:0;readonly v0:number|A}|{readonly tag:1|2})[]},
   project:(attribute:A)=>V|null){
   for(const attr of id.get_attrs(tcx)){
-    if(!("v0" in attr)||attr.tag!==0)continue;
+    if(attr.tag!==0||!("v0" in attr))continue;
     const value=attr.v0;
     if(typeof value==="number")continue;
     const field=project(value);
@@ -93,7 +93,7 @@ export function find_list_attr<A extends {readonly tag:number},V extends {}>(
   attrs:readonly ({readonly tag:0;readonly v0:number|A}|{readonly tag:1|2})[],
   project:(attribute:A)=>V|null){
   for(const attr of attrs){
-    if(!("v0" in attr)||attr.tag!==0||typeof attr.v0==="number")continue;
+    if(attr.tag!==0||!("v0" in attr)||typeof attr.v0==="number")continue;
     const field=project(attr.v0);
     if(field!==null)return field;
   }
