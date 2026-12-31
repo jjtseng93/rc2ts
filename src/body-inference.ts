@@ -500,6 +500,14 @@ export class BodyInference{
     const recv=signature.fn.receiver;
     if(recv?.kind==="mut")check(t.borrow!=="shared"&&(options.mutable!==false||t.borrow==="mut"),
       "E0596 expected mutable receiver "+key);
+    // A borrowed method contract cannot promote the shared receiver to an
+    // exclusive reference. An independently borrowed result may still
+    // have the same type (for example a method returning its other input).
+    if(recv?.kind==="shared"&&signature.result.borrow==="mut"&&sameType(plain(signature.result),dereferenced(t))){
+      const result=signature.fn.result;
+      check(result?.kind==="reference"&&result.lifetime&&result.lifetime!=="_"&&
+        result.lifetime!==recv.lifetime,"unverified mutable receiver result "+key);
+    }
     if(recv?.kind==="owned"&&t.borrow)check(copy(dereferenced(t)),"E0507 cannot move out of borrowed receiver "+t.name);
     return {...signature,owner:m.owner,signatureOwner:m.signatureOwner,impl:m.impl,trait:m.trait};
   }

@@ -39,11 +39,34 @@ test("tuple forwarding checks the trait, vector item and expanded method, includ
       "    }",
       "}",
     ].join("\n");
-    async function build(text=rs,parent=source){
+    async function build(text=rs,parent=source,execute=false){
       await Bun.write(file,text);
       await Bun.write(join(src,"app/src/lib.rs"),parent);
       const idx=moduleIndex(src,out,undefined,undefined,lib),dest=idx.target(file);
-      return translate(text,dest,idx.resolver(file,dest,()=>undefined,true));
+      const ts=translate(text,dest,idx.resolver(file,dest,()=>undefined,true));
+      if(execute){
+        await Bun.write(dest,ts);
+        await idx.writePaths(new Map([[file,ts]]));
+        const main=join(out,"main.js"),cfg=join(out,"tsconfig.json");
+        await Bun.write(main,`import {Batch} from "./app/src/report";
+class Sink {
+    highlight(values,text) {
+        console.log(values.next(),values.next(),text,values.next()===null);
+        return this;
+    }
+}
+new Batch([6,9]).report(new Sink());`);
+        const audit=auditProbe(dir,dest,cfg),native=buildProbe(dir,main,cfg);
+        expect(audit.causes,audit.log).toBe(0);
+        expect(native.causes,native.log).toBe(0);
+        for(const cmd of [[process.execPath,main],[native.probe]]){
+          const run=Bun.spawnSync(cmd,{cwd:out});
+          expect(run.exitCode).not.toBe(0);
+          expect(run.stderr.toString()).toContain("explicit panic");
+          expect(run.stdout.toString()).toBe("6 9 範圍📍 true\n");
+        }
+      }
+      return ts;
     }
     const ts=await build();
     expect(ts).toContain("unsafe: Range");
@@ -55,16 +78,23 @@ test("tuple forwarding checks the trait, vector item and expanded method, includ
     for(const text of [
       rs.replace("use crate","pub use crate"),rs.replace("r#unsafe","r#self"),rs.replace("self.0","self.1"),rs.replace("out.highlight","self.highlight"),
       rs.replace("fn report","fn unknown"),rs.replace("highlight","unknown"),rs.replace("&mut","&"),
-      rs.replace("範圍📍\");","範圍📍\"); panic!();"),rs.replace("Range }","Range, pub unsafe: Range }"),
+      rs.replace("範圍📍\");","範圍📍\"); unknown!();"),rs.replace("Range }","Range, pub unsafe: Range }"),
     ])await expect(build(text)).rejects.toThrow(SyntaxError);
     for(const parent of [
       source.replace("Item=Area","Item=Sink"),source.replace("impl IntoIterator","impl Into"),
       source.replace("sink: &mut","sink: &"),source.replace("&mut self","&self"),
-      source.replace("pub fn highlight","fn highlight"),source.replace("text: &str","text: bool"),
+      source.replace("pub fn highlight","pub fn another"),source.replace("text: &str","text: bool"),
       source.replace(wrapper,"")+"\n"+wrapper,source.replace("=> { $($t)* }","=> { }"),
     ])await expect(build(rs,parent)).rejects.toThrow(SyntaxError);
+    // Descendants can use a parent's private methods. A second statement
+    // needs the general body translator to retain the panic after the call.
+    const privateParent=source.replace("pub fn highlight","fn highlight");
+    expect(await build(rs,privateParent)).toContain("out.highlight(IntoIterator.from(this._0)");
+    const extended=rs.replace("範圍📍\");","範圍📍\"); panic!();");
+    expect(await build(extended)).toContain('panic("explicit panic")');
+    await build(extended,privateParent,true);
   }finally{rmSync(dir,{recursive:true,force:true});}
-});
+},60000);
 
 test("diagnostic tuple forwards the same spans once and preserves its empty label",()=>{
   const root=resolve(import.meta.dir,".."),path="rustc_ast_passes/src/diagnostics";
