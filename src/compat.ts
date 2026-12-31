@@ -570,9 +570,19 @@ class VecSlice<T extends {}> {
   }
 }
 export const Vec = {
+  // A fresh borrowed slice consumed immediately by Vec.extend. Other
+  // adapters and cursors which can escape need a stateful iterator.
+  iter<T>(items:readonly T[]){
+    if(!Array.isArray(items))throw TypeError("expected slice");
+    return {copied:()=>Array<T>().concat(items)};
+  },
   as_slice<T extends {}>(items:Vec<T>){
     if(!Array.isArray(items))throw TypeError("expected vector");
     return new VecSlice(items);
+  },
+  // Preserve the destination identity without an unbounded argument list.
+  extend<T>(values:Vec<T>,extra:readonly T[]){
+    Vec.extend_from_slice(values,extra);
   },
   extend_from_slice<T>(values:Vec<T>,extra:readonly T[]){
     if(!Array.isArray(values))throw TypeError("expected vector");

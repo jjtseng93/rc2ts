@@ -7,7 +7,7 @@ import {indexedAlias} from "./body-index-alias";
 import {StableInput} from "./body-stable-hasher";
 import {stableSink} from "./stable-hasher-input";
 import {emptySlot,inferEmpty,open} from "./body-construct";
-import {cursor,defaultValue,exact,inferred} from "./body-iter";
+import {collectedItems,cursor,defaultValue,exact,inferred} from "./body-iter";
 import {hashMap as map,hashCollection as collection,orderedMap,standardCollection} from "./body-hash-type";
 import {iteration,iteratorPayload,sourceItem} from "./body-iterator-bounds";
 import {ensure} from "./body-inputs";
@@ -185,7 +185,7 @@ export class HashValues{
     const result=this.receive(target,item);
     if(orderedMap(target.binding)&&!input.intoItems)
       return value(result,this.use(target.binding,true)+".from_cursor("+input.ts+")");
-    const items=input.intoItems??input.ts+".collect()";
+    const items=collectedItems(input);
     return value(result,this.use(target.binding,true)+".from_iter("+items+")");
   }
   private source(target:Term,op:string,x:Expr,emit:Evaluate){

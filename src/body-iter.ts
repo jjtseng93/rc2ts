@@ -24,7 +24,7 @@ const option=(t:Term)=>term("Option",payload(t));
 // Keep cmp::Ordering distinct from both integers and atomic::Ordering.
 const ordering=term("core.cmp.Ordering");
 const sliceView=Symbol("borrowed slice");
-type SliceValue=Value&{[sliceView]?:{receiver:string;source:string;collect?:string}};
+type SliceValue=Value&{[sliceView]?:{receiver:string;source:string;collect?:string;items?:string;copied?:boolean}};
 const optionView=Symbol("Option method view");
 type Optional=Value&{[optionView]?:string|false};
 // Cursor results are bare nullable elements. Boxing those values at the
@@ -181,10 +181,9 @@ function vector(c:Call){
     case "sort":case "sort_unstable":{
       c.arity(0);
       ensure(builtIn(item)&&(integer(item.name)||["bool","char","String","str"].includes(item.name)),"unresolved Ord");
-      const cmp=text(item)||item.name==="char"?
-        "(a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))":
+      const cmp=text(item)||item.name==="char"?comparator(space,item):
         item.name==="bool"?"(a, b) => Number(a) - Number(b)":"(a, b) => a < b ? -1 : a > b ? 1 : 0";
-      ensure(!space.used.has("Number")&&!space.used.has("Buffer"),"shadowed sort helper");
+      ensure(item.name!=="bool"||!space.used.has("Number"),"shadowed sort helper");
       return value(unit,"void "+c.mut()+".sort("+cmp+")");
     }
   }
@@ -218,6 +217,12 @@ function vector(c:Call){
       const v=c.arg(0),rhs=v.type;
       if(name==="extend"&&builtIn(rhs)&&rhs.name==="Iterator"){
         exact(rhs.args[0],item);
+        const source=(v as SliceValue)[sliceView];
+        if(source?.receiver===v.ts&&source.copied&&source.items){
+          ensure(source.items!==ts&&source.items!==c.input.ts,"cannot extend from the same vector");
+          const vec=space.helper("Vec");
+          return value(unit,vec+".extend("+ts+", "+vec+".iter("+source.items+").copied())");
+        }
         return value(unit,space.helper("Iter")+".extend("+ts+", "+v.ts+")");
       }
       ensure(sequence(rhs)&&v.ts!==ts&&v.ts!==c.input.ts,"expected an independent sequence in "+name);
@@ -594,7 +599,7 @@ function fromArray(space:BodyValues,v:Value,name:string){
   const rows=sequence(item)||item.container?.kind==="SmallVec";
   const ctor=builtIn(item)&&item.name==="Result"?cls+".results":rows?cls+".rows":"new "+cls;
   const result:SliceValue=cursor(item,ctor+"("+v.ts+(snapshot?".slice()":"")+")",true);
-  if(name==="iter"&&item.name!=="Result")result[sliceView]={receiver:result.ts,source:cls+".slice("+v.ts+")"};
+  if(name==="iter"&&item.name!=="Result")result[sliceView]={receiver:result.ts,source:cls+".slice("+v.ts+")",items:v.ts};
   if(name==="into_iter"&&v.type.name==="Vec"&&!v.type.borrow)result.intoItems=v.ts;
   return result;
 }
@@ -621,6 +626,13 @@ export function inferred(pattern:Term,found:Term):Term{
   exact(found,{...pattern,args});
   return found;
 }
+// Consume a fresh, unbound slice map directly. Once the cursor is
+// assigned or another adapter intervenes, its current state is required.
+export function collectedItems(input:Value){
+  const source=(input as SliceValue)[sliceView];
+  const direct=source?.receiver===input.ts?source.collect:undefined;
+  return direct??input.intoItems??input.ts+".collect()";
+}
 function collected(c:Call,item:Term){
   c.arity(0,1);
   const row=c.typeArgs[0],{space,vars,input:{ts}}=c;
@@ -630,9 +642,7 @@ function collected(c:Call,item:Term){
   if(specialized)return specialized;
   ensure(builtIn(target),"unknown collect target");
   if(target.name==="Vec"){
-    const source=(c.input as SliceValue)[sliceView];
-    const direct=source?.receiver===ts?source.collect:undefined;
-    return value(inferred(target,term("Vec",item)),direct??c.input.intoItems??ts+".collect()");
+    return value(inferred(target,term("Vec",item)),collectedItems(c.input));
   }
   if(target.name==="Result"){
     ensure(builtIn(item)&&item.name==="Result"&&!item.borrow,"expected a Result iterator");
@@ -714,7 +724,11 @@ function iterator(c:Call){
       const t=plain(item);
       ensure(item.borrow==="shared"&&(name==="copied"?copy(t):clone(t)),"non-copyable iterator reference");
       // A scalar or shared handle already has the representation of its copy.
-      return cursor(t,ts,doubleEnded,exactSize);
+      const result:SliceValue=cursor(t,ts,doubleEnded,exactSize);
+      const source=(c.input as SliceValue)[sliceView];
+      if(name==="copied"&&source?.receiver===ts&&source.items&&!source.collect)
+        result[sliceView]={...source,copied:true};
+      return result;
     }
     case "map":case "filter_map":case "find_map":{
       c.arity(1);
@@ -737,6 +751,11 @@ function iterator(c:Call){
       ensure(builtIn(f.output)&&f.output.name==="Option","expected optional callback in "+name);
       const t=payload(f.output.args[0]);
       return name==="find_map"?pulled(t,call(f.ts)):cursor(t,call(f.ts));
+    }
+    case "flatten":{
+      c.arity(0);
+      ensure(sequence(item),"flatten needs an array, vector or slice");
+      return cursor(sourceItem(item,"into_iter"),call());
     }
     case "flat_map":{
       c.arity(1);

@@ -8717,3 +8717,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 查核標準庫 ControlFlow 宣告的泛型預設、兩個變體及其欄位順序，沿用 VisitorResult 的相容表示。`Continue(())` 使用 undefined，`Break(())` 明確使用 null，`Break(0)` 保留 0。支援具名引入、別名、回呼、matches! 和完整的 match。尚不支援帶值的 Continue 或可能與 undefined 混淆的殘值。
 - 雙架構合計 29 個正反例斷言，JIT 與 Native 順序和呼叫次數相同。42 測、strict、核心及混合入口 AOT 0 causes。雙架構既有輸出沒有改變。27 個非本地 ControlFlow 宣告錯誤已往後推進，包含部分改由更精確的 payload 檢查拒絕。新解析出的 impl 方法也會加入類別完整性檢查，四份先前只驗過欄位的宣告現在會報出方法內的缺口，均未計入整檔。
+
+### 表格的切片、巢狀迭代及區域巨集
+
+- 保留 `dst.extend(items.iter().copied())` 的操作次序。在已確認新建切片且直接消耗時使用 `Vec.extend(dst, Vec.iter(items).copied())`，原生陣列先保存來源再追加，避免來源和目的重疊時無限迴圈。已經消耗過的游標仍從目前位置繼續。嘗試直接省略兩層呼叫的草稿未採用。
+- `flatten` 透過既有的 flat_map 逐列讀取，不提前拉取下一列。收集切片到向量與雜湊容器共用檢查。局部巨集保留解構閉包的實際綁定與遮蔽規則。
+- 原先取用 Iter.slice 的另一個混合方案有 2 causes，保留 Vec.iter 呼叫後通過。兩架構非空入口、19 測 496 個斷言、strict 與核心 AOT 通過，既有整檔產物無變。

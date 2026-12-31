@@ -2,7 +2,7 @@
 // only a single expression rule. The existing pattern and body readers
 // still check every expanded operation, branch and return in its caller.
 import {BodyReader,type Expr} from "./body-syntax";
-import {readPattern} from "./body-pattern";
+import {readPattern,type Pattern} from "./body-pattern";
 import type {BodyExpressions} from "./body-expressions";
 import {ensure} from "./body-inputs";
 import {groupEnd,identifierName,identifierToken} from "./rust-tokens";
@@ -40,14 +40,40 @@ function matcher(pattern:Row){
   }
   return fragments;
 }
+// A closure written entirely inside the rule introduces its own bindings.
+// Never cross a fragment boundary, which would let a call-site expression
+// accidentally capture a definition-site argument after token expansion.
+function closureScope(row:Row,start:number,expr:BodyExpressions){
+  const end=groupEnd(row,start);
+  const inside=row.slice(start+1,end-1);
+  ensure(!inside.includes("$"),"macro fragment inside a closure");
+  const x=single(inside),bindings=new Set<string>(["_"]);
+  ensure(x.kind==="closure"&&!x.result,"expected a single closure");
+  function bind(p:Pattern){
+    if(p.kind==="tuple")return p.items.forEach(bind);
+    if(p.kind==="wild")return;
+    ensure(p.kind==="binding"&&!p.byRef&&!p.mutable&&!p.sub&&!bindings.has(p.name)&&
+      !expr.space.ctx.scope.find([p.name])&&!expr.space.ctx.scope.variant([p.name]),
+      "unverified macro closure binding");
+    bindings.add(p.name);
+  }
+  for(const p of x.params)bind(readPattern(p));
+  return {end,bindings};
+}
 function define(rule:Rule,expr:BodyExpressions):Expansion{
   const {pattern,expansion}=rule,fragments=matcher(pattern);
   const locals=new Map<string,Value>(),constructors=new Set<string>(),used=new Set<string>();
   const body:Row=[];
   // Rust captures expr as an AST node. Add explicit grouping before
   // reparsing tokens so e.g. !$test still negates the entire expression.
+  let closure:ReturnType<typeof closureScope>|undefined;
   for(let i=0;i<expansion.length;i++){
     const s=expansion[i],next=expansion[i+1];
+    if(closure?.end===i)closure=undefined;
+    if(s==="("&&next==="|"){
+      ensure(!closure,"nested macro closure");
+      closure=closureScope(expansion,i,expr);
+    }
     if(s==="$"){
       if(next==="("){
         const name=expansion[i+3];
@@ -73,7 +99,7 @@ function define(rule:Rule,expr:BodyExpressions):Expansion{
     // A literal field name does not participate in local name resolution.
     // Definition-site variables must still name the same lexical binding
     // at each expansion. Never capture a later shadow of that binding.
-    if(identifierToken(s)&&expansion[i-1]!=="."&&!keywords.has(s)){
+    if(identifierToken(s)&&expansion[i-1]!=="."&&!keywords.has(s)&&!closure?.bindings.has(identifierName(s))){
       const name=identifierName(s),scope=expr.space.ctx.scope;
       if(next==="!"&&builtins.has(name)){
         ensure(scope.prelude(name)&&!scope.macro([name]),"shadowed macro helper "+name);

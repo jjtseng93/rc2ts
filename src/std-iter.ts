@@ -43,6 +43,7 @@ export abstract class Cursor<T extends {}> implements Iterable<T>{
   filter(test:(v:T)=>boolean):Cursor<T>{return new FilterCursor(this,test);}
   filter_map<U extends {}>(fn:(v:T)=>U|null):Cursor<U>{return new FilterMap(this,fn);}
   flat_map<U extends {}>(fn:(v:T)=>readonly U[]):Cursor<U>{return new FlatMap(this,fn);}
+  flatten<U extends {}>(this:Cursor<readonly U[]>):Cursor<U>{return this.flat_map(row=>row);}
   enumerate():Cursor<[number,T]>{return new Enumerate(this);}
   peekable(){return new Peekable(this);}
   skip(n:number):Cursor<T>{return new Skip(this,n);}
