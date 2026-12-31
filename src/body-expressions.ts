@@ -19,6 +19,7 @@ import {ensure} from "./body-inputs";
 import {castNumber,compareInteger,expectInteger,integerLocal,pendingInteger,rustLiteral,scalarBinary} from "./body-operators";
 import {coerceIterator,collectionHint,exact,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
 import {boundedRange,orderedEnd,recordEnd} from "./body-ranges";
+import {flowType} from "./body-control-flow";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyInitializer,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy,type InferredTerm} from "./body-inference";
@@ -241,7 +242,7 @@ export class BodyExpressions{
         }
         return value(type,this.local(name),mutable||type.borrow==="mut");
       },
-      tuple:t=>{ensure(t.name==="tuple","tuple expected");return t.args.length;},
+      tuple:t=>{ensure(t.name==="tuple"||t.name==="()","tuple expected");return t.args.length;},
       slice:t=>{
         ensure(["slice","array"].includes(t.name),"expected an array or slice pattern");
         const project=(item:Term)=>t.borrow?borrowed(item,t.borrow):item;
@@ -1165,8 +1166,9 @@ export class BodyExpressions{
     if(!complete&&plainArms.length>=2&&!groups.at(-1)?.guard){
       const [first,last]=plainArms.slice(-2).map(g=>g.arm.condition);
       const test=source.value.ts;
-      const complementary=t.name==="Option"&&first!==last&&
-         [first,last].every(s=>s===test+" !== null"||s===test+" === null");
+      const empty=t.name==="Option"?"null":flowType(t)?"undefined":undefined;
+      const complementary=empty&&first!==last&&
+         [first,last].every(s=>s===test+" !== "+empty||s===test+" === "+empty);
       const covered=key&&!required.size&&(t.def?.kind==="enum"||t.name==="bool"||t.name==="Result")&&
         plainArms.every(g=>g.arm.cases?.key===key);
       if(complementary||covered){

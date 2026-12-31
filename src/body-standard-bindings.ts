@@ -21,6 +21,7 @@ import {HashValues} from "./body-hash";
 import {NonZeroValues} from "./body-nonzero";
 import {MarkerValues,phantom} from "./body-marker";
 import {RangeValues} from "./body-ranges";
+import {FlowValues} from "./body-control-flow";
 import {IndexValues} from "./body-indexed";
 import {Utf8Values} from "./body-utf8";
 import {CowValues,cowTarget,recordCow} from "./body-cow";
@@ -54,6 +55,7 @@ export class StandardBindings extends BodyBindings{
   readonly nonzero=new NonZeroValues(this);
   readonly markers=new MarkerValues(this);
   readonly ranges=new RangeValues(this);
+  readonly flows=new FlowValues(this);
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
   readonly bugs=new BugCalls(this);
@@ -76,8 +78,8 @@ export class StandardBindings extends BodyBindings{
     this.hashes=new HashValues(this,cfg);
     this.infer.runtime={
       associated:(on,name,trait)=>this.parametersOf.associated(on,name,trait),
-      external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args)??this.nonzero.external(b,args)??this.markers.external(b,args)??this.ranges.external(b,args),
-      projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t,args)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args)??this.nonzero.projection(t,args)??this.markers.projection(t,args)??this.ranges.projection(t,args),
+      external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args)??this.nonzero.external(b,args)??this.markers.external(b,args)??this.ranges.external(b,args)??this.flows.external(b,args),
+      projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t,args)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args)??this.nonzero.projection(t,args)??this.markers.projection(t,args)??this.ranges.projection(t,args)??this.flows.projection(t,args),
       syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from)??this.cow.syntax(t,from)??this.utf8.syntax(t,from),
       bound:(t,vars,scope,resolve)=>this.paths.bound(t,vars,scope,resolve),
     };
@@ -154,7 +156,7 @@ export class StandardBindings extends BodyBindings{
       if(u.vis||u.glob||u.extern)return true;
       if(this.bugs.register(u)||this.indices.register(u)||this.hashes.register(u)||this.nonzero.register(u)||this.readers.register(u))return false;
       if(this.markers.register(u)||this.attributes.register(u))return false;
-      if(this.ranges.register(u))return false;
+      if(this.ranges.register(u)||this.flows.register(u))return false;
       if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
       if(this.paths.register(u)||this.io.register(u)||this.cow.register(u)||this.utf8.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
@@ -276,7 +278,7 @@ export class StandardBindings extends BodyBindings{
     return this.io.field(input[0],input[1])??this.ranges.field(input[0],input[1])??super.field(...input);
   }
   override spelling(t:Term):string{
-    const marker=this.markers.spelling(t)??this.ranges.spelling(t);
+    const marker=this.markers.spelling(t)??this.ranges.spelling(t)??this.flows.spelling(t);
     if(marker)return marker;
     const debug=this.debugValues.spelling(t);
     if(debug)return debug;
@@ -303,6 +305,8 @@ export class StandardBindings extends BodyBindings{
     if(marker)lines.unshift(marker);
     const range=this.ranges.publish();
     if(range)lines.unshift(range);
+    const flow=this.flows.publish();
+    if(flow)lines.unshift(flow);
     const hash=this.hashes.publish();
     if(hash)lines.unshift(hash);
     const paths=this.paths.publish();

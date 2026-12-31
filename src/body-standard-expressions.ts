@@ -58,8 +58,8 @@ export class StandardExpressions extends BodyExpressions{
   }
   override ops():MatchOps<Term>{
     const ops=super.ops();
-    return {...ops,field:(t,k,p)=>this.space.cow.field(t,k,p)??ops.field(t,k,p),resolve:(p,t)=>{
-      const variant=this.space.cow.pattern(p,t);
+    return {...ops,field:(t,k,p)=>this.space.cow.field(t,k,p)??this.space.flows.field(t,k,p)??ops.field(t,k,p),resolve:(p,t)=>{
+      const variant=this.space.cow.pattern(p,t)??this.space.flows.pattern(p,t);
       if(variant)return variant;
       const v=this.space.io.constant(p,this.vars)??this.space.interned.constant(p);
       if(!v)return ops.resolve(p,t);
@@ -100,6 +100,10 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!,key=ns.join("::"),scope=this.space.ctx.scope;
+    if(ns.length&&!this.shadowed(p)&&!this.vars.has(ns[0])){
+      const flow=this.space.flows.construct(p,args,this.vars,want,(x,t)=>this.expr(x,out,t));
+      if(flow)return flow;
+    }
     if(name==="intern"&&ns.length&&clean(p)&&!this.vars.has(key)&&scope.find(ns)?.symbolType){
       ensure(args.length===1,"expected one symbol spelling");
       return this.space.interned.intern(ns,this.expr(args[0],out,{...str,borrow:"shared"}));

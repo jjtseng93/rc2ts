@@ -19,7 +19,7 @@ export type MatchPath=
   | {kind:"constant";ts:string}
   | {kind:"variant";tag:string;key?:string;fields?:number|readonly string[];mixed?:boolean}
   | {kind:"struct";fields?:number|readonly string[]}
-  | {kind:"some"|"none"|"ok"|"err"};
+  | {kind:"some"|"none"|"ok"|"err"|"flowBreak"|"flowBreakUnit"|"flowContinue"};
 export type MatchOps<T>={
   compact?:boolean;
   // A failed guard can retry an overlapping alternative. Preserve each
@@ -178,7 +178,8 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
   }
   function field(v:MatchValue<T>,key:string|number,path?:Path,kind?:MatchPath["kind"]):Place<T>{
     const item=ops.field(v.type,key,path);
-    if(kind==="some")return {type:item.type,ts:v.ts,mutable:v.mutable};
+    if(kind==="some"||kind==="flowBreak")return {type:item.type,ts:v.ts,mutable:v.mutable};
+    if(kind==="flowContinue"||kind==="flowBreakUnit")return {type:item.type,ts:"undefined"};
     const prop=kind==="ok"?"value":kind==="err"?"error":item.name??key;
     const access=ops.compact?{base:v.ts,key:prop,tuple:!path&&typeof prop==="number"}:undefined;
     return {type:item.type,ts:projection(v.ts,prop),mutable:v.mutable,access};
@@ -246,6 +247,8 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
       }
       case "struct":fields=r.fields;break;
       case "some":arms=one(v.ts+" !== null");fields=1;break;
+      case "flowBreak":case "flowBreakUnit":arms=one(v.ts+" !== undefined");fields=1;break;
+      case "flowContinue":arms=one(v.ts+" === undefined");fields=1;break;
       case "none":arms=one(v.ts+" === null",v.ts,"null");break;
       case "ok":arms=one(v.ts+".ok",v.ts+".ok","true");fields=1;break;
       case "err":arms=one("!"+v.ts+".ok",v.ts+".ok","false");fields=1;break;

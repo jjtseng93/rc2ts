@@ -8712,3 +8712,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 解析已核對的跨模組宣告時，`T: ?Sized` 與 `where T: ?Sized` 移除該型別參數的隱含 Sized 要求。其他條件仍單獨驗證，也不能反過來當作 Sized 的證據。拒絕同名自訂 trait、錯誤的條件位置與重複放寬。原始語法和重複限制以本機 rustc 對照。
 - 消除 59 處原先遇到的放寬條件阻擋，5 個模組的 6 個項目多通過下一輪探測，既有成功項目沒有退步。`path_utils.rs` 的剩餘工作包括 ControlFlow 與自訂索引。兩種架構測試、strict 及雙架構掃描通過，片段沒有計入整檔完成率。
+
+### ControlFlow 的單位延續分支與別名
+
+- 查核標準庫 ControlFlow 宣告的泛型預設、兩個變體及其欄位順序，沿用 VisitorResult 的相容表示。`Continue(())` 使用 undefined，`Break(())` 明確使用 null，`Break(0)` 保留 0。支援具名引入、別名、回呼、matches! 和完整的 match。尚不支援帶值的 Continue 或可能與 undefined 混淆的殘值。
+- 雙架構合計 29 個正反例斷言，JIT 與 Native 順序和呼叫次數相同。42 測、strict、核心及混合入口 AOT 0 causes。雙架構既有輸出沒有改變。27 個非本地 ControlFlow 宣告錯誤已往後推進，包含部分改由更精確的 payload 檢查拒絕。新解析出的 impl 方法也會加入類別完整性檢查，四份先前只驗過欄位的宣告現在會報出方法內的缺口，均未計入整檔。
