@@ -271,7 +271,7 @@ export class BodyEmitter {
       default:return false;
     }
   }
-  private render(d:Item){
+  protected render(d:Item){
     const pref=exported(d.vis)?"export ":"";
     switch(d.kind){
       case "use":case "mod":return "";

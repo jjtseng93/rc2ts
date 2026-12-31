@@ -1,3 +1,4 @@
+import {bodyLints} from "./body-lints";
 import {noopLint} from "./lint-noop";
 import {ownershipLint} from "./lint-ownership";
 import {referenceLint} from "./lint-reference";
@@ -364,12 +365,20 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   ].join("\n");
 }
 
-export function lintPass(tokens:Row,index:()=>RecordIndex,compat:string,resolve?:ResolveUse){
+function visitorPass(tokens:Row,index:()=>RecordIndex,compat:string,resolve?:ResolveUse){
   if(!tokens.includes("emit_node_span_lint")&&!tokens.includes("emit_span_lint")||!tokens.includes("impl")||!tokens.includes("!")||!tokens.includes("use")||
     !tokens.some((t,i)=>t==="!"&&tokens[i+1]==="{"))return;
   try{
     let at=0;while(tokens[at]?.startsWith("//!"))at++;
     return [...tokens.slice(0,at),render(tokens.slice(at),index(),compat,resolve)].join("\n");
   }
+  catch(e){if(!(e instanceof SyntaxError))throw e;}
+}
+
+export function lintPass(tokens:Row,index:()=>RecordIndex,compat:string,resolve?:ResolveUse){
+  const handled=visitorPass(tokens,index,compat,resolve);
+  if(handled||!resolve||!tokens.includes("impl")||!tokens.includes("!")||
+     !tokens.some(t=>t==="declare_lint_pass"||t==="impl_lint_pass"))return handled;
+  try{return bodyLints(tokens,index(),compat,resolve);}
   catch(e){if(!(e instanceof SyntaxError))throw e;}
 }

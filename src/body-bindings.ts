@@ -24,6 +24,7 @@ import {indent} from "./record-code";
 type Surface={
   name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
+  staticInput?:()=>string;
   trait?:string;
   traitParams?:string[];
   parameter?:boolean;
@@ -153,6 +154,15 @@ export class BodyBindings extends BodyValues{
       this.routes.set(name,{name:v.name,local:name});
     }
     return super.spelling(t);
+  }
+  // Static macros can supply a verified, executable type provider.
+  // Its concrete class is also the input type used in callback signatures.
+  providedStatic(b:RecordBinding,publish:()=>string){
+    ensure(b.owner.local&&b.owner!==this.ctx.scope&&b.kind==="struct","invalid static input");
+    const t=this.infer.external(b,[],b.owner),v=this.surface(t);
+    ensure(!v.staticInput&&!v.spec&&!v.used&&!v.def.params.length&&!v.trait&&!v.numeric,"conflicting static input "+b.name);
+    v.staticInput=publish;
+    return t;
   }
   inputTrait(b:RecordBinding,path:Row,args:Term[],associated:Term[],
       render:(name:string,print:(t:Term)=>string)=>{code:string;params:string[]}){
@@ -417,7 +427,11 @@ export class BodyBindings extends BodyValues{
         return bounds?"readonly "+key+": "+[...bounds.values()].join(" & ")+";":line;
       });
       const members=[...fields,...v.methods.values()];
-      if(v.spec&&v.mixed)lines.push('type '+v.name+' = import("@rc2ts/compat").Variant<typeof import('+
+      if(v.staticInput){
+        ensure(!v.spec&&!members.length&&!v.variants&&!v.trait,"unverified static input operation "+v.name);
+        lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.staticInput())+";");
+        if(v.used)lines.push("export type { "+v.name+" };");
+      }else if(v.spec&&v.mixed)lines.push('type '+v.name+' = import("@rc2ts/compat").Variant<typeof import('+
         JSON.stringify(v.spec)+').'+ident(v.binding.name)+'>;');
       else if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
       else if(v.binding.symbolType){
