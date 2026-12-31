@@ -4,12 +4,13 @@ import {sameBinding} from "./input-shapes";
 import type {Row} from "./item-syntax";
 import type {RecordScope} from "./record-index";
 import {shape} from "./record-repetitions";
-import {rustTokens} from "./rust";
+import {groupEnd,rustTokens} from "./rust";
 import {syntaxDependency} from "./syn-derive";
 import {need} from "./traversal-model";
 import type {Use} from "./use";
 
-const routes=new Map<string,[string,string]>([
+export type SyntaxRoutes=Map<string,[string,string, ...string[]]>;
+const routes:SyntaxRoutes=new Map([
   ["Parse",["syn::parse","trait"]],["ParseStream",["syn::parse","type"]],
   ["Attribute",["syn","struct"]],["Visibility",["syn","enum"]],["Expr",["syn","enum"]],
   ["Meta",["syn","enum"]],["MetaNameValue",["syn","struct"]],["Result",["syn","type"]],
@@ -41,7 +42,7 @@ export class SynApi {
   readonly imports=new Set<string>();
   private readonly packages=new Map<string,string>();
   private readonly checked=new Set<string>();
-  constructor(readonly scope:RecordScope,uses:Use[]){
+  constructor(readonly scope:RecordScope,uses:Use[],private readonly extra?:SyntaxRoutes){
     for(const u of uses){
       const path=u.path.join("::");
       need(!u.vis&&!u.extern&&!u.selfImport,"unsupported syntax reexport");
@@ -57,7 +58,7 @@ export class SynApi {
           need(b&&sameBinding(this.scope.find(["Result"]),b),"shadowed parser result");
         }
         else{
-          const def=routes.get(u.local);
+          const def=extra?.get(u.local)??routes.get(u.local);
           need(def&&def[0]+"::"+u.local===path,"unsupported syntax import "+path);
           this.check(u.local);
         }
@@ -66,7 +67,7 @@ export class SynApi {
   }
   check(id:string){
     if(this.checked.has(id))return;
-    const path=id.split("::"),key=path.at(-1)!,def=routes.get(key);
+    const path=id.split("::"),key=path.at(-1)!,def=this.extra?.get(key)??routes.get(key);
     need(def,"unsupported syntax name "+id);
     const route=def[0]+"::"+key;
     need(path.length===1||id===route,"noncanonical syntax path "+id);
@@ -80,9 +81,18 @@ export class SynApi {
       need(tokens?.some((w,i)=>w==="pub"&&tokens[i+1]===def[1]&&tokens[i+2]===key),"missing literal type "+key);
     }
     need(sameBinding(found,expected),"shadowed syntax name "+id);
-    for(const sig of signatures.get(key)??[]){
+    for(const sig of [...(signatures.get(key)??[]),...def.slice(2)]){
       const row=expected.owner.packageTokens?.(),pattern=rustTokens(sig);
-      need(row?.some((t,i)=>t===pattern[0]&&pattern.every((x,k)=>x===row[i+k])),"unverified syntax signature "+key);
+      const scoped=def.length>2&&(def[1]==="enum"||def[1]==="struct"&&pattern[0]==="pub"&&pattern[2]===":");
+      // A field or variant on another node in the same package is not
+      // evidence for this node, even when its type and name coincide.
+      let input=row;
+      if(scoped&&pattern[0]!=="impl"){
+        const i=row?.findIndex((word,n)=>word===def[1]&&row[n+1]===key&&row[n+2]==="{")??-1;
+        need(row&&i>=0,"missing syntax declaration "+key);
+        input=row.slice(i+3,groupEnd(row,i+2)-1);
+      }
+      need(input?.some((t,i)=>t===pattern[0]&&pattern.every((x,k)=>x===input![i+k])),"unverified syntax signature "+key);
     }
     if(def[1]==="macro"){
       const m=this.scope.macro(path);

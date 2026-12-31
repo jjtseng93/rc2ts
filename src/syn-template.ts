@@ -6,7 +6,8 @@ import {need} from "./traversal-model";
 // A quoted interpolation can only refer to a lexical Rust binding. Lists
 // require an explicit repetition, with the separator outside its group.
 export type Lookup=(name:string,list?:boolean)=>string;
-export function repeat(row:Row,i:number,lookup:Lookup){
+export type Join=(list:string,separator:string)=>string;
+export function repeat(row:Row,i:number,lookup:Lookup,join?:Join){
   const end=groupEnd(row,i),body=row.slice(i+1,end-1);
   const comma=row[end]===",";
   need(row[end+Number(comma)]==="*","invalid quote repetition");
@@ -18,7 +19,8 @@ export function repeat(row:Row,i:number,lookup:Lookup){
     const sub=quoted(body,()=>"item");
     expr="mapTokens("+expr+", item => "+sub+")";
   }
-  return {expr:expr+".join("+JSON.stringify(comma?",":" ")+")",end:end+Number(comma)};
+  const separator=JSON.stringify(comma?",":" ");
+  return {expr:join?join(expr,separator):expr+".join("+separator+")",end:end+Number(comma)};
 }
 export function quoted(row:Row,lookup:Lookup){
   let code="quote`",line="",depth=0;

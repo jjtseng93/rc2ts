@@ -27,12 +27,12 @@ export function bind(env:Env,name:string,slot:Value,mutable=false){
   env.set(name,{...slot,code,mutable});
   return code;
 }
-function requireLocal(env:Env,key:string){
+export function requireLocal(env:Env,key:string){
   const x=env.get(key);
   need(x&&x.kind!=="pending","unresolved syntax value "+key);
   return x;
 }
-function macroArg(p:Row){
+export function macroArg(p:Row){
   const [s,...rest]=new BodyReader(p).read();
   need(!rest.length&&s?.kind==="expr"&&!s.attrs.length&&!s.semi,"invalid format argument");
   return s.value;
@@ -215,7 +215,7 @@ export class ModelValues {
     this.m.api.check(kind);
     return value(kind,name+"."+(kind==="LitStr"?"lit_str":kind.toLowerCase())+"()");
   }
-  private invoke(h:Handler,env:Env,args:Expr[],receiver?:Value){
+  protected invoke(h:Handler,env:Env,args:Expr[],receiver?:Value){
     const entry=h.fn.receiver;
     need(!!entry===!!receiver&&(entry?.kind!=="mut"||receiver?.mutable)&&h.args.length===args.length&&!h.parser,
       "invalid syntax function call "+h.name);
@@ -223,6 +223,8 @@ export class ModelValues {
       const actual=this.expr(args[i],env,formal.kind);
       need(formal.borrow===actual.borrow||formal.borrow==="shared"&&actual.kind==="str",
         "invalid syntax parameter borrow "+formal.name);
+      if(formal.borrow==="shared"&&formal.kind.startsWith("[")&&formal.kind.endsWith("]"))
+        return expectKind(actual,"Vec<"+formal.kind.slice(1,-1)+">");
       return expectKind(actual,formal.kind);
     });
     const owner=receiver?.code??h.owner;

@@ -4,7 +4,7 @@
 import type {FnItem} from "./body-declarations";
 import type {Row} from "./item-syntax";
 import {identifierName,identifierToken,rustTokens} from "./rust";
-import {repeat,type Lookup} from "./syn-template";
+import {repeat,type Join,type Lookup} from "./syn-template";
 import {need} from "./traversal-model";
 
 type Comment={text:string;at:number;end:number};
@@ -50,7 +50,7 @@ export class SynSource {
     need(this.words[offset-1]==="{","missing body offset");
     return offset;
   }
-  template(after:number,input:Row,lookup:Lookup,stream=false,suffix?:(name:string)=>string){
+  template(after:number,input:Row,lookup:Lookup,stream=false,suffix?:(name:string)=>string,join?:Join){
     const start=after-input.length-1;
     need(input.every((t,i)=>this.words[start+i]===t),"inconsistent quotation source");
     let offset=this.positions[start-1]+1;
@@ -78,7 +78,7 @@ export class SynSource {
         fragments.push(literal(token,stream));
       }else if(input[i+1]==="("){
         need(input[i+2]==="#"&&identifierToken(input[i+3])&&input[i+4]===")","unsupported repeated token grammar");
-        const sub=repeat(input,i+1,lookup);
+        const sub=repeat(input,i+1,lookup,join);
         fragments.push("${"+sub.expr+"}");
         i=sub.end;
       }else{

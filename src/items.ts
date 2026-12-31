@@ -66,6 +66,7 @@ import {delegateLint} from "./delegate-lint";
 import {syntaxDerives} from "./syn-derive";
 import {syntaxParsers} from "./syn-parser";
 import {syntaxModel} from "./syn-model";
+import {syntaxItems} from "./syn-items";
 import {syntaxModelTests} from "./syn-model-tests";
 import {permutationPasses} from "./permutation-passes";
 import {costVisitors} from "./cost-visitors";
@@ -740,6 +741,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(terminal)return terminal;
     const deriveSyntax=syntaxDerives(tokens,resolveUse);if(deriveSyntax)return deriveSyntax;
     const modelSyntax=syntaxModel(source,tokens,resolveUse);if(modelSyntax)return modelSyntax;
+    const itemSyntax=syntaxItems(source,tokens,resolveUse);if(itemSyntax)return itemSyntax;
     const syntaxTests=syntaxModelTests(source,tokens,resolveUse);if(syntaxTests)return syntaxTests;
     const parserSyntax=syntaxParsers(source,tokens,resolveUse);if(parserSyntax)return parserSyntax;
     const args=argumentFiles(tokens,resolveUse);if(args)return args;

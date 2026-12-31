@@ -314,6 +314,9 @@
       "@rc2ts/syn": [
         "./../src/host-syn.ts"
       ],
+      "@rc2ts/syn-items": [
+        "./../src/host-syn-items.ts"
+      ],
       "@rc2ts/syn-model": [
         "./../src/host-syn-model.ts"
       ],
@@ -44320,6 +44323,9 @@
     "synModelUsers": [
       "./rustc_macros/src/symbols.ts",
       "./rustc_macros/src/symbols/tests.ts"
+    ],
+    "synItemUsers": [
+      "./rustc_macros/src/extension.ts"
     ],
     "threadRuntimeUsers": [
       "./rustc_codegen_llvm/src/back/profiling.ts"

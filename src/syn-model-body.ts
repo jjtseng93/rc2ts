@@ -28,7 +28,7 @@ export class ModelBody extends ModelValues {
   private switchDepth=-1;
   // A parse() result without turbofish can be constrained by a returned
   // record's field, including a field with a different binding name.
-  private inferred(statements:Statement[],i:number,key:string){
+  protected inferred(statements:Statement[],i:number,key:string){
     const tail=statements.at(-1);
     if(!this.handler.parser||tail?.kind!=="expr"||tail.value.kind!=="call"||
        tail.value.callee.kind!=="path"||path(tail.value.callee.path)!=="Ok")return;

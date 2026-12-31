@@ -5,11 +5,11 @@ import {typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
 import {shape} from "./record-repetitions";
 import {rustTokens} from "./rust";
-import {SynApi} from "./syn-parser-api";
+import {SynApi,type SyntaxRoutes} from "./syn-parser-api";
 import {SynSource} from "./syn-source";
 import {need} from "./traversal-model";
 
-export type Variable={name:string;kind:string;borrow?:"mut"|"shared"};
+export type Variable={name:string;kind:string;borrow?:"mut"|"shared";mutable?:boolean};
 export type Value={kind:string;code:string;mutable?:boolean;borrow?:"mut"|"shared";sequence?:boolean};
 export type Env=Map<string,Value>;
 export type Handler={fn:FnItem;owner?:string;name:string;parser:boolean;args:Variable[];result:string};
@@ -43,7 +43,7 @@ export class SyntaxModel {
     for(const h of this.methods.values())if(h.owner===name&&h.fn.receiver)return false;
     return true;
   }
-  constructor(readonly ctx:RecordIndex,source:string,tokens:Row){
+  constructor(readonly ctx:RecordIndex,source:string,tokens:Row,extra?:SyntaxRoutes){
     this.view=new SynSource(source);
     const scope=ctx.scope;
     this.items=bodyDeclarations(tokens);
@@ -62,7 +62,7 @@ export class SyntaxModel {
       }
       this.orderedMap=true;
       return false;
-    }));
+    }),extra);
     for(const d of this.items){
       need(!d.modifiers.length&&(!d.attrs.length||d.kind==="struct"&&d.attrs.length===1&&d.attrs[0].join("")==="derive(Default)"),
         "unsupported syntax model modifier");
@@ -129,8 +129,10 @@ export class SyntaxModel {
     if(fn.receiver)need(owner&&!parser&&fn.receiver.kind!=="owned"&&!fn.receiver.type&&!fn.receiver.lifetime,"unsupported syntax receiver");
     const args=fn.args.map(a=>{
       const p=a.pattern,t=a.type;
-      need(!a.attrs.length&&p.kind==="binding"&&!p.sub&&!p.pinned&&!p.byRef&&!p.mutable,"unsupported syntax parameter");
+      need(!a.attrs.length&&p.kind==="binding"&&!p.sub&&!p.pinned&&!p.byRef&&
+        (!p.mutable||this.mutableParameter(t.row.join(""))),"unsupported syntax parameter");
       const v:Variable={name:typeName(p.name),kind:t.row.join("")};
+      if(p.mutable)v.mutable=true;
       if(t.kind==="reference"){
         need(!t.lifetime,"unsupported lifetime");
         v.kind=t.target.row.join("");v.borrow=t.mutable?"mut":"shared";
@@ -139,9 +141,9 @@ export class SyntaxModel {
     });
     let result=fn.result?.row.join("")??"()";
     if(parser){
-      this.api.check("Result");this.api.check("ParseStream");
+      this.api.check(result==="syn::Result<Self>"?"syn::Result":"Result");this.api.check("ParseStream");
       need(owner&&name==="parse"&&args.length===1&&!args[0].borrow&&["ParseStream","ParseStream<'_>"].includes(args[0].kind)&&
-        result==="Result<Self>","invalid syn::Parse signature");
+        (result==="Result<Self>"||result==="syn::Result<Self>"),"invalid syn::Parse signature");
       args[0].kind="ParseStream";result=owner;
     }else if(result==="Self"){
       need(owner,"unresolved Self");
@@ -149,6 +151,7 @@ export class SyntaxModel {
     }
     this.methods.set(key,{fn,owner,name,parser,args,result});
   }
+  protected mutableParameter(_kind:string){return false;}
   type(kind:string):string{
     if(this.records.has(kind)||this.variants.has(kind))return kind;
     const t=kinds.get(kind);
