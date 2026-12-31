@@ -62,6 +62,8 @@ export function compareUnit(space:BodyValues,t:Term,text:string,rhs:Expr,op:stri
   if(member?.form!=="unit")return;
   const mixed=space.numericCases?.(t),eq=op==="=="?" === ":" !== ";
   if(mixed)return text+eq+mixed.name+"."+member.name;
+  const record=space.recordCases?.(t);
+  if(record?.ordered)return text+".tag"+eq+record.local+"."+member.name+".tag";
   if(t.binding.expanded||space.ctx.load(t.binding.owner)!==undefined||
     t.def.cases.some(c=>c.attrs.some(a=>!metadataAttribute(a,"member"))))return;
   return text+".tag"+eq+JSON.stringify(member.name);

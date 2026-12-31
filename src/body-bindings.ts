@@ -11,6 +11,7 @@ import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
 import {numericCases,type NumericCases} from "./body-enum-input";
 import {BodyModules} from "./body-modules";
+import {RecordEnums,type RecordEnum} from "./body-record-enums";
 import {BodySymbols} from "./body-symbols";
 import {construction,associated,exportsValue,freeFunction} from "./body-providers";
 import {ensure} from "./body-inputs";
@@ -31,9 +32,11 @@ type Surface={
   trait?:string;
   traitParams?:string[];
   parameter?:boolean;
+  proofs?:Map<string,{bound:Surface;head:string;fields:Map<string,string>;methods:Set<string>}>;
+  witness?:boolean;
   slots?:Map<string,Map<string,string>>;
   variants?:Map<Case,Map<string,string>>;
-  mixed?:NumericCases;
+  mixed?:NumericCases;record?:RecordEnum;
 };
 type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row;fn?:Signature["fn"];constant?:ConstantInput};
 const standard=(t:Term)=>/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64)|Vec|Option|Result)$/.test(t.name);
@@ -52,6 +55,7 @@ export class BodyBindings extends BodyValues{
   private readonly deref:BodyDeref;
   private readonly namespaces:BodyNamespaces;
   readonly modules:BodyModules;
+  readonly records:RecordEnums;
   resolveUse?:ResolveUse;
   projectFunction?:(binding:RecordBinding,fn:FnItem)=>string;
   readonly sources=new Map<string,Use>();
@@ -72,6 +76,7 @@ export class BodyBindings extends BodyValues{
     this.deref=new BodyDeref(this.infer,this.obligations);
     this.namespaces=new BodyNamespaces(ctx.scope);
     this.modules=new BodyModules(ctx);
+    this.records=new RecordEnums(ctx,this.infer);
   }
   register(d:Import){
     for(const u of d.uses){
@@ -213,6 +218,21 @@ export class BodyBindings extends BodyValues{
       }
     };
   }
+  // An external argument can satisfy a projected input only through its
+  // indexed implementation. The bound can acquire additional members
+  // later, so verify the final surface again when writing declarations.
+  provenParameter(t:Term,trait:RecordBinding,args:Term[],slots:Map<string,Term>,methods:Set<string>){
+    const view=this.surface(t),bound=this.views.get(id(trait));
+    ensure(bound?.parameter&&sameBinding(bound.binding,trait),"unknown parameter input "+trait.name);
+    const head=bound.name+types(args.map(a=>this.internal(a)));
+    const proofs=view.proofs??=new Map();
+    const prior=proofs.get(id(trait));
+    ensure(!prior||prior.head===head,"conflicting input implementations "+trait.name);
+    const fields=new Map<string,string>();
+    for(const [name,ty] of slots)put(fields,ident(name),this.internal(ty));
+    proofs.set(id(trait),{bound,head,fields,methods});
+    bound.witness=true;
+  }
   private internal(t:Term):string{
     if(t.parameter)return t.name;
     if(t.region)return JSON.stringify(t.name.slice(1));
@@ -255,7 +275,15 @@ export class BodyBindings extends BodyValues{
     const found=this.deref.field(t,key,fields);
     ensure(found,"E0609 unknown field "+key+" on "+show(t));
     const {receiver,value:result,steps}=found;
+    this.records.observe(t,receiver);
     const v=this.surface(receiver);
+    if(fields&&v.record){
+      const choice=v.def.kind==="enum"&&v.def.cases.find(c=>c.fields===fields);
+      ensure(choice&&choice.form==="tuple"&&String(Number(key))===key&&fields[Number(key)]===result.field,
+        "unverified record field "+key);
+      const type=this.fieldType(result.type);
+      return {name:"v"+key,type};
+    }
     const formal=this.infer.field(this.infer.generic(receiver),key,fields);
     ensure(formal&&formal.owner===result.owner&&formal.field===result.field,"specialized field "+key);
     let slots=v.fields;
@@ -271,6 +299,16 @@ export class BodyBindings extends BodyValues{
     put(slots,result.name,(raw?"readonly ":"")+result.name+": "+this.internal(declaration)+";");
     return {name:result.name,type,path:this.project(steps,false),
       write:raw?()=>{throw SyntaxError("read-only text field "+key);}:steps.length?()=>this.project(steps,true):undefined};
+  }
+  override recordCases(t:Term){
+    return t.binding?this.views.get(id(t.binding))?.record:undefined;
+  }
+  override orderedInput(t:Term){
+    if(!this.records.ordered(t))return false;
+    const v=this.surface(t);
+    ensure(!v.variants&&!v.fields.size&&!v.methods.size,"conflicting ordered key "+t.name);
+    v.record??=this.records.layout(t);
+    return true;
   }
   override numericCases(t:Term){
     return t.binding?this.views.get(id(t.binding))?.mixed:undefined;
@@ -293,7 +331,19 @@ export class BodyBindings extends BodyValues{
       ensure(via?.owner===actual.owner&&via.name===actual.name&&via.variant===entry.name,"shadowed variant "+u.local);
       this.variants.add(u);
     }
-    if(definition.cases.every(c=>c.form==="unit")){
+    if(!v.numeric&&!v.variants&&t.def===definition){
+      const local=sameBinding(scope.find([t.name]),t.binding)?t.name:
+        prefix.length===1&&sameBinding(scope.find(prefix),t.binding)?prefix[0]:undefined;
+      const record=local&&this.records.layout(t,ident(local));
+      if(record&&local){
+        v.record=record;
+        v.mixed=record.mixed;
+        v.numeric=[local];
+      }
+    }
+    if(v.record&&v.numeric){
+      ensure(!v.fields.size&&!v.methods.size,"overlapping record enum "+t.name);
+    }else if(definition.cases.every(c=>c.form==="unit")){
       ensure(t.def===definition,"numeric enum alias needs a value provider "+t.name);
       ensure(!t.qualifiedName,"numeric enum requires a value namespace "+t.name);
       const local=path.slice(0,-1);
@@ -378,6 +428,12 @@ export class BodyBindings extends BodyValues{
     }};
   }
   override inputConstructor(t:Term,path:Row,variant?:Case){
+    const provider=this.recordCases(t);
+    if(variant&&provider?.ordered){
+      ensure(t.binding&&t.def?.kind==="enum"&&t.def.cases.includes(variant)&&sameBinding(this.ctx.scope.find(path),t.binding),
+        "unverified record constructor "+variant.name);
+      return provider.local+"."+variant.name;
+    }
     const dep=this.dataProvider(t,path);
     const form=construction(t,dep.code,variant);
     if(form==="record"){
@@ -436,7 +492,7 @@ export class BodyBindings extends BodyValues{
   private declarations(){
     const lines:Row=[];
     const nominal=[...this.views.values()].some(v=>v.nominal);
-    let opaque=false;
+    let opaque=false,proof=0;
     for(const v of this.views.values()){
       const params=v.def.params.map(parameterId);
       if(this.ownerParams.has(id(v.binding))){
@@ -449,9 +505,27 @@ export class BodyBindings extends BodyValues{
         const bounds=v.slots?.get(key);
         return bounds?"readonly "+key+": "+[...bounds.values()].join(" & ")+";":line;
       });
+      const parents:string[]=[];
+      if(v.proofs){
+        ensure(!v.trait&&!v.staticInput&&!v.spec&&!v.binding.symbolType&&!v.variants&&!v.instances,
+          "conflicting parameter evidence "+v.name);
+        const slots=new Map<string,string>();
+        for(const [key,p] of v.proofs){
+          ensure(!this.ownerParams.has(key)&&!p.bound.slots?.size&&
+            [...p.bound.methods.keys()].every(name=>p.methods.has(name)&&!v.fields.has(name)&&!v.methods.has(name)),
+            "unverified inherited operation "+p.head);
+          for(const name of p.bound.fields.keys()){
+            const type=p.fields.get(name);
+            ensure(type&&!v.fields.has(name)&&!v.methods.has(name),"conflicting type member "+name);
+            put(slots,name,"readonly "+name+": "+type+";");
+          }
+          parents.push(p.head);
+        }
+        fields.push(...slots.values());
+      }
       const members=[...fields,...v.methods.values()];
       if(v.nominal)ensure(!v.staticInput&&!v.spec&&!v.binding.symbolType&&!v.trait,"incompatible specialized input "+v.name);
-      if(nominal&&!v.spec&&!v.staticInput&&!v.binding.symbolType&&!v.trait&&(members.length||v.variants||v.instances)){
+      if(nominal&&!v.witness&&!v.spec&&!v.staticInput&&!v.binding.symbolType&&!v.trait&&(members.length||v.variants||v.instances)){
         // Distinguish input identities and keep generic arguments
         // invariant, even when their accessed fields are identical.
         opaque=true;
@@ -462,7 +536,7 @@ export class BodyBindings extends BodyValues{
         ensure(!v.spec&&!members.length&&!v.variants&&!v.trait,"unverified static input operation "+v.name);
         lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.staticInput())+";");
         if(v.used)lines.push("export type { "+v.name+" };");
-      }else if(v.spec&&v.mixed)lines.push('type '+v.name+' = import("@rc2ts/compat").Variant<typeof import('+
+      }else if(v.spec&&v.mixed&&!v.record)lines.push('type '+v.name+' = import("@rc2ts/compat").Variant<typeof import('+
         JSON.stringify(v.spec)+').'+ident(v.binding.name)+'>;');
       else if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
       else if(v.binding.symbolType){
@@ -486,11 +560,14 @@ export class BodyBindings extends BodyValues{
         const body=parts.join("\n| ");
         const type=members.length?"(\n"+indent(body)+"\n) & {\n"+indent(members.join("\n"))+"\n}":"\n"+indent(body);
         lines.push("export type "+head+" = "+type+";");
-      }else if(members.length)lines.push("export interface "+head+" {\n"+indent(members.join("\n"))+"\n}");
+      }else if(members.length)lines.push("export interface "+head+(parents.length?" extends "+parents.join(", "):"")+" {\n"+indent(members.join("\n"))+"\n}");
       else{
-        opaque=true;
+        const marker=v.witness?"$bound"+proof++:"$rust";
+        if(v.witness)lines.push("declare const "+marker+": unique symbol;");
+        else opaque=true;
         const identity=[JSON.stringify(id(v.binding)),...params].join(", ");
-        lines.push("export type "+head+" = { readonly [$rust]: readonly ["+identity+"] };");
+        lines.push("export type "+head+" = { readonly ["+marker+"]"+(parents.length?"?":"")+": readonly ["+identity+"] }"+
+          (parents.length?" & "+parents.join(" & "):"")+";");
       }
     }
     if(opaque)lines.unshift("declare const $rust: unique symbol;");
@@ -517,15 +594,21 @@ export class BodyBindings extends BodyValues{
     const numeric=new Set<string>(),mixed:Row=[];
     for(const v of this.views.values())if(v.used&&(v.def.params.length||v.traitParams?.length))
       this.ctx.verifyTypeParameters?.(v.binding,v.traitParams??v.def.params.map(parameterId));
+    for(const v of this.views.values())if(v.record){
+      ensure(!v.variants&&!v.methods.size&&!v.fields.size,"unverified record methods "+v.name);
+      this.records.require();
+      v.spec=v.record.spec;
+    }
+    this.records.publish();
     for(const v of this.views.values())if(v.numeric){
-      const spec=this.ctx.typeImport(this.ctx.scope,v.numeric,false,!!v.mixed);
+      const spec=v.record?.spec??this.ctx.typeImport(this.ctx.scope,v.numeric,false,!!v.mixed);
       v.spec=spec;
       const local=ident(v.numeric.length===1?v.numeric[0]:v.name);
       const names=values.get(spec)??[];
       names.push(alias(ident(v.binding.name),local));
       values.set(spec,names);
       numeric.add(v.name);
-      if(v.mixed){
+      if(v.mixed&&!v.record){
         ensure(!v.methods.size&&!v.fields.size&&!v.variants,"unsupported numeric enum methods "+v.name);
         mixed.push("type "+local+" = Variant<typeof "+local+">;");
       }

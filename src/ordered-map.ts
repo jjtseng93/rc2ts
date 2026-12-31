@@ -4,7 +4,7 @@ type Tag={readonly tag:number;readonly v0:number;readonly v1?:number|undefined}
   | {readonly tag:number;readonly v0:undefined;readonly v1?:undefined};
 type Key=number|string|bigint|boolean|Tag;
 
-function compare(a:Key,b:Key):number{
+export function compare(a:Key,b:Key):number{
   if(typeof a==="string"&&typeof b==="string"){
     // JS compares UTF-16 code units. Rust compares the UTF-8 representation.
     return Buffer.compare(Buffer.from(a),Buffer.from(b));
@@ -16,6 +16,18 @@ function compare(a:Key,b:Key):number{
     throw TypeError("incompatible ordered keys");
   const [aTag,a0,a1]=parts(a),[bTag,b0,b1]=parts(b);
   return Number(aTag)-Number(bTag)||Number(a0)-Number(b0)||Number(a1)-Number(b1);
+}
+// Rust slice Ord is lexicographic. Each number here is an already
+// verified unit discriminant in declaration order.
+export function cmp_ordinals(a:readonly number[],b:readonly number[]){
+  for(let i=0;i<a.length&&i<b.length;i++)if(a[i]!==b[i])return a[i]-b[i];
+  return a.length-b.length;
+}
+export function equal_strings(a:readonly string[]|null,b:readonly string[]|null){
+  if(a===null||b===null)return a===b;
+  if(a.length!==b.length)return false;
+  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
+  return true;
 }
 function parts(key:number|Tag):[number,number,number]{
   if(typeof key==="object")return [key.tag,key.v0??0,key.v1??0];

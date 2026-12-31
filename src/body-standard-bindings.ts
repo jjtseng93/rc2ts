@@ -252,7 +252,7 @@ export class StandardBindings extends BodyBindings{
     return super.resolve(t,vars,scope);
   }
   protected override fieldType(t:Term,stringField=false){
-    const type=this.cow.alias(t,v=>this.infer.representation(v))??super.fieldType(t);
+    const type=(stringField?undefined:this.records.alias(t))??this.cow.alias(t,v=>this.infer.representation(v))??super.fieldType(t);
     if(!stringField)return type;
     const text=cowTarget(type);
     ensure(text?.name==="str"&&!type.borrow,"inconsistent Cow<str> field");

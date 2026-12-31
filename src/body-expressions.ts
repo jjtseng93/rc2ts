@@ -2,6 +2,7 @@
 // receiver and argument expressions in source order, including arguments
 // which are borrowed, shadowed, or discarded.
 import {cowTarget,cowView,recordCowTarget} from "./body-cow";
+import {recordComparison} from "./body-record-enums";
 import {ioResult} from "./body-io";
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
@@ -166,7 +167,9 @@ export class BodyExpressions{
       const mixed=v&&this.space.numericCases?.(t);
       if(v&&mixed)return {kind:"variant",mixed:true,fields:spelled(v),
         tag:v.name===mixed.payload?String(mixed.tag):mixed.name+"."+v.name};
-      if(v)return unitEnum(t)?{kind:"constant",ts:ident(t.name)+"."+v.name}:
+      if(v&&this.space.recordCases?.(t)?.ordered&&t.def.kind==="enum")
+        return {kind:"variant",fields:spelled(v),tag:String(t.def.cases.indexOf(v))};
+      if(v)return unitEnum(t)?{kind:"constant",ts:(this.space.recordCases?.(t)?.local??ident(t.name))+"."+v.name}:
         {kind:"variant",tag:JSON.stringify(v.name),fields:spelled(v)};
       ensure(t.def.kind!=="enum"||names.length===1,"unverified external variant "+names.join("::"));
     }
@@ -906,6 +909,10 @@ export class BodyExpressions{
             ownedString(v.type)&&v.type.borrow==="mut"?".text":"");
           return underLease(left,value(bool,read(x.lhs,left)+" "+x.op+"= "+read(x.rhs,right)));
         }
+        if(borrow){
+          const result=recordComparison(this.space,left,x.op,right);
+          if(result)return underLease(left,underLease(right,result));
+        }
         const operand=(e:Expr,v:Value):Value=>{
           const item={...v,ts:e.kind==="binary"||e.kind==="if"||e.kind==="cast"?"("+v.ts+")":v.ts};
           return compare?this.space.comparison(item):item;
@@ -1016,7 +1023,8 @@ export class BodyExpressions{
       const mixed=this.space.numericCases?.(t);
       for(const v of t.def.cases)required.add(mixed?
         (v.name===mixed.payload?String(mixed.tag):mixed.name+"."+v.name):
-        unitEnum(t)?ident(t.name)+"."+v.name:JSON.stringify(v.name));
+        this.space.recordCases?.(t)?.ordered?String(t.def.cases.indexOf(v)):
+        unitEnum(t)?(this.space.recordCases?.(t)?.local??ident(t.name))+"."+v.name:JSON.stringify(v.name));
     }
     for(const {arm,guard} of groups)if(!guard)
       for(const key of arm.cases?.values??[])required.delete(this.items?.imports.canonical(key)??key);

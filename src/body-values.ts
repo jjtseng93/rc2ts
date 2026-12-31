@@ -23,7 +23,8 @@ export type Term={
   opaqueIterator?:true;iteration?:Term;
   defaultBound?:true;staticBound?:true;
   traitKey?:object;
-  projection?:{owner:string;field:string;source?:Term};
+  projection?:{owner:string;field:string;source?:Term;input?:object};
+  evidence?:{input:object;slots:ReadonlyMap<string,Term>};
   qualifiedName?:string;
   callKind?:"Fn"|"FnMut"|"FnOnce";callable?:Term;callbackRegions?:string[];
 };
@@ -77,6 +78,11 @@ export function substitute(t:Term,params:Variables):Term{
   if(t.projection){
     const {owner,field}=t.projection,on=params.get(owner);
     if(on){
+      if(on.evidence&&on.evidence.input===t.projection.input){
+        const slot=on.evidence.slots.get(field);
+        ensure(slot&&!on.borrow,"missing concrete association "+field);
+        return t.borrow?borrowed(slot,t.borrow):slot;
+      }
       ensure(on.parameter&&on.traitKey&&!on.borrow,"unverified associated type receiver "+owner);
       return {...t,name:on.name+"["+JSON.stringify(field)+"]",projection:{owner:on.name,field,source:on}};
     }
@@ -194,6 +200,8 @@ export abstract class BodyValues{
   inputConstant?(path:Row):Value|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
   numericCases?(t:Term):import("./body-enum-input").NumericCases|undefined;
+  recordCases?(t:Term):import("./body-record-enums").RecordEnum|undefined;
+  orderedInput?(t:Term):boolean;
   abstract inputVariant(t:Term,path:Row):Case|undefined;
   abstract inputConstructor(t:Term,path:Row,variant?:Case):string|undefined;
   abstract inputStatic(t:Term,path:Row,key:string):{signature:Signature;local:string}|undefined;

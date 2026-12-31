@@ -494,7 +494,7 @@ export function concat(...parts:str[]):str { return parts.join(""); }
 export function update<T extends object>(fields:Partial<T>,base:T):T {
   return {...base,...fields};
 }
-export {BTreeMap} from "./ordered-map";
+export {BTreeMap,compare as cmp_key,cmp_ordinals,equal_strings} from "./ordered-map";
 declare const mutRegion: unique symbol;
 export type mut<T,L = unknown> = { value:T; readonly [mutRegion]?: L };
 export type Vec<T> = T[];

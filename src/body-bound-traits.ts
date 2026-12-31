@@ -10,6 +10,7 @@ import {BodyObligations,sameProjectedType} from "./body-obligations";
 import {ensure} from "./body-inputs";
 import {argumentsOf,ident,parameterId,substitute,variables,type Signature,type Term,type Variables} from "./body-values";
 import {types} from "./receiver-types";
+import {parameterEvidence} from "./body-parameter-evidence";
 import {ParameterInput} from "./body-parameter-input";
 import {equalArguments,type Qualified} from "./body-parameter-parents";
 
@@ -179,7 +180,16 @@ export class ParameterTraits{
       }
       const values=[...required.args,...required instanceof ParameterInput?[]:required.associated];
       ensure(sameBinding(required.trait,b.trait)&&equalArguments(values,args),"different trait argument "+name);
-    }else if(b instanceof ParameterInput)throw SyntaxError("unverified concrete constraint "+b.trait.name);
+    }else if(b instanceof ParameterInput){
+      const owner=actual.projection?.source?.traitKey;
+      const source=owner&&this.selected.get(owner);
+      if(source instanceof ParameterInput)source.proveProjection(actual,b,args,concrete);
+      else if(actual.binding){
+        const targets=new Map([...b.targets].map(([k,t])=>[k,substitute(t,concrete)]));
+        const slots=parameterEvidence(this.space,b,actual,args,targets);
+        if(slots.size)concrete.set(name,{...actual,evidence:{input:b.evidence,slots}});
+      }else throw SyntaxError("unverified concrete constraint "+b.trait.name);
+    }
     else if(actual.binding)this.external(actual,b,args);
     else ensure(this.space.traits.implements(actual,b.trait,args),
       "unverified implementation of "+b.trait.name+" for "+actual.name);

@@ -4,17 +4,18 @@
 import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding} from "./record-index";
 import type {FnItem,TraitItem} from "./body-declarations";
-import {ParentMembers,type Qualified} from "./body-parameter-parents";
+import {ParentMembers,equalArguments,type Qualified} from "./body-parameter-parents";
 import {sameProjectedType} from "./body-obligations";
 import {sameBinding} from "./input-shapes";
 import {localName} from "./body-trait-input";
 import {derefTrait} from "./body-deref";
 import {ensure} from "./body-inputs";
 import {metadataAttribute} from "./item-attributes";
-import {ident,parameterId,term,variables,type Signature,type Term,type Variables} from "./body-values";
+import {ident,parameterId,term,variables,substitute,type Signature,type Term,type Variables} from "./body-values";
 
 type Input=ReturnType<StandardBindings["parameterInput"]>;
 export class ParameterInput{
+  readonly evidence={};
   private readonly view:Input;
   readonly head:string;
   private readonly members:ParentMembers;
@@ -49,7 +50,50 @@ export class ParameterInput{
     this.view.associated(field);
     const selected=this.targets.get(name);
     if(on.name!=="this"&&on.name!=="$Owner"&&selected)return selected;
-    return {...term(on.name+"["+JSON.stringify(field)+"]"),parameter:true,projection:{owner:on.name,field,source:on}};
+    return {...term(on.name+"["+JSON.stringify(field)+"]"),parameter:true,projection:{owner:on.name,field,source:on,input:this.evidence}};
+  }
+  // An associated input can itself carry the required bound. Resolve it
+  // where the slot was declared and check the caller's instantiation
+  // before publishing the corresponding constraint on the outer argument.
+  proveProjection(t:Term,required:ParameterInput,args:Term[],concrete:Variables){
+    const p=t.projection,on=p?.source;
+    ensure(p&&on?.traitKey&&on.parameter&&!on.borrow&&p.owner===on.name&&!t.borrow,
+      "invalid projected input "+t.name);
+    const source=this.members.find(p.field);
+    const slot=source?.def.items.find(a=>a.kind==="type"&&a.name===p.field);
+    ensure(source&&slot?.kind==="type"&&!slot.params.length&&!slot.predicates.length,
+      "unverified projected member "+p.field);
+    const scope=source.trait.owner;
+    const hits=slot.bounds.flatMap(b=>{
+      if(b.kind!=="trait"||b.negative||b.optional||b.async||b.constant||b.binders.length)return [];
+      const path=b.path;
+      if(path.call||path.qualifier||path.args.slice(0,-1).some(a=>a.length))return [];
+      return sameBinding(scope.find(path.segments),required.trait)?[path.args.at(-1)!]:[];
+    });
+    ensure(hits.length===1,"missing or ambiguous projection bound "+required.trait.name);
+    const params=hits[0].slice(0,args.length),bindings=hits[0].slice(args.length);
+    ensure(params.length===args.length&&params.every((a,i)=>a.kind===required.def.params[i].kind),
+      "invalid projection arguments "+required.trait.name);
+    const instantiate=(self:Term,values:Term[])=>{
+      const vars:Variables=new Map([["Self",self]]);
+      source.def.params.forEach((v,i)=>vars.set(parameterId(v),values[i]));
+      const targets=new Map<string,Term>();
+      for(const a of bindings){
+        ensure(a.kind==="binding"&&!a.args.length&&!targets.has(a.name)&&required.members.find(a.name)?.def.items
+          .some(item=>item.kind==="type"&&item.name===a.name&&!item.params.length),"invalid projected binding");
+        targets.set(a.name,this.space.resolve(a.type,vars,scope));
+      }
+      return {args:params.map(a=>this.space.argument(a,vars,scope)),targets};
+    };
+    const actual=instantiate(on,source.actual(on).args);
+    ensure(equalArguments(actual.args,args),"different projected trait argument "+required.trait.name);
+    for(const [name,value] of required.targets){
+      const target=actual.targets.get(name);
+      ensure(target&&sameProjectedType(target,substitute(value,concrete)),"different projection binding "+name);
+    }
+    const owner={...term("$Owner"),parameter:true,traitKey:on.traitKey};
+    const formal=instantiate(owner,source.formal.args);
+    this.view.requires(p.field,required.trait,formal.args,formal.targets);
   }
   projected(t:Term,name:string):Signature|undefined{
     const p=t.projection,on=p?.source;

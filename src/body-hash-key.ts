@@ -4,7 +4,7 @@ import {parts} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {integer,plain,value,type BodyValues,type Term} from "./body-values";
 import {nonZero} from "./body-nonzero";
-import {hashMap,standardHash} from "./body-hash-type";
+import {hashMap,standardHash,orderedMap} from "./body-hash-type";
 import {rustTokens} from "./rust";
 import type {RecordBinding} from "./record-index";
 
@@ -63,6 +63,7 @@ export function hashCall(space:BodyValues,receiver:Term,object:string,name:strin
   if(!args.length)return invoke(object,args);
   ensure(usable(t),"invalid hash key borrow");
   // Eq and Hash never suffice for an ordered collection.
+  if(orderedMap(owner)&&space.orderedInput?.(t))return invoke(object,args);
   if(!hashed(owner))directHashKey(t);
   if(direct(t))return invoke(object,args);
   const local=/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(key),x=local?key:"$key";

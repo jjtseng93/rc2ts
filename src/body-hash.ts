@@ -95,7 +95,7 @@ export class HashValues{
     if(orderedMap(b)&&!open(args[0])&&args[0].name!=="_"){
       // Idx, Eq and Hash alone do not imply the Ord required by BTreeMap.
       ensure(!args[0].indexed,"missing ordered key");
-      directHashKey(args[0],b);
+      if(!this.space.orderedInput?.(args[0]))directHashKey(args[0],b);
     }
     return {...term(b.name,...args),binding:b};
   }
