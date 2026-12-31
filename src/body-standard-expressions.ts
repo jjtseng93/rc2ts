@@ -44,7 +44,7 @@ export class StandardExpressions extends BodyExpressions{
       "format_str","format_args","debug_argument","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed",
       "divInt","remInt","divBig","remBig","shiftCount",
       "to_digit","charTest","matchScalar",
-      "Uint8Array",
+      "Uint8Array","indexRef",
       "panic","unreachable","unimplemented","assert","assert_eq","assert_ne","debug_assert","debug_assert_eq"].includes(id);
   }
   override pattern(p:Pattern,init:Value,annotation?:Term){
@@ -76,7 +76,16 @@ export class StandardExpressions extends BodyExpressions{
     return this.space.hashes.forSource(v)??v;
   }
   protected override indexValue(input:Value,index:Expr,out:Row){
-    return this.space.hashes.index(input,index,(x,o,t)=>this.expr(x,o,t))??super.indexValue(input,index,out);
+    const builtin=this.space.hashes.index(input,index,(x,o,t)=>this.expr(x,o,t))??super.indexValue(input,index,out);
+    if(builtin)return builtin;
+    const custom=this.space.inputIndex(input.type);
+    if(!custom)return;
+    const key=this.expr(index,out,custom.key);
+    const t=custom.result,read=input.ts+".index("+key.ts+")";
+    const checked=t.def?.kind==="struct"&&t.def.form==="struct"&&!t.binding?.indexType&&!t.binding?.symbolType;
+    const slot=value(t,checked?this.space.helper("indexRef")+"("+read+")":read);
+    slot.write=()=>{throw SyntaxError("mutable indexing requires IndexMut");};
+    return slot;
   }
   protected override path(p:Path,want?:Term):Value{
     const special=this.space.io.constant(p,this.vars)??this.space.indices.constant(p,this.vars)??

@@ -54,15 +54,18 @@ async function fixture(dir:string,provider:string,arch="arm64",math="",consumer=
 test("compile the reachable functions with their original private helpers, aliases, order and cfg",async()=>{
   const dir=temporary();
   try{
-    for(const arch of ["arm64","x64"]){
+    for(const arch of ["arm64","x64"])for(const namespace of [false,true]){
       const configured=common.replace("fn shift",`#[cfg(target_arch="x86_64")]
 fn shift(n:i32)->i32 { n + 1 }
 #[cfg(target_arch="aarch64")]
 fn shift`);
-      const {out,idx,file,run}=await fixture(dir,configured+other,arch);
+      const rs=namespace?source.replace("common::available as compute","common as ops")
+        .replaceAll("compute(","ops::available("):source;
+      const {out,idx,file,run}=await fixture(dir,configured+other,arch,"",rs);
       const ts=run(),target=idx.target(file);
-      expect(ts).toContain('import { available as compute } from "sample/common/@fn.available"');
-      expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain(namespace?'import * as ops from "sample/common/@fn.available"':
+        'import { available as compute } from "sample/common/@fn.available"');
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
       await Bun.write(target,ts);
       await idx.writePaths(new Map([[file,ts]]));
       const dep=join(out,"src/common.fn.available.ts"),code=await Bun.file(dep).text();

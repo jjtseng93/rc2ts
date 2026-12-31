@@ -254,9 +254,9 @@ export class BodyInference{
     const hit=this.catalog.implementation(receiver,trait,args.map(v=>this.encode(v,from)),from,origins);
     if(hit)return this.instantiated(t,hit,args);
   }
-  externalImplementation(t:Term,select:(trait:RecordBinding)=>boolean){
+  externalImplementation(t:Term,select:(trait:RecordBinding)=>boolean,arity=0){
     if(!t.binding||t.borrow)return;
-    const hit=this.catalog.externalImplementation(this.receiver(t,this.scope),select);
+    const hit=this.catalog.externalImplementation(this.receiver(t,this.scope),select,arity);
     if(hit)return this.instantiated(t,hit,[]);
   }
   private instantiated(t:Term,hit:{owner:RecordScope;impl:ImplItem;substitutions:BodySubstitutions},args:Term[]){

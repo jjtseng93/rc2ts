@@ -45,8 +45,10 @@ export class BodyNamespaces{
   private links=new Map<string,string>();
   constructor(readonly scope:RecordScope){}
   private check(u:Use,path:Row,b:RecordBinding){
-    const local=this.scope.find([u.local]);
-    const direct=this.scope.find(u.path);
+    // A same-named function can be imported together with a module.
+    // Both routes below are prefixes of the checked member, not values.
+    const local=this.scope.find([u.local],true);
+    const direct=this.scope.find(u.path,true);
     let ownRoot=false;
     if(u.path.length===1&&u.path[0]==="crate"){
       let root=this.scope;

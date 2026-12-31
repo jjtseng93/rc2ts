@@ -178,7 +178,7 @@ export class BodyExpressions{
         tag:v.name===mixed.payload?String(mixed.tag):mixed.name+"."+v.name};
       if(v&&this.space.recordCases?.(t)?.ordered&&t.def.kind==="enum")
         return {kind:"variant",fields:spelled(v),tag:String(t.def.cases.indexOf(v))};
-      if(v)return unitEnum(t)?{kind:"constant",ts:(this.space.recordCases?.(t)?.local??ident(t.name))+"."+v.name}:
+      if(v)return unitEnum(t)?{kind:"constant",ts:(this.space.recordCases?.(t)?.local??t.qualifiedName??ident(t.name))+"."+v.name}:
         {kind:"variant",tag:JSON.stringify(v.name),fields:spelled(v)};
       ensure(t.def.kind!=="enum"||names.length===1,"unverified external variant "+names.join("::"));
     }
@@ -352,7 +352,7 @@ export class BodyExpressions{
         ensure(ctor,"missing unit variant "+key);
         return value(type,ctor);
       }
-      return value(type,ident(type.name)+"."+id);
+      return value(type,(type.qualifiedName??ident(type.name))+"."+id);
     }
     const type=this.findType(p,want);
     ensure(type.def?.kind==="struct"&&type.def.form==="unit","unresolved name "+key);
@@ -1121,7 +1121,7 @@ export class BodyExpressions{
       for(const v of t.def.cases)required.add(mixed?
         (v.name===mixed.payload?String(mixed.tag):mixed.name+"."+v.name):
         this.space.recordCases?.(t)?.ordered?String(t.def.cases.indexOf(v)):
-        unitEnum(t)?(this.space.recordCases?.(t)?.local??ident(t.name))+"."+v.name:JSON.stringify(v.name));
+        unitEnum(t)?(this.space.recordCases?.(t)?.local??t.qualifiedName??ident(t.name))+"."+v.name:JSON.stringify(v.name));
     }
     for(const {arm,guard} of groups)if(!guard)
       for(const key of arm.cases?.values??[])required.delete(this.items?.imports.canonical(key)??key);

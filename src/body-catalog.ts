@@ -501,7 +501,7 @@ export class BodyCatalog{
       return {owner,definition,field,substitutions,type:this.substitute(field.type,substitutions,owner)};
     }
   }
-  private *implementations(r:CatalogReceiver,key:string,trait?:TraitSelector,origins:RecordScope[]=[]){
+  private *implementations(r:CatalogReceiver,key:string,trait?:TraitSelector,origins:RecordScope[]=[],externalArity=0){
     const b=r.binding;
     const scopes=new Set<RecordScope>([b.owner]);
     if(trait&&typeof trait!=="function")scopes.add(trait.owner);
@@ -555,7 +555,8 @@ export class BodyCatalog{
             symbol=owner.find(["core","convert","From"]);
           if(!symbol||!tr)continue;
           if(typeof trait==="function"){
-            if(tr.args.some(a=>a.length)||!symbol.external||!trait(symbol))continue;
+            if(tr.args.slice(0,-1).some(a=>a.length)||tr.args.at(-1)!.length!==externalArity||
+               !symbol.external||!trait(symbol))continue;
           }else if(!sameBinding(symbol,trait))continue;
         }
         yield {owner,impl:item,self,tr};
@@ -607,9 +608,12 @@ export class BodyCatalog{
     };
     for(const name of names)resolve(name);
   }
-  private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:TraitSelector,decl?:TraitItem,traitArgs?:BodyArgument[],origins?:RecordScope[]){
+  private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:TraitSelector,options:{
+    decl?:TraitItem;traitArgs?:BodyArgument[];origins?:RecordScope[];externalArity?:number;
+  }={}){
+    const {decl,traitArgs,origins,externalArity}=options;
     const actuals=r.definition.params.map(p=>r.substitutions.get(keyOf(p))!);
-    for(const {owner,impl,self,tr} of this.implementations(r,key,trait,origins)){
+    for(const {owner,impl,self,tr} of this.implementations(r,key,trait,origins,externalArity)){
       const matcher=new Matcher(owner,impl.params,this.origins,this.compare);
       if(!matcher.args(this.pattern(r.definition,r.binding,self.args.at(-1)!,owner),actuals))continue;
       const traitPattern=tr&&trait&&typeof trait!=="function"?
@@ -619,10 +623,10 @@ export class BodyCatalog{
       yield {owner,impl,traitPattern,matcher};
     }
   }
-  // Standard, non-generic traits have no local declaration to parse.
-  // Match the resolved external binding in the impl's own module.
-  externalImplementation(receiver:CatalogReceiver,select:(trait:RecordBinding)=>boolean){
-    const hits=Array.from(this.targets(receiver)).flatMap(r=>Array.from(this.matches(r,"",r.scope,select)));
+  // Match a unique resolved external trait in the impl's own module.
+  // Consumers opting into type arguments must verify them in that scope.
+  externalImplementation(receiver:CatalogReceiver,select:(trait:RecordBinding)=>boolean,arity=0){
+    const hits=Array.from(this.targets(receiver)).flatMap(r=>Array.from(this.matches(r,"",r.scope,select,{externalArity:arity})));
     if(hits.length>1)throw SyntaxError("ambiguous external implementation for "+receiver.binding.name);
     if(!hits.length||hits[0].impl.negative)return;
     const {owner,impl,matcher}=hits[0];
@@ -634,7 +638,7 @@ export class BodyCatalog{
     const decl=standardFrom(trait)&&args.length===1?undefined:indexedItem(trait,from,{signaturesOnly:true,member:()=>false});
     if(decl&&(decl.kind!=="trait"||decl.alias))throw SyntaxError("expected a declared trait "+trait.name);
     for(const r of this.targets(receiver)){
-      const hits=Array.from(this.matches(r,"",from,trait,decl,args,origins));
+      const hits=Array.from(this.matches(r,"",from,trait,{decl,traitArgs:args,origins}));
       if(hits.length>1)throw SyntaxError("ambiguous trait implementation "+trait.name+" for "+r.binding.name);
       if(hits.length){
         const {owner,impl,matcher}=hits[0];
@@ -650,7 +654,7 @@ export class BodyCatalog{
     if(trait&&!inherited)return;
     const found:CatalogMethod[]=[];
     for(const r of this.targets(receiver)){
-      for(const {owner,impl,matcher,traitPattern} of this.matches(r,key,from,trait,decl,options.traitArgs)){
+      for(const {owner,impl,matcher,traitPattern} of this.matches(r,key,from,trait,{decl,traitArgs:options.traitArgs})){
         const entries=impl.items.filter((i):i is FnItem=>i.kind==="fn"&&i.name===key);
         if(entries.length>1)throw SyntaxError("duplicate impl method "+key);
         let fn:FnItem|undefined=entries[0],signatureOwner=owner;

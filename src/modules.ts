@@ -2872,10 +2872,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     });
     return crate.implIndex={methods,factories,traitScopes,traits};
   }
-  function receiverType(scope:Scope,path:string[]) {
-    if (path.length===1) return lookup(scope,path[0],new Set());
+  function receiverType(scope:Scope,path:string[],asPrefix=false) {
+    if (path.length===1) return lookup(scope,path[0],new Set(),asPrefix);
     const local=scope.crate.edition==="2015" && !["self","super","crate"].includes(path[0]);
-    return follow(scope,local ? ["self",...path] : path);
+    return follow(scope,local ? ["self",...path] : path,undefined,false,asPrefix);
   }
   function inherentFunction(from:Scope,item:Resolved,name:string,valuePath=false,
       explicit?:{args:string[][];lookup:(path:string[])=>Resolved|undefined},
@@ -3568,8 +3568,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return {owner:recordScope(found.def.owner),name:found.def.name,variant:found.variant};
       },
       globs:()=>scope.uses.filter(u=>u.glob).map(u=>u.path),
-      find(path){
-        const found=receiverType(scope,path.map(identifierName));
+      find(path,asPrefix){
+        const found=receiverType(scope,path.map(identifierName),asPrefix);
         if(!found||found.variant||!visible(found,scope))return;
         const def=found.def;
         const flags=def.flags&&verifiedFlags(def,true);

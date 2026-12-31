@@ -34,11 +34,11 @@ pub fn select(input:i32) -> State {
     else if input > 10 { State::Valid { score: input } }
     else { State::valid(input + 10) }
 }`;
-async function fixture(dir:string,arch:string,source=operations,model=declarations){
+async function fixture(dir:string,arch:string,source=operations,model=declarations,root="pub mod consumer; pub mod model;"){
   const base=join(dir,"test"),out=join(dir,"out",arch);
   const file=join(base,"src/consumer.rs"),provider=join(base,"src/model.rs");
   await Bun.write(join(base,"Cargo.toml"),'[package]\nname="test_values"\nedition="2024"\n');
-  await Bun.write(join(base,"src/lib.rs"),"pub mod consumer; pub mod model;");
+  await Bun.write(join(base,"src/lib.rs"),root);
   await Bun.write(file,source);
   await Bun.write(provider,model);
   const index=moduleIndex(base,out,hostCfg(arch,"linux"));
@@ -150,3 +150,52 @@ console.log(meter(8).current(),sample(4)._0,state(3).tag);`);
     }
   }finally{rmSync(dir,{force:true,recursive:true});}
 },45000);
+
+const qualified=`use crate::model as data;
+pub fn select(flag: bool) -> data::Mode {
+    if flag { data::Mode::Fast } else { data::Mode::Slow }
+}
+pub fn score(mode: data::Mode) -> i32 {
+    match mode {
+        data::Mode::Fast => data::scale(5),
+        data::Mode::Slow => 1,
+    }
+}`;
+const dual=`pub mod consumer; pub mod model; pub use model::model;`;
+const modelSource=`pub enum Mode { Slow, Fast }
+pub fn scale(x:i32)->i32{x * 2}
+pub fn model()->i32{99}`;
+
+test("a qualified numeric variant and function share the actual module even with a same-name re-export",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-module-and-function-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {file,provider,index,out,run,model}=await fixture(dir,arch,qualified,modelSource,dual);
+      const ts=run(model);
+      expect(ts).toContain("import * as data ");
+      expect(ts).toContain("data.Mode.Fast");
+      expect(ts).toContain("data.scale(5)");
+      await Bun.write(index.target(file),ts);
+      await Bun.write(index.target(provider),model);
+      await index.writePaths(new Map([[file,ts],[provider,model]]));
+      const entry=join(out,"src/main.ts"),config=join(out,"tsconfig.json");
+      await Bun.write(entry,`import {select,score} from "./consumer";
+console.log(score(select(true)),score(select(false)));`);
+      for(const path of [file,provider]){
+        const audit=auditProbe(dir,index.target(path),config);
+        expect(audit.causes,audit.log).toBe(0);
+      }
+      const {probe,causes,log}=buildProbe(dir,entry,config);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[probe]]){
+        const result=Bun.spawnSync(cmd,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toBe("10 1\n");
+      }
+      for(const bad of [undefined,"",model.replace("export enum Mode","enum Mode"),
+        model.replace("Fast","Incorrect"),model.replace("export function scale","function scale")]){
+        expect(()=>run(bad)).toThrow(SyntaxError);
+      }
+    }
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},90000);

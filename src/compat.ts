@@ -20,6 +20,12 @@ export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-c
 export {divInt,remInt,divBig,remBig,shiftCount} from "./std-integer";
 // Older incremental outputs still import these from the common runtime.
 export {libc,b,cast,index,setIndex,intrinsics,type $const,type $mut} from "./std-c";
+// A generic Index implementation can also supply scalar slots at other
+// call sites. Narrow this borrow without copying the referenced record.
+export function indexRef<T extends object>(item:T):T{
+  if(!item||typeof item!=="object")throw TypeError("Index::index expected a borrowed record");
+  return item;
+}
 export {type FlagPairs,FlagSet8,FlagSet16,FlagSet32,matchFlags,parseFlags,schemars,serde} from "./payload-set-runtime";
 export { AtomicU32, AtomicU64, Ordering } from "./atomics";
 export { default as $displayFloat } from "./display-float";

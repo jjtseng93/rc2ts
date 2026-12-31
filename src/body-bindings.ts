@@ -6,6 +6,7 @@ import {convertArgument} from "./body-conversion";
 import {constantProvider,scalarInput,type ConstantInput} from "./body-constant-input";
 import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations,sameRow} from "./body-obligations";
+import {readIndex} from "./body-input-index";
 import {inputFormatter} from "./body-format-input";
 import {specializeInput,instanceGuard} from "./body-specialized";
 import {BodyDeref,type DerefStep} from "./body-deref";
@@ -29,7 +30,7 @@ import {indent} from "./record-code";
 
 type Surface={
   name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
-  methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
+  methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;namespace?:string;
   staticInput?:()=>string;
   sequence?:string;
   ordinal?:string;
@@ -372,7 +373,10 @@ export class BodyBindings extends BodyValues{
     ensure(entry,"no such variant "+name);
     const v=this.surface(t);
     const u=this.sources.get(path[0]);
-    if(actual&&u&&!u.vis&&(path.length===1||scope.find([u.local])?.kind==="mod")){
+    // A variant of an enum imported by name may be matched against an
+    // alias of that enum. Its type-only use otherwise remains unconsumed.
+    if(actual&&u&&!u.vis&&(path.length===1||scope.find([u.local],true)?.kind==="mod"||
+        path.length===2&&sameBinding(scope.find([u.local]),data.binding)&&sameBinding(scope.find(u.path),data.binding))){
       const via=scope.variant([...u.path,...path.slice(1)]);
       ensure(via?.owner===actual.owner&&via.name===actual.name&&via.variant===entry.name,"shadowed variant "+u.local);
       this.variants.add(u);
@@ -391,12 +395,17 @@ export class BodyBindings extends BodyValues{
       ensure(!v.fields.size&&!v.methods.size,"overlapping record enum "+t.name);
     }else if(definition.cases.every(c=>c.form==="unit")){
       ensure(t.def===definition,"numeric enum alias needs a value provider "+t.name);
-      ensure(!t.qualifiedName,"numeric enum requires a value namespace "+t.name);
       const local=path.slice(0,-1);
-      if(!v.numeric){
+      if(t.qualifiedName){
+        ensure(u&&local.length===2&&t.qualifiedName===local.map(ident).join(".")&&
+          sameBinding(scope.find(local),t.binding)&&(!v.numeric||sameRow(v.numeric,local)),
+          "inconsistent numeric enum namespace "+t.name);
+        v.namespace=this.namespaces.value(u,local,t.binding);
+        v.numeric=local;
+      }else if(!v.numeric){
         if(sameBinding(scope.find([t.name]),t.binding))v.numeric=[t.name];
         else if(local.length&&sameBinding(scope.find(local),t.binding))v.numeric=local;
-      }
+      }else ensure(!v.namespace,"mixed numeric enum paths "+t.name);
       ensure(v.numeric,"missing numeric enum path "+t.name);
     }else{
       if(!v.variants&&!v.mixed&&t.binding.expanded&&sameBinding(scope.find([t.name]),t.binding)){
@@ -460,6 +469,14 @@ export class BodyBindings extends BodyValues{
     return true;
   }
   override convertArgument(v:Value,target:Term,trait:RecordBinding){return convertArgument(this,v,target,trait);}
+  inputIndex(t:Term){
+    const signature=readIndex(this.infer,this.obligations,t);
+    if(!signature)return;
+    const {formal,concrete}=signature;
+    const view=this.surface(t);
+    put(view.methods,"index","index(x0: "+this.internal(formal.key)+"): "+this.internal(formal.result)+";");
+    return concrete;
+  }
   override inputMethod(t:Term,key:string,mutable:boolean,expected?:{trait:RecordBinding;implementation:Row}):Signature|undefined{
     if(!t.binding)return;
     const found=this.deref.method(t,key,mutable);
@@ -753,6 +770,16 @@ export class BodyBindings extends BodyValues{
     for(const v of this.views.values())if(v.numeric){
       const spec=v.record?.spec??this.ctx.typeImport(this.ctx.scope,v.numeric,false,!!v.mixed);
       v.spec=spec;
+      if(v.namespace){
+        ensure(!v.mixed&&!v.record&&![...this.routes.values()].some(x=>x.name===v.name),
+          "conflicting numeric enum import "+v.name);
+        // typeImport has checked the full declaration and discriminants.
+        // A complete provider can also supply functions under the Rust
+        // module path. Standalone ordinal projections cannot do that.
+        this.namespaces.link(v.namespace,this.ctx.load(v.binding.owner)===undefined?spec:this.ctx.link(v.binding.owner));
+        numeric.add(v.name);
+        continue;
+      }
       const local=ident(v.numeric.length===1?v.numeric[0]:v.name);
       const names=values.get(spec)??[];
       names.push(alias(ident(v.binding.name),local));
@@ -787,7 +814,7 @@ export class BodyBindings extends BodyValues{
       const code=this.ctx.load(dep.binding.owner);
       let spec:string;
       if(dep.constant)spec=constantProvider(this.ctx,dep.binding,dep.constant,code,dep.namespace);
-      else if(code===undefined&&this.projectFunction&&dep.fn&&!dep.namespace)spec=this.projectFunction(dep.binding,dep.fn);
+      else if(code===undefined&&this.projectFunction&&dep.fn)spec=this.projectFunction(dep.binding,dep.fn);
       else{
         ensure(code&&exportsValue(code,dep.name),
           "missing executable provider "+id(dep.binding));
