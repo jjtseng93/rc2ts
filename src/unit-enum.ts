@@ -5,6 +5,26 @@ import type {Visibility} from "./use";
 
 type UnitVariant={name:string; docs:string[]; value?:string};
 
+// The standard library's comparison lang item is also the i8 result
+// of MIR's three-way comparison. An ordinary enum named Ordering is
+// insufficient evidence for binding the native comparison API.
+export function comparisonOrdering(attrs:string[],body:string[]){
+  const lang:string[]=[],repr:string[]=[];
+  for(let i=0;i<attrs.length;){
+    if(attrs[i]!=="#"||attrs[i+1]!=="[")return false;
+    const end=groupEnd(attrs,i+1);
+    if(attrs[i+2]==="lang")lang.push(attrs.slice(i+3,end-1).join(""));
+    if(attrs[i+2]==="repr")repr.push(attrs.slice(i+3,end-1).join(""));
+    i=end;
+  }
+  if(!lang.includes('="Ordering"'))return false;
+  const {discriminants:d}=numericEnum("Ordering",body,"core::cmp::Ordering");
+  if(lang.length!==1||repr.length!==1||repr[0]!=="(i8)"||d.size!==3||
+      d.get("Less")!==-1||d.get("Equal")!==0||d.get("Greater")!==1)
+    throw SyntaxError("incompatible Ordering lang item");
+  return true;
+}
+
 export function unitEnum(name:string,variants:UnitVariant[],trailingDocs:string[]=[]) {
   return renderUnit(name,variants,trailingDocs).ts;
 }

@@ -6,6 +6,7 @@ export type { ExternAbi } from "rustc_abi::extern_abi::ExternAbi";
 export type { FieldIdx } from "type:rustc_abi::layout::FieldIdx";
 export type { Heterogeneous } from "type:rustc_abi::callconv::Heterogeneous";
 export type { HomogeneousAggregate } from "type:rustc_abi::callconv::HomogeneousAggregate";
+export type { LayoutData } from "type:rustc_abi::LayoutData";
 export type { Niche } from "type:rustc_abi::Niche";
 export type { PackCoroutineLayout } from "enum:rustc_abi::layout::coroutine::PackCoroutineLayout";
 export type { Scalar } from "type:rustc_abi::Scalar";

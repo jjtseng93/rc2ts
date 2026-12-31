@@ -8552,3 +8552,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 已核對定義端的單層 `type` 別名可沿用既有 ThinVec 容器，外層保留呼叫端的型別參數和具名、改名或模組限定的路徑，驗證內部對應的元素型別。預期回傳 `ast::AttrVec`、實際使用 `AttrVec::new()` 時，分別解析型別和建構子的路徑，並要求指向同一宣告。
 - 方法探測中 43 處 ThinVec 宣告阻擋有 42 處可以往下處理，包含 `Autoderef::new`。其餘方法和整檔仍須另外驗證。兩目標各跑實際 JIT 及 AOT，含 u32 與 Unicode 字元陣列、可變及唯讀參照、不同 backing 型別及錯誤建構子簽名。新版測試 24 個斷言、strict 各 93 檔、模組和呼叫端 0 causes。兩種架構整檔相較前批均無變動。
+
+### 圖的借用轉送和 SSA 產生器的預設方法
+
+- `rustc_data_structures/src/graph/reference.rs` 原始 60.03%。從外層 trait 和實作取得關聯型別、生命週期與參數，借用只轉送到原圖，傳回原本的迭代器。混合測試包含節點窄型別及已消耗一項的迭代器。父模組整體的候選為 40.24% 與 47.71%，保留阻擋。
+- `rustc_codegen_ssa/src/traits/builder.rs` 原始 63.23%。使用真正的上下文、trait、借用與形參契約檢查預設方法，保留型別樹建構、靜態方法、同名區域變數遮蔽、兩個儲存位置及交換分支。相依的 `PlaceRef::alloca` 等方法片段 61.11%，單獨計算。沒有把該片段所在的檔案納入完成數。
+- 原始標準庫 `Ordering` 帶負判別值，TS 數字 enum 和 const enum 在此版本的 Bun 單獨編譯均有 3 個 computed-name causes。核對 core 的比較 lang item、i8 布局及 Less、Equal、Greater 三個實際值後，沿用 `@rc2ts/collections` 已有的原生比較 API。普通同名宣告不套用。呼叫端依然計算整份比對。小型呼叫端若因第二行純型別 import 只得 58.08%，可將相同來源再匯出的純量型別放進既有具名匯入，須驗證 Bun 移除型別後 JS 相同及整檔達標。
+- 兩個 Linux 設定各新增 2 檔，達 1,165 / 2,277（原始達標 1,164、既有人工審核 1）。每棵樹 strict 2,599 份，9 個執行模組單獨 Native AOT 皆為 0 causes。額外用無型別 JS 直接讀取未辨識的樹節點 child 曾有 2 個 unknown-object，驗證 Type 身分後的混合呼叫端 JIT 和 Native AOT 相同且 0 causes。前一份 1,162 的雙架構全量稽核皆無 build errors 與 causes。

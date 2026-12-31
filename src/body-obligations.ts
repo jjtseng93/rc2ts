@@ -206,6 +206,13 @@ export class BodyObligations{
     const next=[...stack,{impl:hit.impl,size:weight}];
     for(const required of this.clauses(hit.impl,hit.vars,hit.owner))this.prove(required,facts,next);
   }
+  // Arguments passed from an enclosing trait may use its indexed
+  // supertraits. The proof applies to that Self and those arguments only.
+  checkContext(m:InferredMethod,vars:Variables,self:Term,parents:ReadonlyArray<{trait:RecordBinding;args:Term[]}>){
+    const facts=parents.map(({trait,args})=>({on:self,source:trait.owner,trait,args}));
+    for(const req of this.clauses(m.impl,vars,m.owner))this.prove(req,facts,[]);
+    for(const req of this.clauses(m.fn,vars,m.signatureOwner))this.prove(req,facts,[]);
+  }
   checkImplementation(receiver:Term,hit:{owner:RecordScope;impl:ImplItem;vars:Variables}){
     if(!constrained(hit.impl))return;
     const facts=this.facts(receiver);

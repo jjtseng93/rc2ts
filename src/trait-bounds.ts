@@ -142,7 +142,7 @@ export function contextResult(body:string[],offset:number,fields:Set<string>,ts:
       if (!actual || !region.argument(id,actual)) throw new SyntaxError("上下文泛型引數不符 "+name);
       type=id+"<$"+region.name+">";
     } else {
-      type=reader.take("bool") ? "bool" : reader.take("u128") ? "u128" : reader.take("i8") ? "i8" : slot();
+      type=/^(?:bool|[ui](?:8|16|32|64|128|size)|f(?:32|64))$/.test(body[reader.i]) ? reader.id() : slot();
       if (actual!==type) throw new SyntaxError("上下文引數型別不符 "+name);
     }
     params.push(param+": "+type);

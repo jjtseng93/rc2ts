@@ -569,6 +569,9 @@
       "enum:rustc_session::config::MirStripDebugInfo": [
         "./rustc_session/src/config.MirStripDebugInfo.enum.ts"
       ],
+      "enum:rustc_session::config::OptLevel": [
+        "./rustc_session/src/config.OptLevel.enum.ts"
+      ],
       "enum:rustc_span::hygiene::Transparency": [
         "./rustc_span/src/hygiene.Transparency.enum.ts"
       ],
@@ -647,6 +650,9 @@
       "rustc_abi::wrapping_range::WrappingRange": [
         "./rustc_abi/src/wrapping_range.ts"
       ],
+      "rustc_abi::WrappingRange": [
+        "./rustc_abi/src/wrapping_range.types.d.ts"
+      ],
       "rustc_abi::X86Call": [
         "./rustc_abi/src/canon_abi.ts"
       ],
@@ -658,6 +664,9 @@
       ],
       "rustc_abi/@records.Target": [
         "./rustc_abi/src/lib.records.Target.ts"
+      ],
+      "rustc_abi/Align": [
+        "./rustc_abi/src/lib.Align.constants.ts"
       ],
       "rustc_abi/callconv/@api": [
         "./rustc_abi/src/callconv.api.ts"
@@ -1171,6 +1180,9 @@
       ],
       "rustc_attr_ir::target::Target": [
         "./rustc_attr_ir/src/target.Target.ts"
+      ],
+      "rustc_attr_ir::UnrollAttr": [
+        "./rustc_attr_ir/src/data_structures.types.d.ts"
       ],
       "rustc_attr_ir::VERSION_PLACEHOLDER": [
         "./rustc_attr_ir/src/stability.ts"
@@ -1889,8 +1901,14 @@
       "rustc_codegen_ssa::traits::ModuleBufferMethods": [
         "./rustc_codegen_ssa/src/traits/write.ts"
       ],
+      "rustc_codegen_ssa::traits::OverflowOp": [
+        "./rustc_codegen_ssa/src/traits/builder.ts"
+      ],
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/declare.ts"
+      ],
+      "rustc_codegen_ssa::traits::ReturnSlot": [
+        "./rustc_codegen_ssa/src/traits/builder.ts"
       ],
       "rustc_codegen_ssa::traits::StaticBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/statics.ts"
@@ -1928,6 +1946,9 @@
       "rustc_codegen_ssa/base/@visualizers": [
         "./rustc_codegen_ssa/src/base.visualizers.ts"
       ],
+      "rustc_codegen_ssa/base/bin_op_to_icmp_predicate": [
+        "./rustc_codegen_ssa/src/base.bin_op_to_icmp_predicate.fn.ts"
+      ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
       ],
@@ -1946,8 +1967,14 @@
       "rustc_codegen_ssa/diagnostics/@command": [
         "./rustc_codegen_ssa/src/diagnostics.command.ts"
       ],
+      "rustc_codegen_ssa/MemFlags": [
+        "./rustc_codegen_ssa/src/lib.MemFlags.flags.ts"
+      ],
       "rustc_codegen_ssa/mir/locals/@api": [
         "./rustc_codegen_ssa/src/mir/locals.api.ts"
+      ],
+      "rustc_codegen_ssa/mir/place/@PlaceRef.alloca": [
+        "./rustc_codegen_ssa/src/mir/place.PlaceRef.alloca.ts"
       ],
       "rustc_const_eval::check_consts": [
         "./rustc_const_eval/src/check_consts/mod.ts"
@@ -4382,6 +4409,9 @@
       "rustc_middle::ty::adjustment::PointerCoercion": [
         "./rustc_middle/src/ty/adjustment.ts"
       ],
+      "rustc_middle::ty::AtomicOrdering": [
+        "./rustc_middle/src/ty/consts/int.types.d.ts"
+      ],
       "rustc_middle::ty::cast": [
         "./rustc_middle/src/ty/cast.ts"
       ],
@@ -4643,6 +4673,9 @@
       "rustc_middle/mir/statement/@points": [
         "./rustc_middle/src/mir/statement.points.ts"
       ],
+      "rustc_middle/mir/syntax": [
+        "./rustc_middle/src/mir/syntax.enums.ts"
+      ],
       "rustc_middle/mir/syntax/@places.StatementKind.Rvalue.BorrowKind": [
         "./rustc_middle/src/mir/syntax.places.StatementKind.Rvalue.BorrowKind.ts"
       ],
@@ -4757,6 +4790,9 @@
       "rustc_middle/traits/specialization_graph/@api": [
         "./rustc_middle/src/traits/specialization_graph.api.ts"
       ],
+      "rustc_middle/ty": [
+        "./@deps/compiler/rustc_middle/ty.exports.d.ts"
+      ],
       "rustc_middle/ty/@bounds": [
         "./rustc_middle/src/ty/mod.bounds.ts"
       ],
@@ -4856,6 +4892,9 @@
       "rustc_middle/ty/instance/@resolve.inputs": [
         "./rustc_middle/src/ty/instance.resolve.inputs.ts"
       ],
+      "rustc_middle/ty/layout": [
+        "./@deps/compiler/rustc_middle/ty/layout.exports.d.ts"
+      ],
       "rustc_middle/ty/layout/@fn_can_unwind": [
         "./rustc_middle/src/ty/layout.fn_can_unwind.ts"
       ],
@@ -4954,6 +4993,9 @@
       ],
       "rustc_middle/ty/typeck_results/@tables": [
         "./rustc_middle/src/ty/typeck_results.tables.ts"
+      ],
+      "rustc_middle/ty/typetree": [
+        "./rustc_middle/src/ty/typetree.ts"
       ],
       "rustc_middle/ty/typetree/@inputs": [
         "./rustc_middle/src/ty/typetree.inputs.ts"
@@ -5963,6 +6005,9 @@
       "rustc_target/asm/@catalog.InlineAsmReg": [
         "./rustc_target/src/asm/index.ts"
       ],
+      "rustc_target/callconv": [
+        "./@deps/compiler/rustc_target/callconv.exports.d.ts"
+      ],
       "rustc_target/callconv/x86": [
         "./rustc_target/src/callconv/x86.ts"
       ],
@@ -6695,6 +6740,9 @@
       "traits/rustc_middle/ty/layout": [
         "./@deps/compiler/traits/rustc_middle/ty/layout.exports.d.ts"
       ],
+      "traits/std/ops": [
+        "./@deps/sysroot-std/traits/std/ops.exports.d.ts"
+      ],
       "traits/std/prelude/rust_2024": [
         "./@deps/sysroot-std/traits/std/prelude/rust_2024.exports.ts"
       ],
@@ -6730,6 +6778,9 @@
       ],
       "type:rustc_abi::layout::VariantIdx": [
         "./rustc_abi/src/layout.types.d.ts"
+      ],
+      "type:rustc_abi::LayoutData": [
+        "./rustc_abi/src/lib.types.d.ts"
       ],
       "type:rustc_abi::Niche": [
         "./rustc_abi/src/lib.types.d.ts"
@@ -7004,20 +7055,44 @@
       "type:rustc_codegen_ssa::back::write": [
         "./rustc_codegen_ssa/src/back/write.types.d.ts"
       ],
+      "type:rustc_codegen_ssa::common": [
+        "./rustc_codegen_ssa/src/common.types.d.ts"
+      ],
+      "type:rustc_codegen_ssa::MemFlags": [
+        "./rustc_codegen_ssa/src/lib.types.d.ts"
+      ],
       "type:rustc_codegen_ssa::mir::coverageinfo::@inputs": [
         "./rustc_codegen_ssa/src/mir/@coverageinfo.d.ts"
       ],
       "type:rustc_codegen_ssa::mir::FunctionCx::@input": [
         "./rustc_codegen_ssa/src/mir/mod.FunctionCx.input.d.ts"
       ],
+      "type:rustc_codegen_ssa::mir::operand::OperandRef": [
+        "./rustc_codegen_ssa/src/mir/operand.types.d.ts"
+      ],
       "type:rustc_codegen_ssa::mir::operand::OperandValue": [
         "./rustc_codegen_ssa/src/mir/operand.types.d.ts"
+      ],
+      "type:rustc_codegen_ssa::mir::place": [
+        "./rustc_codegen_ssa/src/mir/place.types.d.ts"
+      ],
+      "type:rustc_codegen_ssa::mir::place::@inputs": [
+        "./rustc_codegen_ssa/src/mir/@place.d.ts"
+      ],
+      "type:rustc_codegen_ssa::mir::place::PlaceRef": [
+        "./rustc_codegen_ssa/src/mir/place.types.d.ts"
       ],
       "type:rustc_codegen_ssa::mir::place::PlaceValue": [
         "./rustc_codegen_ssa/src/mir/place.types.d.ts"
       ],
+      "type:rustc_codegen_ssa::traits::@bounds": [
+        "./rustc_codegen_ssa/src/traits/@mod.d.ts"
+      ],
       "type:rustc_codegen_ssa::traits::backend::BackendTypes": [
         "./rustc_codegen_ssa/src/traits/BackendTypes.d.ts"
+      ],
+      "type:rustc_codegen_ssa::traits::builder::@context": [
+        "./rustc_codegen_ssa/src/traits/@builder.d.ts"
       ],
       "type:rustc_codegen_ssa::traits::builder::BuilderMethods::@input": [
         "./rustc_codegen_ssa/src/traits/builder.BuilderMethods.input.d.ts"
@@ -7045,6 +7120,9 @@
       ],
       "type:rustc_data_structures::graph::iterate::@inputs": [
         "./rustc_data_structures/src/graph/iterate/@mod.d.ts"
+      ],
+      "type:rustc_data_structures::graph::reference::@inputs": [
+        "./rustc_data_structures/src/graph/@reference.d.ts"
       ],
       "type:rustc_data_structures::graph::reversed::@inputs": [
         "./rustc_data_structures/src/graph/@reversed.d.ts"
@@ -7529,11 +7607,17 @@
       "type:rustc_middle::ty::layout": [
         "./rustc_middle/src/ty/layout.types.d.ts"
       ],
+      "type:rustc_middle::ty::layout::FnAbiOf": [
+        "./rustc_middle/src/ty/layout.FnAbiOf.trait.d.ts"
+      ],
       "type:rustc_middle::ty::layout::HasTyCtxt": [
         "./rustc_middle/src/ty/layout.HasTyCtxt.trait.d.ts"
       ],
       "type:rustc_middle::ty::layout::HasTypingEnv": [
         "./rustc_middle/src/ty/layout.HasTypingEnv.trait.d.ts"
+      ],
+      "type:rustc_middle::ty::layout::LayoutOf": [
+        "./rustc_middle/src/ty/layout.LayoutOf.trait.d.ts"
       ],
       "type:rustc_middle::ty::layout::TyAndLayout": [
         "./rustc_middle/src/ty/layout.types.d.ts"
@@ -7581,6 +7665,9 @@
         "./rustc_middle/src/ty/sty.types.d.ts"
       ],
       "type:rustc_middle::ty::sty::ParamTy": [
+        "./rustc_middle/src/ty/sty.types.d.ts"
+      ],
+      "type:rustc_middle::ty::sty::PolyFnSig": [
         "./rustc_middle/src/ty/sty.types.d.ts"
       ],
       "type:rustc_middle::ty::sty::Unnormalized": [
@@ -7871,6 +7958,9 @@
       "type:rustc_target::callconv": [
         "./rustc_target/src/callconv/mod.types.d.ts"
       ],
+      "type:rustc_target::callconv::FnAbi": [
+        "./rustc_target/src/callconv/mod.types.d.ts"
+      ],
       "type:rustc_target::spec::consistency::@inputs": [
         "./rustc_target/src/spec/@consistency.d.ts"
       ],
@@ -8009,11 +8099,20 @@
       "type:sysroot-std::path::PathBuf": [
         "./@deps/sysroot-std/path/PathBuf.types.d.ts"
       ],
+      "type:target:core::ops::deref::Deref": [
+        "./@deps/sysroot-core/ops/deref/Deref.target.d.ts"
+      ],
       "type:trait:core::clone::Clone": [
         "./@deps/sysroot-core/clone/Clone.trait.d.ts"
       ],
+      "type:trait:core::iter::traits::exact_size::ExactSizeIterator": [
+        "./@deps/sysroot-core/iter/traits/exact_size/ExactSizeIterator.trait.d.ts"
+      ],
       "type:trait:core::marker::Send": [
         "./@deps/sysroot-core/marker/Send.trait.d.ts"
+      ],
+      "type:trait:core::marker::Sized": [
+        "./@deps/sysroot-core/marker/Sized.trait.d.ts"
       ],
       "type:trait:core::marker::Sync": [
         "./@deps/sysroot-core/marker/Sync.trait.d.ts"
@@ -8165,8 +8264,14 @@
       "types/rustc_middle/ty/layout": [
         "./@deps/compiler/types/rustc_middle/ty/layout.exports.d.ts"
       ],
+      "types/rustc_middle/ty/list": [
+        "./@deps/compiler/types/rustc_middle/ty/list.exports.d.ts"
+      ],
       "types/rustc_middle/ty/region": [
         "./@deps/compiler/types/rustc_middle/ty/region.exports.d.ts"
+      ],
+      "types/rustc_middle/ty/sty": [
+        "./@deps/compiler/types/rustc_middle/ty/sty.exports.d.ts"
       ],
       "types/rustc_pattern_analysis/rustc": [
         "./@deps/compiler/types/rustc_pattern_analysis/rustc.exports.d.ts"
@@ -8203,6 +8308,9 @@
       ],
       "types/rustc_target/asm": [
         "./@deps/compiler/types/rustc_target/asm.exports.d.ts"
+      ],
+      "types/rustc_target/callconv": [
+        "./@deps/compiler/types/rustc_target/callconv.exports.d.ts"
       ],
       "types/rustc_target/spec": [
         "./@deps/compiler/types/rustc_target/spec.exports.d.ts"
@@ -8274,7 +8382,9 @@
       "rustc_codegen_ssa::traits::LayoutTypeCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::MiscCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::ModuleBufferMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::OverflowOp": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::ReturnSlot": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::TypeCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -9609,6 +9719,43 @@
         "type:rustc_middle::ty::instance::Instance",
         "type:sysroot-alloc::string::String"
       ],
+      "./rustc_codegen_ssa/src/traits/builder.ts": [
+        "rustc_abi::WrappingRange",
+        "rustc_attr_ir::UnrollAttr",
+        "rustc_codegen_ssa::mir::operand::OperandRef",
+        "rustc_middle::ty::AtomicOrdering",
+        "rustc_span::Span",
+        "type:rustc_abi::Align",
+        "type:rustc_abi::LayoutData",
+        "type:rustc_abi::Scalar",
+        "type:rustc_abi::Size",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_codegen_ssa::MemFlags",
+        "type:rustc_codegen_ssa::common",
+        "type:rustc_codegen_ssa::mir::operand::OperandRef",
+        "type:rustc_codegen_ssa::mir::operand::OperandValue",
+        "type:rustc_codegen_ssa::mir::place",
+        "type:rustc_codegen_ssa::mir::place::@inputs",
+        "type:rustc_codegen_ssa::mir::place::PlaceRef",
+        "type:rustc_codegen_ssa::mir::place::PlaceValue",
+        "type:rustc_codegen_ssa::traits::@bounds",
+        "type:rustc_codegen_ssa::traits::builder::@context",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_middle::ty::instance::Instance",
+        "type:rustc_middle::ty::layout::FnAbiOf",
+        "type:rustc_middle::ty::layout::LayoutOf",
+        "type:rustc_middle::ty::layout::TyAndLayout",
+        "type:rustc_middle::ty::list::List",
+        "type:rustc_middle::ty::sty::PolyFnSig",
+        "type:rustc_session::session::Session",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_target::callconv::FnAbi",
+        "type:target:core::ops::deref::Deref",
+        "type:trait:core::iter::traits::exact_size::ExactSizeIterator",
+        "type:trait:core::marker::Sized"
+      ],
       "./rustc_codegen_ssa/src/traits/consts.ts": [
         "rustc_middle::mir::interpret::Scalar",
         "rustc_session::PointerAuthSchema",
@@ -9760,6 +9907,9 @@
       ],
       "./rustc_data_structures/src/graph/iterate/mod.ts": [
         "type:rustc_data_structures::graph::iterate::@inputs"
+      ],
+      "./rustc_data_structures/src/graph/reference.ts": [
+        "type:rustc_data_structures::graph::reference::@inputs"
       ],
       "./rustc_data_structures/src/graph/reversed.ts": [
         "type:rustc_data_structures::graph::reversed::@inputs"
@@ -19388,6 +19538,204 @@
           "source": "type:sysroot-alloc::string::String",
           "name": "String",
           "local": "String"
+        }
+      ],
+      "./rustc_codegen_ssa/src/traits/builder.ts": [
+        {
+          "module": "rustc_middle/ty/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::layout::TyAndLayout",
+          "name": "TyAndLayout",
+          "local": "TyAndLayout"
+        },
+        {
+          "module": "types/rustc_middle/ty/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::layout::TyAndLayout",
+          "name": "TyAndLayout",
+          "local": "TyAndLayout"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_span/span_encoding",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "rustc_middle/ty/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::layout::LayoutOf",
+          "name": "LayoutOf",
+          "local": "LayoutOf"
+        },
+        {
+          "module": "rustc_target/callconv",
+          "pkg": "compiler",
+          "source": "type:rustc_target::callconv::FnAbi",
+          "name": "FnAbi",
+          "local": "FnAbi"
+        },
+        {
+          "module": "rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_target/callconv",
+          "pkg": "compiler",
+          "source": "type:rustc_target::callconv::FnAbi",
+          "name": "FnAbi",
+          "local": "FnAbi"
+        },
+        {
+          "module": "types/rustc_middle/ty/sty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::sty::PolyFnSig",
+          "name": "PolyFnSig",
+          "local": "PolyFnSig"
+        },
+        {
+          "module": "types/rustc_middle/ty/list",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::list::List",
+          "name": "List",
+          "local": "List"
+        },
+        {
+          "module": "types/rustc_middle/ty/instance",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::instance::Instance",
+          "name": "Instance",
+          "local": "Instance"
+        },
+        {
+          "module": "rustc_middle/ty/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::layout::FnAbiOf",
+          "name": "FnAbiOf",
+          "local": "FnAbiOf"
+        },
+        {
+          "module": "traits/std/prelude/rust_2024",
+          "pkg": "sysroot-std",
+          "source": "type:trait:core::marker::Sized",
+          "name": "Sized",
+          "local": "Sized"
+        },
+        {
+          "module": "traits/std/ops",
+          "pkg": "sysroot-std",
+          "source": "type:target:core::ops::deref::Deref",
+          "name": "Deref",
+          "local": "Deref"
+        },
+        {
+          "module": "traits/std/prelude/rust_2024",
+          "pkg": "sysroot-std",
+          "source": "type:trait:core::iter::traits::exact_size::ExactSizeIterator",
+          "name": "ExactSizeIterator",
+          "local": "ExactSizeIterator"
+        },
+        {
+          "module": "types/rustc_session/session",
+          "pkg": "compiler",
+          "source": "type:rustc_session::session::Session",
+          "name": "Session",
+          "local": "Session"
+        },
+        {
+          "module": "types/rustc_codegen_ssa/mir/operand",
+          "pkg": "compiler",
+          "source": "type:rustc_codegen_ssa::mir::operand::OperandRef",
+          "name": "OperandRef",
+          "local": "OperandRef"
+        },
+        {
+          "module": "types/rustc_codegen_ssa/mir/place",
+          "pkg": "compiler",
+          "source": "type:rustc_codegen_ssa::mir::place::PlaceRef",
+          "name": "PlaceRef",
+          "local": "PlaceRef"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_codegen_ssa/mir/place",
+          "pkg": "compiler",
+          "source": "type:rustc_codegen_ssa::mir::place::PlaceValue",
+          "name": "PlaceValue",
+          "local": "PlaceValue"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Size",
+          "name": "Size",
+          "local": "Size"
+        },
+        {
+          "module": "types/rustc_middle/ty/context",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "types/rustc_codegen_ssa/mir/operand",
+          "pkg": "compiler",
+          "source": "type:rustc_codegen_ssa::mir::operand::OperandValue",
+          "name": "OperandValue",
+          "local": "OperandValue"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::LayoutData",
+          "name": "LayoutData",
+          "local": "LayoutData"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Scalar",
+          "name": "Scalar",
+          "local": "Scalar"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::instance::Instance",
+          "name": "Instance",
+          "local": "Instance"
         }
       ],
       "./rustc_codegen_ssa/src/traits/consts.ts": [
@@ -36634,6 +36982,13 @@
         "enum:rustc_session::config::DebugInfo",
         "enum:rustc_target::spec::SymbolVisibility"
       ],
+      "./rustc_codegen_ssa/src/traits/builder.ts": [
+        "enum:rustc_abi::Float",
+        "enum:rustc_abi::Signedness",
+        "enum:rustc_codegen_ssa::common::IntPredicate",
+        "enum:rustc_middle::mir::syntax::BinOp",
+        "enum:rustc_session::config::OptLevel"
+      ],
       "./rustc_codegen_ssa/src/traits/type_.ts": [
         "enum:rustc_abi::Float",
         "enum:rustc_abi::Integer",
@@ -37325,6 +37680,9 @@
         "enum:rustc_codegen_ssa::common::AtomicRmwBinOp",
         "enum:rustc_codegen_ssa::common::IntPredicate",
         "enum:rustc_codegen_ssa::common::RealPredicate"
+      ],
+      "./rustc_codegen_ssa/src/traits/builder.ts": [
+        "enum:rustc_middle::mir::syntax::BinOp"
       ],
       "./rustc_codegen_ssa/src/traits/type_.ts": [
         "enum:rustc_abi::Float",
@@ -38326,6 +38684,12 @@
         "rustc_codegen_ssa/mir/locals/@api",
         "rustc_middle/ty/print/@flags",
         "rustc_middle/ty/print/pretty/@thread_flags"
+      ],
+      "./rustc_codegen_ssa/src/traits/builder.ts": [
+        "rustc_abi/Align",
+        "rustc_codegen_ssa/MemFlags",
+        "rustc_codegen_ssa/base/bin_op_to_icmp_predicate",
+        "rustc_codegen_ssa/mir/place/@PlaceRef.alloca"
       ],
       "./rustc_const_eval/src/check_consts/mod.ts": [
         "rustc_const_eval/check_consts/@api"
@@ -42774,6 +43138,7 @@
       "./rustc_codegen_ssa/src/debuginfo/mod.ts",
       "./rustc_codegen_ssa/src/mir/locals.ts",
       "./rustc_codegen_ssa/src/traits/asm.ts",
+      "./rustc_codegen_ssa/src/traits/builder.ts",
       "./rustc_codegen_ssa/src/traits/consts.ts",
       "./rustc_codegen_ssa/src/traits/debuginfo.ts",
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
@@ -44130,6 +44495,7 @@
       "./rustc_codegen_cranelift/src/analyze.ts",
       "./rustc_codegen_llvm/src/coverageinfo/mapgen/spans.ts",
       "./rustc_codegen_ssa/src/mir/locals.ts",
+      "./rustc_codegen_ssa/src/traits/builder.ts",
       "./rustc_const_eval/src/check_consts/mod.ts",
       "./rustc_const_eval/src/check_consts/post_drop_elaboration.ts",
       "./rustc_const_eval/src/const_eval/fn_queries.ts",
@@ -44138,6 +44504,7 @@
       "./rustc_data_structures/src/graph/dominators/tests.ts",
       "./rustc_data_structures/src/graph/iterate/mod.ts",
       "./rustc_data_structures/src/graph/iterate/tests.ts",
+      "./rustc_data_structures/src/graph/reference.ts",
       "./rustc_data_structures/src/graph/scc/mod.ts",
       "./rustc_data_structures/src/graph/scc/tests.ts",
       "./rustc_data_structures/src/graph/tests.ts",

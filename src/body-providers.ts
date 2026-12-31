@@ -8,7 +8,7 @@ import {ident,parameterId,type Term} from "./body-values";
 import type {Case,FnItem,Shape} from "./body-declarations";
 
 type Form="class"|"record"|"enum";
-type Block={tokens:Row;start:number;stop:number;form:Form};
+type Block={tokens:Row;start:number;stop:number;form:Form;derived?:boolean};
 type Member={at:number;static:boolean};
 export function exportsValue(ts:string,name:string){
   try{return new Bun.Transpiler({loader:"ts"}).scan(ts).exports.includes(name);}
@@ -23,7 +23,7 @@ function parameters(row:Row,i:number){
 // Several older providers use a specialized ABI (e.g. an Items wrapper
 // instead of a slice, with all regions erased). A matching export name
 // alone does not make a free function callable by the typed emitter.
-export function freeFunction(ts:string,fn:FnItem){
+export function freeFunction(ts:string,fn:FnItem,types?:{args:Row;result:string}){
   const name=ident(fn.name),row=rustTokens(ts,false);
   const expected=fn.params.map(parameterId);
   for(let i=0;i<row.length;i++){
@@ -42,12 +42,14 @@ export function freeFunction(ts:string,fn:FnItem){
         if(row[body]==="<")body=close(row,body);
       }
     }
+    if(types)ensure(params.every((p,i)=>p.slice(2).join("")===types.args[i]?.replace(/\s/g,""))&&
+      row.slice(end+1,body).join("")===types.result.replace(/\s/g,""),"wrong exported types "+name);
     ensure(row[body]==="{"&&(!fn.result||groupEnd(row,body)>body+2),"missing function body "+name);
     return;
   }
   throw SyntaxError("missing free function "+name);
 }
-function definition(t:Term,ts:string):Block{
+function definition(t:Term,ts:string,derive?:string):Block{
   const def=t.def;
   ensure(def&&(def.kind==="struct"||def.kind==="enum"),"expected data provider "+t.name);
   const name=ident(def.name),expected=def.params.map(parameterId);
@@ -60,9 +62,15 @@ function definition(t:Term,ts:string):Block{
     const kind=row[i+1],{next,args}=parameters(row,i+3);
     if(kind==="class"||kind==="type")
       ensure(args.join(",")===expected.join(","),"incorrect provider generics "+name);
-    let start:number,form:Form;
+    let start:number,form:Form,derived=false;
     if(kind==="class"&&def.kind==="struct"){
       form="class";start=next;
+      if(derive&&row[start]==="extends"&&row[start+2]==="."&&row[start+3]===name){
+        const alias=row[start+1];
+        ensure(row.some((token,i)=>token==="import"&&row[i+1]==="*"&&row[i+2]==="as"&&
+          row[i+3]===alias&&row[i+4]==="from"&&row[i+5]===JSON.stringify(derive)),"missing derive import "+name);
+        start+=4;derived=true;
+      }
     }else if(kind==="type"&&row[next]==="="){
       if(def.kind==="enum"){header=true;continue;}
       form="record";start=next+1;
@@ -72,7 +80,7 @@ function definition(t:Term,ts:string):Block{
     ensure(row[start]==="{","unknown data provider "+name);
     if(form!=="record")ensure(exportsValue(ts,name),
       "missing runtime export "+name);
-    return {tokens:row,start:start+1,stop:groupEnd(row,start)-1,form};
+    return {tokens:row,start:start+1,stop:groupEnd(row,start)-1,form,derived};
   }
   throw SyntaxError("missing data provider "+name);
 }
@@ -139,8 +147,16 @@ export function construction(t:Term,ts:string,variant?:Case):Form{
 }
 
 export function associated(t:Term,ts:string,key:string,arity:number){
-  const b=definition(t,ts),slot=member(b,key);
-  ensure(slot&&(b.form==="enum"||b.form==="class"&&slot.static),"missing static method "+t.name+"::"+key);
+  return providerMethod(t,ts,key,arity,"static");
+}
+export function providerMethod(t:Term,ts:string,key:string,arity:number,mode:"static"|"instance"|"derived",derive?:string){
+  const b=definition(t,ts,derive),slot=member(b,key);
+  if(mode==="derived"){
+    ensure(b.derived&&!slot,"missing or shadowed derived method "+t.name+"::"+key);
+    return;
+  }
+  ensure(slot&&(b.form==="enum"&&mode==="static"||b.form==="class"&&slot.static===(mode==="static")),
+    "missing "+mode+" method "+t.name+"::"+key);
   const {args,next}=argsOf(b,slot.at);
   ensure(args.length===arity,"incorrect static method arity "+key);
   const r=b.tokens;
@@ -153,4 +169,22 @@ export function associated(t:Term,ts:string,key:string,arity:number){
     }
   }
   ensure(i<b.stop&&r[i]==="{","no implementation of "+key);
+}
+
+export function structuralRecord(ts:string,name:string,fields:ReadonlyMap<string,string>){
+  const row=rustTokens(ts,false);
+  for(let i=0;i<row.length;i++){
+    if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+    if(row[i]!=="export"||row[i+1]!=="interface"||row[i+2]!==name)continue;
+    ensure(row[i+3]==="{","expected a non-generic interface "+name);
+    const remaining=new Map(fields);
+    for(const p of parts(row.slice(i+4,groupEnd(row,i+3)-1))){
+      const expected=remaining.get(p[0]);
+      ensure(expected&&p[1]===":"&&p.slice(2).join("")===expected.replace(/\s/g,""),"wrong field in provider "+name+"."+p[0]);
+      remaining.delete(p[0]);
+    }
+    ensure(!remaining.size,"missing provider fields "+name);
+    return;
+  }
+  throw SyntaxError("expected a structural provider "+name);
 }

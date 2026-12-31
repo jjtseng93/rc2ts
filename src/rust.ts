@@ -498,6 +498,9 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
       // emitter. Keep the accompanying attributes available for proof.
       const derived=discovery && (tokens[j]==="enum" || blockMacros && tokens[j]==="struct") &&
         attrs.some((t,k)=>t==="#" && ["derive","derive_const"].includes(attrs[k+2]));
+      // Lang items used by a native standard-library API must keep their
+      // ABI attributes even when the declaration has no derives.
+      const langEnum=discovery&&tokens[j]==="enum"&&attrs.some((t,k)=>t==="#"&&attrs[k+2]==="lang");
       for (let k=0;k<attrs.length;) {
         if (attrs[k]?.startsWith("//")) { k++; continue; }
         const end=groupEnd(attrs,k+1);
@@ -511,7 +514,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
           attrs[k+2]==="unsafe" && attrs[k+3]==="(" ? attrs[k+4] : attrs[k+2]);
         const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
           (tokens[j]==="struct" || tokens[j]==="enum");
-        if (derived || attrs[k+2] === "path" || (discovery && (macro || declaration || linkage || recordDerive ||
+        if (derived || langEnum || attrs[k+2] === "path" || (discovery && (macro || declaration || linkage || recordDerive ||
             attrs.slice(k,end).includes(pathMarker)))) out.push(...attrs.slice(k,end));
         k=end;
       }

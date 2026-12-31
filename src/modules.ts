@@ -41,7 +41,7 @@ import { genericChoice, tupleFields, tupleMembers, tupleObject, indexedTuple, tu
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, integerText, type IntegerLiteral } from "./package-constants";
 import { macroEnumPattern, macroEnum } from "./macro-enum";
-import { literalMatch, enumWithMatches, type LiteralMatch, matchesNumericEnum, numericEnum, packageEnum } from "./unit-enum";
+import { comparisonOrdering, literalMatch, enumWithMatches, type LiteralMatch, matchesNumericEnum, numericEnum, packageEnum } from "./unit-enum";
 import {releaseFlagPath} from "./flag-paths";
 import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type AppliedDefault, type EnumNamespace, type ForwardMember } from "./declaration-imports";
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
@@ -313,6 +313,7 @@ type SymbolDef = {
   symbolRanges?:SymbolRange[];
   indexConstant?:{type:string;member:string};
   enumBody?:string[];
+  langAttrs?:string[];
   payloadRegions?:string[];
   choice?:ReturnType<typeof genericChoice>;
   expandedEnum?:string[];
@@ -969,6 +970,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (tokens.slice(end+2,end+14).join(" ")===`< ${t} > = ${cow} < ' static , ${t} > ;`) def.cowAlias=cow;
       }
       if (kind === "enum") {
+        if(derivesAt===i&&deriveAttrs.includes("lang"))def.langAttrs=deriveAttrs;
         def.deriveDefault=defaultAt===i;
         def.deriveDebug=debugAt===i;
         def.deriveCopy=copyAt===i;
@@ -4482,6 +4484,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const route=!standard && item.via.crate===provider.crate
         ? rustPath(item.via,item.name.split(".")[0]).split("::").slice(1) : path;
       const key=[pkg,...route].join("::");
+      if(standard&&key==="sysroot-core::cmp::Ordering"&&def.langAttrs&&
+         comparisonOrdering(def.langAttrs,def.enumBody))return collectionsSpecifier;
       const output=join(out,"@deps",pkg,...path)+".ts";
       const spec=record ? dependencyPaths.request(resolve(file),key,output,()=>packageEnum(def.name,def.enumBody!,key)) : "dep:"+key;
       return spec;
@@ -7045,10 +7049,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         'export type '+result.name+'<R, V> = RecordType<R, V> & { readonly '+m.field+': '+def.name+
           '<V>; readonly '+m.arg+': '+m.type+'<R> };',
       ].join("\n")+"\n";
-      typePaths.request(resolve(file),key+"::@types",join(directory,view+".d.ts"),()=>declaration);
-      runtimeCompatUsers.add(resolve(file));
-      const spec=dependencyPaths.request(resolve(file),key,join(directory,m.name+".ts"),()=>ts,key.replaceAll("::","/"));
-      return {spec,result:local.local};
+      const spec=key.replaceAll("::","/");
+      return {spec,result:local.local,method:m,emit(){
+        typePaths.request(resolve(file),key+"::@types",join(directory,view+".d.ts"),()=>declaration);
+        runtimeCompatUsers.add(resolve(file));
+        dependencyPaths.request(resolve(file),key,join(directory,m.name+".ts"),()=>ts,spec);
+      }};
     };
     if (aliases && managed) resolveItems.borrowedPredicate=(binding,method,field)=>{
       const scope=scopeAt([]),item=imported(scope,binding);
@@ -8516,6 +8522,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               source.def.lifetimes===1 && source.def.parameters?.length===0 &&
               binding(match[1]).item.def===source.def;
           };
+          for (const arg of args) if (/^(?:bool|[ui](?:8|16|32|64|128|size)|f(?:32|64))$/.test(arg) && lookup(trait.owner,arg,new Set()))
+            throw new SyntaxError("無法確認上下文純量來源 "+arg);
           let result=contextResult(header.body,i,fields,ts,trait.name,name,args,
             header.region ? {name:header.region,argument} : undefined);
           if (result.startsWith("Option<")) {
@@ -8537,7 +8545,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (matches.size!==1) throw new SyntaxError("無法確認唯一上下文方法 "+name);
         return [...matches.values()][0];
       };
-      return {imports,project:projectContext,predicateSpec,contextProviders,contextCall,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+      const record=(b:RecordBinding)=>{
+        const owner=originals.get(b.owner),d=owner?.names.get(b.name);
+        if(!d||!owner||d.owner!==owner||d.kind!==b.kind||!b.owner.local||owner.inline.length)return;
+        return compilerType(reference(d),false)?.spec;
+      };
+      return {imports,project:projectContext,predicateSpec,contextProviders,contextCall,record,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     resolveItems.standardIdentity=binding=>{
       const scope=scopeAt([]),item=imported(scope,binding);

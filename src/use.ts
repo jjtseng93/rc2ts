@@ -66,6 +66,7 @@ export type Directives = {
   traitTypes?:Set<string>;
   afterDefinition?:Map<string,string[]>;
 };
+export type RecordMethodRef={spec:string;result:string;method:import("./record-method").RecordMethod;emit:()=>void};
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
@@ -105,6 +106,7 @@ export type ResolveUse = {
     imports:string[];project:(helpers:string[],views:Map<string,string>)=>string[];
     predicateSpec:(type:string,method:string)=>string|undefined;
     contextProviders:Use[];
+    record?:(b:import("./record-index").RecordBinding)=>string|undefined;
     contextCall:(name:string,args:string[],implicit:boolean)=>string;
     parentTransform:(name:string,field:string,mutable:boolean,effect?:boolean)=>string;
     boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;
@@ -126,7 +128,7 @@ export type ResolveUse = {
   integerPattern?:(binding:Use,fields:string[])=>boolean;
   fieldAction?:(receiver:Use,field:string,method:string,trait:string,slot:string,dest:Use,flags:Use)=>
     {name:string;type:string}|undefined;
-  recordMethod?:(receiver:Use,method:string,argument:Use,uses:Use[])=>{spec:string;result:string}|undefined;
+  recordMethod?:(receiver:Use,method:string,argument:Use,uses:Use[])=>RecordMethodRef|undefined;
   borrowedPredicate?:(binding:Use,method:string,field?:string)=>boolean;
   genericField?:(binding:Use,field:string,argument:string,expected?:string|Use)=>boolean;
   flags?:(binding:Use)=>{members:ReadonlySet<string>;contains:boolean}|undefined;

@@ -19,7 +19,7 @@ export function pairedRecord(tokens:string[],start:number) {
 
 export type RecordMethod={
   name:string;owner:string;param:string;bound:string;region:string;arg:string;type:string;result:string;
-  predicates:string[];optional:string;message:string;field:string;source:string;
+  predicates:string[];optional:string;message:string;field:string;source:string;row:string[];
 };
 
 // Parse the complete method before projecting it. In particular the assertion
@@ -57,21 +57,26 @@ export function recordMethods(tokens:string[],start:number,end:number) {
     const field=tokens[i];
     if (!safe(field) || !take(field,":","self",",",arg,"}","}")) continue;
     const source=tokens.slice(start,start+11).concat(tokens.slice(j,i),"}").join(" ");
-    methods.push({name,owner,param,bound,region,arg,type,result,predicates,optional,message,field,source});
+    methods.push({name,owner,param,bound,region,arg,type,result,predicates,optional,message,field,source,row:tokens.slice(j,i)});
     j=i-1;
   }
   return methods;
 }
 
-export function renderRecordMethod(m:RecordMethod,view:string,compat:string) {
+export function recordMethodBody(m:RecordMethod) {
   const {name,owner,param,region,arg,type,result,predicates,optional,message,field}=m;
   const output=result+"<$"+region+", "+param+">";
   const condition=[...predicates.map(id=>arg+"."+id+"()"),"self."+optional+" === null"].join(" || ");
   return [
-    "import type { "+owner+", "+result+", "+type+" } from "+JSON.stringify(view)+";",
-    "import { assert } from "+JSON.stringify(compat)+";","",
     "export function "+name+"<$"+region+", "+param+">(self: "+owner+"<"+param+">, "+arg+": "+type+"<$"+region+">): "+output+" {",
     "    assert("+condition+",","        "+message+", self."+optional+", "+arg+");",
     "    return { "+field+": self, "+arg+" } as "+output+";","}","",
+  ].join("\n");
+}
+
+export function renderRecordMethod(m:RecordMethod,view:string,compat:string) {
+  return [
+    "import type { "+m.owner+", "+m.result+", "+m.type+" } from "+JSON.stringify(view)+";",
+    "import { assert } from "+JSON.stringify(compat)+";","",recordMethodBody(m),
   ].join("\n");
 }

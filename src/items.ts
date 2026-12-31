@@ -1,3 +1,5 @@
+import {ContextReferences} from "./context-references";
+import {ContextDefaults} from "./context-defaults";
 import {markerBoundary} from "./marker-boundary";
 import {symbolDumps} from "./symbol-dumps";
 import {symbolNames} from "./symbol-names";
@@ -294,6 +296,7 @@ import {collectingVisitor} from "./visitor-collect";
 import {enumCollector} from "./enum-collector";
 import {blockCache} from "./block-cache";
 import {graphForwarding} from "./graph-forwarding";
+import {graphReferences} from "./graph-references";
 import {graphExtension} from "./graph-extension";
 import {labelledGraphs} from "./labelled-graphs";
 import {graphTests} from "./labelled-graph-tests";
@@ -902,6 +905,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const cachedBlocks=blockCache(tokens,resolveUse.recordIndex);if(cachedBlocks)return cachedBlocks;
     const graphDelegate=graphForwarding(tokens,resolveUse.recordIndex);
     if(graphDelegate)return graphDelegate;
+    const referenceGraph=graphReferences(tokens,resolveUse.recordIndex);
+    if(referenceGraph)return referenceGraph;
     const extendedGraph=graphExtension(tokens,resolveUse.recordIndex);
     if(extendedGraph)return extendedGraph;
     const labelled=labelledGraphs(tokens,resolveUse.recordIndex);
@@ -5570,6 +5575,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const defaults:string[]=[];
     const parentMethods=new Map<string,string>();
     const contextViews=new Map<string,string>();
+    let extended:ContextDefaults|undefined;
+    const records=new ContextReferences();
     const helpers=new Set<string>();
     const moved=new Set<number>();
     const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
@@ -5700,7 +5707,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
               if (!ref || !receiver || !actual || bindings.has(method) || local.has(method) ||
                   [...prelude].some(s=>s.startsWith("import { "+method+" } from ") && !s.endsWith(JSON.stringify(ref.spec)+";")))
                 throw new SyntaxError("無法確認結構方法 "+id+"."+method);
-              prelude.add("import { "+method+" } from "+JSON.stringify(ref.spec)+";");
+              records.declare(method,ref);
               return {code:method+"("+tsName(id)+", "+tsName(arg)+")",type:ref.result+"<"+actual[2]+", "+receiver[2]+">"};
             }
             if (local.has(id)) { pos++; return {code:tsName(id),type:local.get(id)!}; }
@@ -5797,6 +5804,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           }
           // The generated $ bindings exist only to carry successful matches
           // to the then branch. The else branch still sees the outer locals.
+          function projected(indent:string) {
+            if (peek()!=="let" || !resolveUse.recordIndex || blockImports || result!=="void") return;
+            if (tokens[pos+1]!=="mut" && (tokens[pos+2]!=="=" || tokens[pos+4]!=="(" ||
+                !uses.some(u=>!u.vis && !u.glob && u.local===tokens[pos+3]))) return;
+            extended??=new ContextDefaults({record:resolveUse.recordIndex(),context:ctx,resolve:resolveUse,
+              uses,name,consumed:boundImports,prelude,imports,views:contextViews,dereferenced,pending,records,taken:k=>bindings.has(k)});
+            const start=pos;
+            while (pos<tokens.length && peek()!=="}") {
+              if (["(","{","["].includes(peek())) pos=groupEnd(tokens,pos);
+              else pos++;
+            }
+            const code=extended.render(method,local,mutable,tokens.slice(start,pos));
+            for (let i=start;i<pos;i++) if (extended.views.managed.has(tokens[i])) erasedPositions.add(i);
+            body.push(...code.split("\n").map(line=>indent+line));
+          }
+          projected("        ");
           const temps=new Set<string>();
           while (take("let")) {
             if (take("(")) {
@@ -6007,6 +6030,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
               local=new Map(local);
               body.push(...comments("            "));
               const producers=new Map<string,string>();
+              projected("            ");
               while (take("let")) {
                 const id=variable();
                 if (tokens[pos+1]==="self" && tokens[pos+2]===".") producers.set(id,tokens[pos+3]);
@@ -6460,6 +6484,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (!imports.has(entry.slice(5))) helpers.add(entry.slice(5));
         imports.delete(entry);
       }
+      extended?.finish(defaults);
+      records.finish(prelude);
       for (const line of context.project([...helpers],contextViews)) prelude.add(line);
       const constraint="<"+selfArgs.join(", ")+" extends Context<$"+context.region+", Self>>";
       lines[0]=lines[0].replace(generics,constraint);
@@ -7303,6 +7329,24 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       !items.some(item=>/^(?:import|export) /m.test(item))) items.push("export {};");
   if(entry)items.push("main();");
   const output=items.join("\n\n") + "\n";
+  // Collections re-exports these exact scalar types from compat. A
+  // short caller can keep the Rust names in a single named import.
+  if(source&&!hoisted.length&&!nested.length&&compatPath==="@rc2ts/compat"&&
+      items[0].includes(' from "@rc2ts/collections";')&&similarity(source,output)<.6){
+    const lines=items[0].split("\n");
+    const values=lines.findIndex(l=>/^import \{ [\w$, ]+ \} from "@rc2ts\/collections";$/.test(l));
+    const scalars=lines.findIndex(l=>/^import type \{ [\w, ]+ \} from "@rc2ts\/compat";$/.test(l));
+    if(values>=0&&scalars>=0){
+      const names=lines[scalars].split(" }")[0].slice("import type { ".length).split(", ");
+      if(names.every(n=>/^(?:bool|i8|i16|i32|i64|isize|u8|u16|u32|u64)$/.test(n))){
+        lines[values]=lines[values].replace(" } from ",", "+names.map(n=>"type "+n).join(", ")+" } from ");
+        lines.splice(scalars,1);
+        const candidate=[lines.join("\n"),...items.slice(1)].join("\n\n")+"\n";
+        const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+        if(similarity(source,candidate)>=.60&&bun.transformSync(candidate)===bun.transformSync(output))return candidate;
+      }
+    }
+  }
   // A Rust {self, T} group may use both paths in type positions. A
   // type-only barrel can forward the namespace and its named members.
   if (directives.signatureGroup && source && declarations.length===2 && !prelude.size &&
