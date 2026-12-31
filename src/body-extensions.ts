@@ -12,6 +12,39 @@ type Group={name:string;keys:Set<string>};
 type Extension={params:Row;on:Term;name:string;methods:Signature[];head?:string};
 type Trait={binding:RecordBinding;head:string;members:Item[]};
 
+// An extension owns a separate generic method, so its 'this' type can
+// retain the exact receiver, e.g. Pair<U, i32> or Pair<T, T>. Bind the
+// variables declared by the impl once, in declaration order. A projection
+// alone is not injective and cannot establish a parameter's identity.
+function extensionParameters(d:ImplItem,on:Term,params:Row,vars:Variables,why:string){
+  const names=params.slice(),bound=new Set<string>();
+  function inspect(a:Term){
+    ensure(!a.borrow,why);
+    if(a.parameter){
+      ensure(!a.projection&&params.includes(a.name)&&same(a,vars.get(a.name)!)&&
+        !!a.region===!!vars.get(a.name)?.region,why);
+      bound.add(a.name);
+    }else if(!a.region)for(const t of a.args)inspect(t);
+  }
+  for(const [i,p] of on.def!.params.entries()){
+    const a=on.args[i];
+    ensure(p.kind!=="const"&&!!a.region===(p.kind==="lifetime"),why);
+    if(a.region&&!a.parameter&&a.name==="$_"){
+      let name="$impl"+i;
+      while(vars.has(name)||d.row.includes(name.slice(1)))name+="_";
+      on.args[i]={...term(name),region:true,parameter:true};
+      names.splice(Math.min(names.length,i),0,name);
+    }else{
+      // Top-level regions are erased in borrowed input projections. Keep
+      // each slot independent until the caller can prove its lifetime.
+      ensure(!a.region||a.parameter&&!bound.has(a.name),why);
+      inspect(a);
+    }
+  }
+  ensure(params.every(k=>bound.has(k)),why);
+  return names;
+}
+
 // An anonymous lifetime in an impl head ranges over its own declaration
 // slot. Keep it distinct from every other slot and from a method's binders.
 // In a local class the slot already has its declaration name. Only an
@@ -20,26 +53,20 @@ export function receiverParameters(d:ImplItem,on:Term,params:Row,vars:Variables)
   const definition=on.def?.params,extension=!!on.binding;
   const why=extension?"specialized out-of-line receiver "+on.name:"specialized receiver "+show(on);
   ensure(definition&&definition.length===on.args.length,why);
+  if(extension)return extensionParameters(d,on,params,vars,why);
   const names:Row=[];
   let index=0;
   for(const [i,slot] of definition.entries()){
     const a=on.args[i],local=parameterId(slot);
     const anonymous=slot.kind==="lifetime"&&a.region&&!a.parameter&&a.name==="$_";
-    if(anonymous&&extension){
-      let name="$impl"+i;
-      while(vars.has(name)||d.row.includes(name.slice(1)))name+="_";
-      on.args[i]={...term(name),region:true,parameter:true};
-      names.push(name);
-      continue;
-    }
     const key=anonymous?undefined:params[index++];
     if(!anonymous)ensure(key&&!a.borrow&&slot.kind===d.params[index-1]?.kind&&same(a,vars.get(key)!),why);
-    if(!extension&&local!==key){
+    if(local!==key){
       ensure(slot.kind==="lifetime"&&!d.items.some(m=>"params" in m&&m.params.some(p=>parameterId(p)===local)),why);
       on.args[i]={...term(local),region:true,parameter:true};
       if(key)vars.set(key,on.args[i]);
     }
-    names.push(extension?key!:local);
+    names.push(local);
   }
   ensure(index===params.length,why);
   return names;
@@ -51,6 +78,7 @@ function crate(scope:RecordScope){
 }
 export class BodyExtensions{
   private readonly groups=new Map<string,Group>();
+  private readonly specializations=new Map<string,number>();
   readonly definitions=new Map<ImplItem,Extension>();
   collect(space:BodyBindings,d:ImplItem,on:Term,params:Row,vars:Variables,select?:()=>Trait,bounds?:Map<string,string>){
     const {scope}=space.ctx,{binding,def}=on;
@@ -66,10 +94,17 @@ export class BodyExtensions{
     const trait=select?.();
     ensure(crate(binding.owner)===crate(scope)||trait&&crate(trait.binding.owner)===crate(scope),
       "non-local impl for "+on.name);
-    const key=id(binding)+(trait?" as "+id(trait.binding):"");
+    const base=id(binding)+(trait?" as "+id(trait.binding):"");
+    // A method for Pair<T, i32> does not exist on Pair<T, string>. Keep
+    // such impls separate so a caller can attach only applicable methods.
+    const specialized=on.args.some(a=>!a.parameter)||new Set(on.args.map(a=>a.name)).size!==on.args.length;
+    const ordinal=(this.specializations.get(base)??0)+1;
+    const suffix=specialized?"$"+ordinal:"";
+    if(specialized)this.specializations.set(base,ordinal);
+    const key=base+suffix;
     let group=this.groups.get(key);
     if(!group){
-      const name="impl"+(trait?ident(trait.binding.name)+"For":"")+ident(on.name);
+      const name="impl"+(trait?ident(trait.binding.name)+"For":"")+ident(on.name)+suffix;
       ensure(!space.used.has(name),"conflicting impl binding "+name);
       space.used.add(name);
       this.groups.set(key,group={name,keys:new Set()});

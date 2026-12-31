@@ -488,3 +488,48 @@ console.log(text,db.echo("檔案"));`);
     }
   }finally{rmSync(dir,{force:true,recursive:true});}
 },60000);
+
+test("specialized out-of-line receivers retain concrete, repeated and permuted arguments",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-special-impl-"));
+  const model=`pub struct Pair<A,B> {pub first:A,pub second:B}`;
+  const source=`use crate::model::Pair;
+impl<T> Pair<T,i32> {
+    pub fn advance(&mut self,n:i32)->i32 {self.second+=n;self.second}
+}
+impl<T> Pair<T,T> {
+    pub fn choose(&self,first:bool)->&T {if first {&self.first} else {&self.second}}
+}
+impl<X,Y> Pair<Y,X> {
+    pub fn right(&self)->&X {&self.second}
+}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {file,index,out,run}=await setup(dir,source,model,arch),ts=run(undefined);
+      expect(ts).toContain("advance<T>(this: Pair<T, i32>");
+      expect(ts).toContain("choose<T>(this: Pair<T, T>");
+      expect(ts).toContain("right<X, Y>(this: Pair<Y, X>");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const main=join(out,"main.ts"),cfg=join(out,"tsconfig.json");
+      await Bun.write(main,`import {implPair,implPair$1,implPair$2} from "./src/consumer";
+const a={first:"🪵",second:11,...implPair,...implPair$1},b={first:"木",second:"🌳",...implPair,...implPair$2};
+const n:number=a.advance(5),right:number=a.right(),other:string=b.choose(false);
+console.log(n,right,a.second,other,b.right(),"advance" in b);`);
+      expect(auditProbe(dir,index.target(file),cfg).causes).toBe(0);
+      const {causes,log,probe}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const result=Bun.spawnSync(cmd,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toBe("16 16 16 🌳 🌳 false\n");
+      }
+    }
+    for(const bad of [
+      source.replace("Pair<T,i32>","Pair<bool,i32>"),
+      source.replace("Pair<T,i32>","Pair<T,bool>"),
+      source.replace("Pair<T,T>","Pair<T,bool>"),
+      source.replace("Pair<Y,X>","Pair<Y,Y>"),
+      source.replace("Pair<Y,X>","Pair<X,Y>"),
+    ])expect((await setup(dir,bad,model)).run,bad).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},90000);
