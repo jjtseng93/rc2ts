@@ -3882,6 +3882,48 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return false;
   }
+  // This proves the parameter list for type use only. A constructor,
+  // field read or runtime reexport still needs its own provider checks.
+  // A class can use Rust region names directly, whereas an interface
+  // can reserve those names with '$'. Never reorder slots by spelling.
+  function recordParameters(provider:string,def:SymbolDef){
+    const regions=def.recordRegions,types=def.parameters??[];
+    if(!regions?.length||def.kind!=="struct"||def.expansion||def.sharedName||def.external||def.foreign)return false;
+    let ts=rustTokens(provider,false);
+    if(ts.includes("`"))return false;
+    for(const segment of def.owner.inline){
+      let inner:string[]|undefined;
+      for(let i=0;i<ts.length;i++){
+        if(["{","(","["].includes(ts[i])){i=groupEnd(ts,i)-1;continue;}
+        if(ts[i]!=="export"||ts[i+1]!=="namespace"||ts[i+2]!==tsName(segment))continue;
+        if(inner||ts[i+3]!=="{")return false;
+        inner=ts.slice(i+4,groupEnd(ts,i+3)-1);
+      }
+      if(!inner)return false;
+      ts=inner;
+    }
+    let found=false;
+    for(let i=0;i<ts.length;i++){
+      if(["{","(","["].includes(ts[i])){i=groupEnd(ts,i)-1;continue;}
+      if(ts[i]!=="export"||ts[i+2]!==def.name)continue;
+      const kind=ts[i+1];
+      if(kind!=="type"&&kind!=="interface"&&kind!=="class")continue;
+      if(found||ts[i+3]!=="<"||kind==="class"&&!hasRuntimeExport(provider,tsName(def.owner.inline[0]??def.name)))return false;
+      let pos=i+4;
+      const seen=new Set<string>();
+      for(const [n,name] of [...regions,...types].entries()){
+        if(n&&ts[pos++]!==",")return false;
+        const escaped=n<regions.length&&ts[pos]==="$";
+        if(escaped)pos++;
+        const local=(escaped?"$":"")+name;
+        if(ts[pos++]!==name||tsName(local)!==local||seen.has(local))return false;
+        seen.add(local);
+      }
+      if(ts[pos++]!==">"||kind==="type"&&ts[pos++]!=="="||ts[pos]!=="{")return false;
+      found=true;
+    }
+    return found;
+  }
   // Even with a same-named method dictionary, a tagged union is its
   // own type. No synthetic FooValue exists in such modules.
   function variantAlias(ts:string|undefined,def:SymbolDef){
@@ -6895,8 +6937,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const scope=scopeAt([]),item=imported(scope,binding),def=item?.def;
       const names=def?.integerPattern;
       if (!item || !def || !names || item.variant || !visible(item,scope) || def.vis!=="pub" ||
-          def.owner.crate.sourceRoot!==root || def.owner.inline.length || load(def.owner.file)!==undefined ||
+          def.owner.crate.sourceRoot!==root || def.owner.inline.length ||
           names.length!==fields.length || new Set(fields).size!==fields.length) return false;
+      // A published class can replace a forward input. Recheck its
+      // complete constructor and u128 import before destructuring it.
+      const code=load(def.owner.file);
+      if(code!==undefined){
+        const owner=recordScope(def.owner),decl=owner.source().items.get(def.name);
+        if(!decl||decl.vis!=="pub"||def.sharedName||def.expansion||def.foreign||def.external||
+          def.owner.localMacros.has(def.name)||!integerConstructor(owner,decl.row.slice(decl.start),code))return false;
+      }
       const exposed=publicFields(def);
       return fields.every(id=>names.includes(id) && exposed.get(id)==="bigint");
     };
@@ -8900,8 +8950,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const provider=verifiedProvider(item,ts,name);
       const types=def.parameters??[];
       const params=def.recordRegions.map(id=>"$"+id);
-      const header="export interface "+def.name+"<"+[...params,...types].join(", ")+"> {";
-      if (!recordHeader(provider,header)) throw new BindingConflict("無法確認結構生命週期 "+name);
+      if (!recordParameters(provider,def)) throw new BindingConflict("無法確認結構生命週期 "+name);
       return {regions:params.length,types:types.length};
     }
     resolveItems.regionType=(name,nested,regions,args,binding)=>{
