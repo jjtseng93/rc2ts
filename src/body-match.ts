@@ -17,7 +17,7 @@ export type MatchPlan<T>={setup:string[];arms:MatchArm<T>[]};
 // denote an empty tuple constructor and an empty braced constructor.
 export type MatchPath=
   | {kind:"constant";ts:string}
-  | {kind:"variant";tag:string;key?:string;fields?:number|readonly string[]}
+  | {kind:"variant";tag:string;key?:string;fields?:number|readonly string[];mixed?:boolean}
   | {kind:"struct";fields?:number|readonly string[]}
   | {kind:"some"|"none"|"ok"|"err"};
 export type MatchOps<T>={
@@ -235,7 +235,14 @@ function plan<T>(pattern:Pattern,input:MatchValue<T>,ops:MatchOps<T>,available?:
       case "variant":{
         need(r.tag,"missing discriminant");
         const key=projection(v.ts,r.key??"tag");
-        arms=one(key+" === "+r.tag,key,r.tag);fields=r.fields;break;
+        if(r.mixed){
+          // A switch needs one key for both number literals and the tagged
+          // final payload. Single tests can use the value directly.
+          const discriminant='typeof '+v.ts+' === "number" ? '+v.ts+" : "+key;
+          const test=r.fields===undefined?v.ts:"typeof "+v.ts+' !== "number" && '+key;
+          arms=one(test+" === "+r.tag,discriminant,r.tag);
+        }else arms=one(key+" === "+r.tag,key,r.tag);
+        fields=r.fields;break;
       }
       case "struct":fields=r.fields;break;
       case "some":arms=one(v.ts+" !== null");fields=1;break;

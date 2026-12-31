@@ -193,6 +193,7 @@ export abstract class BodyValues{
   abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
   inputConstant?(path:Row):Value|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
+  numericCases?(t:Term):import("./body-enum-input").NumericCases|undefined;
   abstract inputVariant(t:Term,path:Row):Case|undefined;
   abstract inputConstructor(t:Term,path:Row,variant?:Case):string|undefined;
   abstract inputStatic(t:Term,path:Row,key:string):{signature:Signature;local:string}|undefined;

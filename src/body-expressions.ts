@@ -7,6 +7,7 @@ import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
 import type {RecordBinding} from "./record-index";
 import {EvaluationOrder} from "./body-evaluation";
+import {compareUnit} from "./body-enum-input";
 import {readerBinding,readerIteration,readerLocal,readerLoop,readerMove,readerResult} from "./body-readers";
 import {splitBindings} from "./body-slice";
 import {exhaustiveSlice,matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
@@ -156,11 +157,15 @@ export class BodyExpressions{
     const imported=this.items?.imports.resolve(p,this,t);
     if(imported){
       compatible(plain(t),imported.type);
+      ensure(!this.space.numericCases?.(t),"mixed enum block alias needs a value provider");
       return imported.numeric?{kind:"constant",ts:imported.read()}:
         {kind:"variant",tag:JSON.stringify(imported.entry.name),fields:spelled(imported.entry)};
     }
     if(t.binding&&(t.def?.kind==="enum"||t.def?.kind==="type")){
       const v=this.space.inputVariant(t,names);
+      const mixed=v&&this.space.numericCases?.(t);
+      if(v&&mixed)return {kind:"variant",mixed:true,fields:spelled(v),
+        tag:v.name===mixed.payload?String(mixed.tag):mixed.name+"."+v.name};
       if(v)return unitEnum(t)?{kind:"constant",ts:ident(t.name)+"."+v.name}:
         {kind:"variant",tag:JSON.stringify(v.name),fields:spelled(v)};
       ensure(t.def.kind!=="enum"||names.length===1,"unverified external variant "+names.join("::"));
@@ -317,6 +322,8 @@ export class BodyExpressions{
       const id=p.segments.at(-1)!;
       const v=type.binding?this.space.inputVariant(type,p.segments):variant(type,id);
       ensure(v?.form==="unit","unresolved constant "+key);
+      const mixed=this.space.numericCases?.(type);
+      if(mixed)return value(type,mixed.name+"."+v.name);
       if(type.binding&&!unitEnum(type)){
         const ctor=this.space.inputConstructor(type,p.segments.slice(0,-1),v);
         ensure(ctor,"missing unit variant "+key);
@@ -854,6 +861,10 @@ export class BodyExpressions{
         const assign=!compare&&x.op.endsWith("=");
         let left=this.expr(x.lhs,out,target,assign);
         if(assign&&left.write)left={...left,ts:write(left)};
+        if(x.op==="=="||x.op==="!="){
+          const test=compareUnit(this.space,left.type,group(x.lhs,left.ts),x.rhs,x.op,p=>this.shadowed(p));
+          if(test)return underLease(left,value(bool,test));
+        }
         if((x.op==="&&"||x.op==="||")&&this.order.exits(x.rhs)){
           compatible(left.type,bool);
           const name=this.fresh(),branch:Row=[];
@@ -870,6 +881,10 @@ export class BodyExpressions{
         const text=(t:Term)=>ownedString(t)||t.name==="str"&&!t.binding&&!t.def&&!t.parameter;
         const strings=(x.op==="=="||x.op==="!=")&&text(left.type);
         const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||strings||compare&&left.type.binding?.indexType?undefined:left.type);
+        if((x.op==="=="||x.op==="!=")&&this.space.numericCases?.(left.type)){
+          const test=compareUnit(this.space,right.type,group(x.rhs,right.ts),x.lhs,x.op,p=>this.shadowed(p));
+          if(test)return underLease(right,value(bool,test));
+        }
         if(strings&&text(right.type)){
           const a=left.type,b=right.type;
           if(a.name!==b.name){
@@ -963,8 +978,6 @@ export class BodyExpressions{
     const end=x.arms.some(a=>a.guard)&&this.needsExit(tail)?this.fresh():undefined;
     const required=new Set<string>();
     const t=source.value.type;
-    if(t.def?.kind==="enum")for(const v of t.def.cases)
-      required.add(unitEnum(t)?ident(t.name)+"."+v.name:JSON.stringify(v.name));
     if(cowTarget(t)){required.add('"Borrowed"');required.add('"Owned"');}
     if(t.name==="bool"){required.add("true");required.add("false");}
     if(t.name==="Result"){required.add("true");required.add("false");}
@@ -979,13 +992,22 @@ export class BodyExpressions{
         if(guard)lines.push(...child.guarded(conditions(guard),a.body,tail,end));
         else{
           if(arm.condition==="true")complete=true;
-          for(const key of arm.cases?.values??[])required.delete(this.items?.imports.canonical(key)??key);
           lines.push(...child.control(a.body,tail));
           if(end)lines.push("break "+end+";");
         }
         groups.push({arm,lines,guard});
       }
     }
+    // Variant resolution above establishes which provider represents the
+    // input. Check coverage against precisely that provider's discriminants.
+    if(t.def?.kind==="enum"){
+      const mixed=this.space.numericCases?.(t);
+      for(const v of t.def.cases)required.add(mixed?
+        (v.name===mixed.payload?String(mixed.tag):mixed.name+"."+v.name):
+        unitEnum(t)?ident(t.name)+"."+v.name:JSON.stringify(v.name));
+    }
+    for(const {arm,guard} of groups)if(!guard)
+      for(const key of arm.cases?.values??[])required.delete(this.items?.imports.canonical(key)??key);
     const key=groups.find(g=>g.arm.cases)?.arm.cases?.key;
     const direct=key&&groups.every(g=>!g.guard&&(g.arm.condition==="true"||g.arm.cases?.key===key));
     if(direct&&!this.inside.loop){

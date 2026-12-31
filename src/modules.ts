@@ -7595,7 +7595,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw SyntaxError("unverified index provider "+b.name);
         return indexProvider(file,record,index,"named").spec;
       },
-      typeImport(from,path,group=false){
+      typeImport(from,path,group=false,macroValue=false){
         const scope=originals.get(from)!;
         const item=follow(scope,path);
         if(!item||item.variant||!visible(item,scope))throw SyntaxError("unresolved type "+path.join("::"));
@@ -7621,6 +7621,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             }
           }
         }
+        if(macroValue&&!group&&def.kind==="enum"&&!def.unitOnly&&def.expandedEnum&&def.expandedDeclaration&&
+          def.configuredExpansion&&def.vis==="pub"&&!def.expansion&&!def.sharedName&&!def.external&&
+          owner!==scope&&owner.names.get(def.name)===def&&load(owner.file)===undefined&&
+          def.expandedPartialEq&&def.expandedDeclaration.attrs.every(a=>a[0]==="derive"||metadataAttribute(a))&&
+          typedMacro(def))return provideEnum(def,id,def.expandedEnum,undefined);
+        if(macroValue)throw SyntaxError("unverified mixed enum value "+id);
         if(def.kind==="enum"&&!def.unitOnly&&def.vis==="pub"&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
           const local=recordScope(owner),b=local.find([def.name]);
           const header=b?.owner===local&&b.name===def.name&&recursiveChoiceHeader(b);

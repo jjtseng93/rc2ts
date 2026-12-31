@@ -8,6 +8,7 @@ import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations,sameRow} from "./body-obligations";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
+import {numericCases,type NumericCases} from "./body-enum-input";
 import {BodyModules} from "./body-modules";
 import {BodySymbols} from "./body-symbols";
 import {construction,associated,exportsValue,freeFunction} from "./body-providers";
@@ -28,6 +29,7 @@ type Surface={
   parameter?:boolean;
   slots?:Map<string,Map<string,string>>;
   variants?:Map<Case,Map<string,string>>;
+  mixed?:NumericCases;
 };
 type Link={binding:RecordBinding;name:string;local:string;namespace?:string;path:Row;fn?:Signature["fn"];constant?:ConstantInput};
 const standard=(t:Term)=>/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64)|Vec|Option|Result)$/.test(t.name);
@@ -252,6 +254,9 @@ export class BodyBindings extends BodyValues{
     return {name:result.name,type:result.type,path:this.project(steps,false),
       write:steps.length?()=>this.project(steps,true):undefined};
   }
+  override numericCases(t:Term){
+    return t.binding?this.views.get(id(t.binding))?.mixed:undefined;
+  }
   override inputVariant(t:Term,path:Row):Case|undefined{
     if(!t.binding||t.def?.kind!=="enum"&&t.def?.kind!=="type")return;
     const {scope}=this.ctx;
@@ -280,7 +285,17 @@ export class BodyBindings extends BodyValues{
       }
       ensure(v.numeric,"missing numeric enum path "+t.name);
     }else{
-      if(!v.variants)v.variants=new Map(definition.cases.map(c=>[c,new Map()]));
+      if(!v.variants&&!v.mixed&&t.binding.expanded&&sameBinding(scope.find([t.name]),t.binding)){
+        const layout=this.resolveUse?.enumPattern?.([t.name],[...this.sources.values(),...this.globs]);
+        const mixed=layout&&numericCases(t,layout);
+        if(mixed){
+          v.mixed=mixed;
+          v.numeric=[t.name];
+          this.helper("Variant",false);
+        }
+      }
+      ensure(!t.binding.expanded||v.mixed,"unverified expanded variant "+entry.name);
+      if(!v.mixed&&!v.variants)v.variants=new Map(definition.cases.map(c=>[c,new Map()]));
     }
     v.used=true;
     return entry;
@@ -402,7 +417,9 @@ export class BodyBindings extends BodyValues{
         return bounds?"readonly "+key+": "+[...bounds.values()].join(" & ")+";":line;
       });
       const members=[...fields,...v.methods.values()];
-      if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
+      if(v.spec&&v.mixed)lines.push('type '+v.name+' = import("@rc2ts/compat").Variant<typeof import('+
+        JSON.stringify(v.spec)+').'+ident(v.binding.name)+'>;');
+      else if(v.spec)lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.spec)+";");
       else if(v.binding.symbolType){
         ensure(!members.length&&!v.variants&&!params.length,"invalid symbol view "+v.name);
         lines.push("export type "+v.name+" = string;");
@@ -443,17 +460,21 @@ export class BodyBindings extends BodyValues{
       const view=this.views.get(key);
       ensure(view?.used&&(view.trait||view.parameter&&view.methods.size),"unconsumed anonymous trait "+key);
     }
-    const numeric=new Set<string>();
+    const numeric=new Set<string>(),mixed:Row=[];
     for(const v of this.views.values())if(v.used&&(v.def.params.length||v.traitParams?.length))
       this.ctx.verifyTypeParameters?.(v.binding,v.traitParams??v.def.params.map(parameterId));
     for(const v of this.views.values())if(v.numeric){
-      const spec=this.ctx.typeImport(this.ctx.scope,v.numeric);
+      const spec=this.ctx.typeImport(this.ctx.scope,v.numeric,false,!!v.mixed);
       v.spec=spec;
       const local=ident(v.numeric.length===1?v.numeric[0]:v.name);
       const names=values.get(spec)??[];
       names.push(alias(ident(v.binding.name),local));
       values.set(spec,names);
       numeric.add(v.name);
+      if(v.mixed){
+        ensure(!v.methods.size&&!v.fields.size&&!v.variants,"unsupported numeric enum methods "+v.name);
+        mixed.push("type "+local+" = Variant<typeof "+local+">;");
+      }
     }
     for(const [key,u] of this.sources){
       if(this.namespaces.publish(u,types)||this.variants.has(u)||this.interned.imports.has(u))continue;
@@ -500,6 +521,7 @@ export class BodyBindings extends BodyValues{
       values.set(spec,names);
     }
     const lines=Array.from(values,([spec,names])=>"import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+    lines.push(...mixed);
     lines.unshift(...this.modules.publish(this.resolveUse));
     lines.unshift(...this.namespaces.imports());
     if(types.size){
