@@ -30,7 +30,8 @@ function storage(b:RecordBinding){
     map?"pub fn insert(&mut self,key:K,value:V)->Option<V>":"pub fn insert(&mut self,value:T)->bool",
     map?"pub fn contains_key<Q>(&self,key:&Q)->bool":"pub fn contains<Q>(&self,value:&Q)->bool",
     map?"pub fn shift_remove<Q>(&mut self,key:&Q)->Option<V>":"pub fn shift_remove<Q>(&mut self,value:&Q)->bool",
-    ...map?["pub fn get<Q>(&self,key:&Q)->Option<&V>","pub fn keys(&self)","pub fn values(&self)"]:[],
+    ...map?["pub fn get<Q>(&self,key:&Q)->Option<&V>","pub fn keys(&self)","pub fn values(&self)",
+      "pub fn entry(&mut self,key:K)->Entry<'_,K,V>"]:[],
   ])ensure(source.includes(" "+rustTokens(signature).join(" ")+" "),"unverified "+b.name+" "+signature);
   verified.add(owner);
 }

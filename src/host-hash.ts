@@ -138,7 +138,36 @@ export type FxBuildHasher=Builder;
 export const FxBuildHasher=new Builder();
 
 type Identity=number|string|boolean|bigint;
-class Stored<K,V>{constructor(readonly key:K,readonly value:V){}}
+class Stored<K,V>{
+  constructor(readonly key:K,public value:V){}
+  // Preserve a numeric lvalue when one mixed caller also writes vectors
+  // and booleans. Only native number types use this accessor.
+  get number(){
+    if(typeof this.value!=="number")throw TypeError("not a number slot");
+    return Number(this.value);
+  }
+  set number(v:number){
+    if(typeof this.value!=="number"||typeof v!=="number")throw TypeError("not a number slot");
+    this.value=v as V;
+  }
+}
+
+// A vacant entry stores the evaluated key, but installs no slot until
+// the initializer succeeds. Return the slot itself for &mut V, including
+// primitive values that would otherwise become detached copies in JS.
+class HashEntry<K,V>{
+  constructor(private readonly data:Map<K|Identity,Stored<K,V>>,private readonly key:K,private readonly token:K|Identity){}
+  private vacant(value:V){
+    const slot=new Stored(this.key,value);
+    this.data.set(this.token,slot);
+    return slot;
+  }
+  or_insert(value:V){return this.data.get(this.token)??this.vacant(value);}
+  or_insert_with(create:()=>V){return this.data.get(this.token)??this.vacant(create());}
+  // A bound fn pointer and an inline closure keep distinct AOT call sites.
+  or_insert_with_fn(create:()=>V){return this.data.get(this.token)??this.vacant(create());}
+  or_default(create:()=>V){return this.data.get(this.token)??this.vacant(create());}
+}
 // Keep callback dispatch specific to hash entries. The mapped values
 // remain lazy, including when a caller only consumes the first entry.
 class HashEntries<K,V> extends Cursor<[K,V]>{
@@ -195,6 +224,7 @@ class MapStorage<K,V>{
   is_empty(){return this.data.size===0;}
   clear(){this.data.clear();}
   get(key:K,id?:Identity){return this.data.get(this.token(key,id))??null;}
+  entry(key:K,id?:Identity){return new HashEntry(this.data,key,this.token(key,id,true));}
   contains_key(key:K,id?:Identity){return this.data.has(this.token(key,id));}
   index(key:K,id?:Identity):V{
     const slot=this.get(key,id);

@@ -5,12 +5,12 @@ import {directHashKey,hashCall} from "./body-hash-key";
 import {verifyHashBuilder} from "./collection-aliases";
 import {indexedAlias} from "./body-index-alias";
 import {emptySlot,inferEmpty,open} from "./body-construct";
-import {cursor,exact,inferred} from "./body-iter";
+import {cursor,defaultValue,exact,inferred} from "./body-iter";
 import {hashMap as map,hashCollection as collection,orderedMap,standardCollection} from "./body-hash-type";
 import {iteration,iteratorPayload,sourceItem} from "./body-iterator-bounds";
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
-import {bool,borrowed,ident,plain,same,term,unit,value,
+import {bool,borrowed,ident,numeric,plain,same,term,unit,value,
   type BodyValues,type Term,type Value,type Variables} from "./body-values";
 import {types} from "./receiver-types";
 import type {Expr,Path} from "./body-syntax";
@@ -238,6 +238,40 @@ export class HashValues{
   }
   method(input:Value,name:string,args:Expr[],fish:Row[],emit:Evaluate){
     const {type:t,ts}=input,b=t.binding;
+    if(!b&&!t.def&&!t.parameter&&t.name==="std.collections.MapEntry"){
+      const [item,map]=t.args;
+      ensure(!t.borrow&&!fish.length&&!item.borrow&&(!orderedMap(map.binding)||name==="or_default"),
+        "unsupported entry receiver "+name);
+      const vector=()=>item.name==="Vec"&&!item.def&&!item.binding&&!item.parameter;
+      let arg:string;
+      if(name==="or_default"){
+        ensure(!args.length&&!open(item),"unresolved entry default");
+        if(orderedMap(map.binding)){
+          ensure(vector(),"expected ordered vector entry");
+          arg="";
+        }else arg="() => "+defaultValue(item);
+      }else if(name==="or_insert"){
+        ensure(args.length===1,"invalid entry default");
+        arg=argument(args[0],emit,item).ts;
+      }else{
+        ensure(name==="or_insert_with"&&args.length===1,"unsupported entry method "+name);
+        const x=args[0];
+        if(vector()&&x.kind==="path"&&x.path.segments.join("::")==="Vec::new"&&
+          !x.path.qualifier&&!x.path.args.some(a=>a.length)&&this.space.ctx.scope.prelude("Vec")&&
+          !this.space.local.has("Vec"))arg="() => []";
+        else{
+          ensure(!open(item),"unresolved entry initializer");
+          const callback=argument(x,emit,term("fn",item));
+          if(x.kind==="path"&&!callback.type.callKind)name="or_insert_with_fn";
+          arg=callback.ts;
+        }
+      }
+      const slot=ts+"."+name+"("+arg+")";
+      if(!item.binding&&!item.def&&!item.parameter&&(numeric(item.name)||["char","bool"].includes(item.name)))
+        return value(term("std.collections.EntrySlot",item),slot);
+      ensure(!item.borrow&&(vector()||item.def?.kind==="struct"||collection(item.binding)),"unsupported entry value");
+      return value(borrowed(item,"mut"),slot+".value",true);
+    }
     if(!b||!collection(b))return;
     ensure(!fish.length,"unsupported hash method type arguments");
     const [key,item]=t.args,isMap=map(b);
@@ -254,6 +288,11 @@ export class HashValues{
     if(name==="len")return invoke(term("usize"),false);
     if(name==="is_empty")return invoke(bool,false);
     if(name==="clear")return invoke(unit,true);
+    if(isMap&&name==="entry"){
+      ensure(args.length===1&&(!orderedMap(b)||item.name==="Vec"),"invalid map entry");
+      const k=argument(args[0],emit,key);
+      return invoke(term("std.collections.MapEntry",item,t),true,k.ts);
+    }
     if(b.indexBuilder&&name==="get_index"){
       ensure(args.length===1,"invalid index arity");
       const k=argument(args[0],emit,term("usize"));

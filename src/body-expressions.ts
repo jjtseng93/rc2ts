@@ -857,6 +857,10 @@ export class BodyExpressions{
         }
         if(x.op==="*"&&ownedString(type)&&type.borrow==="mut")
           return underLease(v,{...value(plain(type),v.ts+".text",true),stringPlace:v.ts});
+        if(x.op==="*"&&!type.borrow&&!type.binding&&type.name==="std.collections.EntrySlot"){
+          const item=type.args[0];
+          return underLease(v,value(item,v.ts+(numeric(item.name)&&!big(item.name)?".number":".value"),true));
+        }
         if(x.op==="*"&&type.borrow)return underLease(v,nested(v,value(plain(type),v.ts,false),s=>s));
         if(x.op==="*"&&type.container){
           const target=pointerTarget(v)??containerView(v,false);

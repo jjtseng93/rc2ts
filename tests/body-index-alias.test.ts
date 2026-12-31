@@ -30,6 +30,7 @@ impl<${p},S> ${ty} {
     ${map?`pub fn insert(&mut self,key:K,value:V)->Option<V>{todo!()}
     pub fn contains_key<Q>(&self,key:&Q)->bool{todo!()}
     pub fn shift_remove<Q>(&mut self,key:&Q)->Option<V>{todo!()}
+    pub fn entry(&mut self,key:K)->Entry<'_,K,V>{todo!()}
     pub fn get<Q>(&self,key:&Q)->Option<&V>{todo!()}
     pub fn keys(&self)->Keys<'_,K,V>{todo!()}
     pub fn values(&self)->Values<'_,K,V>{todo!()}`:
@@ -52,6 +53,7 @@ use rustc_hash::FxBuildHasher as Builder;
 pub fn create()->Table<String,u32>{Table::default()}
 pub fn make_set()->Items<u32>{Items::with_hasher(Builder)}
 pub fn insert(t:&mut Table<String,u32>,k:String,v:u32)->Option<u32>{t.insert(k,v)}
+pub fn update(t:&mut Table<String,u32>,k:String,v:u32){*t.entry(k).or_default()+=v;}
 pub fn remove(t:&mut Table<String,u32>,k:&str)->Option<u32>{t.shift_remove(k)}
 pub fn get(t:&Table<String,u32>,i:usize)->Option<(&String,&u32)>{t.get_index(i)}
 pub fn add(t:&mut Items<u32>,v:u32)->bool{t.insert(v)}
@@ -87,11 +89,13 @@ test("renamed indexmap aliases select the original hasher and maintain index ord
       await Bun.write(target,code);
       await index.writePaths(new Map([[file,code]]));
       const main=join(out,"entry.ts"),cfg=join(out,"tsconfig.json");
-      await Bun.write(main,`import {create,make_set,insert,remove,get,add,erase,nth,from,seed} from "./src/site";
+      await Bun.write(main,`import {create,make_set,insert,remove,get,add,erase,nth,from,seed,update} from "./src/site";
 const m=create(),s=make_set();
 for(const k of ["甲","🦀","乙","中文"]){insert(m,k,m.len());}
 console.log(insert(m,"甲",5),remove(m,"🦀"),remove(m,"🦀"),seed(m)===m.hasher());
 console.log(JSON.stringify([get(m,0),get(m,1),get(m,2),get(m,3)]));
+update(m,"乙",1);update(m,"🦀",7);
+console.log(JSON.stringify([get(m,1),get(m,3)]));
 for(const n of [9,0,7,8,7])add(s,n);
 console.log(add(s,9),erase(s,0),erase(s,0),nth(s,1),nth(s,2),nth(s,3));
 console.log(nth(from([4,2,4,0]),2));`);
@@ -101,7 +105,7 @@ console.log(nth(from([4,2,4,0]),2));`);
       for(const cmd of [[process.execPath,main],[probe]]){
         const run=Bun.spawnSync(cmd,{cwd:out});
         expect(run.exitCode,run.stderr.toString()).toBe(0);
-        expect(run.stdout.toString()).toBe('0 1 null true\n[["甲",5],["乙",2],["中文",3],null]\nfalse true false 7 8 null\n0\n');
+        expect(run.stdout.toString()).toBe('0 1 null true\n[["甲",5],["乙",2],["中文",3],null]\n[["乙",3],["🦀",7]]\nfalse true false 7 8 null\n0\n');
       }
     }
     for(const decl of [

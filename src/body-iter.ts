@@ -52,7 +52,7 @@ function expected(t:Term|undefined,kind:string,index=0){
   const wanted=t&&builtIn(t)&&t.name===kind?t.args[index]:undefined;
   return wanted?.name==="_"?undefined:wanted;
 }
-function defaultValue(item:Term){
+export function defaultValue(item:Term){
   ensure(builtIn(item)&&!item.borrow,"unresolved Default");
   const n=item.name;
   const d=n==="bool"?"false":n==="String"?'""':n==="char"?'"\\0"':n==="Vec"?"[]":big(n)?"0n":primitive(n)&&n!=="str"?"0":undefined;
