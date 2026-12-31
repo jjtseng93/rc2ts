@@ -8473,3 +8473,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 依定義所在作用域識別先前引數、原生型別、已解析的具名型別與別名。只有省略時才代入預設，拒絕自指、未宣告型別、非尾端預設與錯誤實參。傳入 `IndexMap`、`IndexSet` 時保留明確指定的 `FxBuildHasher` 或原本的 `RandomState` 身分。後者僅用於辨識型別，不能藉此建構或呼叫實作。
 - 以本地合成套件驗證兩架構、JIT 和原生 AOT。相關 28 項測試 559 斷言通過，嚴格檢查、核心 0 causes。逐項檢查從 6,685 增至 6,693 項，涉及七個模組，解除 137 處 IndexMap 和 53 處 IndexSet 首個錯誤。主檔仍為 1,160 份，雙架構無差異。後續待檢查 `no_std` 與 BuildHasher 約束。
+
+### no_std 的 core 預設匯入
+
+- `#![no_std]` 切換到 `core::prelude`。有標準庫來源時追到編輯版實際公開的型別、trait 或 variant，再比對同一份 core 定義。無來源時只在已知 core 名單中按 edition 解析。子模組繼承設定，同名項目、無法確定來源的 glob、顯式 prelude、`no_core` 及 `no_implicit_prelude` 仍各自檢查。Vec、String、Box 和 println 不會憑空出現。
+- 2018 與 2024 edition 的正反例合計 112 個斷言，JIT、原生 AOT 與嚴格型別檢查通過。逐項重跑消除 55 個無法辨識 Option 的首個錯誤，接續遇到的 BuildHasher 另行驗證。首個錯誤改變不當作整檔通過。

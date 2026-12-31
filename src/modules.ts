@@ -3351,6 +3351,31 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return true;
   }
+  // #![no_std] replaces std::prelude with core::prelude. Resolve a
+  // checked name through the edition's actual reexports, independently
+  // of aliases such as "extern crate std" in the consumer. In particular
+  // the core prelude never supplies Vec, Box, String or their macros.
+  const coreNames=new Map<string,string>();
+  for(const [mod,items] of Object.entries({
+    marker:"Copy Send Sized Sync Unpin",ops:"Drop Fn FnMut FnOnce AsyncFn AsyncFnMut AsyncFnOnce",
+    mem:"drop align_of align_of_val size_of size_of_val",clone:"Clone",cmp:"Eq Ord PartialEq PartialOrd",
+    convert:"AsMut AsRef From Into TryFrom TryInto",default:"Default",
+    iter:"DoubleEndedIterator ExactSizeIterator Extend IntoIterator Iterator FromIterator",
+    future:"Future IntoFuture",option:"Option",result:"Result","option::Option":"Some None","result::Result":"Ok Err",
+  }))for(const key of items.split(" "))coreNames.set(key,mod);
+  function corePrelude(scope:Scope,id:string){
+    const mod=coreNames.get(id);
+    if(!mod)return false;
+    if(!sysroot.has("core")){
+      if(["FromIterator","TryFrom","TryInto"].includes(id))return Number(scope.crate.edition)>=2021;
+      if(["Future","IntoFuture"].includes(id))return Number(scope.crate.edition)>=2024;
+      return true;
+    }
+    const item=preludeItem(scope,id);
+    if(!item)return false;
+    const origin=follow(scope,["","core",...mod.split("::"),id]);
+    return !!origin&&origin.vis==="pub"&&item.def===origin.def&&item.variant===origin.variant;
+  }
   function recordScope(scope:Scope):RecordScope{
     const cached=recordScopes.get(scope);
     if(cached)return cached;
@@ -3525,8 +3550,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return rustPath(item.def.owner,item.def.name);
       },
       prelude(id){
-        if(scope.noPrelude||scope.typePrelude===false||scope.noImplicitPrelude||scope.crate.explicitPrelude||
+        if(scope.typePrelude===false||scope.noImplicitPrelude||scope.crate.explicitPrelude||
            scope.names.has(id)||scope.localMacros.has(id)||scope.uses.some(u=>!u.glob&&u.local===id))return false;
+        if(scope.noPrelude&&(scope.typePrelude!=="core"||!corePrelude(scope,id)))return false;
         if(!scope.uses.some(u=>u.glob))return true;
         return !lookup(scope,id,new Set())&&knownPreludeGlobs(scope,scope,id,new Set());
       },
