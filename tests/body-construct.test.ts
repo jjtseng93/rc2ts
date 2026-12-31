@@ -298,3 +298,65 @@ test("collection constructors, mutable text and vector operations share a checke
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120000);
+
+test("an absent local takes its checked payload from a later write, argument or return",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-none-"));
+  const rs=`pub fn last(input:&str)->Option<char>{
+    let mut previous = None;
+    for ch in input.chars() {
+        previous = Some(ch);
+    }
+    previous
+}
+pub fn changed(input:bool)->bool{
+    let mut current = None;
+    if input { current = Some(23u16); }
+    current.is_some()
+}
+pub fn required(code:Option<u32>)->bool{code.is_some()}
+pub fn missing()->bool{let saved=None;required(saved)}
+pub fn symbol()->char{let tag=Option::None;tag.unwrap_or('🗺')}
+pub fn empty()->Option<bool>{let flag=None;flag}
+pub fn sequential(n:u8)->Option<u8>{
+    let mut current = None;
+    if n > 0 { current=Some(n); }
+    if n > 2 { current=None; }
+    current
+}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,out,file,target,ts}=fixture(dir,rs,arch);
+      expect(ts).toContain("current = None as Option<u16>");
+      expect(ts).toContain("saved = None as Option<u32>");
+      expect(ts).toContain("tag = None as Option<char>");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {last,changed,missing,symbol,empty,sequential} from "./src/lib";
+console.log(last(""),last("字🦀"),changed(false),changed(true),missing(),symbol(),empty());
+console.log(sequential(0),sequential(2),sequential(5));`);
+      const typed=Bun.spawnSync([process.execPath,"check","--no-script","--strict","--no-follow-imports",target,main],{cwd:out});
+      expect(typed.exitCode,typed.stdout.toString()+typed.stderr.toString()).toBe(0);
+      const mod=auditProbe(dir,target,cfg);
+      expect(mod.causes,mod.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const command of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(command,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("null 🦀 false true false 🗺 null\nnull 2 null\n");
+      }
+    }
+    for(const code of [
+      "fn bad(){let missing=None;}",
+      "fn bad(){let maybe=None;maybe.is_none();}",
+      "fn bad(){let mut a=None;a=Some(1u16);a=Some(2u32);}",
+      "fn bad(){let a=None;a=Some(false);}",
+      "fn bad(){let mut a=None;a=Some(Some(1u32));}",
+      "fn bad(){let mut a=None;a=Some(a);}",
+      "fn bad<T>(v:T){let mut a=None;a=Some(v);}",
+      "fn bad(){let mut a=None;a=2u8;}",
+      "fn bad()->Option<u32>{let a=Option::<u8>::None;a}",
+    ])expect(()=>fixture(dir,code),code).toThrow(SyntaxError);
+  }finally{rmSync(dir,{force:true,recursive:true});}
+},60000);

@@ -63,6 +63,8 @@ export function noneValue(space:BodyValues,vars:Variables,p:Path,want?:Term){
   if(p.segments.at(-1)!=="None")return;
   const v=variant(space,vars,p,want);
   if(!v)return;
+  const slot=want?.name==="Option"&&want.args[0];
+  if(!v.types[0]&&slot&&open(slot))return value(want!,space.helper("None"));
   const item=v.types[0];
   ensure(item,"missing Option target");
   payload(item);
@@ -74,7 +76,7 @@ function vectorMacroPath(space:BodyValues,p:Path){
   return space.runtime(p.segments)==="std::vec";
 }
 
-// An empty collection can have unknown types at its declaration. The marker
+// Empty collections and None can have unknown types at declaration. The marker
 // belongs to a single binding and is shared with all borrows of that local.
 // No global or user-defined term is changed by inference.
 const vacant=Symbol("empty collection argument");
@@ -90,13 +92,25 @@ export function inferEmpty(a:Term,b:Term){
   if(a===b)return;
   if(open(a))fill(a,b);
   else if(open(b))fill(b,a);
+  else if(a.name==="Option"&&b.name==="Option"&&native(a)&&native(b)&&
+      (open(a.args[0])||open(b.args[0]))){
+    inferEmpty(a.args[0],b.args[0]);
+    if(!open(a.args[0]))payload(a.args[0]);
+  }
   else if(a.name==="Vec"&&b.name==="Vec"&&native(a)&&native(b))inferEmpty(a.args[0],b.args[0]);
   else if(a.container?.kind==="ThinVec"&&sameContainer(a,b))inferEmpty(a.args[0],b.args[0]);
   else if(a.binding&&hashCollection(a.binding)&&a.binding.owner===b.binding?.owner&&
           a.binding.name===b.binding.name&&a.args.length===b.args.length)
     a.args.forEach((slot,i)=>inferEmpty(slot,b.args[i]));
 }
-export function emptyVector(space:BodyValues,vars:Variables,x:Expr,context?:Term){
+export function emptyInitializer(space:BodyValues,vars:Variables,x:Expr,context?:Term){
+  if(x.kind==="path"&&x.path.segments.at(-1)==="None"&&!x.path.qualifier&&
+     x.path.args.every(parts=>parts.every(blank))&&
+     (x.path.segments.length===1&&!x.path.args[0].length?
+       space.ctx.scope.prelude("None")&&!space.local.has("None"):variant(space,vars,x.path,undefined))){
+    if(context&&native(context)&&context.name==="Option"&&!context.borrow&&!unresolved(context))return context;
+    return term("Option",emptySlot());
+  }
   if(x.kind==="macro"){
     if(x.input.length||!vectorMacroPath(space,x.path))return;
   }else if(x.kind==="call"&&x.callee.kind==="path"){
@@ -118,6 +132,12 @@ export function emptyVector(space:BodyValues,vars:Variables,x:Expr,context?:Term
 }
 export function collectionDeclaration(space:BodyValues,type:Term,id:string,init:string){
   ensure(!unresolved(type),"E0282 missing empty "+type.name+" type argument");
+  if(type.name==="Option"){
+    payload(type.args[0]);
+    // An annotated local initialized to null is flow-narrowed to just null.
+    // Preserve the inferred payload for generic adapters even before a write.
+    return "let "+id+" = "+init+" as "+space.spelling(type)+";";
+  }
   return "let "+id+": "+space.spelling(type)+" = "+init+";";
 }
 function vectorInit(space:BodyValues,item:Term|undefined,method:string,args:string){

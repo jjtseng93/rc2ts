@@ -461,8 +461,11 @@ function optional(c:Call){
       const fn=c.callback(0,[payload(item)],bool);
       return value(bool,wrap()+name+"("+fn.ts+")");
     }
-    case "unwrap_or":
-      c.arity(1);return value(payload(item),wrap()+"unwrap_or("+c.arg(0,item).ts+")");
+    case "unwrap_or":{
+      c.arity(1);
+      const fallback=c.arg(0,item);
+      return value(payload(item),wrap()+"unwrap_or("+fallback.ts+")");
+    }
     case "unwrap_or_else":{
       c.arity(1);
       const f=c.branch(0,[],item);

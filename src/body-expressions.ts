@@ -20,7 +20,7 @@ import {castNumber,compareInteger,expectInteger,integerLocal,pendingInteger,rust
 import {coerceIterator,collectionHint,exact,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
 import {boundedRange,orderedEnd,recordEnd} from "./body-ranges";
 import {iteration} from "./body-iterator-bounds";
-import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
+import {boxed,construct,emptyInitializer,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
 import {coerceContainer,containerCall,containerMethod,containerVector,containerView,handleResult,leaseResult,
   pointerTarget,underLease,type ContainerContext} from "./body-container-calls";
@@ -1355,7 +1355,7 @@ export class BodyExpressions{
     return value(t.args[0],n+".value");
   }
   protected emptyCollection(x:Expr,context?:Term,_hint?:Term){
-    return emptyVector(this.space,this.vars,x,context);
+    return emptyInitializer(this.space,this.vars,x,context);
   }
   private let(s:Extract<Statement,{kind:"let"}>,returned?:string):Row|(()=>Row){
     const out:Row=[],p=readPattern(s.pattern);
