@@ -12,6 +12,7 @@ import {sameBinding} from "./input-shapes";
 import {metadataAttribute} from "./item-attributes";
 import {tsName} from "./rust-tokens";
 import {container,containerTerm,sameContainer} from "./body-containers";
+import {phantom} from "./body-marker";
 
 export type InferredTerm=Term&{lifetime?:Term;constant?:boolean};
 export type InferredField={type:InferredTerm;name:string;owner:RecordScope;field:Field};
@@ -494,7 +495,7 @@ function sameType(a:Term,b:Term):boolean{
 // Be conservative for a manual Copy impl or an unproven generic bound.
 export function copy(t:Term):boolean{
   if(t.borrow)return t.borrow==="shared";
-  if(t.indexed==="Idx")return true;
+  if(t.indexed==="Idx"||phantom(t))return true;
   if(!t.binding&&!t.def&&!t.parameter){
     if(t.region||t.name==="()"||t.name==="fn"||primitive.test(t.name)&&t.name!=="str")return true;
     if(t.name==="tuple"||t.name==="array")return t.args.every(copy);

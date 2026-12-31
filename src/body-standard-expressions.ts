@@ -69,7 +69,8 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override path(p:Path,want?:Term):Value{
     const special=this.space.io.constant(p,this.vars)??this.space.indices.constant(p,this.vars)??
-      (this.shadowed(p)?undefined:this.space.interned.constant(p)??this.space.hashes.constant(p,this.vars));
+      (this.shadowed(p)?undefined:this.space.markers.constant(p,this.vars,want)??
+        this.space.interned.constant(p)??this.space.hashes.constant(p,this.vars));
     if(special)return special;
     const ns=p.segments.slice(0,-1),name=p.segments.at(-1)!;
     if(clean(p)&&ns.length){

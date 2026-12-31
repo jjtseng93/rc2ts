@@ -11,6 +11,7 @@ import {metadataAttribute} from "./item-attributes";
 import {types} from "./receiver-types";
 import type {RecordScope} from "./record-index";
 import {deriveHash} from "./body-hash-derive";
+import {phantom} from "./body-marker";
 import {derivesInput,standardDerive} from "./body-derive-input";
 
 export type DataItem=StructItem|EnumItem;
@@ -69,7 +70,7 @@ function simple(t:Term){
 }
 export function canCopy(space:StandardBindings,t:Term,checking=new Set<DataItem>()):boolean{
   if(t.borrow)return t.borrow==="shared";
-  if(t.parameter||t.indexed==="Idx"||simple(t))return true;
+  if(t.parameter||t.indexed==="Idx"||phantom(t)||simple(t))return true;
   const concrete=(v:Term)=>v.region||canCopy(space,v,checking);
   if(t.binding){
     const d=t.def,owner=t.binding.owner;
@@ -174,6 +175,13 @@ class OperationCode{
     if(t.parameter){
       ensure(this.formals.has(t.name)&&op!=="cmp","unproven "+op+" for "+t.name);
       return "$"+op+t.name+"("+(op==="default"?"":op==="eq"?a+", "+b:a)+")";
+    }
+    if(phantom(t)){
+      if(op==="clone")return a;
+      if(op==="eq")return "true";
+      if(op==="cmp")return "0";
+      if(op==="default")return this.space.markers.reference(true);
+      throw SyntaxError("marker Debug requires its Rust type name");
     }
     if(t.indexed==="Idx"){
       ensure(op==="clone"||op==="eq"||op==="cmp"&&t.binding?.owner.orderedIndex?.([t.binding.name]),
