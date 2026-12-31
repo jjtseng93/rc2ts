@@ -34,6 +34,7 @@ type Surface={
   attribute?:boolean;
   nominal?:boolean;
   formatter?:boolean;
+  equality?:boolean;
   instances?:Map<string,Map<string,string>>;
   trait?:string;
   traitParams?:string[];
@@ -409,16 +410,30 @@ export class BodyBindings extends BodyValues{
     for(const arg of t.args)this.identity(arg);
   }
   protected traitInput?(receiver:Term,method:InferredMethod):string;
-  // Keep the callable input in the same form as our handwritten Debug
-  // implementations. A second formatter would need a separate trait slot.
   inputSpan(t:Term){
     ensure(t.binding&&t.def?.kind==="struct"&&!t.pointee&&!t.borrow&&!t.args.length&&
       !t.binding.symbolType&&t.binding.owner.id==="rustc_span::span_encoding"&&t.binding.name==="Span",
       "expected an owned diagnostic span");
     const v=this.surface(t);
-    ensure(!v.staticInput,"conflicting span representation");
+    ensure(!v.staticInput&&t.def.form==="tuple"&&t.def.fields.length===1&&
+      t.def.fields[0].type.row.join("")==="u64"&&t.def.attrs.some(a=>a.join("")==="repr(packed(4))"),
+      "conflicting span representation");
     put(v.fields,"bits","readonly bits: bigint;");
   }
+  // A derived method can be called on a value supplied by the owner.
+  // The caller must not read the owner's private fields to implement it.
+  inputEquality(t:Term){
+    ensure(t.binding&&t.def?.kind==="struct"&&t.def.params.every(p=>p.kind==="lifetime")&&
+      !t.def.fields.some(f=>f.name==="eq")&&!t.binding.symbolType&&
+      !this.infer.method(t,"eq",{from:t.binding.owner,strict:true})&&
+      !this.infer.externalImplementation(t,b=>b.external==="core::cmp::PartialEq"),
+      "ambiguous input equality "+t.name);
+    const v=this.surface(t);
+    v.equality=true;
+    put(v.methods,"eq","eq(other: this): boolean;");
+  }
+  // Keep the callable input in the same form as our handwritten Debug
+  // implementations. A second formatter would need a separate trait slot.
   inputDebug(t:Term){
     if(!t.binding||t.def?.kind!=="struct"||t.pointee||t.borrow==="mut"||t.args.length||
        t.binding.symbolType||!inputFormatter(t,"Debug",this.infer))return false;
@@ -589,6 +604,7 @@ export class BodyBindings extends BodyValues{
     let opaque=false,proof=0;
     for(const v of this.views.values()){
       if(v.formatter)ensure(!v.staticInput&&!v.spec&&!v.trait&&!v.sequence,"unsupported input formatter "+v.name);
+      if(v.equality)ensure(!v.staticInput&&!v.spec&&!v.trait&&!v.sequence,"unsupported input equality "+v.name);
       const params=v.def.params.map(parameterId);
       if(this.ownerParams.has(id(v.binding))){
         ensure(v.parameter&&v.slots?.size,"missing associated owner "+v.name);

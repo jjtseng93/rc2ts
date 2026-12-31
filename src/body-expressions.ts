@@ -989,7 +989,9 @@ export class BodyExpressions{
           return underLease(left,value(bool,read(x.lhs,left)+" "+x.op+"= "+read(x.rhs,right)));
         }
         if(borrow){
-          const result=recordComparison(this.space,left,x.op,right);
+          const result=recordComparison(this.space,left,x.op,right)??
+            (x.op==="=="||x.op==="!="?this.space.equality?.({...left,ts:group(x.lhs,left.ts)},x.op,
+              {...right,ts:group(x.rhs,right.ts)}):undefined);
           if(result)return underLease(left,underLease(right,result));
         }
         const operand=(e:Expr,v:Value):Value=>{

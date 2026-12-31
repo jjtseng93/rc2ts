@@ -96,7 +96,13 @@ class OperationCode{
   private debug(){return this.space.useNative("Debug");}
   private external(t:Term,left:string,right:string){
     const d=declaration(t),b=t.binding!,key=id(b),op=this.op;
-    ensure(d.attrs.every(a=>a[0]==="derive"||metadataAttribute(a))&&!this.active.has(key),"unsupported input "+key);
+    const span=op==="eq"&&key==="rustc_span::span_encoding::Span";
+    // Field equality is independent of the C/transparent layout or the
+    // lint governing how an input should be passed into a function.
+    ensure(d.attrs.every(a=>a[0]==="derive"||metadataAttribute(a)||op==="eq"&&
+      (["repr(C)","repr(transparent)","rustc_pass_by_value","lint::pass_by_value"].includes(a.join(""))||
+        span&&a.join("")==="repr(packed(4))"||metadataAttribute(a,"crate")&&a[0]==="rustc_diagnostic_item"))&&
+      !this.active.has(key),"unsupported input "+key);
     ensure(derivesInput(b.owner,d,traits.get(op)!),"missing derive on "+key);
     if(numericEnum(d)&&d.kind==="enum"){
       for(const c of d.cases)this.space.inputVariant(t,[t.name,c.name]);
@@ -104,6 +110,14 @@ class OperationCode{
       return this.scalar(t,left,right);
     }
     ensure(d.kind==="struct"&&(op==="eq"||op==="debug"),"missing external constructor or method "+key);
+    if(span){
+      this.space.inputSpan(t);
+      return this.scalar(t,left+".bits",right+".bits");
+    }
+    if(op==="eq"&&d.fields.some(f=>!this.space.ctx.scope.accessible(b.owner,f.vis))){
+      this.space.inputEquality(t);
+      return left+".eq("+right+")";
+    }
     this.active.add(key);
     const fields=d.fields.map(f=>{
       ensure(f.attrs.every(a=>metadataAttribute(a,"member"))&&!f.default,"unverified input field "+f.name);
@@ -189,6 +203,10 @@ class OperationCode{
         "unverified "+op+" on index "+t.name);
       return this.scalar(t,a,b);
     }
+    if(op==="eq"&&t.binding?.indexType){
+      const ordinal=(ts:string)=>this.space.indexOrdinal({type:t,ts});
+      return this.scalar(t,ordinal(a),ordinal(b));
+    }
     if(op==="default"){
       const seq=t.container?t:this.space.sequenceAlias(t);
       if(seq)return sequenceDefault(this.space,seq);
@@ -236,6 +254,9 @@ class OperationCode{
 
 export function derivedCall(space:StandardBindings,op:Operation,t:Term,a:string,b=""){
   return new OperationCode(space,op).call(t,a,b);
+}
+export function equalFields(space:StandardBindings,t:Term,a:string,b:string){
+  return new OperationCode(space,"eq").field(t,a,b);
 }
 export function defaultFor(space:StandardBindings,t:Term){
   return new OperationCode(space,"default").field(t,"");

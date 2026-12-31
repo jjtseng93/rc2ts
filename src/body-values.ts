@@ -216,6 +216,7 @@ export abstract class BodyValues{
   abstract external(binding:RecordBinding,path:Row,args:Term[],scope:RecordScope):Term;
   indexOrdinal(key:Value){return key.ts;}
   comparison(item:Value){return item;}
+  equality?(left:Value,op:"=="|"!=",right:Value):Value|undefined;
   convertArgument?(v:Value,target:Term,trait:RecordBinding):Value;
   parameterMethod?(t:Term,name:string):Signature|undefined;
   sequenceAlias?(t:Term):Term|undefined;

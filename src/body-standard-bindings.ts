@@ -1,6 +1,7 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
 import {BugCalls} from "./body-bug";
+import {derivedEquality} from "./body-equality";
 import {AttributeCalls} from "./body-attribute";
 import {ReaderValues} from "./body-readers";
 import {DebugValues} from "./body-debug-values";
@@ -110,6 +111,7 @@ export class StandardBindings extends BodyBindings{
     const ordinal=this.indices.ordinal({...item,type:plain(item.type)});
     return value({...item.type,indexed:"Idx"},ordinal);
   }
+  override equality(left:Value,op:"=="|"!=",right:Value){return derivedEquality(this,left,op,right);}
   override scalarCopy(t:Term){
     if(t.indexed==="Idx"||phantom(t))return t.borrow!=="mut";
     if(t.def?.kind==="enum"&&!t.binding&&t.borrow!=="mut"&&t.def.cases.every(c=>c.form==="unit"))
