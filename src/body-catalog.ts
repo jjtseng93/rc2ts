@@ -499,11 +499,13 @@ export class BodyCatalog{
       return {owner,definition,field,substitutions,type:this.substitute(field.type,substitutions,owner)};
     }
   }
-  private *implementations(r:CatalogReceiver,key:string,trait?:TraitSelector){
+  private *implementations(r:CatalogReceiver,key:string,trait?:TraitSelector,origins:RecordScope[]=[]){
     const b=r.binding;
     const scopes=new Set<RecordScope>([b.owner]);
     if(trait&&typeof trait!=="function")scopes.add(trait.owner);
-    for(const origin of [...scopes]){
+    // An impl can also reside in the crate defining a trait argument.
+    // These scopes supply candidates only. Match the entire signature below.
+    for(const origin of new Set([...scopes,...origins])){
       for(const s of origin.implScopes?.(b)??origin.implementations(b.name))scopes.add(s);
     }
     for(const owner of scopes){
@@ -590,9 +592,9 @@ export class BodyCatalog{
     };
     for(const name of names)resolve(name);
   }
-  private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:TraitSelector,decl?:TraitItem,traitArgs?:BodyArgument[]){
+  private *matches(r:CatalogReceiver,key:string,from:RecordScope,trait?:TraitSelector,decl?:TraitItem,traitArgs?:BodyArgument[],origins?:RecordScope[]){
     const actuals=r.definition.params.map(p=>r.substitutions.get(keyOf(p))!);
-    for(const {owner,impl,self,tr} of this.implementations(r,key,trait)){
+    for(const {owner,impl,self,tr} of this.implementations(r,key,trait,origins)){
       const matcher=new Matcher(owner,impl.params,this.origins,this.compare);
       if(!matcher.args(this.pattern(r.definition,r.binding,self.args.at(-1)!,owner),actuals))continue;
       const traitPattern=tr&&decl&&trait&&typeof trait!=="function"?
@@ -613,11 +615,11 @@ export class BodyCatalog{
   }
   // A matching header is a candidate, not proof. The caller must check
   // its parameter bounds and where clause under the returned substitution.
-  implementation(receiver:CatalogReceiver,trait:RecordBinding,args:BodyArgument[],from=this.scope){
+  implementation(receiver:CatalogReceiver,trait:RecordBinding,args:BodyArgument[],from=this.scope,origins?:RecordScope[]){
     const decl=indexedItem(trait,from,{signaturesOnly:true,member:()=>false});
     if(decl.kind!=="trait"||decl.alias)throw SyntaxError("expected a declared trait "+trait.name);
     for(const r of this.targets(receiver)){
-      const hits=Array.from(this.matches(r,"",from,trait,decl,args));
+      const hits=Array.from(this.matches(r,"",from,trait,decl,args,origins));
       if(hits.length>1)throw SyntaxError("ambiguous trait implementation "+trait.name+" for "+r.binding.name);
       if(hits.length){
         const {owner,impl,matcher}=hits[0];

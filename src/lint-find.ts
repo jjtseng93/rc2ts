@@ -55,11 +55,11 @@ export function listedPatterns(scope:RecordScope,macro:string,args:Row,id:string
   let last=scope.expand([macro],args);
   const root="$crate:rustc_attr_ir";
   if(!last||!def||def.owner.id!=="rustc_attr_ir"||def.name!=="find_attr"||
-    scope.macro([root,macro])?.owner!==def.owner||last.includes("crate"))throw SyntaxError("attribute list expansion");
+    scope.macro([root,def.name])?.owner!==def.owner||last.includes("crate"))throw SyntaxError("attribute list expansion");
   if(result==="()"){
     if(last[1]!==root||!shape(last.map(t=>t===root?"crate":t),"{crate::find_attr!("+id+","+pattern+"=>()).is_some()}"))
       throw SyntaxError("attribute predicate expansion");
-    last=def.owner.expand([macro],last.slice(6,-6));
+    last=def.owner.expand([def.name],last.slice(6,-6));
     if(!last)throw SyntaxError("attribute predicate result");
   }
   return listCases(def.owner,last.map(t=>t===root?"crate":t),id,pattern,result);

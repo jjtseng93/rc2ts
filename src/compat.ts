@@ -9,7 +9,7 @@ import {split_once} from "./host-numbers";
 export {is_ascii_alphabetic} from "./host-numbers";
 export {AppendVec} from "./filtered-sequence";
 export type {IndexVec} from "./collections";
-export {Cell,MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,find_crate_attr,record_ne,find_data_attr,has_list_attr,find_list_attr,find_value_attr,$freeze} from "./lint-runtime";
+export {Cell,MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,type Attribute as ParsedAttribute,find_attr,find_crate_attr,record_ne,find_data_attr,has_list_attr,find_list_attr,find_value_attr,$freeze} from "./lint-runtime";
 import {Option,None,type $Result} from "./std-checked";
 export {Payload} from "./payload-variants";
 import {Components,writeNumbers} from "./host-components";

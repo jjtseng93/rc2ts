@@ -261,6 +261,8 @@ export class StandardExpressions extends BodyExpressions{
       this.space.io.method(input,name,args,typeArgs,(x,o,t)=>this.expr(x,o,t))??super.method(input,name,args,typeArgs,out,want);
   }
   protected override macro(x:Extract<Expr,{kind:"macro"}>,out:Row,want?:Term):Value{
+    const attributes=this.space.attributes.call(x.path,x.input,this);
+    if(attributes)return attributes;
     const bug=this.space.bugs.call(x.path,x.input,this.locals,row=>{
       const setup:Row=[],v=this.expr(parseArg(row),setup,undefined,"implicit");
       ensure(!setup.length,"nonlocal diagnostic argument");

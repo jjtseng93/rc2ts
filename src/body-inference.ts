@@ -249,7 +249,8 @@ export class BodyInference{
   implementation(t:Term,trait:RecordBinding,args:Term[],from=this.scope){
     if(!t.binding||t.borrow)return;
     const receiver=this.receiver(t,this.scope);
-    const hit=this.catalog.implementation(receiver,trait,args.map(v=>this.encode(v,from)),from);
+    const origins=args.flatMap(a=>a.binding?.owner.local?[a.binding.owner]:[]);
+    const hit=this.catalog.implementation(receiver,trait,args.map(v=>this.encode(v,from)),from,origins);
     if(hit)return this.instantiated(t,hit,args);
   }
   externalImplementation(t:Term,select:(trait:RecordBinding)=>boolean){

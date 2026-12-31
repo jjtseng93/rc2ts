@@ -1,6 +1,7 @@
 // Resolve standard-library declarations by definition identity. Explicit
 // imports retain their original local names, including renamed imports.
 import {BugCalls} from "./body-bug";
+import {AttributeCalls} from "./body-attribute";
 import {ReaderValues} from "./body-readers";
 import {DebugValues} from "./body-debug-values";
 import {EnumDisplay} from "./body-enum-display";
@@ -55,6 +56,7 @@ export class StandardBindings extends BodyBindings{
   readonly derives=new Map<string,Set<string>>();
   readonly constantsOf=new Map<string,Map<string,Term>>();
   readonly bugs=new BugCalls(this);
+  readonly attributes=new AttributeCalls(this);
   readonly debugValues=new DebugValues(this);
   readonly enumDisplay=new EnumDisplay(this);
   readonly enumConversions=new EnumConversions(this);
@@ -149,7 +151,7 @@ export class StandardBindings extends BodyBindings{
     super.register({...d,uses:d.uses.filter(u=>{
       if(u.vis||u.glob||u.extern)return true;
       if(this.bugs.register(u)||this.indices.register(u)||this.hashes.register(u)||this.nonzero.register(u)||this.readers.register(u))return false;
-      if(this.markers.register(u))return false;
+      if(this.markers.register(u)||this.attributes.register(u))return false;
       if(this.ranges.register(u))return false;
       if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
       if(this.paths.register(u)||this.io.register(u)||this.cow.register(u)||this.utf8.register(u)||this.tracing.register(u))return false;
@@ -307,6 +309,8 @@ export class StandardBindings extends BodyBindings{
     if(utf8)lines.unshift(utf8);
     const cow=this.cow.publish();
     if(cow)lines.unshift(cow);
+    const attributes=this.attributes.publish();
+    if(attributes){lines.unshift(attributes);lines.push(...this.attributes.discriminants());}
     const bugs=this.bugs.publish();
     if(bugs)lines.unshift(bugs);
     const debug=this.debugValues.publish();

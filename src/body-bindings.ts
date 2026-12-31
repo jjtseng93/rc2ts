@@ -31,6 +31,7 @@ type Surface={
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
   staticInput?:()=>string;
   sequence?:string;
+  attribute?:boolean;
   nominal?:boolean;
   formatter?:boolean;
   instances?:Map<string,Map<string,string>>;
@@ -321,6 +322,17 @@ export class BodyBindings extends BodyValues{
     put(slots,result.name,(raw?"readonly ":"")+result.name+": "+this.internal(declaration)+";");
     return {name:result.name,type,path:this.project(steps,false),
       write:raw?()=>{throw SyntaxError("read-only text field "+key);}:steps.length?()=>this.project(steps,true):undefined};
+  }
+  attributeInput(attribute:Term,id?:Term,cx?:Term){
+    const a=this.surface(attribute);
+    ensure(a.def.kind==="enum"&&!a.def.params.length,"invalid attribute input");
+    a.attribute=true;
+    if(id&&cx){
+      const v=this.surface(id),context=this.infer.generic(cx);
+      const params=context.args.map(a=>a.name);
+      const text="get_attrs"+types(params)+"(tcx: "+this.internal(context)+"): ReadonlyArray<"+a.name+">;";
+      put(v.methods,"get_attrs",text);
+    }
   }
   override recordCases(t:Term){
     return t.binding?this.views.get(id(t.binding))?.record:undefined;
@@ -615,7 +627,11 @@ export class BodyBindings extends BodyValues{
         const tag="readonly ["+[JSON.stringify(id(v.binding)),...params].join(", ")+"]";
         members.unshift("readonly [$rust]?: (args: "+tag+") => "+tag+";");
       }
-      if(v.sequence){
+      if(v.attribute){
+        ensure(!v.sequence&&!v.staticInput&&!v.spec&&!members.length&&!v.variants&&!v.trait&&!v.instances&&!parents.length,
+          "overlapping attribute input "+v.name);
+        lines.push("export type "+head+' = import("@rc2ts/compat").ParsedAttribute;');
+      }else if(v.sequence){
         ensure(!v.staticInput&&!v.spec&&!members.length&&!v.variants&&!v.trait&&!v.instances&&!parents.length,
           "conflicting sequence alias "+v.name);
         lines.push("export type "+head+" = "+v.sequence+";");

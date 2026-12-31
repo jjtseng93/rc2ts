@@ -8631,3 +8631,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [newtype.rs](compiler/rustc_index_macros/src/newtype.rs) [輸出](output/rustc_index_macros/src/newtype.ts) 64.06%，[lib.rs](compiler/rustc_index_macros/src/lib.rs) [輸出](output/rustc_index_macros/src/lib.ts) 60.48%。ARM64、x64 設定均從 1,166 升至 1,168 / 2,277，1,167 原始達標與 1 份既有人工核准。新增兩份與混合呼叫端各自 AOT 0 causes，strict 通過。
 - 另外以官方 rustc 和本地相依版本編譯未改動的 `newtype.rs` 作測試對照。70 個直接呼叫與上層巨集帶出的 5 個輸入逐一讀回 Rust TokenTree，保留分組與標點接合，字串依內容比較。最初 47 組的 `>::` 漏掉兩個運算子間的界線。依 quote 的複合運算子斷開，`..=`、`<<`、`<=` 等仍維持原狀。75 / 75 組共 98,106 個詞元與群組邊界相同，兩目標設定、JIT 與 Native AOT 序列化結果 650,950 bytes 相同。
 - 邊界仍是來源文字的 token stream、目前涵蓋的語法和位置資訊。未涵蓋完整 syn 表達式文法、rustc 所有 Span 及巨集衛生語意。`tests/syn-parser.test.ts` 使用本專案中的 Rust 程式和獨立 API fixture，不把官方編譯器或外部 checkout 引入翻譯流程。
+
+### find_attr! 的存在判斷與跨 crate trait 實作
+
+- 已支援對屬性切片、crate、`HasAttrs` 接收者的存在判斷。核對實際展開、`Attribute::Parsed` 的 payload 以及目前目標下 `AttributeKind` 的順序，保留別名和參數求值順序。只讀取真正的 Parsed 變體。具名的判別值與匯入都計入翻譯結果。
+- trait 的型別引數可能來自第三個 crate，實作也可能在該 crate。擴大候選來源，仍逐一驗證 impl、實際引數、存取權與方法。欄位擷取和更一般的綁定模式仍獨立阻擋。
+- 45 個候選檔按項目對照，6 個檔案多通過 7 個函式，無原成功項目退步。雙目標全樹均 1,168 / 2,277，已輸出的原文不變。對應的 37 項測試及 strict 通過，兩目標的空值、混合變體與非空執行入口均 0 causes。
