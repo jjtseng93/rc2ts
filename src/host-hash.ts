@@ -7,6 +7,10 @@ import {Cursor,Iter,type Iterator} from "./std-iter";
 export {BTreeMap} from "./ordered-map";
 export type {ident} from "./host-fragments";
 
+// Identity only. No hash builder is created when a caller supplies a map.
+declare const randomState:unique symbol;
+export type RandomState={readonly [randomState]:true};
+
 type Bytes=readonly number[]|Uint8Array;
 const mask=0xffff_ffff_ffff_ffffn;
 function word(n:number|bigint){

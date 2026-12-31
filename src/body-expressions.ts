@@ -1,7 +1,7 @@
 // The Rust expression tree is the source of the emitted TS. Keep the
 // receiver and argument expressions in source order, including arguments
 // which are borrowed, shadowed, or discarded.
-import {cowTarget,cowView} from "./body-cow";
+import {cowTarget,cowView,recordCowTarget} from "./body-cow";
 import {ioResult} from "./body-io";
 import {BodyReader,type Expr,type Path,type Statement} from "./body-syntax";
 import type {BlockItems} from "./body-block-items";
@@ -882,7 +882,7 @@ export class BodyExpressions{
           const rhs=this.expr(x.rhs,out,borrowed(term("str"),"shared"));
           return value(assign?unit:left.type,group(x.lhs,left.ts)+" "+x.op+" "+group(x.rhs,rhs.ts));
         }
-        const cow=(t:Term)=>cowTarget(t)?.name==="str";
+        const cow=(t:Term)=>(cowTarget(t)??recordCowTarget(t))?.name==="str";
         const text=(t:Term)=>ownedString(t)||t.name==="str"&&!t.binding&&!t.def&&!t.parameter||cow(t);
         const strings=(x.op==="=="||x.op==="!=")&&text(left.type);
         const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||strings||compare&&left.type.binding?.indexType?undefined:left.type,borrow);
@@ -902,7 +902,7 @@ export class BodyExpressions{
             const s=a.name==="str"?a:b;
             ensure(s.borrow==="shared"&&!s.pointee,"expected a shared str");
           }
-          const read=(e:Expr,v:Value)=>group(e,v.ts)+(cow(v.type)?".as_ref()":
+          const read=(e:Expr,v:Value)=>group(e,v.ts)+(cowTarget(v.type)?".as_ref()":
             ownedString(v.type)&&v.type.borrow==="mut"?".text":"");
           return underLease(left,value(bool,read(x.lhs,left)+" "+x.op+"= "+read(x.rhs,right)));
         }

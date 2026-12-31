@@ -21,6 +21,10 @@ type Evaluate=(x:Expr,out:Row,want?:Term)=>Value;
 const builder=(b?:RecordBinding)=>b?.kind==="struct"&&b.name==="FxBuildHasher"&&b.owner.id==="rustc_hash"&&
   b.owner.registry==="rustc-hash-2.1.4";
 const known=(b?:RecordBinding)=>collection(b)||builder(b);
+// The default builder of an input from another crate is part of its
+// nominal type. It does not grant a constructor or a BuildHasher impl.
+const randomState=(b:RecordBinding)=>b.kind==="struct"&&b.external==="std::hash::random::RandomState";
+const typeInput=(b:RecordBinding)=>known(b)||randomState(b);
 const option=(item:Term)=>term("Option",iteratorPayload(item));
 const text=(t:Term)=>!t.binding&&!t.def&&!t.parameter&&(t.name==="String"||t.name==="str");
 function argument(x:Expr,emit:Evaluate,want?:Term){
@@ -47,7 +51,7 @@ export class HashValues{
   constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
   private verify(b:RecordBinding){
     const owner=b.owner;
-    if(standardCollection(b)||this.checked.has(owner))return;
+    if(randomState(b)||standardCollection(b)||this.checked.has(owner))return;
     verifyHashBuilder(owner,this.cfg);
     ensure(owner.find(["HashMap"])?.external==="std::collections::hash::map::HashMap"&&
       owner.find(["HashSet"])?.external==="std::collections::hash::set::HashSet"&&
@@ -77,7 +81,7 @@ export class HashValues{
   register(u:Use){
     if(u.vis||u.glob||u.extern||u.local==="_")return false;
     const s=this.space.ctx.scope,b=s.find(u.path);
-    if(!b||!known(b))return false;
+    if(!b||!typeInput(b))return false;
     this.verify(b);
     ensure(!this.names.has(b.name)&&sameBinding(s.find([u.local]),b)&&!this.space.local.has(u.local),
       "invalid hash binding "+u.local);
@@ -85,7 +89,7 @@ export class HashValues{
     return true;
   }
   external(b:RecordBinding,args:Term[]):Term|undefined{
-    if(!known(b))return;
+    if(!typeInput(b))return;
     this.verify(b);
     ensure(args.length===(map(b)?2:collection(b)?1:0)&&!args.some(a=>a.region),"invalid hash arity "+b.name);
     if(orderedMap(b)&&!open(args[0])&&args[0].name!=="_"){
@@ -96,10 +100,10 @@ export class HashValues{
     return {...term(b.name,...args),binding:b};
   }
   spelling(t:Term){
-    if(t.binding&&known(t.binding))return this.use(t.binding)+types(t.args.map(a=>this.space.spelling(a)));
+    if(t.binding&&typeInput(t.binding))return this.use(t.binding)+types(t.args.map(a=>this.space.spelling(a)));
   }
   projection(t:Term,args:Row){
-    if(!t.binding||!known(t.binding))return;
+    if(!t.binding||!typeInput(t.binding))return;
     this.use(t.binding);
     return 'import("@rc2ts/hash").'+t.binding.name+types(args);
   }

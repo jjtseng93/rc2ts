@@ -7534,6 +7534,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           verifiedProvider(item,code,path.join("::"),true);
         }
       },
+      stringField(binding,key){
+        const owner=originals.get(binding.owner),def=owner?.names.get(binding.name);
+        const alias=def?.stringFields?.get(key);
+        return !!owner&&!!def&&!!alias&&def.owner===owner&&owner.crate.sourceRoot===root&&
+          def.kind==="struct"&&binding.kind==="struct"&&staticCow(owner,[alias])&&
+          load(owner.file,"type-only")===undefined;
+      },
       verifyTypeParameters(binding,parameters){
         const {owner,name}=binding;
         if(!parameters.length||!owner.local||owner.file===file)return;

@@ -81,7 +81,29 @@ function registry(b:RecordBinding){
 }
 function registryInput(item:Item,owner:RecordScope){
   if(item.kind!=="struct"||item.vis!=="pub"||item.modifiers.length||item.predicates.length||
-     item.params.some(p=>p.kind==="const"||p.bounds.length||p.attrs.length||p.kind==="type"&&p.default))return false;
+     item.params.some(p=>p.kind==="const"||p.bounds.length||p.attrs.length))return false;
+  // Public generic inputs often default their storage or hash builder.
+  // Check defaults in the declaration's scope even when the consumer
+  // supplies the argument. parameters() substitutes only omitted slots.
+  const names=new Set<string>();
+  let optional=false;
+  for(const p of item.params){
+    if(p.kind!=="type")continue;
+    if(names.has(p.name))return false;
+    if(p.default){
+      optional=true;
+      const path=plainPath(p.default);
+      if(!path||path.args.at(-1)!.length)return false;
+      const name=path.segments.length===1?path.segments[0]:undefined;
+      if(name&&item.params.some(q=>q.kind==="type"&&q.name===name)){
+        if(!names.has(name))return false;
+      }else if(!name||!/^(?:bool|char|str|[iu](?:8|16|32|64|128|size)|f(?:32|64))$/.test(name)||!owner.primitive(name)){
+        const b=owner.find(path.segments);
+        if(!b||b.kind!=="struct"&&b.kind!=="enum"&&b.kind!=="type")return false;
+      }
+    }else if(optional)return false;
+    names.add(p.name);
+  }
   // Derives can contribute additional impls, but do not rewrite fields.
   // Only direct, unmodified inherent methods are visible on these inputs.
   return item.attrs.every(a=>metadataAttribute(a)||a[0]==="derive"&&a[1]==="("&&a.at(-1)===")"&&

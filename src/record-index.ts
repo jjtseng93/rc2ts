@@ -51,6 +51,7 @@ export type RecordIndex={
   sourcePath?:string;
   env:ReadonlyMap<string,string>;
   load:(scope:RecordScope)=>string|undefined;
+  stringField?:(binding:RecordBinding,key:string)=>boolean;
   verifyTypeParameters?:(binding:RecordBinding,parameters:Row)=>void;
   verifyTypeExport?:(scope:RecordScope,name:string)=>boolean;
   verifyValueExport?:(path:Row,binding:RecordBinding)=>void;

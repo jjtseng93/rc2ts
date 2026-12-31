@@ -6,6 +6,7 @@ import {bodyModule} from "../src/body-emitter";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {auditProbe,buildProbe} from "./native-audit";
+import {collectionLibrary} from "./hash-package";
 
 const device=`
 #[derive(Debug)]
@@ -32,17 +33,17 @@ pub fn literal(v:&Device<'_>)->bool{v.accepts("μ")}
 pub fn borrowed(v:&Device<'_>,s:&String)->bool{v.accepts(s)}
 pub fn owned(v:&Device<'_>,s:String)->bool{v.accepts(s)}
 `;
-function setup(dir:string,arch:string,contents=device,entry="mod api;pub use api::{Meter,Pair};"){
+function setup(dir:string,arch:string,contents=device,entry="mod api;pub use api::{Meter,Pair};",source=consumer,lib?:string){
   const app=join(dir,"app"),pkg=join(dir,"bridge"),out=join(dir,arch),file=join(app,"src/lib.rs");
   for(const location of [app,pkg])mkdirSync(join(location,"src"),{recursive:true});
   writeFileSync(join(app,"Cargo.toml"),'[package]\nname="sample"\nedition="2024"\n[dependencies]\nbridge="1"\n');
   writeFileSync(join(pkg,"Cargo.toml"),'[package]\nname="bridge"\nversion="1.0.0"\nedition="2024"\n');
   writeFileSync(join(pkg,"src/lib.rs"),entry);
   writeFileSync(join(pkg,"src/api.rs"),contents);
-  writeFileSync(file,consumer);
-  const index=moduleIndex(app,out,hostCfg(arch,"linux"),new Map(),undefined,[pkg]),target=index.target(file);
+  writeFileSync(file,source);
+  const index=moduleIndex(app,out,hostCfg(arch,"linux"),new Map(),lib,[pkg]),target=index.target(file);
   const r=index.resolver(file,target,()=>undefined,true);
-  return {index,file,out,target,scope:r.recordIndex!().scope,emit:(s=consumer)=>bodyModule(rustTokens(s,true),r.recordIndex!(),r)};
+  return {index,file,out,target,scope:r.recordIndex!().scope,emit:(s=source)=>bodyModule(rustTokens(s,true),r.recordIndex!(),r)};
 }
 
 test("registry structs expose public methods supplied by the received instance",async()=>{
@@ -132,3 +133,55 @@ test("a package cannot supply missing constructors, impls, permissions or receiv
     expect(untrusted.emit).toThrow("non-local declaration Meter");
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("registry struct defaults resolve in the original scope and keep explicit arguments",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-registry-default-"));
+  try{
+    const lib=await collectionLibrary(dir,'pub mod hash {mod random; pub use self::random::RandomState;}');
+    await Bun.write(join(lib,"std/src/hash/random.rs"),'pub struct RandomState{k0:u64,k1:u64}');
+    const model=`use std::hash::RandomState as Storage;
+pub struct Pair<T,U=T>{pub left:T,pub right:U}
+pub struct Meter<K,V,S=Storage>{pub key:K,pub value:V,hidden:S}
+impl<K,V,S> Meter<K,V,S>{pub fn read(&self)->&V{&self.value}}`;
+    const rs=`use bridge::{Meter,Pair};
+pub fn read(m:&Meter<u32,u16>)->u16{*m.read()}
+pub fn direct(m:&Meter<u32,u16,u64>)->u32{m.key}
+pub fn second(p:&Pair<u32>)->u32{p.right}
+pub fn narrow(p:&Pair<u32,u16>)->u16{p.right}`;
+    const create=(arch:string,decl=model,input=rs)=>setup(dir,arch,decl,undefined,input,lib);
+    for(const arch of ["arm64","x64"]){
+      const {index,file,out,target,emit}=create(arch);
+      const code=emit();
+      expect(code).toContain("Meter<u32, u16, RandomState>");
+      expect(code).toContain("Meter<u32, u16, u64>");
+      expect(code).toContain("Pair<u32, u32>");
+      expect(code).toContain("Pair<u32, u16>");
+      await Bun.write(target,code);
+      await index.writePaths(new Map([[file,code]]));
+      const main=join(out,"main.ts"),cfg=join(out,"tsconfig.json");
+      await Bun.write(main,`import {read,direct,narrow,second} from "./src/lib";
+const m={key:7,read(){return 42;}},p={right:23};
+console.log(read(m),direct(m),narrow(p),second(p));`);
+      const {causes,probe,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString()).toBe("42 7 23 23\n");
+      }
+    }
+    for(const bad of [
+      model.replace("S=Storage","S"),model.replace("S=Storage","S=Unknown"),
+      model.replace("S=Storage","S=S"),model.replace("S=Storage","S=Storage<u32>"),
+      model.replace("U=T","U=V"),model.replace("U=T","U=u16"),model.replace("U=T","U=U"),
+      model.replace("K,V,S=Storage","K=u32,V,S=Storage"),
+    ])expect(create("arm64",bad).emit,bad).toThrow(SyntaxError);
+    const explicit="use bridge::Meter; pub fn only(m:&Meter<u32,u16,u64>)->u32{m.key}";
+    expect(create("arm64",model.replace("S=Storage","S=Unknown"),explicit).emit).toThrow(SyntaxError);
+    for(const extra of [
+      "pub fn bad()->std::hash::RandomState{std::hash::RandomState::default()}",
+      "pub fn bad(m:&Meter<u32,u16>)->u64{m.hidden.k0}",
+      "pub fn bad(p:&Pair<u32,u16,u8>)->u32{p.left}",
+    ])expect(create("arm64",model,rs+extra).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);

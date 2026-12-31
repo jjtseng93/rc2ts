@@ -2594,7 +2594,18 @@ test("borrowed imported Target exposes only verified public string fields",async
       const {macho_is_arm64e}=await import(target);
       expect(["arm64e-apple","x86_64","外部🧑‍💻"].map(llvm_target=>macho_is_arm64e({llvm_target}))).toEqual([true,false,false]);
       expect(()=>render(input.replace("llvm_target","missing"))).toThrow("無法確認公開欄位");
-      expect(()=>render(input.replace("&Target","&mut Target"))).toThrow();
+      const editable=input.replace("&Target","&mut Target");
+      const borrowed=render(editable);
+      expect(borrowed).toContain('target.llvm_target.startsWith("arm64e")');
+      await index.writePaths(new Map([[file,borrowed]]),true);
+      const base=join(out,"rustc_codegen_ssa/src/back");
+      expect(readFileSync(join(base,"@metadata.d.ts"),"utf8")).toContain("readonly llvm_target: string;");
+      const other=join(base,"mutable.ts");
+      await Bun.write(other,borrowed);
+      const second=await import(other);
+      expect(["arm64e-apple","x86_64","外部🧑‍💻"].map(llvm_target=>second.macho_is_arm64e({llvm_target}))).toEqual([true,false,false]);
+      expect(()=>render(editable.replace("llvm_target","missing"))).toThrow();
+      expect(()=>render(editable.replace('target.llvm_target.starts_with("arm64e")','target.llvm_target = "x".into(); true'))).toThrow();
       expect(()=>render(input.replace('target.llvm_target.starts_with("arm64e")','Target()'))).toThrow("依賴未翻譯");
     } finally {
       rmSync(out,{recursive:true,force:true});

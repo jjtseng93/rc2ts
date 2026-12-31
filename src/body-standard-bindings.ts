@@ -17,7 +17,7 @@ import {HashValues} from "./body-hash";
 import {NonZeroValues} from "./body-nonzero";
 import {IndexValues} from "./body-indexed";
 import {Utf8Values} from "./body-utf8";
-import {CowValues} from "./body-cow";
+import {CowValues,cowTarget,recordCow} from "./body-cow";
 import {IoValues} from "./body-io";
 import {sameBinding} from "./input-shapes";
 import {ensure} from "./body-inputs";
@@ -66,7 +66,7 @@ export class StandardBindings extends BodyBindings{
     this.infer.runtime={
       associated:(on,name,trait)=>this.parametersOf.associated(on,name,trait),
       external:(b,args)=>this.paths.external(b,args)??this.io.external(b,args)??this.cow.external(b,args)??this.utf8.external(b,args)??this.indices.external(b,args)??this.hashes.external(b,args)??this.nonzero.external(b,args),
-      projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args)??this.nonzero.projection(t,args),
+      projection:(t,args)=>this.paths.projection(t)??this.io.projection(t)??this.cow.projection(t,args)??this.utf8.projection(t)??this.indices.projection(t,args)??this.hashes.projection(t,args)??this.nonzero.projection(t,args),
       syntax:(t,from)=>this.paths.syntax(t,from)??this.io.syntax(t,from)??this.cow.syntax(t,from)??this.utf8.syntax(t,from),
       bound:(t,vars,scope,resolve)=>this.paths.bound(t,vars,scope,resolve),
     };
@@ -251,8 +251,12 @@ export class StandardBindings extends BodyBindings{
     }
     return super.resolve(t,vars,scope);
   }
-  protected override fieldType(t:Term){
-    return this.cow.alias(t,v=>this.infer.representation(v))??super.fieldType(t);
+  protected override fieldType(t:Term,stringField=false){
+    const type=this.cow.alias(t,v=>this.infer.representation(v))??super.fieldType(t);
+    if(!stringField)return type;
+    const text=cowTarget(type);
+    ensure(text?.name==="str"&&!type.borrow,"inconsistent Cow<str> field");
+    return recordCow(text);
   }
   override field(...input:Parameters<BodyBindings["field"]>):FieldAccess{
     return this.io.field(input[0],input[1])??super.field(...input);

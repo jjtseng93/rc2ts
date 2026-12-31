@@ -17,8 +17,12 @@ const native=(t:Term)=>!t.def&&!t.binding&&!t.parameter&&!t.region&&!t.container
 const shared=(t:Term)=>borrowed(t,"shared");
 const owned=(target:Term)=>target.name==="str"?string:vec;
 export const cowText=term(cow,str);
+export const recordCow=(t:Term)=>term("std.borrow.RecordCow",t);
+export const recordCowTarget=(t:Term)=>native(t)&&t.name==="std.borrow.RecordCow"?t.args[0]:undefined;
 export const cowTarget=(t:Term)=>native(t)&&t.name===cow?t.args[0]:undefined;
 export function cowView(v:Value){
+  const raw=recordCowTarget(v.type);
+  if(raw)return value(shared(raw),v.ts);
   const target=cowTarget(v.type);
   if(target)return value(shared(target),v.ts+".as_ref()");
 }
@@ -82,11 +86,15 @@ export class CowValues{
     ensure(keyOf(from.find(ns))==="Cow","unverified Cow argument");
     return parseBodyType(["std","::","borrow","::","Cow","<",...target.name==="str"?["str"]:["[","u8","]"],">"]);
   }
-  projection(t:Term){
+  projection(t:Term,args:Row=[]){
+    const raw=recordCowTarget(t);
+    if(raw)return raw.name==="str"?"string":"Readonly<"+args[0]+">";
     const target=cowTarget(t);
     if(target)return 'import("@rc2ts/cow-values").Cow<'+(target.name==="str"?"string":"readonly number[]")+">";
   }
   spelling(t:Term){
+    const raw=recordCowTarget(t);
+    if(raw)return this.space.spelling(shared(raw));
     const target=cowTarget(t);
     if(target)return this.use("Cow")+"<"+this.space.spelling(shared(target))+">";
   }
@@ -176,6 +184,10 @@ export class CowValues{
         ensure(!args.length,"unexpected as_deref arguments");
         return value(term("Option",shared(inner)),"("+input.ts+"?.as_ref() ?? null)");
       }
+    }
+    if(recordCowTarget(t)&&name==="as_ref"&&!args.length){
+      this.trait("AsRef");
+      return cowView(input);
     }
     if(!target||args.length)return;
     ensure(name!=="to_mut","Cow::to_mut requires a mutable variant slot");
