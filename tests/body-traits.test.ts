@@ -492,3 +492,40 @@ console.log(Choice.Empty.value(),read(Choice.Item(7)),p.value(),p.show({text:"�
     ])expect((await setup(dir,change,model)).emit,change).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("method-scoped trait regions cannot capture identically named struct regions",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-disjoint-impl-"));
+  const model=`pub struct Label<'s> {pub text:&'s str}
+pub trait Render<'s> {fn render(&self,label:&Label<'s>)->&'s str;}`;
+  const source=`use crate::model::{Label,Render};
+pub struct Entry<'a> {pub own:Label<'a>}
+impl<'a,'b> Render<'a> for Entry<'b> {
+    fn render(&self, label:&Label<'a>)->&'a str {label.text}
+}
+pub fn run<'x,'y>(entry:&Entry<'x>,ext:&Label<'y>)->&'y str {entry.render(ext)}`;
+  try{
+    for(const input of [source,source.replace("impl<'a,'b>","impl<'a>").replace("Entry<'b>","Entry<'_>")]){
+      const {index,out,file,emit}=await setup(dir,input,model),ts=emit();
+      expect(ts).toContain("render<$impl$a>(this: Entry<$a> & Render<$impl$a>, label: Label<$impl$a>)");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const main=join(out,"main.ts"),cfg=join(out,"tsconfig.json");
+      await Bun.write(main,`import {Entry,run} from "./src/consumer";
+const entry=new Entry<"internal">({own:{text:"自有"}});
+console.log(entry.own.text,entry.render<"external">({text:"傳入🌾"}),run(entry,{text:"傳回"}));`);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("自有 傳入🌾 傳回\n");
+      }
+    }
+    for(const bad of [
+      source.replace("label:&Label<'a>","label:&Label<'b>"),
+      source.replace("->&'a str","->&'b str"),
+      source.replace("impl<'a,'b>","impl<'a,'a>"),
+      source.replace("Entry<'b>","Entry<'a>"),
+    ])expect((await setup(dir,bad,model)).emit,bad).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);

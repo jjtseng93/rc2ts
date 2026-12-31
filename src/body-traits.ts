@@ -314,7 +314,7 @@ export class BodyTraits{
     const args=p.args.at(-1)!.map(a=>this.space.argument(a,vars));
     const head=b.owner===scope?ident(b.name)+types([...args,...associated].map(t=>this.space.spelling(t))):
       this.space.inputTrait(b,p.segments,args,associated,(name,print)=>this.render(api,name,print));
-    const regions=on.binding?[]:traitRegions(d,on);
+    const regions=on.binding?[]:traitRegions(d,on,vars);
     if(regions.length){
       ensure(!defaults.length,"unsupported generic trait defaults");
       for(const fn of methods.values())this.regionHeads.set(fn,head);

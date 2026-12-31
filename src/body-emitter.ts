@@ -104,7 +104,7 @@ export class BodyEmitter {
     vars.set("Self",on);
     const methods=this.space.methods.get(on.name)??{on,vars,items:new Map<string,Signature>()};
     this.space.methods.set(on.name,methods);
-    const regions=traitRegions(d,on);
+    const regions=traitRegions(d,on,vars);
     for(const item of d.items)this.validate(item);
     for(const item of this.members(d,on,vars)){
       ensure(item.kind==="fn","unsupported associated item "+item.kind);

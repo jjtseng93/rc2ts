@@ -8431,3 +8431,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - `no_builtins.rs`、`with_builtins.rs` 兩份皆 60.15%，兩者皆保留迴圈。這裡驗證 TS 的行為，GCC 是否在物件檔使用 memset 仍屬其原生後端測試。原版 rustc 編譯兩個未修改的 lib，以 16 種偏移和 257 種長度核對各 1,126,688 bytes。JIT、AOT 在兩個 cfg 完全相同。最初的測試程式在迴圈內另建陣列又呼叫 `data.set` 產生 1 個 `call-result`，改為預先配置一塊陣列並直接寫對應位置後，整合測試為 0。
 - 只有 derive 的 struct 模組保留所有原始宣告、欄位及屬性，沿用已驗證的 `DiagnosticSchema`、`deriveBodies`。產生的 `.derive.ts` 提供實際診斷方法，`.rt.ts` 連結輸入，兩者不另計整檔。`rustc_codegen_gcc/src/diagnostics.rs` 60.10%，`rustc_infer` 和 `rustc_mir_dataflow` 的對應檔案從只有宣告升級為可用方法，分別為 63.16%、64.22%。
 - ARM64 與 x64 分別 **1,160 / 2,277**，新增三檔，原本的兩檔改善，零退出。兩邊所有 11 個變動的可執行檔案和整合核心 0 causes，嚴格檢查通過。測試包含移動、改名、負例、輸入及診斷訊息。
+
+### 接收者與 impl 的 lifetime 名稱重疊
+
+- `struct Entry<'a>`、`impl<'a, 'b> Render<'a> for Entry<'b>` 在不同作用域中都能宣告 `'a`。將方法移入 class 時，方法自行繫結的區域以 `$impl$a` 區分，資料接收者仍用 `$a`。顯式、匿名接收者及錯誤結果均有測試。診斷掃描中 14 個命名衝突已能繼續檢查簽名，未將其列為整檔。
+- 嚴格型別、JIT、混用 AOT 及 33 個接收者相關測試通過。沒有改變 Rust 原始作用域或把 lifetime 當成任意字串替換。

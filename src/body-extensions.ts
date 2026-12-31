@@ -14,7 +14,7 @@ type Trait={binding:RecordBinding;head:string;members:Item[]};
 
 // In impl<'x> Visit<'x> for Unit the region is bound by the trait, not
 // the receiver. Keep it local to each method, including its this type.
-export function traitRegions(d:ImplItem,on:Term):Row{
+export function traitRegions(d:ImplItem,on:Term,vars?:Variables):Row{
   if(d.trait?.kind!=="path")return [];
   const args=d.trait.path.args.at(-1)!;
   const declared=new Set<string>();
@@ -23,8 +23,9 @@ export function traitRegions(d:ImplItem,on:Term):Row{
     t.args.forEach(collect);
   }
   collect(on);
-  return d.params.filter(p=>p.kind==="lifetime"&&!p.bounds.length&&!declared.has(parameterId(p))&&
-    args.some(a=>a.kind==="lifetime"&&a.name===p.name)).map(parameterId);
+  return d.params.filter(p=>p.kind==="lifetime"&&!p.bounds.length&&
+    args.some(a=>a.kind==="lifetime"&&a.name===p.name))
+    .map(p=>vars?.get(parameterId(p))?.name??parameterId(p)).filter(n=>!declared.has(n));
 }
 
 // An extension owns a separate generic method, so its 'this' type can
@@ -72,7 +73,18 @@ export function receiverParameters(d:ImplItem,on:Term,params:Row,vars:Variables)
   if(extension)return extensionParameters(d,on,params,vars,why);
   const regions=traitRegions(d,on);
   if(regions.length){
-    ensure(!definition.some(p=>regions.includes(parameterId(p))),"shadowed trait region");
+    // Rust declares the impl and the data in separate scopes. In the TS
+    // method both names are visible at once. Keep the receiver's slot
+    // unchanged and rename only a colliding, method-local region.
+    const names=new Set([...definition.map(parameterId),...vars.keys(),
+      ...d.items.flatMap(m=>"params" in m?m.params.map(parameterId):[])]);
+    for(const key of regions){
+      if(!definition.some(p=>parameterId(p)===key))continue;
+      let local="$impl"+key;
+      while(names.has(local))local+="_";
+      names.add(local);
+      vars.set(key,{...term(local),region:true,parameter:true});
+    }
     params=params.filter(p=>!regions.includes(p));
     d={...d,params:d.params.filter(p=>!regions.includes(parameterId(p)))};
   }
