@@ -1,6 +1,6 @@
 // The source catalog keeps Rust syntax and source scopes. This layer
 // represents checked types in the expression evaluator's own vocabulary.
-import type {Term,Variables,Signature,Definition} from "./body-values";
+import {functionPointer,type Term,type Variables,type Signature,type Definition} from "./body-values";
 import {callType} from "./body-callables";
 import {iterationType,iteratorObject} from "./body-iterator-bounds";
 import {associatedFields} from "./body-associated-fields";
@@ -280,7 +280,8 @@ export class BodyInference{
     // Resolve such an alias there, exposing only its independently checked
     // target. Private nominal inputs and direct private imports stay invalid.
     const hidden=!this.scope.accessible(b.owner,def.vis);
-    if(hidden)check(from!==this.scope&&def.kind==="type"&&def.target?.kind==="path"&&
+    const inline=def.kind==="type"&&!b.owner.local&&b.owner.inlineAlias?.(b.name);
+    if(hidden||inline)check((inline||from!==this.scope)&&def.kind==="type"&&def.target&&(inline||def.target.kind==="path")&&
       !def.predicates.length&&!def.bounds.length&&!def.modifiers.length&&
       def.params.every(p=>p.kind!=="const"&&!p.attrs.length&&!p.bounds.length)&&
       def.attrs.every(a=>metadataAttribute(a))&&!this.aliases.has(def),"inaccessible input type "+b.name);
@@ -294,13 +295,13 @@ export class BodyInference{
         const entry=receiver.substitutions.get(paramKey(p))!;
         return this.argument(entry.argument,vars,entry.scope);
       });
-      if(hidden&&def.kind==="type"&&def.target){
+      if((hidden||inline)&&def.kind==="type"&&def.target){
         const env:Variables=new Map();
         def.params.forEach((p,i)=>env.set(paramKey(p),actuals[i]));
         this.aliases.add(def);
         try{
           const target=this.resolve(def.target,env,b.owner);
-          check(!target.borrow,"alias to reference requires explicit dereference");
+          check(!target.borrow||inline&&target.borrow==="shared","alias to reference requires explicit dereference");
           return target;
         }finally{this.aliases.delete(def);}
       }
@@ -332,10 +333,7 @@ export class BodyInference{
         return {...value("array",this.resolve(type.element,vars,scope)),length:integer(n.name)};
       }
       case "tuple":return value(type.items.length?"tuple":"()",...type.items.map(t=>this.resolve(t,vars,scope)));
-      case "fn":{
-        check(!type.unsafe&&!type.abi&&!type.variadic&&!type.binders.length,"unsupported function pointer");
-        return value("fn",...type.params.map(a=>this.resolve(a.type,vars,scope)),this.resolve(type.result,vars,scope));
-      }
+      case "fn":return functionPointer(type,vars,(t,env)=>this.resolve(t,env,scope));
       case "path":{
         const p=type.path;
         if(p.qualifier&&!p.call&&p.segments.length===1&&!p.args[0].length&&this.runtime?.associated){

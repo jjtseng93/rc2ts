@@ -112,7 +112,7 @@ function registryInput(item:Item,owner:RecordScope){
 }
 function declared(b:RecordBinding){
   if(!b.owner.local){
-    const item=registry(b)?.items.get(b.name);
+    const item=b.owner.inlineAlias?.(b.name)??registry(b)?.items.get(b.name);
     if(item)return item;
     throw SyntaxError("non-local declaration "+b.name);
   }
@@ -374,7 +374,13 @@ function indexedItem(binding:RecordBinding,from:RecordScope,options?:BodyDeclara
   let item=cache.get(d);
   if(!item){
     item=bodyDeclaration(d,options??{signaturesOnly:true});
-    if(!canonical.owner.local&&!registryInput(item,canonical.owner))throw SyntaxError("unverified registry declaration "+binding.name);
+    if(!canonical.owner.local){
+      if(canonical.owner.inlineAlias?.(binding.name)===d){
+        if(item.kind!=="type"||!item.target||item.modifiers.length||item.bounds.length||item.predicates.length||
+           item.attrs.some(a=>!metadataAttribute(a))||item.params.some(p=>p.kind==="const"||p.attrs.length||p.bounds.length))
+          throw SyntaxError("unverified inline alias "+binding.name);
+      }else if(!registryInput(item,canonical.owner))throw SyntaxError("unverified registry declaration "+binding.name);
+    }
     if(!options)cache.set(d,item);
   }
   if(item.kind!==binding.kind||!("name" in item)||item.name!==binding.name)return missing(binding.name);

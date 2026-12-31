@@ -18,7 +18,7 @@ import {factoryModule,renderFactories} from "./record-impl";
 import {enumImplStart} from "./enum-methods";
 import {aggregateBrand} from "./aggregate-inputs";
 import {aliasBrand,aliasHeader} from "./const-alias-arms";
-import {declaration,recordDeclarations,testProviderTokens,type Declaration,type RecordScope,type RecordBinding} from "./record-index";
+import {declaration,inlineBody,recordDeclarations,testProviderTokens,type Declaration,type RecordScope,type RecordBinding} from "./record-index";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
@@ -444,6 +444,9 @@ const includedOrigins=new WeakMap<SymbolDef,string>();
 // Rules are keyed by identity so a shadowing definition cannot claim a call.
 type ItemReplay={scope:Scope;textual?:TextualMacro;args:string[];tokens:string[];origin:string;depth:number};
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
+// Direct textual macros have no callback expansion object. Keep the
+// original tokens keyed by the exact discovered module body.
+const inlineOrigins=new WeakMap<string[],string[]>();
 function macroInvocationPath(tokens:string[],start:number,last:number) {
   const path=tokens.slice(start,last+1).filter(t=>t!=="::").map(identifierName);
   if (tokens[start]==="::") path.unshift("");
@@ -1203,7 +1206,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const expanded = expandImports(rules,args,origin);
         if (expanded) {
           recordItemReplay(rules,{scope,args,tokens:expanded,depth,origin,textual:scope.textual});
+          const count=scope.modules.length;
           scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
+          for(let j=count;j<scope.modules.length;j++){
+            const body=scope.modules[j].body;
+            if(body&&!inlineOrigins.has(body))inlineOrigins.set(body,expanded);
+          }
           if (!depth && path && rules===external?.rules && path.at(-1)==="bitflags")
             recordFlags(scope,path,args,tokens.slice(end,groupEnd(tokens,invocation+2)).join(" "));
         }
@@ -3378,10 +3386,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const origin=follow(scope,["","core",...mod.split("::"),id]);
     return !!origin&&origin.vis==="pub"&&item.def===origin.def&&item.variant===origin.variant;
   }
+  const aliasExpansions=new WeakMap<string[],string[]>();
   function recordScope(scope:Scope):RecordScope{
     const cached=recordScopes.get(scope);
     if(cached)return cached;
     let source:ReturnType<typeof recordDeclarations>|undefined;
+    let aliases:ReturnType<typeof recordDeclarations>|undefined;
     const configuredExpansions=new WeakMap<string[],string[]>();
     function definition(path:string[]){
       // The local macro translator handles position-dependent definitions
@@ -3431,6 +3441,30 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             group.dir!==dirname(scope.file)||existsSync(join(group.dir,"index.rs"))||
             existsSync(group.dir+".rs"))return;
         return {owner:recordScope(owner),group:recordScope(group),name:group.inline[0]};
+      },
+      // A generated module's public type alias may appear in the signature
+      // of its parent. Only the configured body that created this exact
+      // child and binding supplies the target. No child is a separate file.
+      inlineAlias(name){
+        const owner=scope.parent,def=scope.names.get(name);
+        if(!owner||!recordScope(owner).local||scope.inline.length!==1||scope.file!==owner.file||
+          def?.kind!=="type"||def.owner!==scope||def.vis!=="pub"||
+          def.expansion!==expandedModules.get(scope))return;
+        const group=scope.inline[0],decl=owner.modules.find(m=>m.name===group);
+        if(!decl?.body||owner.children.get(group)!==scope)return;
+        if(!aliases){
+          const expanded=def.expansion?.tokens??inlineOrigins.get(decl.body);
+          let tokens=expanded?aliasExpansions.get(expanded):recordScope(owner).source().tokens;
+          if(expanded&&!tokens){
+            tokens=configure(expanded,scope.crate.cfg);
+            aliasExpansions.set(expanded,tokens);
+          }
+          const body=tokens&&inlineBody(tokens,group);
+          if(!body)return;
+          aliases=recordDeclarations(body);
+        }
+        const d=aliases.items.get(name);
+        if(d?.vis==="pub"&&d.row[d.start]==="type")return d;
       },
       // Resolve inline declarations only through a verified direct owner.
       // The enclosing source is still the only file eligible for emission.

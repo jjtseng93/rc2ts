@@ -25,6 +25,7 @@ import {copy} from "./body-inference";
 import {coerceContainer,containerCall,containerMethod,containerVector,containerView,handleResult,leaseResult,
   pointerTarget,underLease,type ContainerContext} from "./body-container-calls";
 import {boxedSignature,callSignature,checkCallKind} from "./body-callables";
+import {functionItem,tableUpdate} from "./body-fn-table";
 import {BodyValues,ident,integer,big,numeric,bool,same,compatible,unit,value,never,borrowed,
   term,plain,show,argumentsOf,substitute,unify,parameterId,type Term,type Variables,type Signature,type Value} from "./body-values";
 import {identifierName} from "./rust-tokens";
@@ -59,7 +60,8 @@ function checked(v:Value,t?:Term){
        (ownedString(t)||t.name==="str"&&!t.def&&!t.binding&&!t.parameter))
       return value(t,v.ts+(v.type.borrow==="mut"?".text":""));
     inferEmpty(v.type,t);
-    compatible(v.type,t);
+    if(t.name==="fn"&&t.callbackRegions?.length&&!t.callKind)exact(v.type,t);
+    else compatible(v.type,t);
   }
   return v;
 }
@@ -324,6 +326,11 @@ export class BodyExpressions{
     const constant=this.space.constants.get(key);
     if(constant)return value(constant,ident(key));
     const fn=this.space.functions.get(key);
+    if(want?.name==="fn"&&want.callbackRegions?.length&&!want.callKind&&!want.borrow){
+      if(fn)return value(functionItem(fn,want),ident(key));
+      const service=this.space.inputFunction(p.segments);
+      if(service)return value(functionItem(service.signature,want),service.local);
+    }
     if(fn&&!fn.fn.params.length)return value(term("fn",...fn.args,fn.result),ident(key));
     if(key==="None"&&this.space.ctx.scope.prelude(key)){
       ensure(want?.name==="Option","missing Option target");
@@ -445,11 +452,15 @@ export class BodyExpressions{
       const param=type.args[i],late=regions.size>0&&bound(param);
       const arg=late?coerceSlice(this.expr(v,out,this.callbackContext(v,param,regions)),param):this.expr(v,out,param);
       if(infer)exact(arg.type,param);
-      if(late)unify(inferred,param,arg.type,regions);
+      if(late){
+        unify(inferred,param,arg.type,regions);
+        if(!type.callKind)exact(arg.type,substitute(param,inferred));
+      }
       ensure(param.borrow!=="mut"||arg.type.borrow==="mut","expected mutable callback argument "+i);
       return arg.ts;
     });
-    return value(type.args.at(-1)!,callback.ts+"("+inputs.join(", ")+")");
+    const result=type.args.at(-1)!;
+    return value(regions.size?substitute(result,inferred):result,callback.ts+"("+inputs.join(", ")+")");
   }
   protected call(p:Path,args:Expr[],out:Row,want?:Term):Value{
     const names=p.segments,key=names.join("::"),n=names.at(-1)!;
@@ -909,6 +920,10 @@ export class BodyExpressions{
         const borrow=compare&&x.op!=="&&"&&x.op!=="||"?"implicit":false;
         // A plain assignment evaluates its RHS first. A use inside
         // that expression can determine the integer type of the place.
+        if(x.op==="="&&x.lhs.kind==="unary"&&x.rhs.kind==="struct"){
+          const update=tableUpdate(this.space,x.lhs,x.rhs,this.locals,p=>this.findType(p),(p,t)=>this.path(p,t));
+          if(update)return update;
+        }
         if(x.op==="="&&x.lhs.kind==="path"&&x.lhs.path.segments.length===1&&
             !x.lhs.path.qualifier&&!x.lhs.path.args.some(a=>a.length)){
           const place=this.locals.get(identifierName(x.lhs.path.segments[0]));

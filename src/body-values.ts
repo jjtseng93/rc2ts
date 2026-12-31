@@ -78,6 +78,10 @@ export function unify(params:Variables,pattern:Term,v:Term,bind?:ReadonlySet<str
   pattern.args.forEach((p,i)=>unify(params,p,v.args[i],bind));
 }
 export function substitute(t:Term,params:Variables):Term{
+  if(t.callbackRegions?.some(k=>params.has(k))){
+    params=new Map(params);
+    for(const key of t.callbackRegions)params.delete(key);
+  }
   if(t.projection){
     const {owner,field}=t.projection,on=params.get(owner);
     if(on){
@@ -110,6 +114,21 @@ export function variables(g:Generics,outer?:Variables){
     vars.set(key,{...term(key),parameter:true,region:p.kind==="lifetime"});
   }
   return vars;
+}
+export function functionPointer(fn:Extract<BodyType,{kind:"fn"}>,outer:Variables,
+    resolve:(t:BodyType|undefined,vars:Variables)=>Term){
+  const params=fn.binders;
+  ensure(!fn.unsafe&&!fn.abi&&!fn.variadic&&params.every(p=>p.kind==="lifetime"&&!p.bounds.length),
+    "unsupported function pointer");
+  const vars=params.length?variables({params,predicates:[]},outer):outer;
+  const inputs=fn.params.map(p=>resolve(p.type,vars));
+  const type=term("fn",...inputs,resolve(fn.result,vars));
+  if(params.length){
+    const used=usedRegions(params,inputs);
+    ensure(used.length===params.length,"unbound function pointer lifetime");
+    type.callbackRegions=used;
+  }
+  return type;
 }
 export function argumentsOf(t:Term){
   const vars:Variables=new Map();
@@ -245,10 +264,7 @@ export abstract class BodyValues{
         ensure(!p.call&&!p.qualifier&&p.args.slice(0,-1).every(a=>!a.length),"qualified associated type "+t.row.join(""));
         return this.named(p.segments,(p.args.at(-1)??[]).map(a=>this.argument(a,vars,scope)),vars,scope);
       }
-      case "fn":{
-        ensure(!t.unsafe&&!t.abi&&!t.variadic&&!t.binders.length,"unsupported function pointer");
-        return term("fn",...t.params.map(p=>this.resolve(p.type,vars,scope)),this.resolve(t.result,vars,scope));
-      }
+      case "fn":return functionPointer(t,vars,(type,env)=>this.resolve(type,env,scope));
       default:throw SyntaxError("unsupported value type "+t.row.slice(0,12).join(""));
     }
   }

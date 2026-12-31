@@ -1,6 +1,7 @@
 // A view of the ordinary Rust module index for record expressions. Both
 // callers and providers resolve paths in their own original scope.
 import {groupEnd,identifierName,itemEnd} from "./rust";
+import {metadataAttribute} from "./item-attributes";
 import {visibility,type Visibility} from "./use";
 import type {Row} from "./item-syntax";
 
@@ -22,6 +23,7 @@ export type RecordScope={
   child:(name:string)=>RecordScope|undefined;
   children:()=>Iterable<RecordScope>;
   inlineSource?:(parent:RecordScope)=>ReturnType<typeof recordDeclarations>|undefined;
+  inlineAlias?:(name:string)=>Declaration|undefined;
   inlineParent:()=>{owner:RecordScope;group:RecordScope;name:string}|undefined;
   source:()=>ReturnType<typeof recordDeclarations>;
   registryStruct?:(name:string)=>ReturnType<typeof recordDeclarations>|undefined;
@@ -102,6 +104,32 @@ export function testProviderTokens(scope:RecordScope){
     i=end;
   }
   return output;
+}
+
+// The discovery scan can discard unrecognised attributes. Re-read a
+// direct inline body from the fully configured source before trusting
+// an alias. Large generated tables share the same expansion.
+const groups=new WeakMap<Row,Map<string,Row>>();
+export function inlineBody(tokens:Row,name:string){
+  let map=groups.get(tokens);
+  if(!map){
+    map=new Map();
+    for(let i=0;i<tokens.length;){
+      if(tokens[i]==="#"&&tokens[i+1]==="!"){i=groupEnd(tokens,i+2);continue;}
+      const attrs=attributes(tokens,i),k=visibility(tokens,attrs.end).end;
+      const end=itemEnd(tokens,k);
+      if(end<=i)throw SyntaxError("invalid inline module boundary");
+      if(tokens[k]==="mod"&&tokens[k+2]==="{"&&tokens[end-1]==="}"&&
+          attrs.attrs.every(a=>metadataAttribute(a))){
+        const key=identifierName(tokens[k+1]);
+        if(map.has(key))throw SyntaxError("ambiguous inline module "+key);
+        map.set(key,tokens.slice(k+3,end-1));
+      }
+      i=end;
+    }
+    groups.set(tokens,map);
+  }
+  return map.get(name);
 }
 
 // Parse the configured source lazily, reusing the very same item boundaries
