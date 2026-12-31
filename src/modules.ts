@@ -105,6 +105,7 @@ const namedRuntimes=[
   {key:"panicRuntimeUsers",spec:"@rc2ts/panic",entry:"panic.ts"},
   {key:"scalarIntRuntimeUsers",spec:"@rc2ts/scalar-int",entry:"scalar-int.ts"},
   {key:"fluentSyntaxUsers",spec:"@rc2ts/ftl",entry:"host-fluent-tree.ts"},
+  {key:"synParseUsers",spec:"@rc2ts/syn-parse",entry:"host-syn-parse.ts"},
   {key:"threadRuntimeUsers",spec:"@rc2ts/thread",entry:"host-thread.ts"},
   {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts",parser:true},
   {key:"sessionRuntimeUsers",spec:"@rc2ts/session",entry:"session.ts"},

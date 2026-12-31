@@ -314,6 +314,9 @@
       "@rc2ts/syn": [
         "./../src/host-syn.ts"
       ],
+      "@rc2ts/syn-parse": [
+        "./../src/host-syn-parse.ts"
+      ],
       "@rc2ts/sync": [
         "./../src/host-sync.ts"
       ],
@@ -3025,6 +3028,9 @@
       ],
       "rustc_incremental/persist/work_product/@api": [
         "./rustc_incremental/src/persist/work_product.api.ts"
+      ],
+      "rustc_index_macros": [
+        "./rustc_index_macros/src/lib.ts"
       ],
       "rustc_index::interval": [
         "./rustc_index/src/interval.ts"
@@ -44298,6 +44304,9 @@
     ],
     "fluentSyntaxUsers": [
       "./rustc_macros/src/diagnostics/message.ts"
+    ],
+    "synParseUsers": [
+      "./rustc_index_macros/src/newtype.ts"
     ],
     "threadRuntimeUsers": [
       "./rustc_codegen_llvm/src/back/profiling.ts"

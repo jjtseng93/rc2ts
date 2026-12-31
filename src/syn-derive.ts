@@ -33,6 +33,7 @@ function external(s:RecordScope,route:string,kind:string){
     "unverified syntax dependency "+route);
   return item;
 }
+export {external as syntaxDependency};
 export function syntaxDerives(tokens:Row,resolver:ResolveUse){
   if(!resolver.recordIndex||!tokens.includes("synstructure")||!tokens.includes("Structure")||
     !tokens.includes("quote")||!tokens.includes("TokenStream"))return;

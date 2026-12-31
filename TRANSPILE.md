@@ -8624,3 +8624,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 已修正 `bug!()`、顯式位置參數與 `span_bug!(span, …)`。先核對展開式、實際 `bug_impl`、`Span(u64)` 宣告與具名匯入，再把來源檔名綁一次。呼叫點保留原別名、行號、Unicode 純量欄號、原本的 Span 與參數求值次序。位置不唯一、格式引數有缺漏、偽造來源或傳入借用 Span 均拒絕。
 - 初稿逐次展開位置和格式呼叫，混合測例 55.48%。改用共用位置綁定後 63.46%，原單一診斷測例 62.98%。回呼要求格式化時才建立位置到參數的 Map，同一個實參只求值一次，重複的 Debug 格式欄仍分別呼叫原實作。這也消除了異質陣列索引的 `checked-result`、`checked-element`。另外 3 項來自手寫測試呼叫端在迴圈中以展開語法建立不同形狀的物件，測例改為更新已有欄位。
 - 兩架構設定的 JIT、Native AOT 實測包含跳過輸出、組合別名、CRLF、emoji、回呼失敗及未處理時展開。`rustc_middle/src/query/query_api.rs` 使用同一路徑，原始分 63.35% → 64.09%，兩邊均 0 causes。1,072 份來源的單項試譯解除 100 處語法阻擋，淨多 3 個可翻譯的完整函式或方法，其餘仍有格式型別、方法等缺口，未增列整檔。
+
+### 由 ParseStream 和 quote! 產生程序巨集
+
+- 已支援由 `syn::Parse` 實作的單欄 TokenStream 包裝型別、具名處理函式與 `#[proc_macro]` 入口。翻譯器從實際 syn、quote 和 proc_macro2 來源核對介面，先收集結構、impl 和子模組，再逐個走函式與控制流程。更換名稱、宣告順序、分支與引用都從原始 AST 得出。原生相容層提供游標、屬性解析、可見度、字面值和已驗證的常數運算子集。
+- [newtype.rs](compiler/rustc_index_macros/src/newtype.rs) [輸出](output/rustc_index_macros/src/newtype.ts) 64.06%，[lib.rs](compiler/rustc_index_macros/src/lib.rs) [輸出](output/rustc_index_macros/src/lib.ts) 60.48%。ARM64、x64 設定均從 1,166 升至 1,168 / 2,277，1,167 原始達標與 1 份既有人工核准。新增兩份與混合呼叫端各自 AOT 0 causes，strict 通過。
+- 另外以官方 rustc 和本地相依版本編譯未改動的 `newtype.rs` 作測試對照。70 個直接呼叫與上層巨集帶出的 5 個輸入逐一讀回 Rust TokenTree，保留分組與標點接合，字串依內容比較。最初 47 組的 `>::` 漏掉兩個運算子間的界線。依 quote 的複合運算子斷開，`..=`、`<<`、`<=` 等仍維持原狀。75 / 75 組共 98,106 個詞元與群組邊界相同，兩目標設定、JIT 與 Native AOT 序列化結果 650,950 bytes 相同。
+- 邊界仍是來源文字的 token stream、目前涵蓋的語法和位置資訊。未涵蓋完整 syn 表達式文法、rustc 所有 Span 及巨集衛生語意。`tests/syn-parser.test.ts` 使用本專案中的 Rust 程式和獨立 API fixture，不把官方編譯器或外部 checkout 引入翻譯流程。
