@@ -3,9 +3,8 @@
 import {definition} from "./expansion-bridge";
 import {parts,type Row} from "./item-syntax";
 import {signature} from "./lint-handler";
-import {stringToken} from "./record-code";
-import {attributes,type RecordIndex,type RecordScope} from "./record-index";
-import {typeName} from "./record-fields";
+import {enumDescription} from "./record-enum-display";
+import type {RecordIndex,RecordScope} from "./record-index";
 import {groupEnd,rustTokens} from "./rust";
 import {need} from "./traversal-model";
 import type {DiagnosticProjection} from "./diagnostic-schema";
@@ -26,26 +25,14 @@ export function displayImpl(scope:RecordScope,convert:RecordScope|undefined,ty:s
   need(count===1,"missing or repeated Display conversion for "+ty);
 }
 
-// Use the actual target_spec_enum! description, not the variant spelling
-// or the enum's ordinal. Defaults are metadata, and do not alter Display.
+// The unit-only diagnostic path and mixed record path use the same
+// declaration, complete arm list and verified Display forwarding method.
 function targetDescription(ctx:RecordIndex,spec:RecordScope,id:string){
-  const t=spec.source().tokens,labels:Row=[];
-  need(spec.macro(["crate","target_spec_enum"])?.owner===spec.parent?.(),"unverified target enum macro");
-  signature(spec.parent?.(),"pub fn desc(&self)->&'static str{match self{$(Self::$Variant=>$string,)*}}");
-  signature(spec.parent?.(),"impl std::fmt::Display for $Name{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str(self.desc())}}");
-  for(let i=0;i<t.length;i++){
-    if(["(","[","{"].includes(t[i])){i=groupEnd(t,i)-1;continue;}
-    if(t[i]!=="target_spec_enum"||t[i-1]!=="::"||t[i-2]!=="crate"||t[i+1]!=="!"||t[i+2]!=="{")continue;
-    const at=attributes(t,i+3).end;
-    if(t[at+2]!==id)continue;
-    need(!labels.length&&t[at]==="pub"&&t[at+1]==="enum"&&t[at+3]==="{","unexpected target enum "+id);
-    for(const field of parts(t.slice(at+4,groupEnd(t,at+3)-1))){
-      const {end}=attributes(field),variant=typeName(field[end]),value=stringToken(field[end+2]);
-      need(field[end+1]==="="&&field.length===end+3&&value!==undefined,"target enum value");
-      labels.push("        case "+id+"."+variant+": return "+q(value)+";");
-    }
-  }
-  need(labels.length,"missing target enum "+id);
+  const binding=spec.find([id]);
+  need(binding&&binding.owner===spec&&binding.name===id,"unverified target enum "+id);
+  const description=enumDescription(binding);
+  need(description.method==="desc","unexpected target description method");
+  const labels=description.labels.map(({key,text})=>"        case "+id+"."+key+": return "+q(text)+";");
   const specifier=ctx.typeImport(ctx.scope,[id],true);
   return ["import { "+id+" } from "+q(specifier)+";", "export { "+id+" };",
     "export function "+id+"_desc(self: "+id+"): string {","    switch (self) {",...labels,

@@ -10,6 +10,7 @@ export type Ref={name:string;args:Ref[];def?:Definition;staticStr?:boolean};
 export type TypedField=Field&{ref:Ref};
 export type Payload=Variant&{args:Ref[]};
 export type Definition=RecordBinding&{
+  description?:{name:string;method:string};
   decl?:Declaration;source:string;flagClass?:boolean;fields?:Map<string,TypedField>;choices?:Map<string,Payload>;
   alias?:Ref;params?:string[];scalar?:Ref;
   constants?:Map<string,Declaration>;unavailable?:Map<string,SyntaxError>;

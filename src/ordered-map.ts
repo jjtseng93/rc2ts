@@ -142,7 +142,19 @@ export class BTreeMap<K extends Key,V>{
     for(const [k,v] of this.storage)rows.push([k,v]);
     return rows;
   }
-  [Symbol.iterator](){return this.storage[Symbol.iterator]();}
+  // Read the two types separately. Native Map.entries() merges the key
+  // and value flows in AOT, notably when values are borrowed vectors.
+  [Symbol.iterator](){
+    const storage=this.storage,keys=storage.keys();
+    return {
+      [Symbol.iterator](){return this;},
+      next():IteratorResult<[K,V]>{
+        const key=keys.next();
+        if(key.done)return {done:true,value:undefined};
+        return {done:false,value:[key.value,storage.get(key.value)!]};
+      },
+    };
+  }
 }
 
 // Ordered Copy keys use the caller's derived Ord implementation, not JS

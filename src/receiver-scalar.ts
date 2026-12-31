@@ -268,6 +268,9 @@ class ScalarClass{
     const fn=this.methods.get(name)?.fn,body=fn?.body;
     if(!body||!fn||this.width!=="u64"||fn.params.length!==1||arg<0n||arg>0xffff_ffff_ffff_ffffn)return false;
     const p=fn.params[0].name,local=body[1],site=body.indexOf("Self"),key=body[site+2];
+    // A direct checked conversion is total on this exact in-range literal.
+    if(bind(body,"let @value:u64=@input.try_into().ok().unwrap();@owner{@field:@value}",
+      {input:[p],owner:[this.name],field:[this.field]}))return true;
     const checked=this.methods.get(key),check=checked?.fn.body;
     if(!checked||!check||checked.instance||checked.params.length!==1||checked.params[0]!=="u64"||
        checked.type!=="Option<"+this.name+">"||site<0)return false;

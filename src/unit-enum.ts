@@ -1,6 +1,7 @@
 import { integerText } from "./package-constants";
 import { groupEnd, rustTokens, tsName } from "./rust";
 import { checkSimilarity, similarity } from "./similarity";
+import type {Visibility} from "./use";
 
 type UnitVariant={name:string; docs:string[]; value?:string};
 
@@ -40,7 +41,7 @@ export function packageEnum(name:string,body:string[],identity:string) {
   }
 }
 
-export function numericEnum(name:string,body:string[],identity:string,deriveDefault=false) {
+export function numericEnum(name:string,body:string[],identity:string,deriveDefault=false,vis:Visibility="pub") {
   let selected:string|undefined;
   const variants:UnitVariant[]=[];
   if (tsName(name)!==name || !/^[A-Za-z_]\w*$/.test(name)) throw new SyntaxError("不支援的外部列舉名稱 "+name);
@@ -85,7 +86,8 @@ export function numericEnum(name:string,body:string[],identity:string,deriveDefa
     variants.push({name:member,docs,value});
   }
   const {ts,discriminants}=renderUnit(name,variants);
-  const source="pub enum "+name+" { "+body.join(" ")+" }";
+  const visibility=vis==="pub"?"pub ":vis?"pub("+vis+") ":"";
+  const source=visibility+"enum "+name+" { "+body.join(" ")+" }";
   checkSimilarity(identity,source,ts);
   // Each projection contains exactly one enum. Its default export is
   // private to explicit method imports and never forwarded by export *.

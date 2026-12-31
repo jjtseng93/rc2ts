@@ -4236,7 +4236,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function projectableUnit(def:SymbolDef) {
-    return def.kind==="enum" && def.vis==="pub" && def.unitOnly && !!def.enumBody &&
+    return def.vis==="pub"&&!!def.enumBody&&ordinaryUnit(def);
+  }
+  function ordinaryUnit(def:SymbolDef) {
+    return def.kind==="enum" && def.unitOnly &&
       def.parameters?.length===0 && !def.lifetimes && !def.sharedName && !def.owner.localMacros.has(def.name) &&
       !def.generated && !def.inferred && !def.expansion && !def.external;
   }
@@ -7740,6 +7743,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               def.expandedDeclaration.attrs.every(a=>a[0]==="derive"||metadataAttribute(a))&&
               !def.expansion&&!def.sharedName&&!def.external&&owner!==scope&&owner.names.get(def.name)===def){
             spec=provideEnum(def,id,def.expandedEnum,undefined);
+          }else if(!group&&def.vis!=="pub"&&item.vis!=="pub"&&ordinaryUnit(def)&&
+              owner!==scope&&owner.crate===scope.crate&&owner.names.get(def.name)===def&&
+              visible({via:owner,vis:def.vis},scope)&&visible({via:owner,vis:def.vis},scopeAt([]))){
+            // A private ordinal is usable in its own visibility subtree.
+            // Do not turn this edge into a publicly forwarded enum group.
+            const d=recordScope(owner).source().items.get(def.name);
+            if(!d||d.vis!==def.vis||d.attrs.some(a=>a[0]!=="derive"&&!metadataAttribute(a))||
+               d.row[d.start]!=="enum"||d.row[d.start+1]!==def.name||
+               d.row[d.start+2]!=="{"||groupEnd(d.row,d.start+2)!==d.row.length)
+              throw SyntaxError("unverified restricted enum "+id);
+            const output=target(owner.file).replace(/\.ts$/,"."+def.name+".enum.ts");
+            spec=enumPaths.request(resolve(file),id,output,()=>
+              numericEnum(def.name,d.row.slice(d.start+3,-1),id,def.deriveDefault,def.vis).ts);
           }else spec=ordinalSpec(def);
           if(spec&&group&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
             const module="types/"+rustPath(item.via).replaceAll("::","/");

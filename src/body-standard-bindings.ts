@@ -3,6 +3,8 @@
 import {BugCalls} from "./body-bug";
 import {ReaderValues} from "./body-readers";
 import {DebugValues} from "./body-debug-values";
+import {EnumDisplay} from "./body-enum-display";
+import {EnumConversions} from "./body-enum-conversions";
 import {BodyBindings} from "./body-bindings";
 import {bindDefaults,inlineBounds,standardBounds} from "./body-bound-default";
 import {BodyTracing} from "./body-tracing";
@@ -50,6 +52,8 @@ export class StandardBindings extends BodyBindings{
   readonly constantsOf=new Map<string,Map<string,Term>>();
   readonly bugs=new BugCalls(this);
   readonly debugValues=new DebugValues(this);
+  readonly enumDisplay=new EnumDisplay(this);
+  readonly enumConversions=new EnumConversions(this);
   readonly debugging=new Set<string>();
   readonly displaying=new Set<string>();
   readonly fmtImports=new Map<string,string>();
@@ -279,7 +283,7 @@ export class StandardBindings extends BodyBindings{
     return this.paths.spelling(t)??this.io.spelling(t)??this.cow.spelling(t)??this.utf8.spelling(t)??this.indices.spelling(t)??this.hashes.spelling(t)??this.nonzero.spelling(t)??super.spelling(this.indices.nominal(t));
   }
   override publish(){
-    const lines=[...this.tracing.publish(),...this.traits.macros.publish(),...super.publish()];
+    const lines=[...this.tracing.publish(),...this.traits.macros.publish(),...super.publish(),...this.enumDisplay.publish(),...this.enumConversions.publish()];
     lines.unshift(...this.indices.publish());
     const nz=this.nonzero.publish();
     if(nz)lines.unshift(nz);

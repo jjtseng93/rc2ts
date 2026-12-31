@@ -41,6 +41,41 @@ export const Arch = {
 } as const;
 export type Arch = Variant<typeof Arch>;
 
+const $Arch = new Map([
+    [Arch.AArch64, "aarch64"],
+    [Arch.AmdGpu, "amdgpu"],
+    [Arch.Arm, "arm"],
+    [Arch.Arm64EC, "arm64ec"],
+    [Arch.Avr, "avr"],
+    [Arch.Bpf, "bpf"],
+    [Arch.CSky, "csky"],
+    [Arch.Hexagon, "hexagon"],
+    [Arch.LoongArch32, "loongarch32"],
+    [Arch.LoongArch64, "loongarch64"],
+    [Arch.M68k, "m68k"],
+    [Arch.Mips, "mips"],
+    [Arch.Mips32r6, "mips32r6"],
+    [Arch.Mips64, "mips64"],
+    [Arch.Mips64r6, "mips64r6"],
+    [Arch.Msp430, "msp430"],
+    [Arch.Nvptx64, "nvptx64"],
+    [Arch.PowerPC, "powerpc"],
+    [Arch.PowerPC64, "powerpc64"],
+    [Arch.RiscV32, "riscv32"],
+    [Arch.RiscV64, "riscv64"],
+    [Arch.S390x, "s390x"],
+    [Arch.Sparc, "sparc"],
+    [Arch.Sparc64, "sparc64"],
+    [Arch.SpirV, "spirv"],
+    [Arch.Wasm32, "wasm32"],
+    [Arch.Wasm64, "wasm64"],
+    [Arch.X86, "x86"],
+    [Arch.X86_64, "x86_64"],
+    [Arch.Xtensa, "xtensa"],
+]);
+export const Arch_desc = (self: Arch) =>
+    typeof self === "number" ? $Arch.get(self)! : self.v0;
+
 export enum BinaryFormat {
     Coff,
     Elf,
@@ -80,6 +115,32 @@ export const CfgAbi = {
 } as const;
 export type CfgAbi = Variant<typeof CfgAbi>;
 
+const $CfgAbi = new Map([
+    [CfgAbi.Abi64, "abi64"],
+    [CfgAbi.AbiV2, "abiv2"],
+    [CfgAbi.AbiV2Hf, "abiv2hf"],
+    [CfgAbi.Eabi, "eabi"],
+    [CfgAbi.EabiHf, "eabihf"],
+    [CfgAbi.ElfV1, "elfv1"],
+    [CfgAbi.ElfV2, "elfv2"],
+    [CfgAbi.Fortanix, "fortanix"],
+    [CfgAbi.Ilp32, "ilp32"],
+    [CfgAbi.Ilp32e, "ilp32e"],
+    [CfgAbi.Llvm, "llvm"],
+    [CfgAbi.MacAbi, "macabi"],
+    [CfgAbi.Pauthtest, "pauthtest"],
+    [CfgAbi.Sim, "sim"],
+    [CfgAbi.SoftFloat, "softfloat"],
+    [CfgAbi.Spe, "spe"],
+    [CfgAbi.Uwp, "uwp"],
+    [CfgAbi.VecDefault, "vec-default"],
+    [CfgAbi.X32, "x32"],
+    [CfgAbi.V8Plus, "v8plus"],
+    [CfgAbi.Unspecified, ""],
+]);
+export const CfgAbi_desc = (self: CfgAbi) =>
+    typeof self === "number" ? $CfgAbi.get(self)! : self.v0;
+
 export enum CodeModel {
     Tiny,
     Small,
@@ -117,6 +178,30 @@ export const Env = {
     Other: (v0: StaticCow<str>) => ({ tag: 19 as const, v0 }),
 } as const;
 export type Env = Variant<typeof Env>;
+
+const $Env = new Map([
+    [Env.Gnu, "gnu"],
+    [Env.MacAbi, "macabi"],
+    [Env.Mlibc, "mlibc"],
+    [Env.Msvc, "msvc"],
+    [Env.Musl, "musl"],
+    [Env.Newlib, "newlib"],
+    [Env.Nto70, "nto70"],
+    [Env.Nto71, "nto71"],
+    [Env.Nto71IoSock, "nto71_iosock"],
+    [Env.Ohos, "ohos"],
+    [Env.Relibc, "relibc"],
+    [Env.Sgx, "sgx"],
+    [Env.Sim, "sim"],
+    [Env.P1, "p1"],
+    [Env.P2, "p2"],
+    [Env.P3, "p3"],
+    [Env.Uclibc, "uclibc"],
+    [Env.V5, "v5"],
+    [Env.Unspecified, ""],
+]);
+export const Env_desc = (self: Env) =>
+    typeof self === "number" ? $Env.get(self)! : self.v0;
 
 export enum FloatAbi {
     Soft,
@@ -230,6 +315,28 @@ export const LlvmAbi = {
 } as const;
 export type LlvmAbi = Variant<typeof LlvmAbi>;
 
+const $LlvmAbi = new Map([
+    [LlvmAbi.Ilp32, "ilp32"],
+    [LlvmAbi.Ilp32f, "ilp32f"],
+    [LlvmAbi.Ilp32d, "ilp32d"],
+    [LlvmAbi.Ilp32e, "ilp32e"],
+    [LlvmAbi.Ilp32s, "ilp32s"],
+    [LlvmAbi.Lp64, "lp64"],
+    [LlvmAbi.Lp64f, "lp64f"],
+    [LlvmAbi.Lp64d, "lp64d"],
+    [LlvmAbi.Lp64e, "lp64e"],
+    [LlvmAbi.Lp64s, "lp64s"],
+    [LlvmAbi.O32, "o32"],
+    [LlvmAbi.N32, "n32"],
+    [LlvmAbi.N64, "n64"],
+    [LlvmAbi.ElfV1, "elfv1"],
+    [LlvmAbi.ElfV2, "elfv2"],
+    [LlvmAbi.Pauthtest, "pauthtest"],
+    [LlvmAbi.Unspecified, ""],
+]);
+export const LlvmAbi_desc = (self: LlvmAbi) =>
+    typeof self === "number" ? $LlvmAbi.get(self)! : self.v0;
+
 export enum MergeFunctions {
     Disabled,
     Trampolines,
@@ -294,6 +401,65 @@ export const Os = {
     Other: (v0: StaticCow<str>) => ({ tag: 54 as const, v0 }),
 } as const;
 export type Os = Variant<typeof Os>;
+
+const $Os = new Map([
+    [Os.Aix, "aix"],
+    [Os.AmdHsa, "amdhsa"],
+    [Os.Android, "android"],
+    [Os.Cuda, "cuda"],
+    [Os.Cygwin, "cygwin"],
+    [Os.Dragonfly, "dragonfly"],
+    [Os.Emscripten, "emscripten"],
+    [Os.EspIdf, "espidf"],
+    [Os.FreeBsd, "freebsd"],
+    [Os.Fuchsia, "fuchsia"],
+    [Os.Haiku, "haiku"],
+    [Os.HelenOs, "helenos"],
+    [Os.Hermit, "hermit"],
+    [Os.Horizon, "horizon"],
+    [Os.Hurd, "hurd"],
+    [Os.Hyperlight, "hyperlight"],
+    [Os.Illumos, "illumos"],
+    [Os.IOs, "ios"],
+    [Os.L4Re, "l4re"],
+    [Os.Linux, "linux"],
+    [Os.LynxOs178, "lynxos178"],
+    [Os.MacOs, "macos"],
+    [Os.Managarm, "managarm"],
+    [Os.Motor, "motor"],
+    [Os.NetBsd, "netbsd"],
+    [Os.None, "none"],
+    [Os.Nto, "nto"],
+    [Os.NuttX, "nuttx"],
+    [Os.OpenBsd, "openbsd"],
+    [Os.Ps3, "ps3"],
+    [Os.Psp, "psp"],
+    [Os.Psx, "psx"],
+    [Os.Qnx, "qnx"],
+    [Os.Qtee, "qtee"],
+    [Os.Qurt, "qurt"],
+    [Os.Redox, "redox"],
+    [Os.Rtems, "rtems"],
+    [Os.Serenity, "serenity"],
+    [Os.Solaris, "solaris"],
+    [Os.SolidAsp3, "solid_asp3"],
+    [Os.TeeOs, "teeos"],
+    [Os.Trusty, "trusty"],
+    [Os.TvOs, "tvos"],
+    [Os.Uefi, "uefi"],
+    [Os.VexOs, "vexos"],
+    [Os.VisionOs, "visionos"],
+    [Os.Vita, "vita"],
+    [Os.VxWorks, "vxworks"],
+    [Os.Wasi, "wasi"],
+    [Os.WatchOs, "watchos"],
+    [Os.Windows, "windows"],
+    [Os.Xous, "xous"],
+    [Os.Zkvm, "zkvm"],
+    [Os.Unknown, "unknown"],
+]);
+export const Os_desc = (self: Os) =>
+    typeof self === "number" ? $Os.get(self)! : self.v0;
 
 export enum PanicStrategy {
     Unwind,

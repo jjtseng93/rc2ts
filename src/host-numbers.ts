@@ -86,6 +86,10 @@ export function debug(variants:Record<string,unknown>,value:number|{tag:number;v
   return value.v0===undefined ? name : name+"("+quoted(value.v0)+")";
 }
 
+export function debug_option(variants:Record<string,unknown>,value:number|null,count:number){
+  return value===null?"None":"Some("+debug(variants,value,count)+")";
+}
+
 export function is_ascii_alphabetic(ch:string){
   const x=ch.charCodeAt(0)|32;
   return x>=97&&x<=122;

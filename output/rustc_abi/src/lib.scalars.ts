@@ -180,6 +180,23 @@ export enum Integer {
     I64,
     I128,
 }
+export const Integer_size = enumCases<Integer, Size>({
+    I8: Size.from_bytes(1n),
+    I16: Size.from_bytes(2n),
+    I32: Size.from_bytes(4n),
+    I64: Size.from_bytes(8n),
+    I128: Size.from_bytes(16n),
+});
+export function Integer_align<C extends HasDataLayout>(self: Integer, cx: C): Align {
+    const dl = cx.data_layout();
+    return enumCases({
+        I8: Align.ONE,
+        I16: dl.i16_align,
+        I32: dl.i32_align,
+        I64: dl.i64_align,
+        I128: dl.i128_align,
+    })(self);
+}
 
 export enum Float {
     F16,

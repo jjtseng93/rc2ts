@@ -55,7 +55,7 @@ export namespace rustc_data_structures.fx {
 }
 
 type WriteResult=Result<void,Error>;
-export {FromStr,split_once,ParseIntError,Display,from_fn,debug,quoted} from "./host-numbers";
+export {FromStr,split_once,ParseIntError,Display,from_fn,debug,debug_option,quoted} from "./host-numbers";
 export function match_label<T extends number>(value:T,...arms:[T,string][]){
   for(const [tag,text] of arms)if(tag===value)return text;
   throw Error("unmatched discriminant");
@@ -1082,12 +1082,36 @@ export abstract class Struct {
 
 // Only for verified enums with numeric units and one string constructor.
 // A wildcard matches any payload without constructing a comparison object.
-type StringVariant = { tag: number; v: string };
+type StringVariant = { tag: number; v: string } | { tag: number; v0: string };
 export function matches(value: number | StringVariant, ...patterns: (number | ((v: string) => StringVariant))[]): boolean;
 export function matches(value: number | {tag:number}, ...patterns: number[]): boolean;
 export function matches(value: number | {tag:number}, ...patterns: (number | ((v: string) => StringVariant))[]): boolean {
   for (const pattern of patterns) {
     if (typeof pattern === "function" ? typeof value === "object" : value === pattern) return true;
+  }
+  return false;
+}
+
+// Tuple patterns retain a separate set of alternatives for each column.
+// An Option uses null for None. Only an actual mixed payload can match its
+// constructor wildcard, and checking the wildcard never calls the function.
+type EnumSlot=number | StringVariant | null;
+type EnumAlternative=number | ((v:string)=>StringVariant) | null;
+function testCase(value:EnumSlot,pattern:EnumAlternative){
+  if(typeof pattern==="function")return value!==null&&typeof value==="object";
+  if(pattern===null)return value===null;
+  return typeof value==="number"&&value===pattern;
+}
+export function matches_tuple(value:readonly EnumSlot[],...rows:EnumAlternative[][][]){
+  next:for(const row of rows){
+    if(row.length!==value.length)continue;
+    for(let i=0;i<row.length;i++){
+      const slot=value[i];
+      let matched=false;
+      for(const test of row[i])if(testCase(slot,test)){matched=true;break;}
+      if(!matched)continue next;
+    }
+    return true;
   }
   return false;
 }

@@ -151,6 +151,8 @@ export class StandardExpressions extends BodyExpressions{
       return this.space.interned.method(input,name)!;
     }
     this.space.traits.call(t,name);
+    const conversion=this.space.enumConversions.method(input,name,args.length+typeArgs.length,this.names);
+    if(conversion)return conversion;
     if(!typeArgs.length){
       const call=(result:Term,...params:Term[])=>{
         ensure(args.length===params.length,"incorrect argument count for "+name);

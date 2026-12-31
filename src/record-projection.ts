@@ -8,6 +8,7 @@ import {readDirective,type Directives,type Use} from "./use";
 import {checkSimilarity,similarity} from "./similarity";
 import {functionHeader} from "./item-syntax";
 import {recordItems,RecordFunctions,signature,type FunctionItem} from "./record-functions";
+import {recordDescription} from "./record-enum-display";
 import {tableMethods} from "./record-methods";
 import {checkedMethods} from "./record-checked";
 import {directoryExports,recordDirectory,type RecordDirectory} from "./record-directory";
@@ -240,6 +241,16 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
       const item=definition(code,def,impl??members);
       const compact=impl&&def.choices?enumeration(code,def,impl.compact):undefined;
       items.push({...item,compact,record:def});
+      if(def.choices&&!schema.orderedSlots(def)){
+        try{
+          const description=recordDescription(def);
+          if(description)items.push(description);
+        }catch(error){
+          // The enum fields can be used independently of an optional
+          // display method. Its caller still requires a verified provider.
+          if(!(error instanceof SyntaxError))throw error;
+        }
+      }
       if(impl&&!def.choices)items.push({ts:impl.ts,source:impl.source});
     }
     if(helpers.size)for(const name of scope.source().items.keys())if(helpers.has(name))items.push(helpers.get(name)!);

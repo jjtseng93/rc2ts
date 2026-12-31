@@ -6,6 +6,7 @@ import {matchRows} from "./record-repetitions";
 import {memberName,type Variant} from "./record-fields";
 import {typedIntegerText} from "./package-constants";
 import type {Row} from "./item-syntax";
+import {metadataAttribute} from "./item-attributes";
 
 import {bind} from "./choice-head";
 import {provider} from "./receiver-provider";
@@ -51,13 +52,14 @@ function enumContext(g:ReceiverGraph,b:RecordBinding,cases:Map<string,Variant>,r
 
 // An exhaustive unit-enum method can forward each literal to a checked
 // numeric newtype constructor. Keep one definition beside the source type.
-export function enumFactories(g:ReceiverGraph,b:RecordBinding,cases:Map<string,Variant>){
+export function enumFactories(g:ReceiverGraph,b:RecordBinding,cases:Map<string,Variant>,only?:string){
   const methods=new Map<string,Type>(),rs:Row=[],ts:Row=[];
   const classes=g.classes.get(b.owner);
   if(classes)for(const {row,open,trait} of implementations(b)){
     if(trait.length||row[0]!=="impl"||open!==2)continue;
     for(const item of members(row,open)){
-      if(item.vis!=="pub"||item.attrs.length||item.row[item.start]!=="fn")continue;
+      if(item.vis!=="pub"||item.attrs.some(a=>!metadataAttribute(a))||item.row[item.start]!=="fn")continue;
+      if(only&&item.row[item.start+1]!==only)continue;
       const attached=ts.length&&enumContext(g,b,cases,item.row);
       if(attached){
         if(methods.has(attached.key))throw SyntaxError("duplicate context method");

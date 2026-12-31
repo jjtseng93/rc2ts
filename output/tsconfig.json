@@ -578,6 +578,9 @@
       "enum:rustc_target::spec::SymbolVisibility": [
         "./rustc_target/src/spec/mod.SymbolVisibility.enum.ts"
       ],
+      "enum:rustc_target::spec::TargetKind": [
+        "./rustc_target/src/spec/mod.TargetKind.enum.ts"
+      ],
       "enum:rustc_type_ir::ClosureKind": [
         "./rustc_type_ir/src/lib.ClosureKind.enum.ts"
       ],
@@ -7823,6 +7826,9 @@
       "type:rustc_target::callconv": [
         "./rustc_target/src/callconv/mod.types.d.ts"
       ],
+      "type:rustc_target::spec::consistency::@inputs": [
+        "./rustc_target/src/spec/@consistency.d.ts"
+      ],
       "type:rustc_target::spec::Target": [
         "./rustc_target/src/spec/mod.types.d.ts"
       ],
@@ -12104,6 +12110,9 @@
         "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx"
+      ],
+      "./rustc_target/src/spec/consistency.ts": [
+        "type:rustc_target::spec::consistency::@inputs"
       ],
       "./rustc_trait_selection/src/diagnostics/note_and_explain.ts": [
         "type:rustc_errors::DiagCtxtHandle",
@@ -37171,6 +37180,9 @@
         "enum:rustc_middle::ty::instance::ReifyReason",
         "enum:rustc_type_ir::Variance"
       ],
+      "./rustc_target/src/spec/consistency.ts": [
+        "enum:rustc_target::spec::TargetKind"
+      ],
       "./rustc_trait_selection/src/diagnostics/note_and_explain.ts": [
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
@@ -40446,6 +40458,12 @@
         "rustc_abi/canon_abi/@records.Target",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/consistency.ts": [
+        "@/rustc_abi/scalars",
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/crt_objects.ts": [
         "rustc_target/spec/@records.LinkOutputKind"
       ],
@@ -42967,6 +42985,7 @@
       "./rustc_target/src/spec/base/windows_uwp_gnu.ts",
       "./rustc_target/src/spec/base/windows_uwp_msvc.ts",
       "./rustc_target/src/spec/base/xtensa.ts",
+      "./rustc_target/src/spec/consistency.ts",
       "./rustc_target/src/spec/crt_objects.ts",
       "./rustc_target/src/spec/targets/aarch64_apple_darwin.ts",
       "./rustc_target/src/spec/targets/aarch64_apple_ios.ts",
@@ -43777,7 +43796,8 @@
       "./rustc_codegen_gcc/tests/no_builtins/with_builtins.ts"
     ],
     "iterRuntimeUsers": [
-      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts"
+      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts",
+      "./rustc_target/src/spec/consistency.ts"
     ],
     "panicRuntimeUsers": [
       "./rustc_span/src/fatal_error.ts"
@@ -43807,7 +43827,8 @@
       "./rustc_middle/src/query/query_api.ts"
     ],
     "hashRuntimeUsers": [
-      "./rustc_data_structures/src/fx.ts"
+      "./rustc_data_structures/src/fx.ts",
+      "./rustc_target/src/spec/consistency.ts"
     ],
     "stableHashRuntimeUsers": [
       "./rustc_data_structures/src/stable_hash/tests.ts",

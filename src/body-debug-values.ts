@@ -27,6 +27,8 @@ function scalar(t:Term){
 function debug(t:Term){
   if(scalar(t))return "value";
   if(derivedEnumInput(t,"Debug")?.cases.every(c=>c.form==="unit"&&!c.discriminant))return "enum";
+  if(native(t)&&t.name==="Option"&&t.args.length===1&&
+    derivedEnumInput(t.args[0],"Debug")?.cases.every(c=>c.form==="unit"&&!c.discriminant))return "enumOption";
   if(native(t)&&t.args.length===1&&scalar(t.args[0])){
     if(t.name==="Option")return "option";
     if(["Vec","array","slice"].includes(t.name))return "list";
@@ -113,9 +115,11 @@ export class DebugValues{
     return args.map(v=>v.ts);
   }
   template(pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
-    if(!pattern.includes(":?}"))return;
+    const projected=(v:Value)=>this.space.enumDisplay.projected(v);
+    const mixed=explicit.some(projected)||[...locals].some(([k,v])=>pattern.includes("{"+k+"}")&&projected(v));
+    if(!mixed&&!pattern.includes(":?}"))return;
     const {slots,fields,captures,specs,positional}=formatLayout(pattern);
-    if(!specs.includes("?")||slots.some((n,i)=>n!==i))return;
+    if(!mixed&&!specs.includes("?")||slots.some((n,i)=>n!==i))return;
     ensure(positional===explicit.length,"invalid positional Debug arguments");
     const args=[...explicit];
     for(const name of captures){
@@ -124,16 +128,18 @@ export class DebugValues{
       args.push(v);
     }
     ensure(args.length===slots.length,"unused Debug argument");
-    const kinds=args.map((v,i)=>specs[i]==="?"?debug(v.type):!specs[i]&&display(v.type)?"":undefined);
+    const kinds=args.map((v,i)=>specs[i]==="?"?debug(v.type):specs[i]?undefined:
+      projected(v)?"displayEnum":display(v.type)?"":undefined);
     if(kinds.some(k=>k===undefined))return;
     const values=args.map((v,i)=>{
-      if(kinds[i]!=="enum")return kinds[i]?this.use(kinds[i]!)+"("+v.ts+")":v.ts;
-      const {type:t}=v;
+      if(kinds[i]==="displayEnum")return this.space.enumDisplay.call(v,locals);
+      if(kinds[i]!=="enum"&&kinds[i]!=="enumOption")return kinds[i]?this.use(kinds[i]!)+"("+v.ts+")":v.ts;
+      const t=kinds[i]==="enumOption"?v.type.args[0]:v.type;
       ensure(t.binding&&t.def?.kind==="enum"&&!t.qualifiedName&&
         sameBinding(this.space.ctx.scope.find([t.name]),t.binding)&&
         t.def.cases.every(c=>this.space.inputVariant(t,[t.name,c.name])===c),
         "unverified Debug variants "+t.name);
-      return this.space.helper("debug")+"("+ident(t.name)+", "+v.ts+", "+t.def.cases.length+")";
+      return this.space.helper(kinds[i]==="enumOption"?"debug_option":"debug")+"("+ident(t.name)+", "+v.ts+", "+t.def.cases.length+")";
     });
     if(!explicit.length)return interpolate(fields,values);
     return this.space.helper("format_str")+"("+[JSON.stringify(pattern),...values].join(", ")+")";

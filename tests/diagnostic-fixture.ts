@@ -18,7 +18,9 @@ export async function diagnosticFixture(dir:string){
     await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::{fmt,io,num,error}; pub mod path;");
     await Bun.write(join(sys,"core/src/lib.rs"),"pub mod fmt; pub mod io; pub mod num; pub mod error;");
     await Bun.write(join(sys,"core/src/error.rs"),"pub trait Error {}");
-    await Bun.write(join(sys,"core/src/fmt.rs"),"pub trait Debug { fn fmt(&self,f:&mut Formatter<'_>)->Result; }");
+    await Bun.write(join(sys,"core/src/fmt.rs"),"pub trait Debug { fn fmt(&self,f:&mut Formatter<'_>)->Result; }"+
+      "pub trait Display { fn fmt(&self,f:&mut Formatter<'_>)->Result; }"+
+      "pub struct Formatter<'a> { text:&'a mut String } pub struct Error; pub type Result=core::result::Result<(),Error>;");
     await Bun.write(join(sys,"core/src/io.rs"),"mod error; pub use error::Error;");
     await Bun.write(join(sys,"core/src/io/error.rs"),"pub struct Error;");
     await Bun.write(join(sys,"std/src/path.rs"),"pub struct Path; pub struct PathBuf;");

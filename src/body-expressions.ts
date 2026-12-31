@@ -11,6 +11,7 @@ import {EvaluationOrder} from "./body-evaluation";
 import {compareUnit} from "./body-enum-input";
 import {readerBinding,readerIteration,readerLocal,readerLoop,readerMove,readerResult} from "./body-readers";
 import {splitBindings} from "./body-slice";
+import {enumMatches} from "./body-enum-matches";
 import {exhaustiveSlice,matchInput,matchLetElse,matchPattern,type MatchArm,type MatchOps,type MatchPath} from "./body-match";
 import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
@@ -623,8 +624,13 @@ export class BodyExpressions{
     if(name==="matches"){
       const [x,p,...extra]=parts(input,true);
       ensure(x&&p&&!extra.length,"expected matches! input");
-      const a=matchPattern(readPattern(p),this.expr(parseArg(x),out,undefined,"implicit"),this.ops());
+      const pattern=readPattern(p),expr=parseArg(x),subject=this.expr(expr,out,undefined,"implicit"),ops=this.ops();
+      const a=matchPattern(pattern,subject,ops);
       ensure(!a.arms.some(v=>v.declarations.length),"unexpected guard bindings");
+      if(a.setup.length&&!a.arms.some(v=>v.bindings.size)){
+        const compact=enumMatches(this.space,this.names,ops,expr,subject,pattern);
+        if(compact)return value(bool,compact);
+      }
       const test=a.arms.map(v=>"("+v.condition+")").join(" || ");
       return value(bool,a.setup.length?"(() => "+brace([...a.setup,"return "+test+";"]) +")()":"("+test+")");
     }

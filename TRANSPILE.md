@@ -8529,3 +8529,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 全量 Native AOT 稽核發現 `nonzero_div_ceil.rs` 和 `rpath/tests.rs` 各新增 1 個 cause。直接拋出帶有 Rust 標記的錯誤，保留 `should_panic` 對 JS 例外的區分，同時讓 Native AOT 可確認該路徑結束。兩檔重測均回到 0 causes。
 - `--emit ts` 的單檔模式會將 checked prelude 以文字嵌入，將共用錯誤標記放到該段內，除法和餘數搬到獨立的原生整數 API。增加禁止引入專案檔的回歸檢查。將同一份 nonzero 程式複製到專案外後，單檔 strict、JIT、Native AOT 皆通過，0 causes。
+
+### 目標規格的一致性檢查
+
+- 保留私有 unit enum 的真實成員、Display 格式和整數轉換，檢查 match 的分支、可用性與呼叫端，避免未匯入的 enum 攔截既有解析。允許接收者的純中繼屬性和已證實不溢位的 u64 常值轉換。BTreeMap 迭代由原生儲存逐鍵取值，解決混合 enum、tuple 和非空內容造成的 AOT causes。
+- `rustc_target/src/spec/consistency.rs` 完整生成，原始相似度 62.11%。共用的 Integer 大小轉換為 63.64%，所屬 scalar 模組 60.05%，私有 TargetKind 82.86%，Target 輸入投影 60.61%。兩個目標各增 1 檔到 1,162 / 2,277，既有完整檔沒有退出。
+- 新測試以 x86_64 Linux 規格的輸入值執行翻譯後的檢查，含空和非空連結參數、ABI、衝突的 feature、Unicode 名稱和錯誤訊息。arm64 與 x64 輸出各執行三組 JIT 和 AOT，結果一致。四個新增或變更的執行模組逐個 AOT 皆 0 causes，兩棵樹各 2,583 檔通過 strict。
