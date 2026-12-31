@@ -174,15 +174,29 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value,space:BodyValues):Val
     if(op==="%"&&n==="u64"&&(rhs as Sized).exactIndex)result.exactIndex=true;
     return result;
   }
-  if(["|","&","^",">>","<<"].includes(arith)){
-    if(big(n)&&!assign&&(op===">>"||op==="<<")&&/^\d+n?$/.test(right)){
-      const width=Number(n.slice(1));
-      ensure(Number(right.replace(/n$/,""))<width,"unsupported wide shift");
-      const bits=expr(op,t,left,right.endsWith("n")?right:right+"n");
-      return op===">>"?bits:value(t,"BigInt.as"+(n[0]==="i"?"Int":"Uint")+"N("+width+", "+bits.ts+")");
+  if(arith===">>"||arith==="<<"){
+    ensure(integer(n)&&!n.endsWith("size")&&integer(rhs.type.name)&&!rhs.type.parameter&&
+      !rhs.type.binding&&!rhs.type.def,"unsupported shift type");
+    ensure(!assign||/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(left),"compound shift place");
+    const width=Number(n.slice(1)),wide=big(n),unsigned=n[0]==="u",shl=arith==="<<";
+    let count:string;
+    if(/^-?(?:\d+|0x[\da-f]+|0o[0-7]+|0b[01]+)n?$/i.test(right)){
+      ensure(right[0]!=="-"&&BigInt(right.replace(/n$/,""))<BigInt(width),"invalid constant shift");
+      count=right.replace(/n$/,"")+(wide?"n":"");
+    }else{
+      count=space.helper("shiftCount")+"("+right+", "+width+", "+shl+")";
+      if(wide)count="BigInt("+count+")";
     }
+    let ts=left+" "+(shl?"<<":unsigned&&!wide?">>>":">>")+" "+count;
+    if(shl){
+      if(wide)ts="BigInt.as"+(unsigned?"Uint":"Int")+"N("+width+", "+ts+")";
+      else if(unsigned)ts="("+ts+")"+(width===32?" >>> 0":" & "+(2**width-1));
+      else if(width<32)ts="("+ts+" << "+(32-width)+" >> "+(32-width)+")";
+    }
+    return assign?value(unit,left+" = "+ts):value(t,ts);
+  }
+  if(["|","&","^"].includes(arith)){
     ensure(integer(n)&&!n.endsWith("size")&&big(n)===big(rhs.type.name),"unsupported bit operation");
-    if(arith===">>"&&n.startsWith("u")&&!big(n))return expr(">>>");
     const result=expr(arith);
     if(n==="u32"){
       ensure(!assign,"unsigned bit assignment");

@@ -42,7 +42,7 @@ export class StandardExpressions extends BodyExpressions{
   protected override available(id:string){
     return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","utf8","whileSome","File","BufReader","index","setIndex","pushIndexed",
       "format_str","format_args","debug_argument","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed",
-      "divInt","remInt","divBig","remBig",
+      "divInt","remInt","divBig","remBig","shiftCount",
       "to_digit","charTest","matchScalar",
       "Uint8Array",
       "panic","unreachable","unimplemented","assert","assert_eq","assert_ne","debug_assert","debug_assert_eq"].includes(id);

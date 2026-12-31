@@ -17,7 +17,7 @@ import {formatText} from "./host-token-stream";
 export {none,CopyLock as OnceLock} from "./host-components";
 export {TokenStream,Span,proc_macro,quote,syn} from "./host-token-stream";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
-export {divInt,remInt,divBig,remBig} from "./std-integer";
+export {divInt,remInt,divBig,remBig,shiftCount} from "./std-integer";
 // Older incremental outputs still import these from the common runtime.
 export {libc,b,cast,index,setIndex,intrinsics,type $const,type $mut} from "./std-c";
 export {type FlagPairs,FlagSet8,FlagSet16,FlagSet32,matchFlags,parseFlags,schemars,serde} from "./payload-set-runtime";

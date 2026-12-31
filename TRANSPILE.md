@@ -8677,3 +8677,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 
 - 已從配置的 `alloc::string` 驗證 `ToString::to_string`、`fmt::Display` 和 blanket impl。外部方法的原參數可直接接受 String、&String、&str，保留原呼叫和 UTF-8 內容。其他物件、同名 trait、改變過的標準庫簽章或實作仍會拒絕。
 - 1,070 份未完成來源中解除 26 個輸入型別阻擋，12 個模組多通過 15 個項目，沒有舊項目退步。雙架構全樹各 1,168 / 2,277，輸出無變更。獨立標準庫測試夾具新增可選 alloc，3 項測試、58 個斷言、strict、核心與多種文字輸入 AOT 0 causes。
+
+### 指定位寬的整數位移
+
+- 先檢查動態位移量，再用左運算元的位寬決定帶符號延伸、無符號右移或左移後截斷。支援不同位寬及 number / bigint 混合位移。先前 JS 會自行遮掉 number 位移量的高位，BigInt 負位移會改變方向。現在依 Rust checked 模式報錯，已知越界的常數提前拒絕。
+- 官方 rustc 以 overflow checks 開啟，測試 i8 到 i128 與 u8 到 u128，含符號邊界、完整合法位移區間和兩端非法值。269,152 筆共 5,414,612 bytes，兩架構設定的 JIT 和 Native 四份結果均與 rustc 完全相同。初版外部測試驅動的 `process.stdout.write` 產生 2 causes，改用 console.log 並扣掉其自帶換行後，驅動和模組都為 0。
+- ARM64、x64 全樹各 1,168 / 2,277，既有輸出無變更。12 檔 66 測、strict、編譯器核心 AOT 通過。

@@ -980,7 +980,8 @@ export class BodyExpressions{
         const cow=(t:Term)=>(cowTarget(t)??recordCowTarget(t))?.name==="str";
         const text=(t:Term)=>ownedString(t)||t.name==="str"&&!t.binding&&!t.def&&!t.parameter||cow(t);
         const strings=(x.op==="=="||x.op==="!=")&&text(left.type);
-        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||strings||compare&&left.type.binding?.indexType?undefined:left.type,borrow);
+        const shift=[">>","<<",">>=","<<="].includes(x.op);
+        const right=this.expr(x.rhs,out,shift||strings||compare&&left.type.binding?.indexType?undefined:left.type,borrow);
         if((x.op==="=="||x.op==="!=")&&this.space.numericCases?.(left.type)){
           const test=compareUnit(this.space,right.type,group(x.rhs,right.ts),x.lhs,x.op,p=>this.shadowed(p));
           if(test)return underLease(right,value(bool,test));

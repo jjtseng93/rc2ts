@@ -222,3 +222,49 @@ test("integer division truncates and MIN overflow and zero are Rust panics for n
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+const shifts=`pub fn byte(x:u8,n:i16)->u8 {x<<n}
+pub fn signed_short(x:i16,n:u32)->i16 {x<<n}
+pub fn left(x:u32,n:usize)->u32 {x<<n}
+pub fn right(x:u32,n:i64)->u32 {x>>n}
+pub fn signed_right(x:i32,n:u32)->i32 {x>>n}
+pub fn offset(x:u64,n:u32)->u64 {x<<n}
+pub fn extract(x:u64,n:u32)->u32 {(x>>n) as u32}
+pub fn adjust(mut x:i64,n:u32)->i64 {x>>=n;x}
+pub fn highest(x:i128,n:u64)->i128 {x<<n}
+pub fn drop_bits(x:u128,n:i32)->u128 {x>>n}
+`;
+test("mixed widths check shift counts and retain the signedness and width of the left operand",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-shifts-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {file,out,idx,target,emit}=await setup(dir,arch,shifts);
+      const code=emit(shifts);
+      await Bun.write(target,code);
+      await idx.writePaths(new Map([[file,code]]));
+      const entry=join(out,"run.ts"),cfg=join(out,"tsconfig.json");
+      await Bun.write(entry,`import {byte,signed_short,left,right,signed_right,offset,extract,adjust,highest,drop_bits} from "./tests/operations";
+import {expect_panic} from "@rc2ts/compat";
+console.log(byte(255,1),signed_short(257,8),left(1,31),right(0xffffffff,31n),signed_right(-123,31));
+console.log(offset(3n,63).toString(),extract(0xabcdef0123456789n,32),adjust(-123n,1).toString());
+console.log(highest(1n,127n).toString(),drop_bits(0xffffn<<112n,120).toString());
+try { byte(1,-1); expect_panic(); } catch(e) { expect_panic(e,"shift left with overflow"); }
+try { byte(1,8); expect_panic(); } catch(e) { expect_panic(e,"shift left with overflow"); }
+try { right(4,-1n); expect_panic(); } catch(e) { expect_panic(e,"shift right with overflow"); }
+try { highest(2n,1n<<63n); expect_panic(); } catch(e) { expect_panic(e,"shift left with overflow"); }
+try { adjust(3n,64); expect_panic(); } catch(e) { expect_panic(e,"shift right with overflow"); }`);
+      const typed=Bun.spawnSync([process.execPath,"check","--no-script","--strict","--no-follow-imports",target,entry],{cwd:out});
+      expect(typed.exitCode,typed.stdout.toString()+typed.stderr.toString()).toBe(0);
+      const a=auditProbe(dir,target,cfg),b=buildProbe(dir,entry,cfg);
+      expect(a.causes,a.log).toBe(0);
+      expect(b.causes,b.log).toBe(0);
+      for(const cmd of [[process.execPath,entry],[b.probe]]){
+        const result=Bun.spawnSync(cmd,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toBe("254 256 2147483648 1 -1\n9223372036854775808 2882400001 -62\n-170141183460469231731687303715884105728 255\n");
+      }
+      for(const body of ["x<<8","x>>-1","x<<true","x>>0x8u64"])
+        expect(()=>emit("fn invalid(x:u8)->u8{"+body+"}")).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);
