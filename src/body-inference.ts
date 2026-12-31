@@ -13,6 +13,7 @@ import {metadataAttribute} from "./item-attributes";
 import {tsName} from "./rust-tokens";
 import {container,containerTerm,sameContainer} from "./body-containers";
 import {phantom} from "./body-marker";
+import {standardInto} from "./body-into";
 
 export type InferredTerm=Term&{lifetime?:Term;constant?:boolean};
 export type InferredField={type:InferredTerm;name:string;owner:RecordScope;field:Field};
@@ -439,6 +440,15 @@ export class BodyInference{
     check(!path.qualifier&&!path.call&&path.args.slice(0,-1).every(a=>!a.length)&&args.length===1&&
       args[0].kind==="type","unsupported opaque input arguments");
     const scope=this.catalog.scopeOf(path,owner),trait=scope.find(path.segments);
+    const standard=standardInto(scope,path.segments,trait);
+    if(standard){
+      const input=this.resolve(args[0].type,vars,scope);
+      const known=(v:Term):boolean=>!v.pointee&&!v.callable&&!v.opaqueIterator&&!v.borrow&&
+        (v.region||!v.parameter&&v.name!=="_"&&v.name!=="!"&&v.args.every(known));
+      check(known(input),"non-concrete Into target "+input.name);
+      conversion(standard);
+      return input;
+    }
     check(trait?.kind==="trait"&&trait.owner.local&&identityConversion(trait,this.catalog.declaration(trait,scope)),
       "unproven identity conversion "+path.segments.join("::"));
     const input=this.resolve(args[0].type,vars,scope);

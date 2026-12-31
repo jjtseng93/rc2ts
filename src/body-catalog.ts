@@ -1,5 +1,6 @@
 // A catalog describes source declarations. It neither executes a provider
 // nor claims a conditional impl's bounds have been proven by its caller.
+import {standardFrom} from "./body-into";
 import {bodyDeclaration,type BodyDeclarationOptions,type EnumItem,type Field,type FnItem,
   type ImplItem,type Item,type StructItem,type TraitItem,type TypeItem} from "./body-declarations";
 import {parseBodyArgument,parseBodyType,type BodyArgument,type BodyBound,type BodyParam,type BodyPath,
@@ -537,7 +538,10 @@ export class BodyCatalog{
         if(!self||item.params.some(p=>p.kind==="type"&&p.name===self.segments[0])||!sameBinding(owner.find(self.segments),b))continue;
         const tr=item.trait&&plainPath(item.trait);
         if(trait){
-          const symbol=tr&&owner.find(tr.segments);
+          let symbol=tr&&owner.find(tr.segments);
+          if(!symbol&&tr?.segments.length===1&&tr.segments[0]==="From"&&typeof trait!=="function"&&
+              standardFrom(trait)&&owner.prelude("From")&&owner.libraryItem?.("From")===trait.external)
+            symbol=owner.find(["core","convert","From"]);
           if(!symbol||!tr)continue;
           if(typeof trait==="function"){
             if(tr.args.some(a=>a.length)||!symbol.external||!trait(symbol))continue;
@@ -597,8 +601,8 @@ export class BodyCatalog{
     for(const {owner,impl,self,tr} of this.implementations(r,key,trait,origins)){
       const matcher=new Matcher(owner,impl.params,this.origins,this.compare);
       if(!matcher.args(this.pattern(r.definition,r.binding,self.args.at(-1)!,owner),actuals))continue;
-      const traitPattern=tr&&decl&&trait&&typeof trait!=="function"?
-        this.pattern(decl,trait,tr.args.at(-1)!,owner,r.substitutions.get("Self")):undefined;
+      const traitPattern=tr&&trait&&typeof trait!=="function"?
+        decl?this.pattern(decl,trait,tr.args.at(-1)!,owner,r.substitutions.get("Self")):tr.args.at(-1):undefined;
       if(traitPattern&&traitArgs&&!matcher.args(traitPattern,traitArgs.map(argument=>({scope:from,argument}))))continue;
       matcher.env.set("Self",{scope:r.scope,argument:argumentOf(r.type)});
       yield {owner,impl,traitPattern,matcher};
@@ -616,8 +620,8 @@ export class BodyCatalog{
   // A matching header is a candidate, not proof. The caller must check
   // its parameter bounds and where clause under the returned substitution.
   implementation(receiver:CatalogReceiver,trait:RecordBinding,args:BodyArgument[],from=this.scope,origins?:RecordScope[]){
-    const decl=indexedItem(trait,from,{signaturesOnly:true,member:()=>false});
-    if(decl.kind!=="trait"||decl.alias)throw SyntaxError("expected a declared trait "+trait.name);
+    const decl=standardFrom(trait)&&args.length===1?undefined:indexedItem(trait,from,{signaturesOnly:true,member:()=>false});
+    if(decl&&(decl.kind!=="trait"||decl.alias))throw SyntaxError("expected a declared trait "+trait.name);
     for(const r of this.targets(receiver)){
       const hits=Array.from(this.matches(r,"",from,trait,decl,args,origins));
       if(hits.length>1)throw SyntaxError("ambiguous trait implementation "+trait.name+" for "+r.binding.name);

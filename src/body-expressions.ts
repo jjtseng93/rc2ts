@@ -21,7 +21,7 @@ import {coerceIterator,collectionHint,exact,inferred,iteratorMethod,rangeCursor,
 import {boundedRange,orderedEnd,recordEnd} from "./body-ranges";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyInitializer,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
-import {copy} from "./body-inference";
+import {copy,type InferredTerm} from "./body-inference";
 import {coerceContainer,containerCall,containerMethod,containerVector,containerView,handleResult,leaseResult,
   pointerTarget,underLease,type ContainerContext} from "./body-container-calls";
 import {boxedSignature,callSignature,checkCallKind} from "./body-callables";
@@ -393,6 +393,15 @@ export class BodyExpressions{
         if(fn.verify)provided.push(arg.type);
         return arg.ts;
       }
+      if(fn.forwardInto&&fn.verify&&fn.conversions?.get(i)?.external==="core::convert::Into"){
+        const input=this.expr(v,out);
+        // Only a literal proves 'static here. Never extend a borrow from
+        // an arbitrary parameter to meet a From<&'static str> requirement.
+        const type:InferredTerm=v.kind==="literal"&&input.type.name==="str"&&input.type.borrow==="shared"?
+          {...input.type,lifetime:{...term("$static"),region:true}}:input.type;
+        provided.push(type);
+        return input.ts;
+      }
       const arg=infer(expected)?coerceSlice(this.expr(v,out),expected):
         this.expr(v,out,expected,false,undefined,fn.conversions?.get(i));
       // Only a method receiver gets an implicit mutable borrow. A normal
@@ -758,8 +767,11 @@ export class BodyExpressions{
     if(place!==true)v=leaseResult(v,context,before===out.length);
     v=handleResult(this.space,v,place===true,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
-    if(conversion&&want&&(v.type.borrow||!same(v.type,want))&&v.type.name!=="!"&&this.space.convertArgument)
-      v=this.space.convertArgument({...v,ts:group(x,v.ts)},want,conversion);
+    if(conversion&&want&&v.type.name!=="!"&&this.space.convertArgument){
+      if(conversion.external==="core::convert::Into")exact(v.type,want);
+      else if(v.type.borrow||!same(v.type,want))
+        v=this.space.convertArgument({...v,ts:group(x,v.ts)},want,conversion);
+    }
     if(want?.opaqueIterator)v=coerceIterator(this.space,v,want);
     else if(!(x.kind==="closure"&&want?.name==="fn"&&want.args.at(-1)?.name==="_"))v=checked(v,want);
     if(x.kind==="path"&&context==="return"&&readerResult(v.type)){

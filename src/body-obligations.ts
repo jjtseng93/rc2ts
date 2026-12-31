@@ -2,6 +2,7 @@
 // the caller. The published signature lives in the receiver's declaration
 // and can refer only to its parameters and its own remaining binders.
 import {specializeInput} from "./body-specialized";
+import {proveFrom} from "./body-into";
 import type {Term,Variables,Definition} from "./body-values";
 import {BodyInference,type InferredMethod,type InferredTerm} from "./body-inference";
 import {bodyDeclaration,type Generics,type ImplItem} from "./body-declarations";
@@ -253,15 +254,22 @@ export class BodyObligations{
         projected.set(key(q),rebase(v,receiver,generic));
       }
     }
+    const forwarded=new Map<number,Term>();
     if(provided){
       check(provided.length===actual.args.length,"wrong argument count "+actual.fn.name);
-      actual.args.forEach((t,i)=>check(compatible(provided[i],substitute(t,local)),
-        "mismatched argument "+i+" for "+actual.fn.name));
+      actual.args.forEach((t,i)=>{
+        const target=substitute(t,local),found=provided[i],trait=actual.conversions?.get(i);
+        if(trait?.external==="core::convert::Into"&&!same(found,target)&&found.name!=="!"){
+          check(sameBinding(formal.conversions?.get(i),trait),"unverified Into parameter");
+          proveFrom(this.infer,trait,target,found,same);
+          forwarded.set(i,rebase(found,receiver,generic));
+        }else check(compatible(found,target),"mismatched argument "+i+" for "+actual.fn.name);
+      });
     }
     this.verify(receiver,actual,new Map([...actual.vars,...local]));
     const {bounds,restricted}=this.verify(generic,formal,new Map([...formal.vars,...projected]),!!restrict);
     if(restricted){
-      check(restrict,"missing projection witness");
+      check(restrict&&!forwarded.size,"missing projection witness");
       return specializeInput(this.infer,this,receiver,actual,restrict.mutable,concrete,provided);
     }
     // Only the published TS parameter shares a spelling. The call above
@@ -274,7 +282,7 @@ export class BodyObligations{
     };
     return {
       params:formal.fn.params.map(key).filter(k=>!projected.has(k)),
-      args:formal.args.map(argument),result:substitute(formal.result,projected)
+      args:formal.args.map((t,i)=>forwarded.get(i)??argument(t)),result:substitute(formal.result,projected)
     };
   }
 }
