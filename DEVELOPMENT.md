@@ -891,7 +891,9 @@ bun run rc2ts --arch=x64 --tests \
 
 `--tests` 讓測試專用模組使用 `cfg(test)` 和所在套件的開發依賴。一般模組仍使用原本的設定。整合測試各自擁有 crate 根。若同一來源由多個測試入口載入，翻譯器會列出候選入口，避免在同一份 TS 中混用不同的 `super`。用相對於 `compiler/` 的 `--test-entry` 指定優先入口，這個選項會自動啟用 `--tests`。指定套件的 lib.rs 可優先使用該套件的單元測試設定。
 
-若單元測試模組只包含可解析的匯入、無參數的 `#[test]` 函式和支援的斷言，可直接用 Bun 執行翻譯後的檔案。例如 `bun output/rustc_data_structures/src/thousands/tests.ts` 會依序執行上游的四個測試，成功時沒有輸出。用 `import` 載入時可以個別呼叫匯出的測試函式，不會自動跑整組測試。這個入口尚未支援 `#[ignore]`、`#[should_panic]` 或完整的 Rust 測試框架。
+對已翻譯的測試模組，可直接用 Bun 執行檔案。例如 `bun output/rustc_data_structures/src/thousands/tests.ts` 會依序執行上游的四個測試，成功時沒有輸出。用 `import` 載入時可以個別呼叫匯出的測試函式，不會自動跑整組測試。
+
+啟用 `cfg(test)` 的結構化函式翻譯可在普通輔助函式旁宣告無參數、無泛型且回傳 `()` 的 `#[test]`。入口跳過 `#[ignore]` 和 `#[ignore = "原因"]`，仍翻譯其內容。遇到 `#[should_panic]` 只接受相容層標記的 Rust panic，`expected = "片段"` 另核對訊息子字串。一般 JS 例外、錯誤訊息不合及預期 panic 卻正常返回都會失敗。目前沒有完整 libtest 的篩選、並行和統計，也不接受尚未翻譯的相依、測試宣告或行為。
 
 可重複使用 `--feature=crate:name`。獨立範例也能使用稽核工具的 `--root`、`--edition`、`--extern`，或用 `--without-cfg=crate:flag` 測試條件分支。這些選項決定模組歸屬和名稱解析。整樹翻譯仍逐一嘗試所有 Rust 檔案，未支援的語法會列入錯誤。
 

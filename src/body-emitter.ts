@@ -4,6 +4,7 @@ import {bodyDeclarations,type Item,type FnItem,type Generics,type StructItem,typ
 import {renderData} from "./body-data";
 import {BodyExpressions,brace} from "./body-expressions";
 import {BlockItems} from "./body-block-items";
+import {TestFunctions} from "./body-tests";
 import {ident,parameterId,variables,value,term,unit,show,primitive,type Term,type Signature,type Variables} from "./body-values";
 import {BodyBindings} from "./body-bindings";
 import {inlineBounds,standardBounds} from "./body-bound-default";
@@ -55,6 +56,7 @@ export class BodyEmitter {
   private readonly methodHeads=new WeakMap<Signature,string>();
   private readonly extensions=new BodyExtensions();
   private readonly emittedExtensions=new Set<string>();
+  private readonly tests=new TestFunctions();
   constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions,space?:BodyBindings){
     this.space=space??new BodyBindings(ctx,items);
     if(typeof opts==="function")this.space.resolveUse=opts as ResolveUse;
@@ -67,7 +69,7 @@ export class BodyEmitter {
   }
   private validate(d:Item){
     this.visibility(d.vis);
-    this.docs.set(d,comments(d,a=>this.attribute(d,a)));
+    this.docs.set(d,comments(d,a=>d.kind==="fn"&&this.tests.attribute(d,a)||this.attribute(d,a)));
     ensure(!d.modifiers.length||d.kind==="fn"&&d.modifiers.join("")==="const","unsupported modifier "+d.modifiers.join(" "));
   }
   protected attribute(d:Item,a:Row){return metadataAttribute(a);}
@@ -120,6 +122,7 @@ export class BodyEmitter {
     }
   }
   private collect(d:Item){
+    if(this.opts.cfg?.has("test")&&!this.opts.binaryRoot&&d.kind==="fn")this.tests.collect(d,this.space);
     this.validate(d);
     if(d.kind==="impl")return this.methodSet(d);
     if("name" in d){
@@ -185,7 +188,7 @@ export class BodyEmitter {
           return key+(bound?" extends "+bound:"");
         }));
       }
-    }else prefix=(exported(fn.vis)?"export ":"")+"function ";
+    }else prefix=(exported(fn.vis)||this.tests.has(fn)?"export ":"")+"function ";
     for(const [i,a] of fn.args.entries()){
       const p=a.pattern,t=sig.args[i];
       ensure(a.attrs.every(attr=>metadataAttribute(attr,"member")),"unsupported parameter attribute");
@@ -340,6 +343,8 @@ export class BodyEmitter {
       ensure(entry&&!entry.args.length&&entry.result===unit&&!entry.fn.params.length,"missing binary main");
       output.push("main();");
     }
+    const tests=this.tests.main(this.space);
+    if(tests.length)output.push("if (import.meta.main) "+brace(tests));
     const names:Row=[],iter:Row=[],stdio:Row=[];
     for(const k of this.space.helpers){
       if(k==="print"||k==="eprint"){stdio.push(k);continue;}

@@ -1,3 +1,5 @@
+import {panic} from "./std-panic";
+
 // This view owns the collected scalars. A successful split only moves one
 // limit, leaving both the character data and all subsequent indexing O(1).
 export function chars(text:string){
@@ -19,7 +21,7 @@ class Scalars{
 }
 
 export function assert_ne<T extends number|string|boolean|null>(a:T,b:T){
-  if(a===b)throw Error("assert_ne failed");
+  if(a===b)panic("assert_ne failed");
 }
 export const cmp=Math;
 // Dense rows only contain exact, non-negative JS slice lengths and their

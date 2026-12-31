@@ -3,7 +3,7 @@
 import {decodeRustBytes,decodeRustString} from "./unescape";
 import {stringToken} from "./record-code";
 import {ensure} from "./body-inputs";
-import {big,bool,integer,numeric,term,same,str,unit,value,type Term,type Value} from "./body-values";
+import {big,bool,integer,numeric,term,same,str,unit,value,type BodyValues,type Term,type Value} from "./body-values";
 
 export function rustLiteral(token:string,expected?:Term,negative=false):Value{
   const text=stringToken(token);
@@ -35,18 +35,38 @@ export function rustLiteral(token:string,expected?:Term,negative=false):Value{
 }
 // A bare integer initializer defaults to i32 only when no earlier use
 // provides its width. Once observed, a binding cannot change representation.
-const preferred=new WeakMap<Value,(t:Term)=>void>();
-export function integerLocal(ts:string,mutable:boolean,literal:string):Value{
+const preferred=new WeakMap<Value,{select:(t:Term)=>void;compare:(literal:string)=>boolean;pending:()=>boolean}>();
+export function integerLocal(ts:string,mutable:boolean,literal:string,...alternatives:string[]):Value{
   let resolved:Term|undefined;
   const local:Value={ts,mutable,get type(){return resolved??=term("i32");}};
-  preferred.set(local,t=>{
-    if(!resolved&&integer(t.name)&&!big(t.name)&&!t.word&&!t.parameter&&!t.borrow&&!t.def&&!t.binding)
-      resolved=rustLiteral(literal,t).type;
+  preferred.set(local,{
+    pending:()=>!resolved,
+    select(t){
+      if(!resolved&&integer(t.name)&&!big(t.name)&&!t.word&&!t.parameter&&!t.borrow&&!t.def&&!t.binding){
+        for(const token of alternatives)rustLiteral(token,t);
+        resolved=rustLiteral(literal,t).type;
+      }
+    },
+    compare(token){
+      if(resolved)return false;
+      alternatives.push(token);
+      return true;
+    },
   });
   return local;
 }
 export function expectInteger(v:Value,t:Term){
-  preferred.get(v)?.(t);
+  preferred.get(v)?.select(t);
+}
+export function pendingInteger(v:Value){
+  return preferred.get(v)?.pending()??false;
+}
+// The comparison itself is independent of the integer width. Retain
+// the literal constraint until a call or assignment determines that width.
+export function compareInteger(v:Value|undefined,token:string){
+  if(!v||!/^\d[\d_]*$/.test(token)||Number(token.replaceAll("_",""))>0x7fffffff||
+      !preferred.get(v)?.compare(token))return;
+  return rustLiteral(token).ts;
 }
 // A u64 result can return to the JS usize domain only when the
 // expression proves the conversion exact. A remainder is smaller than
@@ -88,7 +108,7 @@ export function castNumber(v:Sized,target:Term){
   else ts=bits===32?"("+ts+" | 0)":"("+ts+" << "+(32-bits)+" >> "+(32-bits)+")";
   return value(target,ts);
 }
-export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
+export function scalarBinary(lhs:Value,op:string,rhs:Value,space:BodyValues):Value{
   const left=lhs.ts,right=rhs.ts,t=lhs.type,n=t.name;
   const assign=op==="="||op.endsWith("=")&&!["==","!=","<=",">="].includes(op);
   const arith=assign?op.slice(0,-1):op;
@@ -134,16 +154,25 @@ export function scalarBinary(lhs:Value,op:string,rhs:Value):Value{
   }
   ensure(numeric(n)&&!t.parameter&&!t.binding,"unexpected operand type "+n);
   if(["%","/"].includes(arith)&&integer(n)){
-    ensure(!assign,"compound integer division");
-    // Native BigInt division already truncates toward zero.
-    if(big(n)){
-      const result:Sized=expr(arith);
-      if(op==="%"&&n==="u64"&&(rhs as Sized).exactIndex)result.exactIndex=true;
-      return result;
+    ensure(!assign||/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(left),"compound integer division place");
+    const wide=big(n),signed=n[0]==="i",divide=arith==="/";
+    const literal=/^(?:\d+|0x[\da-f]+|0o[0-7]+|0b[01]+)n?$/i.test(right);
+    if(literal)ensure(BigInt(right.replace(/n$/,""))!==0n,"unconditional division by zero");
+    let ts:string;
+    if(literal&&(wide||!signed)){
+      // A positive literal cannot overflow. BigInt already truncates.
+      const operation=left+" "+arith+" "+right;
+      ts=divide&&!wide?"Math.trunc("+operation+")":operation;
+    }else{
+      // isize is bounded to safe integers on the number path. Its MIN
+      // cannot be represented there, and the word path is unsigned.
+      const min=signed&&n!=="isize"?-(1n<<BigInt(Number(n.slice(1))-1)):undefined;
+      const helper=space.helper((divide?"div":"rem")+(wide?"Big":"Int"));
+      ts=helper+"("+left+", "+right+(min===undefined?"":", "+min+(wide?"n":""))+")";
     }
-    const den=/^\d+$/.test(right)&&Number(right)>0?right:undefined;
-    ensure(den,"division needs a checked denominator");
-    return arith==="/"?value(t,"Math.trunc("+left+" / "+right+")"):expr("%");
+    const result:Sized=assign?value(unit,left+" = "+ts):value(t,ts);
+    if(op==="%"&&n==="u64"&&(rhs as Sized).exactIndex)result.exactIndex=true;
+    return result;
   }
   if(["|","&","^",">>","<<"].includes(arith)){
     if(big(n)&&!assign&&(op===">>"||op==="<<")&&/^\d+n?$/.test(right)){

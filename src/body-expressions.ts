@@ -15,7 +15,7 @@ import {exhaustiveSlice,matchInput,matchLetElse,matchPattern,type MatchArm,type 
 import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
-import {castNumber,expectInteger,integerLocal,rustLiteral,scalarBinary} from "./body-operators";
+import {castNumber,compareInteger,expectInteger,integerLocal,pendingInteger,rustLiteral,scalarBinary} from "./body-operators";
 import {coerceIterator,collectionHint,exact,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
@@ -883,6 +883,29 @@ export class BodyExpressions{
         const target=compare||want?.name==="()"?undefined:want;
         const assign=!compare&&x.op.endsWith("=");
         const borrow=compare&&x.op!=="&&"&&x.op!=="||"?"implicit":false;
+        // A plain assignment evaluates its RHS first. A use inside
+        // that expression can determine the integer type of the place.
+        if(x.op==="="&&x.lhs.kind==="path"&&x.lhs.path.segments.length===1&&
+            !x.lhs.path.qualifier&&!x.lhs.path.args.some(a=>a.length)){
+          const place=this.locals.get(identifierName(x.lhs.path.segments[0]));
+          if(place&&pendingInteger(place)){
+            const rhs=this.expr(x.rhs,out);
+            expectInteger(place,rhs.type);
+            return underLease(rhs,scalarBinary(place,x.op,rhs,this.space));
+          }
+        }
+        if(borrow){
+          const [a,b]=x.lhs.kind==="literal"?[x.rhs,x.lhs]:[x.lhs,x.rhs];
+          if(a.kind==="path"&&a.path.segments.length===1&&!a.path.qualifier&&
+              !a.path.args.some(args=>args.length)&&b.kind==="literal"){
+            const local=this.locals.get(identifierName(a.path.segments[0]));
+            const test=compareInteger(local,b.token);
+            if(local&&test!==undefined){
+              const op=["==","!="].includes(x.op)?x.op+"=":x.op;
+              return value(bool,(a===x.lhs?local.ts:test)+" "+op+" "+(a===x.lhs?test:local.ts));
+            }
+          }
+        }
         let left=this.expr(x.lhs,out,target,assign||borrow);
         if(assign&&left.write)left={...left,ts:write(left)};
         if(x.op==="=="||x.op==="!="){
@@ -937,7 +960,7 @@ export class BodyExpressions{
         if((unitEnum(left.type)||left.type.binding?.symbolType)&&(x.op==="=="||x.op==="!=")){
           return value(bool,left.ts+" "+x.op+"= "+right.ts);
         }
-        return underLease(left,scalarBinary(operand(x.lhs,left),x.op,operand(x.rhs,right)));
+        return underLease(left,scalarBinary(operand(x.lhs,left),x.op,operand(x.rhs,right),this.space));
       }
       case "range":{
         ensure(x.op==="..","unsupported inclusive cursor");

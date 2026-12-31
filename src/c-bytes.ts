@@ -3,19 +3,8 @@
 export type usize=number;
 export type bool=boolean;
 export type u8=number;
-const panics=new WeakMap<object,string>();
-export function panic(message:string):never {
-  const error=Error(message);
-  panics.set(error,message);
-  throw error;
-}
-export function should_panic(check:()=>void,expected?:string){
-  try{check();}catch(e){
-    if(e instanceof Error&&panics.has(e)&&(expected===undefined||String(panics.get(e)).includes(expected)))return;
-    throw e;
-  }
-  throw Error("test did not panic as expected");
-}
+import {panic} from "./std-panic";
+export {panic,should_panic} from "./std-panic";
 export class Str {
   constructor(private readonly text:string){}
   len(){return Buffer.byteLength(this.text);}

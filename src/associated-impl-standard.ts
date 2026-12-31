@@ -1,3 +1,5 @@
+import {panic} from "./std-panic";
+
 // The builder parameter remains part of the Rust alias. It has no runtime
 // storage in a native Map or Set. Choosing which Rust keys are compatible
 // with native identity still belongs to the consumer of the collection.
@@ -16,9 +18,9 @@ export namespace indexmap {
 }
 
 export function unimplemented(message?:string):never{
-  throw Error("not implemented"+(message===undefined?"":": "+message));
+  return panic("not implemented"+(message===undefined?"":": "+message));
 }
 
 export function debug_assert_eq(a:bigint|number|boolean,b:bigint|number|boolean,message?:string){
-  if(a!==b)throw Error(message??"assertion failed: values differ");
+  if(a!==b)panic(message??"assertion failed: values differ");
 }
