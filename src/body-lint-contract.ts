@@ -31,8 +31,16 @@ export function lintContract(space:StandardBindings,d:ImplItem,on:Term,vars:Vari
     [...trait.params,...d.params].every(p=>p.kind==="lifetime"&&!p.attrs.length&&!p.bounds.length),
     "invalid lint trait arguments");
   const bindings=args.map(a=>space.argument(a,vars));
-  const receiver=reader.resolve(d.self,vars);
-  const hit=reader.implementation(receiver,b,bindings);
+  // Match the indexed impl on its nominal receiver. A local class in the
+  // emitted module has no external binding, and declare_lint_pass! adds
+  // derives that are absent from the index's unit-struct declaration.
+  const indexed=reader.catalog.resolve(d.self);
+  ensure(indexed&&!indexed.borrow&&indexed.binding.owner===scope&&indexed.binding.name===on.def.name&&
+    indexed.definition.kind==="struct"&&indexed.definition.form===on.def.form&&
+    !indexed.definition.params.length&&(on.def.form==="unit"||sameRow(on.def.row,indexed.definition.row)),
+    "unverified lint receiver");
+  const receiver:Term={...on,binding:indexed.binding,def:indexed.definition};
+  const hit=reader.catalog.implementation(indexed,b,args,scope);
   ensure(hit?.owner===scope&&sameRow(hit.impl.row,d.row),"unverified lint implementation");
   const formal:Variables=new Map([["Self",receiver]]),env=new Map(vars);
   env.set("Self",receiver);
