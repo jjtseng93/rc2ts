@@ -11,6 +11,13 @@ import {need} from "./traversal-model";
 import {visibility} from "./use";
 
 export type Derive="Diagnostic"|"Subdiagnostic";
+export type DiagnosticProjection={type:string;argument:(field:string)=>string};
+export type DiagnosticOptions={
+  publicPayloads?:boolean;
+  privatePayloads?:boolean;
+  classPayloads?:boolean;
+  project?:(row:Row,params:Row)=>DiagnosticProjection|undefined;
+};
 export type Rule={name:string;text?:string;code?:string;alternatives?:string[];applicability?:string;style?:string};
 export type Field={name:string;type:string;raw:string;inner:string;wrapper?:string;attrs:Rule[]};
 export type Payload={name:string;fields:Map<string,Field>;attrs:Rule[]};
@@ -103,17 +110,27 @@ export class DiagnosticSchema{
   readonly arguments=new Set<string>();
   primaryList=false;
   readonly privateFields=new Set<string>();
+  readonly hidden=new Set<string>();
+  readonly projected=new Map<string,DiagnosticProjection>();
+  // An eager table of diagnostic call sites cannot read back through a
+  // runtime import of the declaring module before it has initialized.
+  staticTags=false;
   constructor(readonly scope:RecordScope,rows:Declaration[],private readonly inProvider=false,
-      private readonly publicPayloads=false){
+      private readonly options:DiagnosticOptions={}){
     for(const d of rows){
       const {row:r,start:i}=d,kind=r[i];
-      need(d.vis==="crate"||d.vis==="pub"||d.vis==="super","unexported diagnostic");
+      need(d.vis==="crate"||d.vis==="pub"||d.vis==="super"||!d.vis&&options.privatePayloads,"unexported diagnostic");
       need(kind==="enum"||kind==="struct","unsupported diagnostic item");
       const name=typeName(r[i+1]),{end,ids}=generics(r,i+2);
       const unit=kind==="struct"&&end+1===r.length&&r[end]===";"&&!ids.length;
       const tuple=kind==="struct"&&r[end]==="("&&groupEnd(r,end)===r.length-1&&r.at(-1)===";";
       need(!this.records.has(name)&&(unit||tuple||r[end]==="{"&&groupEnd(r,end)===r.length),"invalid diagnostic "+name);
       const derive=derives(scope,d.attrs[0]);
+      if(!d.vis){
+        need(kind==="struct"&&!unit&&!tuple&&!ids.length&&derive.derive==="Diagnostic"&&!derive.debug&&!derive.copy,
+          "unsupported private diagnostic");
+        this.hidden.add(name);
+      }
       need(!derive.debug&&!derive.copy||!ids.length&&!tuple,"generic or tuple diagnostic derive");
       const tagged=kind==="enum"&&(!!derive.derive||parts(r.slice(end+1,-1)).some(p=>p.length!==attributes(p).end+1));
       this.records.set(name,{name,kind,tagged,tuple,...derive,params:ids,payloads:[],declaration:"",
@@ -124,6 +141,11 @@ export class DiagnosticSchema{
   private type(row:Row,params:Row):string{
     need(row.length,"empty diagnostic field type");
     const raw=row.join("");
+    const projection=this.options.project?.(row,params);
+    if(projection){
+      this.projected.set(raw,projection);
+      return projection.type;
+    }
     if(raw==="String"){need(this.scope.prelude("String"),"shadowed String");return "string";}
     if(raw==="()")return "undefined";
     if(/^Cow<'\w+,str>$/.test(raw)){
@@ -173,8 +195,9 @@ export class DiagnosticSchema{
     const {row:r,start:i}=d,b=this.records.get(r[i+1])!,{kind,derive,params}=b;
     const body=r.slice(r.indexOf("{")+1,-1),head=[...d.attrs.map(comment)];
     const tags:Row=[],slots:Row=[];
+    let asClass=false;
     const add=(name:string,fields:Row,attrs:Row[],tuple=false)=>{
-      const values=new Map<string,Field>(),lines:Row=[];
+      const values=new Map<string,Field>(),lines:Row=[],members:Row=[];
       for(const row of parts(fields)){
         const {attrs:a,end}=attributes(row),at=visibility(row,end).end;
         const named=tuple?[...row.slice(0,at),"_"+values.size,":",...row.slice(at)]:row;
@@ -190,14 +213,16 @@ export class DiagnosticSchema{
         }
         values.set(f.name,{name:f.name,type,raw,inner:wrap?.[2]??raw,wrapper:wrap?.[1],
           attrs:a.map(t=>helper(this.scope,derive,t))});
-        if(this.publicPayloads){
-          need(kind==="struct"&&!tuple&&f.vis==="pub"&&f.name!=="constructor","expected a public record field");
-          lines.push(...a.map(comment),"public "+memberName(f.name)+"!: "+type+";");
-        }else lines.push(...a.map(comment),memberName(f.name)+": "+type+",");
+        if(this.options.publicPayloads&&kind==="struct")
+          need(!tuple&&(f.vis==="pub"||f.vis==="crate")&&f.name!=="constructor","expected a visible record field");
+        if(f.vis&&f.name!=="constructor")members.push(...a.map(comment),"public "+memberName(f.name)+"!: "+type+";");
+        lines.push(...a.map(comment),memberName(f.name)+": "+type+",");
       }
       need(!b.payloads.some(p=>p.name===name),"duplicate diagnostic variant");
       b.payloads.push({name,fields:values,attrs:attrs.map(t=>helper(this.scope,derive,t))});
-      return lines.length?"{\n"+indent(lines.join("\n"))+"\n}":"{}";
+      asClass=Boolean(this.options.classPayloads&&d.vis&&
+        kind==="struct"&&!tuple&&lines.length&&members.length===lines.length);
+      return lines.length?"{\n"+indent((asClass?members:lines).join("\n"))+"\n}":"{}";
     };
     if(kind==="struct"){
       const unit=!b.tuple&&r.at(-1)===";",fields=add(b.name,b.tuple?r.slice(r.indexOf("(",i+2)+1,-2):unit?[]:body,d.attrs.slice(1),b.tuple);
@@ -206,7 +231,7 @@ export class DiagnosticSchema{
       const ids=constrained?[params[0],params[1]+" extends "+params[0]]:params;
       // Named public payloads are structural values. Do not expose a
       // zero-argument constructor that would leave their fields missing.
-      head.push("export "+(unit?"class ":this.publicPayloads?"abstract class ":"interface ")+b.name+types(ids)+" "+fields);
+      head.push((d.vis?"export ":"")+(unit?"class ":asClass?"abstract class ":"interface ")+b.name+types(ids)+" "+fields);
     }else{
       need((!params.length||derive&&params.every(p=>p.startsWith("$")))&&d.attrs.length<=1,"unexpected diagnostic enum header");
       let tupleType:string|undefined;

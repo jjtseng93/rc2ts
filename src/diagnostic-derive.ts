@@ -37,6 +37,9 @@ function references(text:string,used:Set<string>){
 }
 function argument(f:Field,model:DiagnosticSchema){
   const value="self."+f.name;
+  const projected=model.projected.get(f.inner);
+  if(projected)return projected.argument(value);
+  if(f.inner==="char")return "debug_char("+value+")";
   if(f.inner==="String"||f.inner==="bool"||/^&'\w+str$|^Cow<'\w+,str>$/.test(f.inner))return value;
   if(f.inner==="Edition")return "edition_string("+value+")";
   if(model.arguments.has(f.inner))return "fluent_value("+f.inner+"_full_string("+value+"))";
@@ -283,17 +286,26 @@ export function deriveBodies(model:DiagnosticSchema,manual:ReadonlySet<string>){
   for(const b of model.records.values())if(b.derive){
     const sub=b.derive==="Subdiagnostic",g=types([...b.params,"$diag"]);
     need(!b.params.includes("$diag"),"shadowed diagnostic lifetime");
-    const arg="self: inputs."+b.type;
+    // A private record belongs to the source module. Pass only its
+    // structural field contract to the expansion, without re-exporting it.
+    const arg="self: "+(model.hidden.has(b.name)?"{ "+[...b.payloads[0].fields.values()].map(f=>{
+      need(["Span","Symbol","string","str"].includes(f.type),"unsupported private field "+f.name);
+      return f.name+": "+f.type;
+    }).join("; ")+" }":"inputs."+b.type);
     const header=sub?"add_to_diag"+g+"("+arg+", diag: Diag<$diag>): void":
       "into_diag"+g+"("+arg+", dcx: DiagCtxtHandle<$diag>, level: Level, at: Loc): Diag<$diag>";
     const body:Row=[];
     if(b.kind==="struct")body.push(...payload(model,b,b.payloads[0],manual));
     else{
       body.push("switch (self.tag) {");
-      for(const p of b.payloads){
+      for(const [index,p] of b.payloads.entries()){
         const steps=payload(model,b,p,manual);
         if(b.tupleClass&&p.fields.size)steps.unshift(tupleGuard(b,"self"));
-        body.push("    case "+b.name+"."+p.name+": {",indent(indent(steps.join("\n"))),"    }");
+        const tag=b.name+"."+p.name;
+        // DiagnosticSchema emits these tags, in this same order, without
+        // explicit discriminants. Verify that correspondence in generated TS.
+        const test=model.staticTags?index+" satisfies inputs."+tag:tag;
+        body.push("    case "+test+": {",indent(indent(steps.join("\n"))),"    }");
       }
       body.push("}",'throw TypeError("unhandled variant of '+b.name+'");');
     }

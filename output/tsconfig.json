@@ -2420,6 +2420,12 @@
       "rustc_driver_impl::highlighter::Highlighter": [
         "./rustc_driver_impl/src/highlighter.ts"
       ],
+      "rustc_driver_impl/diagnostics/@derive": [
+        "./rustc_driver_impl/src/diagnostics.derive.ts"
+      ],
+      "rustc_driver_impl/diagnostics/@rt": [
+        "./rustc_driver_impl/src/diagnostics.rt.ts"
+      ],
       "rustc_driver_impl/print/@imports": [
         "./rustc_driver_impl/src/print.imports.ts"
       ],
@@ -2629,9 +2635,6 @@
       ],
       "rustc_errors::DiagSymbolList": [
         "./rustc_errors/src/diagnostic_impls.DiagSymbolList.types.d.ts"
-      ],
-      "rustc_errors::E0799": [
-        "./rustc_errors/src/codes.E0799.const.d.ts"
       ],
       "rustc_errors::format_diag_message": [
         "./rustc_errors/src/formatting.ts"
@@ -2849,6 +2852,12 @@
       "rustc_hir_analysis/coherence/inherent_impls/@api": [
         "./rustc_hir_analysis/src/coherence/inherent_impls.api.ts"
       ],
+      "rustc_hir_analysis/diagnostics/precise_captures/@derive": [
+        "./rustc_hir_analysis/src/diagnostics/precise_captures.derive.ts"
+      ],
+      "rustc_hir_analysis/diagnostics/precise_captures/@rt": [
+        "./rustc_hir_analysis/src/diagnostics/precise_captures.rt.ts"
+      ],
       "rustc_hir_analysis/hir_ty_lowering/cmse/@inputs": [
         "./rustc_hir_analysis/src/hir_ty_lowering/cmse.inputs.ts"
       ],
@@ -2965,6 +2974,12 @@
       ],
       "rustc_incremental/diagnostics": [
         "./rustc_incremental/src/diagnostics.ts"
+      ],
+      "rustc_incremental/diagnostics/@derive": [
+        "./rustc_incremental/src/diagnostics.derive.ts"
+      ],
+      "rustc_incremental/diagnostics/@rt": [
+        "./rustc_incremental/src/diagnostics.rt.ts"
       ],
       "rustc_incremental/persist/fs/@path": [
         "./rustc_incremental/src/persist/fs.path.ts"
@@ -6620,12 +6635,6 @@
       "sysroot-core/ops": [
         "./@deps/sysroot-core/sysroot-core/ops.exports.d.ts"
       ],
-      "sysroot-std": [
-        "./@deps/sysroot-std/sysroot-std.exports.d.ts"
-      ],
-      "sysroot-std/error": [
-        "./@deps/sysroot-std/sysroot-std/error.exports.d.ts"
-      ],
       "sysroot-std/io": [
         "./@deps/sysroot-std/sysroot-std/io.exports.d.ts"
       ],
@@ -7010,9 +7019,6 @@
       "type:rustc_data_structures::unord::UnordSet": [
         "./rustc_data_structures/src/unord.types.d.ts"
       ],
-      "type:rustc_driver_impl::diagnostics::@use": [
-        "./rustc_driver_impl/src/@diagnostics.d.ts"
-      ],
       "type:rustc_error_messages::MultiSpan": [
         "./rustc_error_messages/src/lib.types.d.ts"
       ],
@@ -7144,9 +7150,6 @@
       ],
       "type:rustc_hir::stable_hash_impls::@inputs": [
         "./rustc_hir/src/@stable_hash_impls.d.ts"
-      ],
-      "type:rustc_incremental::diagnostics::@use": [
-        "./rustc_incremental/src/@diagnostics.d.ts"
       ],
       "type:rustc_index::bit_set::DenseBitSet": [
         "./rustc_index/src/bit_set.types.d.ts"
@@ -7943,9 +7946,6 @@
       "type:sysroot-core::cell::RefCell": [
         "./@deps/sysroot-core/cell/RefCell.types.d.ts"
       ],
-      "type:sysroot-core::error::Error": [
-        "./@deps/sysroot-core/error/Error.types.d.ts"
-      ],
       "type:sysroot-core::io::error::Error": [
         "./@deps/sysroot-core/io/error/Error.types.d.ts"
       ],
@@ -8389,17 +8389,8 @@
       "./rustc_data_structures/src/svh.ts": [
         "rustc_macros"
       ],
-      "./rustc_driver_impl/src/diagnostics.ts": [
-        "derive:rustc_macros"
-      ],
       "./rustc_expand/src/diagnostics.ts": [
         "derive:rustc_macros"
-      ],
-      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
-        "rustc_macros::Diagnostic"
-      ],
-      "./rustc_incremental/src/diagnostics.ts": [
-        "rustc_macros::Diagnostic"
       ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
@@ -9735,11 +9726,11 @@
         "type:rustc_serialize::serialize::Encoder::@input"
       ],
       "./rustc_driver_impl/src/diagnostics.ts": [
-        "type:rustc_driver_impl::diagnostics::@use",
-        "type:sysroot-core::error::Error",
-        "type:sysroot-core::io::error::Error",
-        "type:sysroot-std::path::Path",
-        "type:sysroot-std::path::PathBuf"
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_errors/src/decorate_diag.ts": [
         "type:rustc_errors::DiagCtxtHandle",
@@ -9801,7 +9792,11 @@
         "type:rustc_hir_analysis::constrained_generic_params::@inputs"
       ],
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
-        "rustc_errors::E0799",
+        "rustc_span::Span",
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
@@ -9840,12 +9835,13 @@
         "type:rustc_hir::stable_hash_impls::@inputs"
       ],
       "./rustc_incremental/src/diagnostics.ts": [
-        "type:rustc_incremental::diagnostics::@use",
+        "rustc_span::Span",
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
         "type:rustc_span::span_encoding::Span",
-        "type:rustc_span::symbol::Symbol",
-        "type:sysroot-core::io::error::Error",
-        "type:sysroot-std::path::Path",
-        "type:sysroot-std::path::PathBuf"
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_span::Span",
@@ -19944,48 +19940,39 @@
       ],
       "./rustc_driver_impl/src/diagnostics.ts": [
         {
-          "module": "sysroot-std/io",
-          "pkg": "sysroot-std",
-          "source": "type:sysroot-core::io::error::Error",
-          "name": "Error",
-          "local": "Error"
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
         },
         {
-          "module": "sysroot-std",
-          "pkg": "sysroot-std",
-          "source": "sysroot-std/io",
-          "name": "io",
-          "local": "io",
-          "namespace": true
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
         },
         {
-          "module": "sysroot-std/path",
-          "pkg": "sysroot-std",
-          "source": "type:sysroot-std::path::Path",
-          "name": "Path",
-          "local": "Path"
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
         },
         {
-          "module": "sysroot-std",
-          "pkg": "sysroot-std",
-          "source": "sysroot-std/path",
-          "name": "path",
-          "local": "path",
-          "namespace": true
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
         },
         {
-          "module": "sysroot-std/path",
-          "pkg": "sysroot-std",
-          "source": "type:sysroot-std::path::PathBuf",
-          "name": "PathBuf",
-          "local": "PathBuf"
-        },
-        {
-          "module": "sysroot-std/error",
-          "pkg": "sysroot-std",
-          "source": "type:sysroot-core::error::Error",
-          "name": "Error",
-          "local": "Error"
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
         }
       ],
       "./rustc_errors/src/decorate_diag.ts": [
@@ -20168,6 +20155,34 @@
           "local": "Span"
         },
         {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        },
+        {
           "module": "types/rustc_span",
           "pkg": "compiler",
           "source": "type:rustc_span::symbol::Symbol",
@@ -20230,40 +20245,39 @@
       ],
       "./rustc_incremental/src/diagnostics.ts": [
         {
-          "module": "sysroot-std/io",
-          "pkg": "sysroot-std",
-          "source": "type:sysroot-core::io::error::Error",
-          "name": "Error",
-          "local": "Error"
-        },
-        {
-          "module": "sysroot-std",
-          "pkg": "sysroot-std",
-          "source": "sysroot-std/io",
-          "name": "io",
-          "local": "io",
-          "namespace": true
-        },
-        {
-          "module": "sysroot-std/path",
-          "pkg": "sysroot-std",
-          "source": "type:sysroot-std::path::Path",
-          "name": "Path",
-          "local": "Path"
-        },
-        {
-          "module": "sysroot-std/path",
-          "pkg": "sysroot-std",
-          "source": "type:sysroot-std::path::PathBuf",
-          "name": "PathBuf",
-          "local": "PathBuf"
-        },
-        {
           "module": "types/rustc_span",
           "pkg": "compiler",
           "source": "type:rustc_span::span_encoding::Span",
           "name": "Span",
           "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
         },
         {
           "module": "types/rustc_span",
@@ -36538,6 +36552,10 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
       ],
+      "./rustc_driver_impl/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_errors/src/decorate_diag.ts": [
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
@@ -36553,7 +36571,15 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
       ],
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_hir/src/lints.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
+      "./rustc_incremental/src/diagnostics.ts": [
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
       ],
@@ -38279,6 +38305,13 @@
         "rustc_index/bit_set/@api",
         "rustc_index/bit_set/@matrix"
       ],
+      "./rustc_driver_impl/src/diagnostics.ts": [
+        "rustc_driver_impl/diagnostics/@derive",
+        "rustc_driver_impl/diagnostics/@rt",
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api"
+      ],
       "./rustc_driver_impl/src/print.ts": [
         "rustc_driver_impl/print/@imports"
       ],
@@ -38366,6 +38399,13 @@
         "rustc_type_ir/visit/@inputs",
         "rustc_type_ir/visit/@visitor"
       ],
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_hir_analysis/diagnostics/precise_captures/@derive",
+        "rustc_hir_analysis/diagnostics/precise_captures/@rt"
+      ],
       "./rustc_hir_analysis/src/hir_ty_lowering/cmse.ts": [
         "rustc_abi/extern_abi/@ExternAbi.as_str",
         "rustc_hir_analysis/hir_ty_lowering/cmse/@inputs",
@@ -38446,6 +38486,13 @@
         "rustc_attr_ir::target::Target",
         "rustc_hir/target_impls/@ctors",
         "rustc_hir/target_impls/@inputs"
+      ],
+      "./rustc_incremental/src/diagnostics.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_incremental/diagnostics/@derive",
+        "rustc_incremental/diagnostics/@rt"
       ],
       "./rustc_incremental/src/persist/fs/tests.ts": [
         "rustc_incremental/persist/fs/@session"
@@ -43602,6 +43649,7 @@
       "./rustc_hir_analysis/src/check_unused.ts",
       "./rustc_hir_analysis/src/coherence/unsafety.ts",
       "./rustc_hir_analysis/src/constrained_generic_params.ts",
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_hir_analysis/src/outlives/explicit.ts",
       "./rustc_hir_analysis/src/outlives/utils.ts",
       "./rustc_hir_analysis/src/variance/constraints.ts",
@@ -43848,10 +43896,13 @@
       "./rustc_data_structures/src/graph/linked_graph/tests.ts",
       "./rustc_data_structures/src/snapshot_map/mod.ts",
       "./rustc_data_structures/src/snapshot_map/tests.ts",
+      "./rustc_driver_impl/src/diagnostics.ts",
       "./rustc_errors/src/decorate_diag.ts",
       "./rustc_errors/src/diagnostic_impls.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
+      "./rustc_incremental/src/diagnostics.ts",
       "./rustc_infer/src/diagnostics.ts",
       "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/free_regions.ts",

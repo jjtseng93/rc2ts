@@ -1,52 +1,26 @@
 import {expect,test} from "bun:test";
-import {existsSync,mkdtempSync,readFileSync,realpathSync,rmSync} from "node:fs";
+import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname,join,relative,resolve} from "node:path";
-import {publicDiagnostics} from "../src/diagnostic-reports";
-import {moduleIndex} from "../src/modules";
-import {hostCfg,rustTokens} from "../src/rust";
+import {join} from "node:path";
+import {rustTokens} from "../src/rust";
 import {similarity} from "../src/similarity";
-import {sourceOptions} from "../src/source-options";
 import {translate} from "../src/translate";
-import {deriveRegistration} from "./derivation";
+import {diagnosticFixture,root} from "./diagnostic-fixture";
 import {auditProbe,buildProbe} from "./native-audit";
-
-const root=realpathSync(resolve(import.meta.dir,"../compiler")),original=join(dirname(root),"output");
-const options=sourceOptions(["--compiler-targets"]),q=JSON.stringify;
-const paths=async(out:string)=>(await Bun.file(join(out,"tsconfig.json")).json())
-  .compilerOptions.paths as Record<string,string[]>;
+import {publicDiagnostics} from "../src/diagnostic-reports";
+const q=JSON.stringify;
 
 test("plain public Diagnostic fields share checked derive calls and preserve span identity",async()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-public-diagnostic-"));
   try{
-    const sys=join(dir,"library"),dep=join(dir,"tracing-0.1.0");
-    for(const name of ["core","std"])await Bun.write(join(sys,name,"Cargo.toml"),
-      '[package]\nname="'+name+'"\nversion="1.0.0"\nedition="2021"\n'+
-      (name==="std"?'[dependencies]\ncore={path="../core"}\n':""));
-    await Bun.write(join(sys,"std/src/lib.rs"),"pub use core::{fmt,io};");
-    await Bun.write(join(sys,"core/src/lib.rs"),"pub mod fmt; pub mod io;");
-    await Bun.write(join(sys,"core/src/fmt.rs"),"pub trait Debug { fn fmt(&self,f:&mut Formatter<'_>)->Result; }");
-    await Bun.write(join(sys,"core/src/io.rs"),"mod error; pub use error::Error;");
-    await Bun.write(join(sys,"core/src/io/error.rs"),"pub struct Error;");
-    await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="tracing"\nversion="0.1.0"\nedition="2021"\n');
-    await Bun.write(join(dep,"src/lib.rs"),"mod macros;");
-    await Bun.write(join(dep,"src/macros.rs"),`#[macro_export] macro_rules! debug {
-      ($($t:tt)*) => { $crate::event!(target: module_path!(), $crate::Level::DEBUG, $($t)*) };
-    }`);
-    const previous=await paths(original);
+    const fixture=await diagnosticFixture(dir);
     for(const arch of ["arm64","x64"]){
-      const out=join(dir,arch),providers=new Map<string,string>(),entries:string[]=[],imports:string[]=[];
-      const index=moduleIndex(root,out,hostCfg(arch,"linux"),await deriveRegistration(dir),sys,[dep],undefined,undefined,undefined,options.targets);
+      const {index,resolver,providers,configure}=await fixture(arch);
+      const entries:string[]=[],imports:string[]=[];
       for(const [name,local,count] of [["rustc_codegen_gcc","gcc",5],["rustc_infer","infer",1],["rustc_mir_dataflow","flow",6]] as const){
         const file=join(root,name,"src/diagnostics.rs"),src=readFileSync(file,"utf8");
         const target=index.target(file),base=target.slice(0,-3),api=base+".rt.ts",derive=base+".derive.ts";
-        const r=index.resolver(file,target,dep=>{
-          const path=join(original,relative(out,index.target(dep)));
-          if(!existsSync(path))return;
-          const code=readFileSync(path,"utf8");
-          providers.set(dep,code);
-          return code;
-        },true);
+        const r=resolver(file);
         const ts=translate(src,target,r);
         expect(similarity(src,ts)).toBeGreaterThanOrEqual(.60);
         expect(ts).toContain('import { Span } from "rustc_span::Span";');
@@ -70,15 +44,7 @@ test("plain public Diagnostic fields share checked derive calls and preserve spa
         }
         expect(ts.match(/export (?:abstract )?class /g)?.length).toBe(count);
       }
-      await index.writePaths(providers);
-      const global:Record<string,string[]>={};
-      for(const [k,v] of Object.entries(previous))global[k]=v.map(path=>resolve(original,path));
-      for(const [k,v] of Object.entries(await paths(out)))global[k]=v.map((path,i)=>{
-        const local=resolve(out,path);
-        return existsSync(local)?local:resolve(original,previous[k]?.[i]??path);
-      });
-      const config=join(dir,"tsconfig.json"),main=join(dir,"main.ts");
-      await Bun.write(config,JSON.stringify({compilerOptions:{paths:global,target:"ESNext",module:"Preserve",moduleResolution:"Bundler"}}));
+      const {config,main}=await configure();
       await Bun.write(main,[...imports,program].join("\n"));
       const checked=Bun.spawnSync([process.execPath,"check","--no-script","--strict","--no-follow-imports",...entries,main],{cwd:dir});
       expect(checked.exitCode,checked.stdout.toString()+checked.stderr.toString()).toBe(0);

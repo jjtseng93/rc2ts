@@ -6,7 +6,7 @@ import {deriveBodies} from "./diagnostic-derive";
 import {patternInputs} from "./diagnostic-pattern-inputs";
 import {parserInputs} from "./diagnostic-parser-inputs";
 import {definition} from "./expansion-bridge";
-import {parts} from "./item-syntax";
+import {displayImpl} from "./diagnostic-display";
 import {signature} from "./lint-handler";
 import {recordDeclarations,type RecordIndex,type RecordScope} from "./record-index";
 import {groupEnd,rustTokens} from "./rust";
@@ -135,13 +135,14 @@ function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,stat
     signature(convert,"impl IntoDiagArg for rustc_span::Symbol{fn full_string(self)->DiagArgValue{self.to_ident_string().full_string()}}");
     result.push("export type Symbol = "+ref("rustc_span::Symbol")+" & { to_ident_string(): string; to_string(): string };");
   }
-  if(used.has("Ident")||used.has("std")||used.has("Edition"))signature(convert,"into_diag_arg_using_display!(std::io::Error,Box<dyn std::error::Error>,std::num::NonZero<u32>,Edition,rustc_span::Ident,");
   if(used.has("Cow")){
     const cow=scope.find(["Cow"]);
     need(cow?.kind==="enum"&&cow.name==="Cow"&&cow.owner.id==="alloc::borrow","unverified std::borrow::Cow");
     signature(convert,"impl<'a> IntoDiagArg for Cow<'a,str>{fn full_string(self)->DiagArgValue{DiagArgValue::Str(Cow::Owned(self.into_owned()))}}");
   }
   if(used.has("Edition")){
+    need(convert,"missing edition conversion scope");
+    displayImpl(convert,convert,"Edition");
     const edition=definition(scope,"Edition","enum","rustc_span::edition");
     definition(scope,"LATEST_STABLE_EDITION","const",edition.id);
     signature(edition,'impl fmt::Display for Edition{fn fmt(&self,f:&mut fmt::Formatter<\'_>)->fmt::Result{let s=self.as_str();write!(f,"{s}")}}');
@@ -155,17 +156,16 @@ function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,stat
       'export { was_invoked_from_cargo } from '+q(ctx.link(session))+';');
   }
   if(used.has("Ident")){
+    need(convert,"missing identifier conversion scope");
+    displayImpl(convert,convert,"rustc_span::Ident");
     definition(scope,"Ident","struct","rustc_span::symbol");
     result.push("export type Ident = "+ref("rustc_span::Ident")+" & { to_string(): string };");
   }
   if(used.has("std")){
     const b=scope.find(["std","io","Error"]);
     need(b?.name==="Error"&&b.kind==="struct"&&b.owner.id==="core::io::error","unverified std::io::Error");
-    signature(convert,"macro_rules! into_diag_arg_using_display { ($($ty:ty),+ $(,)?)=>{ $(impl $crate::IntoDiagArg for $ty{fn full_string(self)->$crate::DiagArgValue{self.to_string().full_string()}})+ } }");
-    const body=convert?.source().tokens;
-    need(body?.some((t,i)=>t==="into_diag_arg_using_display"&&body[i+1]==="!"&&body[i+2]==="("&&
-      parts(body.slice(i+3,groupEnd(body,i+2)-1)).some(p=>p.join("")==="std::io::Error")),
-      "missing Display conversion for std::io::Error");
+    need(convert,"missing std::io::Error conversion scope");
+    displayImpl(convert,convert,"std::io::Error");
     result.push('export namespace std { export namespace io { export type Error = import("@rc2ts/host").MessageError; } }');
   }
   if(used.has("Ty")){
@@ -259,6 +259,7 @@ function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,stat
   }
   if(used.has("RustcPatCtxt"))result.push(...patternInputs(ctx));
   if(used.has("Token"))result.push(...parserInputs(ctx));
+  if(used.has("char"))signature(convert,'impl IntoDiagArg for char{fn full_string(self)->DiagArgValue{DiagArgValue::Str(Cow::Owned(format!("{self:?}")))}}');
   if(used.has("char"))result.push('import { quoted } from "@rc2ts/compat";',
     'export function debug_char(c: string) {',
     '    const point = c.codePointAt(0);',
@@ -299,7 +300,7 @@ function uncovered(ctx:RecordIndex,provider:string,formatter:string){
   ].join("\n"));
   return ["export type { Uncovered } from "+module+";","export { Uncovered_add_to_diag } from "+q(spec)+";"];
 }
-export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:ReadonlySet<string>,sub:boolean,key="api"){
+export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:ReadonlySet<string>,sub:boolean,key="api",extra:string[]=[]){
   const s=ctx.scope,owner=definition(s,"rustc_errors::Diag","struct","rustc_errors::diagnostic");
   macros(model,owner);
   const messages=owner.find(["MultiSpan"])?.owner;
@@ -343,5 +344,5 @@ export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:Re
       if(name===lints.values().next().value)api.push("export type Lint = typeof import("+spec+")."+name+";");
     }
   }
-  ctx.provide(s,key,api.join("\n")+"\n");
+  ctx.provide(s,key,[...api,...extra,""].join("\n"));
 }
