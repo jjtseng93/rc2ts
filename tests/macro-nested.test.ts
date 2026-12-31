@@ -190,7 +190,8 @@ test("all compiler query callback rows produce the indexed tokens and verified b
       const grade=fileSimilarity(rel,api,ts);
       expect(grade.rawScore).toBeGreaterThanOrEqual(.6);
       expect(grade.score).toBeGreaterThanOrEqual(.6);
-      expect(ts).toContain('import { format_args, Location } from "@rc2ts/bug"');
+      expect(ts).toContain('import { bugs } from "@rc2ts/bug"');
+      expect(ts).toContain('const { bug } = bugs(bug_impl, '+JSON.stringify(rel)+');');
       expect(ts).toContain("queries.reduce(");
       await Bun.write(target,ts);
       await idx.writePaths(new Map([[provider,code],[path,ts]]));

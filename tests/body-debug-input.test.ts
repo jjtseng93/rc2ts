@@ -72,7 +72,7 @@ pub mod fmt {
     await Bun.write(rust(name,"lib"),src);
   }
   await pack("rustc_data_structures","mod atomic_ref; pub use atomic_ref::AtomicRef;");
-  await pack("rustc_span","mod span_encoding; pub use span_encoding::Span; pub mod macros; pub use macros::bug;","rustc_data_structures");
+  await pack("rustc_span","mod span_encoding; pub use span_encoding::Span; pub mod macros; pub use macros::{bug, span_bug};","rustc_data_structures");
   await pack("sample","pub mod model; pub mod consumer; mod printing;","rustc_span");
   const read=async(name:string,file:string)=>{
     const text=await Bun.file(join(import.meta.dir,"..","compiler",name,"src",file+".rs")).text();
@@ -139,6 +139,68 @@ a.fail=false;
 run();
 `;
 const message="🦀 repeated 2 then 2 (was 2)";
+const positioned=source.replace("use rustc_span::bug as report;",
+    "use rustc_span::{bug as report, span_bug as point, Span as Site};")
+  .replace("choose(previous:","choose(at: Site, previous:")
+  .replace("return bounds.fallback;","report!();")
+  .replace('report!("🦀 repeated {previous:?} then {next:?} (was {previous:?})");',
+    'point!(at, "🦀 repeated {0:?} then {next:?} (was {0:?}) = {1}", previous, next.code,);')
+  .replaceAll("\n","\r\n");
+test("aliased bug and span_bug keep the actual span, zero-argument message and Unicode call sites",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-diagnostic-site-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,provider,spec,target,code,render}=await fixture(dir,arch,fmt,positioned);
+      const ts=render();
+      expect(similarity(positioned,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain("bug: report, span_bug: point");
+      expect(ts).toContain("[debug_argument(previous), next.code, debug_argument(next)]");
+      await Bun.write(target,ts);
+      await Bun.write(spec,code);
+      await index.writePaths(new Map([[provider,code],[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,probe.slice(0,probe.indexOf("console.log(choose")).replace("{AtomicRef}","{AtomicRef, Span}")+`
+const at=new Span(0x8180000000000033n);
+const initial=EMIT_BUG_DIAGNOSTIC.swap(AtomicRef.callback((s,args,site)=>{
+    console.log(s===at,s===null,site.file(),site.line(),site.column(),calls.length);
+    console.log(args());
+    return true;
+}));
+function check(minimum:number){
+    strict.minimum=minimum;
+    try{choose(at,a,b,strict);}catch(e){if(!(e instanceof ExplicitBug))throw e;}
+}
+check(7);
+check(1);
+console.log(calls.join(""));
+EMIT_BUG_DIAGNOSTIC.swap(initial);
+`);
+      const audit=auditProbe(dir,target,cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const build=buildProbe(dir,main,cfg);
+      expect(build.causes,build.log).toBe(0);
+      for(const cmd of [[process.execPath,main],[build.probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.exitCode,run.stderr.toString()).toBe(0);
+        expect(run.stdout.toString().trimEnd().split("\n")).toEqual([
+          "false true sample/src/consumer.rs 15 13 0","impossible case reached",
+          "true false sample/src/consumer.rs 23 15 0",message+" = 2","aba",
+        ]);
+      }
+    }
+    for(const [before,after] of [
+      ["point!(at,", "point!(at.bits,"],["point!(at,","point!(previous,"],
+      ["point!(at,", "point!(&at,"],["point!(at,", "point!("],
+      ["report!();","point!(at);"],["report!();","report!(); report!();"],
+      [" = {1}"," = {2}"],[" = {1}",""],["previous, next.code,","previous, , next.code,"],
+    ]){
+      expect(positioned).toContain(before);
+      const bad=await fixture(dir,"arm64",fmt,positioned.replace(before,after));
+      expect(bad.render,after).toThrow(SyntaxError);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60_000);
+
 test("a borrowed external Debug argument is captured once and rendered only by the diagnostic hook",async()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-diagnostic-fmt-"));
   try{

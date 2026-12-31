@@ -20,13 +20,28 @@ export function panic_any(value:unknown):never{throw value;}
 export function format_args(pattern:string,values:readonly Debug[]):fmt.Arguments{
   return ()=>{
     const {fields,slots,specs}=formatLayout(pattern);
+    const args=new Map(values.entries());
     let text=fields[0];
     for(let i=0;i<slots.length;i++){
-      const value=values.at(slots[i])!;
+      const value=args.get(slots[i]);
+      if(value===undefined)throw RangeError("missing diagnostic argument");
       text+=(specs[i]==="?"?Debug.value(value):String(value))+fields[i+1];
     }
     return text;
   };
+}
+
+// Keep file names and the original bug_impl function in the defining
+// module. Only the source coordinates vary across macro invocations.
+type Report=(span:Option<Span>,args:fmt.Arguments,location:Location)=>never;
+export function bugs(report:Report,file:string){
+  function bug(line:number,column:number,pattern="impossible case reached",values:readonly Debug[]=[]):never{
+    return report(null,format_args(pattern,values),Location.caller(file,line,column));
+  }
+  function span_bug(span:Span,line:number,column:number,pattern:string,values:readonly Debug[]=[]):never{
+    return report(span,format_args(pattern,values),Location.caller(file,line,column));
+  }
+  return {bug,span_bug};
 }
 
 function mainThread(){

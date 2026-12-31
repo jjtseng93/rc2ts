@@ -100,14 +100,14 @@ export class DebugValues{
   }
   // Deferred messages keep the slot order in their format string. Supply
   // every named capture once, even when the message repeats a placeholder.
-  captures(pattern:string,locals:ReadonlyMap<string,Value>){
+  captures(pattern:string,locals:ReadonlyMap<string,Value>,explicit:Value[]=[]){
     const {slots,captures,specs,positional}=formatLayout(pattern);
-    ensure(!positional,"unexpected positional diagnostic arguments");
-    const args=captures.map(name=>{
+    ensure(positional===explicit.length&&explicit.every((_,i)=>slots.includes(i)),"invalid positional diagnostic arguments");
+    const args=explicit.concat(captures.map(name=>{
       const v=locals.get(name);
       ensure(v&&/^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(name),"missing diagnostic argument "+name);
       return v;
-    });
+    }));
     const lazy=new Set<number>();
     for(let i=0;i<slots.length;i++){
       const slot=slots[i],t=args[slot].type;

@@ -399,6 +399,14 @@ export class BodyBindings extends BodyValues{
   protected traitInput?(receiver:Term,method:InferredMethod):string;
   // Keep the callable input in the same form as our handwritten Debug
   // implementations. A second formatter would need a separate trait slot.
+  inputSpan(t:Term){
+    ensure(t.binding&&t.def?.kind==="struct"&&!t.pointee&&!t.borrow&&!t.args.length&&
+      !t.binding.symbolType&&t.binding.owner.id==="rustc_span::span_encoding"&&t.binding.name==="Span",
+      "expected an owned diagnostic span");
+    const v=this.surface(t);
+    ensure(!v.staticInput,"conflicting span representation");
+    put(v.fields,"bits","readonly bits: bigint;");
+  }
   inputDebug(t:Term){
     if(!t.binding||t.def?.kind!=="struct"||t.pointee||t.borrow==="mut"||t.args.length||
        t.binding.symbolType||!inputFormatter(t,"Debug",this.infer))return false;

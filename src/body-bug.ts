@@ -13,11 +13,14 @@ import type {Path} from "./body-syntax";
 import type {RecordScope} from "./record-index";
 import type {Use} from "./use";
 
-function prove(scope:RecordScope,provider:string|undefined){
+function prove(scope:RecordScope,provider:string|undefined,span:boolean){
   ensure(scope.local&&provider,"missing diagnostic provider");
   signature(scope,`pub macro bug {
     ()=>(bug!("impossible case reached")),
     ($($arg:tt)+)=>($crate::macros::bug_impl(None,std::format_args!($($arg)+),Location::caller())),
+  }`);
+  if(span)signature(scope,`pub macro span_bug($span:expr,$($arg:tt)+){
+    $crate::macros::bug_impl(Some($span),std::format_args!($($arg)+),Location::caller())
   }`);
   // A matching symbol alone cannot supply the callback or its unwind
   // policy. Verify the whole implementation from this exact Rust scope.
@@ -29,43 +32,64 @@ function prove(scope:RecordScope,provider:string|undefined){
 }
 
 export class BugCalls{
-  private binding?:{key:string;name:string;owner:RecordScope;format:string;location:string};
+  private readonly bindings=new Map<string,{key:string;name:string;span:boolean}>();
+  private tools?:{owner:RecordScope;impl:string;bugs:string};
   source?:string;
   constructor(private readonly space:StandardBindings){}
   register(u:Use){
     const scope=this.space.ctx.scope;
-    if(u.vis||u.glob||u.extern||u.local==="_"||u.path.at(-1)!=="bug")return false;
+    if(u.vis||u.glob||u.extern||u.local==="_"||!["bug","span_bug"].includes(u.path.at(-1)!))return false;
     const m=scope.macro(u.path);
-    if(m?.owner.id!=="rustc_span::macros"||m.name!=="bug")return false;
+    if(m?.owner.id!=="rustc_span::macros"||m.name!==u.path.at(-1))return false;
     const b=scope.find(u.path);
-    ensure(b?.kind==="macro"&&b.owner===m.owner&&sameBinding(scope.find([u.local]),b)&&!this.binding&&
-      !this.space.local.has(u.local)&&scope.macro([u.local])?.owner===b.owner,"ambiguous bug macro import");
-    prove(b.owner,this.space.ctx.load(b.owner));
+    const local=scope.macro([u.local]),span=m.name==="span_bug";
+    ensure(b?.kind==="macro"&&b.owner===m.owner&&sameBinding(scope.find([u.local]),b)&&!this.bindings.has(u.local)&&
+      !this.space.local.has(u.local)&&local?.owner===b.owner&&local.name===m.name&&
+      (!this.tools||this.tools.owner===b.owner),"ambiguous bug macro import");
+    prove(b.owner,this.space.ctx.load(b.owner),span);
     const reserve=(name:string)=>{
       while(this.space.used.has(name))name="$"+name;
       this.space.used.add(name);
       return name;
     };
-    this.binding={key:u.local,name:ident(u.local),owner:b.owner,format:reserve("format_args"),location:reserve("Location")};
+    this.tools??={owner:b.owner,impl:reserve("bug_impl"),bugs:reserve("bugs")};
+    this.bindings.set(u.local,{key:u.local,name:ident(u.local),span});
     return true;
   }
   publish(){
-    const b=this.binding;
+    const b=this.tools;
     if(!b)return;
     const named=(key:string,local:string)=>key+(key===local?"":" as "+local);
-    return "import { "+named("bug_impl",b.name)+" } from "+JSON.stringify(this.space.ctx.link(b.owner))+";\n"+
-      "import { "+named("format_args",b.format)+", "+named("Location",b.location)+' } from "@rc2ts/bug";';
+    const {sourcePath}=this.space.ctx;
+    ensure(sourcePath,"missing diagnostic module path");
+    const imports=Array.from(this.bindings.values(),x=>{
+      const name=x.span?"span_bug":"bug";
+      return name===x.name?name:name+": "+x.name;
+    });
+    return "import { "+named("bug_impl",b.impl)+" } from "+JSON.stringify(this.space.ctx.link(b.owner))+";\n"+
+      "import { "+named("bugs",b.bugs)+' } from "@rc2ts/bug";\n'+
+      "const { "+imports.join(", ")+" } = "+b.bugs+"("+b.impl+", "+JSON.stringify(sourcePath)+");";
   }
-  call(path:Path,input:Row,locals:ReadonlyMap<string,Value>){
-    const b=this.binding;
-    if(!b||path.segments.join("::")!==b.key)return;
+  call(path:Path,input:Row,locals:ReadonlyMap<string,Value>,emit:(row:Row)=>Value){
+    const b=this.bindings.get(path.segments.join("::")),tools=this.tools;
+    if(!b||!tools)return;
     const {scope,sourcePath}=this.space.ctx,source=this.source;
-    ensure(!path.qualifier&&!path.args.some(a=>a.length)&&scope.macro(path.segments)?.owner===b.owner&&
+    ensure(!path.qualifier&&!path.args.some(a=>a.length)&&scope.macro(path.segments)?.owner===tools.owner&&
       source&&sourcePath,"unverified bug macro source");
     const args=parts(input,true);
-    const pattern=args.length===1&&args[0].length===1?stringToken(args[0][0]):undefined;
-    ensure(pattern!==undefined,"expected captured diagnostic message");
-    const argsTs=this.space.debugValues.captures(pattern,locals);
+    ensure(args.every(a=>a.length),"empty diagnostic argument");
+    let span="null";
+    if(b.span){
+      ensure(args.length>=2,"expected span and diagnostic message");
+      const site=emit(args.shift()!),expected=tools.owner.find(["Span"]);
+      ensure(expected&&sameBinding(site.type.binding,expected),"wrong diagnostic span type");
+      this.space.inputSpan(site.type);
+      span=site.ts;
+    }
+    const message=args.shift();
+    const pattern=!input.length?"impossible case reached":message?.length===1?stringToken(message[0]):undefined;
+    ensure(pattern!==undefined,"expected literal diagnostic message");
+    const argsTs=this.space.debugValues.captures(pattern,locals,args.map(emit));
     // Matching the complete invocation gives the original call site. Never
     // guess for duplicate invocations, cfg expansion or synthetic bodies.
     const offsets:number[]=[],t=rustTokens(source,false,offsets);
@@ -78,8 +102,10 @@ export class BugCalls{
     }
     ensure(position!==undefined,"missing diagnostic call site");
     const before=source.slice(0,position).replace(/^\uFEFF/,""),lines=before.split("\n");
-    const format=b.format+"("+JSON.stringify(pattern)+", ["+argsTs.join(", ")+"])";
-    const site=b.location+".caller("+JSON.stringify(sourcePath)+", "+lines.length+", "+(Array.from(lines.at(-1)!).length+1)+")";
-    return value(never,b.name+"(null, "+format+", "+site+")");
+    const call=b.span?[span]:[];
+    call.push(String(lines.length),String(Array.from(lines.at(-1)!).length+1));
+    if(input.length)call.push(JSON.stringify(pattern));
+    if(argsTs.length)call.push("["+argsTs.join(", ")+"]");
+    return value(never,b.name+"("+call.join(", ")+")");
   }
 }
