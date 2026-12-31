@@ -391,3 +391,46 @@ console.log(v.display<"one">({label:"樹"}),v.display<"two">({label:"🌲"}),run
     ])expect((await setup(dir,change,model)).emit,change).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("an independently elided input can implement an explicitly shared lifetime without weakening results",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-trait-elision-"));
+  const model=`pub struct Frame<'a> {pub n:u32, pub label:&'a str}
+pub trait Inspect<'x> {
+    fn lookup(&self, arg:&'x Frame<'x>)->u32;
+    fn merge<'a>(&self, left:&Frame<'a>, right:&Frame<'a>)->u32;
+}`;
+  const source=`use crate::model::{Frame,Inspect};
+pub struct Read;
+impl<'q> Inspect<'q> for Read {
+    fn lookup(&self,arg:&Frame<'_>)->u32 {arg.n}
+    fn merge(&self,left:&Frame<'_>,right:&Frame<'_>)->u32 {left.n+right.n}
+}`;
+  try{
+    const {index,file,out,emit}=await setup(dir,source,model),ts=emit();
+    expect(ts).toContain("merge<$q, $in0, $in1>");
+    await Bun.write(index.target(file),ts);
+    await index.writePaths(new Map([[file,ts]]));
+    const main=join(out,"main.ts"),cfg=join(out,"tsconfig.json");
+    await Bun.write(main,`import {Read} from "./src/consumer";
+const r=new Read(),left={n:3},right={n:4};
+console.log(r.lookup(left),r.merge(left,right));`);
+    const audit=auditProbe(dir,index.target(file),cfg);
+    expect(audit.causes,audit.log).toBe(0);
+    const {probe,causes,log}=buildProbe(dir,main,cfg);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,main],[probe]]){
+      const r=Bun.spawnSync(cmd,{cwd:out});
+      expect(r.exitCode,r.stderr.toString()).toBe(0);
+      expect(r.stdout.toString()).toBe("3 7\n");
+    }
+    for(const bad of [
+      source.replace("arg:&Frame<'_>","arg:&'static Frame<'static>"),
+      source.replace("left:&Frame<'_>","left:&Frame<'q>"),
+      source.replace("right:&Frame<'_>","right:&mut Frame<'_>"),
+      source.replace("right:&Frame<'_>","right:&Frame<'static>"),
+    ])expect((await setup(dir,bad,model)).emit,bad).toThrow(SyntaxError);
+    const output=model.replace("->u32;","->&'x str;");
+    const wrong=source.replace("->u32 {arg.n}","->&str {arg.label}");
+    expect((await setup(dir,wrong,output)).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

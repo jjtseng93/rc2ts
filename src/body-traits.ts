@@ -15,6 +15,7 @@ import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {markerBounds,verifyMarkers} from "./body-marker-bounds";
 import {traitRegions} from "./body-extensions";
+import {inputRegions} from "./body-elision";
 
 type Contract={trait:TraitItem;owner:RecordScope;associated:Map<string,TypeItem>;methods:Map<string,FnItem>;
   markers:ReturnType<typeof markerBounds>};
@@ -84,23 +85,44 @@ function equal(a:InferredTerm,b:InferredTerm):boolean{
   const x=a.lifetime?.name??"$_",y=b.lifetime?.name??"$_";
   return x===y&&a.args.every((t,i)=>equal(t,b.args[i]))&&(!a.pointee||!!b.pointee&&equal(a.pointee,b.pointee));
 }
+// An impl accepting an independently borrowed input may implement a
+// signature that fixes that region to the surrounding trait. Only elided
+// input regions are flexible. In particular do not unify explicit impl
+// regions or infer any lifetime on the result from a missing input name.
+function matchInputs(formal:InferredTerm,actual:InferredTerm,elided:Map<string,Term|undefined>):InferredTerm{
+  if(actual.region&&actual.parameter&&formal.region&&elided.has(actual.name)){
+    const first=elided.get(actual.name);
+    if(first)ensure(equal(first,formal),"inconsistent implicit input lifetime");
+    elided.set(actual.name,formal);
+    return formal;
+  }
+  if(formal.args.length!==actual.args.length||actual.name==="fn"||actual.callKind)return actual;
+  return {...actual,
+    lifetime:actual.borrow&&!actual.lifetime?formal.lifetime:actual.lifetime,
+    pointee:actual.pointee&&formal.pointee?matchInputs(formal.pointee,actual.pointee,elided):actual.pointee,
+    args:actual.args.map((v,i)=>matchInputs(formal.args[i],v,elided))};
+}
 function match(reader:BodyInference,from:RecordScope,expected:FnItem,trait:Variables,
     actual:FnItem,implementation:Variables){
-  const args=parameters(actual),vars=variables(actual,implementation),params=new Map(trait);
-  ensure(expected.params.length===args.length&&expected.args.length===actual.args.length&&
+  const bound=inputRegions(actual,implementation);
+  const args=parameters(actual),vars=variables(bound,implementation),params=new Map(trait);
+  const elided=new Map<string,Term|undefined>(bound.params.slice(args.length).map(p=>[parameterId(p),undefined]));
+  const implicit=!args.length&&expected.params.length>0&&expected.params.every(p=>p.kind==="lifetime"&&
+    expected.args.some(a=>a.type.row.some((t,i,r)=>t==="'"&&r[i+1]===p.name)));
+  ensure((implicit||expected.params.length===args.length)&&expected.args.length===actual.args.length&&
     actual.receiver?.kind===expected.receiver?.kind,"incorrect trait arity or receiver "+actual.name);
   for(const [i,p] of expected.params.entries()){
     const id=parameterId(p);
-    ensure(!params.has(id)&&p.kind===actual.params[i].kind,"incorrect method binder "+id);
-    params.set(id,vars.get(args[i])!);
+    ensure(!params.has(id)&&(implicit||p.kind===actual.params[i].kind),"incorrect method binder "+id);
+    params.set(id,implicit?{...term("$trait$"+i),region:true,parameter:true}:vars.get(args[i])!);
   }
-  function compare(a?:BodyType,b?:BodyType){
+  function compare(a?:BodyType,b?:BodyType,input=false){
     const left=reader.resolve(a,params,from),right=reader.resolve(b,vars);
-    ensure(equal(left,right),"incorrect trait signature "+actual.name);
+    ensure(equal(left,input?matchInputs(left,right,elided):right),"incorrect trait signature "+actual.name);
   }
   ensure(lifetime(expected.receiver?.lifetime,params)===lifetime(actual.receiver?.lifetime,vars),
     "incorrect receiver lifetime "+actual.name);
-  for(const [i,a] of expected.args.entries())compare(a.type,actual.args[i].type);
+  for(const [i,a] of expected.args.entries())compare(a.type,bound.args[i].type,true);
   compare(expected.result,actual.result);
 }
 export function traitTargets(items:Map<string,TypeItem>,vars:Variables,resolve:(t:BodyType)=>Term){
