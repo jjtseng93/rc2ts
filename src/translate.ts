@@ -1,5 +1,7 @@
 import {publicMacros} from "./macro-public";
 import {diagnosticHook} from "./macro-diagnostic";
+import {publicDiagnostics} from "./diagnostic-reports";
+import {bytePointers} from "./byte-pointers";
 import {derefProgram} from "./host-deref";
 import {byteRecords} from "./byte-records";
 import {ssaClassification} from "./ssa-classification";
@@ -83,11 +85,23 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(!declarations&&resolveUse?.recordIndex&&tokens.includes("crate_type")&&tokens.includes("unsafe")&&
+      tokens.includes("mut")&&tokens.includes("u8")){
+    const code=bytePointers(tokens);
+    if(code)return code;
+  }
   if(!declarations&&tokens.includes("macro")){
     const macros=publicMacros(source,tokens);
     if(macros)return macros;
     const hook=diagnosticHook(source,tokens,resolveUse?.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(hook)return hook;
+  }
+  if(!declarations&&resolveUse?.recordIndex&&tokens.includes("Diagnostic")&&tokens.includes("derive")&&!tokens.includes("impl")){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());
+    if(!ready.inactive)try{
+      const records=publicDiagnostics(ready.tokens,resolveUse);
+      if(records)return records;
+    }catch(e){if(!(e instanceof SyntaxError))throw e;}
   }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&["main","DispatchFromDyn","Deref","dyn"].every(k=>tokens.includes(k))){
     const ready=configuredItems(rustTokens(source,true),resolveUse.cfg??hostCfg());

@@ -16,7 +16,7 @@ import {typeName} from "./record-fields";
 import type {RecordIndex} from "./record-index";
 import {groupEnd} from "./rust";
 import {need} from "./traversal-model";
-import type {Use} from "./use";
+import type {Use,ResolveUse} from "./use";
 
 const q=JSON.stringify;
 function enumArms(b:RecordLayout,arms:Row,lint:boolean,lints:Set<string>){
@@ -231,8 +231,17 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
   const header=imports(ctx,module.groups,model,lints),sub=[...model.records.values()].some(r=>r.derive==="Subdiagnostic");
   const available=new Set(manualSubs);
   if(model.used.has("Uncovered"))available.add("Uncovered");
-  const methods=deriveBodies(model,available);
-  diagnosticInputs(ctx,model,lints,sub);
+  expansion(ctx,model,lints,sub,available,manualSubs);
+  const spec=q(ctx.relative(s,"derive"));
+  if(nested.size)header.push("import { "+[...nested].join(", ")+" } from "+spec+";");
+  output.push("export * from "+spec+";");
+  return [...header,"",output.join("\n\n"),...module.notes(Infinity),""].join("\n");
+}
+
+function expansion(ctx:RecordIndex,model:DiagnosticSchema,lints:Set<string>,sub:boolean,
+    available:Set<string>,manualSubs:Set<string>,key="api"){
+  const s=ctx.scope,methods=deriveBodies(model,available);
+  diagnosticInputs(ctx,model,lints,sub,key);
   const api=["Diag","DiagCtxtHandle","Level","ErrCode","Loc","msg","Sublevel","MultiSpan","MultipartSpan","IntoDiagArg"];
   if(sub)api.push("format_diag_message");
   if(model.primaryList)api.push("primary_spans");
@@ -251,12 +260,57 @@ export function derivedReports(tokens:Row,index:()=>RecordIndex){
     ...[...model.records.values()].some(b=>b.debug)?
       ['import { Debug, type Formatter, type Result } from "@rc2ts/atomic-words";']:[],
     ...runtime.length?["import { "+runtime.join(", ")+" } from "+q(ctx.relative(s))+";"]:[],
-    "import { "+api.join(", ")+" } from "+q(ctx.relative(s,"api"))+";",
+    "import { "+api.join(", ")+" } from "+q(ctx.relative(s,key))+";",
     methods,
     ""
   ].join("\n"));
-  const spec=q(ctx.relative(s,"derive"));
-  if(nested.size)header.push("import { "+[...nested].join(", ")+" } from "+spec+";");
-  output.push("export * from "+spec+";");
-  return [...header,"",output.join("\n\n"),...module.notes(Infinity),""].join("\n");
+}
+
+// Pure derives have no handwritten impls. Keep the exported record
+// declarations here and import the generated methods from .derive, with
+// the same expansion and runtime checks used for mixed modules.
+export function publicDiagnostics(tokens:Row,resolveUse:ResolveUse){
+  const module=implementationItems(tokens,["struct"],false);
+  if(!module?.items.length||module.items.some(({d})=>!d.attrs[0]?.includes("Diagnostic")))return;
+  const imports=module.groups.flat();
+  if(imports.some(u=>!["rustc_macros::Diagnostic","rustc_span::Span"].includes(u.path.join("::"))))return;
+  const names=new Set<string>();
+  for(const u of imports){
+    need(!u.renamed&&!u.selfImport&&!u.glob&&u.local===u.path.at(-1)&&!names.has(u.local),
+      "invalid diagnostic import");
+    names.add(u.local);
+  }
+  if(!names.has("Diagnostic")||!resolveUse.recordIndex)return;
+  const ctx=resolveUse.recordIndex(),s=ctx.scope;
+  need(s.derive?.("Diagnostic","diag")?.id==="rustc_macros","unexpected diagnostic derive provider");
+  const model=new DiagnosticSchema(s,module.items.map(e=>e.d),false,true),out:Row=[];
+  for(const {d,at} of module.items){
+    const b=model.records.get(d.row[d.start+1])!;
+    need(b.derive==="Diagnostic"&&!b.copy&&!b.debug&&b.params.every(t=>t.startsWith("$"))&&
+      !names.has(b.name)&&!model.used.has(b.name),"invalid diagnostic payload");
+    for(const f of b.payloads[0].fields.values()){
+      need(!f.wrapper&&f.attrs.every(a=>["primary_span","label","note","help"].includes(a.name)),
+        "unsupported public diagnostic field");
+    }
+    out.push(...module.notes(at+1),b.declaration);
+  }
+  const builtins=[...model.used].filter(t=>t!=="Span");
+  need(builtins.every(t=>["std","str","bool","usize","u32","u64","i128","u128"].includes(t)),
+    "unsupported public diagnostic input");
+  need(names.has("Span")===model.used.has("Span"),"missing or unused Span import");
+  const header:Row=[];
+  for(const u of imports){
+    if(u.local==="Diagnostic"&&builtins.length){
+      header.push("import { "+builtins.join(", ")+" } from "+q(ctx.relative(s,"rt"))+";");
+      continue;
+    }
+    if(u.local==="Span")definition(s,"Span","struct","rustc_span::span_encoding");
+    const derives=new Set(["Diagnostic"]),after:Row=[];
+    const lines=resolveUse({uses:[u],modules:[],derives,helperDerives:derives,
+      typeUses:new Map(u.local==="Span"?[["Span",new Set([0])]]:[])},after);
+    need(lines.length===1&&!after.length,"expected a single diagnostic input");
+    header.push(lines[0].replace(/^import type /,"import "));
+  }
+  expansion(ctx,model,new Set(),false,new Set(),new Set(),"rt");
+  return [...header,"",out.join("\n\n"),...module.notes(Infinity),""].join("\n");
 }

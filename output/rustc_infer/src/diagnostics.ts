@@ -4,12 +4,12 @@ import { Span } from "rustc_span::Span";
 
 // #[derive(Diagnostic)]
 // #[diag("opaque type's hidden type cannot be another opaque type from the same scope")]
-export interface OpaqueHiddenTypeDiag {
+export abstract class OpaqueHiddenTypeDiag {
     // #[primary_span]
     // #[label("one of the two opaque types used here has to be outside its defining scope")]
-    span: Span,
+    public span!: Span;
     // #[note("opaque type whose hidden type is being assigned")]
-    opaque_type: Span,
+    public opaque_type!: Span;
     // #[note("opaque type being used as hidden type")]
-    hidden_type: Span,
+    public hidden_type!: Span;
 }

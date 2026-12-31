@@ -149,6 +149,9 @@
       "@/rustc_type_ir/ty_kind/TyKind.InferTy": [
         "./rustc_type_ir/src/ty_kind.tags.TyKind.InferTy.ts"
       ],
+      "@ptr": [
+        "./../src/std-ptr.ts"
+      ],
       "@rc2ts/args": [
         "./../src/host-args.ts"
       ],
@@ -1655,6 +1658,12 @@
       "rustc_codegen_gcc/declare/@api": [
         "./rustc_codegen_gcc/src/declare.api.ts"
       ],
+      "rustc_codegen_gcc/diagnostics/@derive": [
+        "./rustc_codegen_gcc/src/diagnostics.derive.ts"
+      ],
+      "rustc_codegen_gcc/diagnostics/@rt": [
+        "./rustc_codegen_gcc/src/diagnostics.rt.ts"
+      ],
       "rustc_codegen_gcc/gcc_util/@features": [
         "./rustc_codegen_gcc/src/gcc_util.features.ts"
       ],
@@ -3037,6 +3046,12 @@
       ],
       "rustc_infer::traits::TraitEngine": [
         "./rustc_infer/src/traits/engine.ts"
+      ],
+      "rustc_infer/diagnostics/@derive": [
+        "./rustc_infer/src/diagnostics.derive.ts"
+      ],
+      "rustc_infer/diagnostics/@rt": [
+        "./rustc_infer/src/diagnostics.rt.ts"
       ],
       "rustc_infer/infer/@query": [
         "./rustc_infer/src/infer/mod.goals.ts"
@@ -5008,6 +5023,12 @@
       ],
       "rustc_mir_dataflow::visit_results": [
         "./rustc_mir_dataflow/src/framework/visitor.ts"
+      ],
+      "rustc_mir_dataflow/diagnostics/@derive": [
+        "./rustc_mir_dataflow/src/diagnostics.derive.ts"
+      ],
+      "rustc_mir_dataflow/diagnostics/@rt": [
+        "./rustc_mir_dataflow/src/diagnostics.rt.ts"
       ],
       "rustc_mir_dataflow/framework/@Effect": [
         "./rustc_mir_dataflow/src/framework/mod.Effect.ts"
@@ -9492,6 +9513,14 @@
         "rustc_codegen_gcc::builder::Builder",
         "rustc_middle::ty::Instance"
       ],
+      "./rustc_codegen_gcc/src/diagnostics.ts": [
+        "rustc_span::Span",
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span"
+      ],
       "./rustc_codegen_llvm/src/diagnostics.ts": [
         "type:rustc_errors::DiagCtxtHandle",
         "type:rustc_errors::Level",
@@ -9819,7 +9848,12 @@
         "type:sysroot-std::path::PathBuf"
       ],
       "./rustc_infer/src/diagnostics.ts": [
-        "rustc_span::Span"
+        "rustc_span::Span",
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_infer/src/infer/projection.ts": [
         "type:rustc_infer::infer::projection::@inputs",
@@ -10282,7 +10316,12 @@
         "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_mir_dataflow/src/diagnostics.ts": [
-        "rustc_span::Span"
+        "rustc_span::Span",
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_span::span_encoding::Span"
       ],
       "./rustc_mir_dataflow/src/framework/cursor.ts": [
         "type:rustc_middle::mir::statement::Statement",
@@ -19129,6 +19168,43 @@
           "local": "Symbol"
         }
       ],
+      "./rustc_codegen_gcc/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        }
+      ],
       "./rustc_codegen_llvm/src/diagnostics.ts": [
         {
           "module": "types/rustc_span",
@@ -20195,6 +20271,43 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_infer/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
         }
       ],
       "./rustc_interface/src/diagnostics.ts": [
@@ -22157,6 +22270,43 @@
           "source": "type:rustc_middle::mir::consts::ConstValue",
           "name": "ConstValue",
           "local": "ConstValue"
+        }
+      ],
+      "./rustc_mir_dataflow/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
         }
       ],
       "./rustc_mir_dataflow/src/framework/cursor.ts": [
@@ -36338,6 +36488,10 @@
         "enum:rustc_attr_ir::data_structures::InstructionSetAttr",
         "enum:rustc_attr_ir::data_structures::Linkage"
       ],
+      "./rustc_codegen_gcc/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_codegen_llvm/src/debuginfo/gdb.ts": [
         "enum:rustc_attr_ir::data_structures::DebuggerVisualizerType",
         "enum:rustc_session::config::DebugInfo"
@@ -36403,6 +36557,10 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
       ],
+      "./rustc_infer/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
+      ],
       "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
         "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds"
       ],
@@ -36464,6 +36622,10 @@
       ],
       "./rustc_mir_dataflow/src/debuginfo.ts": [
         "enum:rustc_middle::mir::syntax::PlaceWrapperTy"
+      ],
+      "./rustc_mir_dataflow/src/diagnostics.ts": [
+        "enum:rustc_errors::Style",
+        "enum:rustc_errors::Sublevel"
       ],
       "./rustc_mir_dataflow/src/impls/borrowed_locals.ts": [
         "enum:rustc_type_ir::Variance"
@@ -37873,6 +38035,13 @@
         "rustc_codegen_gcc/declare/@api",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_codegen_gcc/src/diagnostics.ts": [
+        "rustc_codegen_gcc/diagnostics/@derive",
+        "rustc_codegen_gcc/diagnostics/@rt",
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api"
+      ],
       "./rustc_codegen_gcc/src/intrinsic/amx.ts": [
         "rustc_codegen_gcc/intrinsic/amx/@api"
       ],
@@ -38289,6 +38458,13 @@
       ],
       "./rustc_index/src/interval.ts": [
         "rustc_index/interval/@api"
+      ],
+      "./rustc_infer/src/diagnostics.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_infer/diagnostics/@derive",
+        "rustc_infer/diagnostics/@rt"
       ],
       "./rustc_infer/src/infer/canonical/instantiate.ts": [
         "rustc_ast_ir/visit/@unit",
@@ -38832,6 +39008,13 @@
       "./rustc_mir_dataflow/src/debuginfo.ts": [
         "@/rustc_middle/mir/view",
         "@/rustc_middle/mir/visit"
+      ],
+      "./rustc_mir_dataflow/src/diagnostics.ts": [
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api",
+        "rustc_mir_dataflow/diagnostics/@derive",
+        "rustc_mir_dataflow/diagnostics/@rt"
       ],
       "./rustc_mir_dataflow/src/framework/cursor.ts": [
         "rustc_middle/mir/traversal/@api",
@@ -42395,6 +42578,7 @@
       "./rustc_codegen_gcc/src/callee.ts",
       "./rustc_codegen_gcc/src/debuginfo.ts",
       "./rustc_codegen_gcc/src/declare.ts",
+      "./rustc_codegen_gcc/src/diagnostics.ts",
       "./rustc_codegen_gcc/src/intrinsic/amx.ts",
       "./rustc_codegen_gcc/src/intrinsic/archs.ts",
       "./rustc_codegen_gcc/src/intrinsic/old_archs.ts",
@@ -42464,6 +42648,7 @@
       "./rustc_hir_typeck/src/typeck_root_ctxt.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_incremental/src/persist/work_product.ts",
+      "./rustc_infer/src/diagnostics.ts",
       "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/freshen.ts",
       "./rustc_infer/src/infer/lexical_region_resolve/indexed_edges.ts",
@@ -42558,6 +42743,7 @@
       "./rustc_mir_build/src/builder/misc.ts",
       "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
+      "./rustc_mir_dataflow/src/diagnostics.ts",
       "./rustc_mir_dataflow/src/framework/cursor.ts",
       "./rustc_mir_dataflow/src/framework/direction.ts",
       "./rustc_mir_dataflow/src/framework/visitor.ts",
@@ -43371,6 +43557,7 @@
       "./rustc_codegen_gcc/example/arbitrary_self_types_pointers_and_wrappers.ts",
       "./rustc_codegen_gcc/example/track-caller-attribute.ts",
       "./rustc_codegen_gcc/src/debuginfo.ts",
+      "./rustc_codegen_gcc/src/diagnostics.ts",
       "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
       "./rustc_codegen_gcc/tests/run/compare_bytes_signed_len.ts",
       "./rustc_codegen_gcc/tests/run/core-float.ts",
@@ -43423,6 +43610,7 @@
       "./rustc_hir_id/src/def_path_hash_map.ts",
       "./rustc_hir_typeck/src/typeck_root_ctxt.ts",
       "./rustc_incremental/src/diagnostics.ts",
+      "./rustc_infer/src/diagnostics.ts",
       "./rustc_infer/src/infer/relate/higher_ranked.ts",
       "./rustc_infer/src/infer/snapshot/fudge.ts",
       "./rustc_infer/src/infer/snapshot/mod.ts",
@@ -43458,6 +43646,7 @@
       "./rustc_mir_build/src/diagnostics.ts",
       "./rustc_mir_build/src/thir/cx/block.ts",
       "./rustc_mir_build/src/thir/util.ts",
+      "./rustc_mir_dataflow/src/diagnostics.ts",
       "./rustc_mir_transform/src/abort_unwinding_calls.ts",
       "./rustc_mir_transform/src/add_call_guards.ts",
       "./rustc_mir_transform/src/add_moves_for_packed_drops.ts",
@@ -43534,6 +43723,10 @@
     "tokenRuntimeUsers": [
       "./rustc_ast_lowering/src/contract.ts",
       "./rustc_middle/src/mir/tests.ts"
+    ],
+    "pointerRuntimeUsers": [
+      "./rustc_codegen_gcc/tests/no_builtins/no_builtins.ts",
+      "./rustc_codegen_gcc/tests/no_builtins/with_builtins.ts"
     ],
     "iterRuntimeUsers": [
       "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts"
@@ -43648,6 +43841,7 @@
       "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_borrowck/src/used_muts.ts",
       "./rustc_builtin_macros/src/diagnostics.ts",
+      "./rustc_codegen_gcc/src/diagnostics.ts",
       "./rustc_codegen_llvm/src/diagnostics.ts",
       "./rustc_const_eval/src/diagnostics.ts",
       "./rustc_data_structures/src/graph/linked_graph/mod.ts",
@@ -43658,6 +43852,7 @@
       "./rustc_errors/src/diagnostic_impls.ts",
       "./rustc_hir/src/lints.ts",
       "./rustc_hir_analysis/src/check_unused.ts",
+      "./rustc_infer/src/diagnostics.ts",
       "./rustc_infer/src/infer/canonical/instantiate.ts",
       "./rustc_infer/src/infer/free_regions.ts",
       "./rustc_infer/src/infer/outlives/env.ts",
@@ -43669,6 +43864,7 @@
       "./rustc_middle/src/hir/place.ts",
       "./rustc_middle/src/ty/erase_regions.ts",
       "./rustc_mir_build/src/diagnostics.ts",
+      "./rustc_mir_dataflow/src/diagnostics.ts",
       "./rustc_mir_transform/src/diagnostics.ts",
       "./rustc_next_trait_solver/src/delegate.ts",
       "./rustc_parse/src/diagnostics.ts",

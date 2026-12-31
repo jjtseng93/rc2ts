@@ -103,7 +103,8 @@ export class DiagnosticSchema{
   readonly arguments=new Set<string>();
   primaryList=false;
   readonly privateFields=new Set<string>();
-  constructor(readonly scope:RecordScope,rows:Declaration[],private readonly inProvider=false){
+  constructor(readonly scope:RecordScope,rows:Declaration[],private readonly inProvider=false,
+      private readonly publicPayloads=false){
     for(const d of rows){
       const {row:r,start:i}=d,kind=r[i];
       need(d.vis==="crate"||d.vis==="pub"||d.vis==="super","unexported diagnostic");
@@ -189,7 +190,10 @@ export class DiagnosticSchema{
         }
         values.set(f.name,{name:f.name,type,raw,inner:wrap?.[2]??raw,wrapper:wrap?.[1],
           attrs:a.map(t=>helper(this.scope,derive,t))});
-        lines.push(...a.map(comment),memberName(f.name)+": "+type+",");
+        if(this.publicPayloads){
+          need(kind==="struct"&&!tuple&&f.vis==="pub"&&f.name!=="constructor","expected a public record field");
+          lines.push(...a.map(comment),"public "+memberName(f.name)+"!: "+type+";");
+        }else lines.push(...a.map(comment),memberName(f.name)+": "+type+",");
       }
       need(!b.payloads.some(p=>p.name===name),"duplicate diagnostic variant");
       b.payloads.push({name,fields:values,attrs:attrs.map(t=>helper(this.scope,derive,t))});
@@ -200,7 +204,9 @@ export class DiagnosticSchema{
       const constrained=[...b.payloads[0].fields.values()].some(f=>f.type.startsWith("RustcPatCtxt<"));
       if(constrained)need(!derive&&params.length===2&&params.every(x=>x.startsWith("$")),"unverified context lifetime relation");
       const ids=constrained?[params[0],params[1]+" extends "+params[0]]:params;
-      head.push("export "+(unit?"class ":"interface ")+b.name+types(ids)+" "+fields);
+      // Named public payloads are structural values. Do not expose a
+      // zero-argument constructor that would leave their fields missing.
+      head.push("export "+(unit?"class ":this.publicPayloads?"abstract class ":"interface ")+b.name+types(ids)+" "+fields);
     }else{
       need((!params.length||derive&&params.every(p=>p.startsWith("$")))&&d.attrs.length<=1,"unexpected diagnostic enum header");
       let tupleType:string|undefined;

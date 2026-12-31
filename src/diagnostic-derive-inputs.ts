@@ -6,6 +6,7 @@ import {deriveBodies} from "./diagnostic-derive";
 import {patternInputs} from "./diagnostic-pattern-inputs";
 import {parserInputs} from "./diagnostic-parser-inputs";
 import {definition} from "./expansion-bridge";
+import {parts} from "./item-syntax";
 import {signature} from "./lint-handler";
 import {recordDeclarations,type RecordIndex,type RecordScope} from "./record-index";
 import {groupEnd,rustTokens} from "./rust";
@@ -160,6 +161,11 @@ function checkedTypes(ctx:RecordIndex,used:Set<string>,messages:RecordScope,stat
   if(used.has("std")){
     const b=scope.find(["std","io","Error"]);
     need(b?.name==="Error"&&b.kind==="struct"&&b.owner.id==="core::io::error","unverified std::io::Error");
+    signature(convert,"macro_rules! into_diag_arg_using_display { ($($ty:ty),+ $(,)?)=>{ $(impl $crate::IntoDiagArg for $ty{fn full_string(self)->$crate::DiagArgValue{self.to_string().full_string()}})+ } }");
+    const body=convert?.source().tokens;
+    need(body?.some((t,i)=>t==="into_diag_arg_using_display"&&body[i+1]==="!"&&body[i+2]==="("&&
+      parts(body.slice(i+3,groupEnd(body,i+2)-1)).some(p=>p.join("")==="std::io::Error")),
+      "missing Display conversion for std::io::Error");
     result.push('export namespace std { export namespace io { export type Error = import("@rc2ts/host").MessageError; } }');
   }
   if(used.has("Ty")){
@@ -293,7 +299,7 @@ function uncovered(ctx:RecordIndex,provider:string,formatter:string){
   ].join("\n"));
   return ["export type { Uncovered } from "+module+";","export { Uncovered_add_to_diag } from "+q(spec)+";"];
 }
-export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:ReadonlySet<string>,sub:boolean){
+export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:ReadonlySet<string>,sub:boolean,key="api"){
   const s=ctx.scope,owner=definition(s,"rustc_errors::Diag","struct","rustc_errors::diagnostic");
   macros(model,owner);
   const messages=owner.find(["MultiSpan"])?.owner;
@@ -337,5 +343,5 @@ export function diagnosticInputs(ctx:RecordIndex,model:DiagnosticSchema,lints:Re
       if(name===lints.values().next().value)api.push("export type Lint = typeof import("+spec+")."+name+";");
     }
   }
-  ctx.provide(s,"api",api.join("\n")+"\n");
+  ctx.provide(s,key,api.join("\n")+"\n");
 }
