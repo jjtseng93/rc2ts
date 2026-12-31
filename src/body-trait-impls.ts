@@ -137,7 +137,7 @@ export class StandardImpls{
     });
   }
   generated(d:DataItem,methods:Row){
-    return [...this.associated.get(d.name)??[],...methods,...derivedMethods(this.space,d)];
+    return [...this.associated.get(d.name)??[],...this.space.traits.macros.generated(d.name),...methods,...derivedMethods(this.space,d)];
   }
   ordered(){
     if(!this.space.derives.size&&!this.associated.size&&!this.space.debugging.size)return this.space.items;

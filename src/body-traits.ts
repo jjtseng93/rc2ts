@@ -5,6 +5,7 @@ import type {StandardBindings} from "./body-standard-bindings";
 import type {RecordBinding,RecordScope} from "./record-index";
 import type {BodyType} from "./body-type";
 import type {Row} from "./item-syntax";
+import {TraitMemberMacros} from "./macro-members";
 import {BodyInference,type InferredTerm} from "./body-inference";
 import {argumentsOf,ident,parameterId,substitute,term,variables,type Definition,type Signature,type Term,type Variables} from "./body-values";
 import {sameProjectedType,sameRow} from "./body-obligations";
@@ -155,6 +156,7 @@ export {contract as traitContract,match as matchTraitMethod,needsSelf as traitNe
 
 export class BodyTraits{
   private readonly reader:BodyInference;
+  readonly macros:TraitMemberMacros;
   private readonly applied=new Map<Definition,string[]>();
   private readonly implemented=new Map<Definition,{trait:RecordBinding;args:Term[];regions:string[]}[]>();
   private readonly parents=new Map<Definition,{trait:TraitItem;head:string}>();
@@ -163,6 +165,7 @@ export class BodyTraits{
   private readonly methods=new WeakMap<FnItem,{binding:RecordBinding;visible:boolean}>();
   constructor(private readonly space:StandardBindings){
     this.reader=new BodyInference(space.ctx.scope);
+    this.macros=new TraitMemberMacros(space.ctx,space.used);
   }
   bases(d:Definition){return this.applied.get(d);}
   implements(receiver:Term,trait:RecordBinding,args:Term[]){
@@ -255,7 +258,7 @@ export class BodyTraits{
       methods.push(...fn.notes,(base?"abstract ":"")+ident(fn.name)+types(parameters(fn))+"("+args.join(", ")+"): "+ty(fn.result)+";");
     }
     if(base)this.space.methods.delete(trait.name);
-    const code=(base?"abstract class ":"interface ")+name+types(params)+" {\n"+indent(methods.join("\n"))+"\n}";
+    const code=(base?"abstract class ":"interface ")+name+types(params)+this.macros.bases(trait)+" {\n"+indent(methods.join("\n"))+"\n}";
     return {code,params};
   }
   declaration(d:TraitItem,emit?:Emit){
@@ -264,7 +267,7 @@ export class BodyTraits{
     ensure(b?.owner===scope&&b.kind==="trait"&&sameRow(this.reader.catalog.declaration(b).row,d.row),
       "unverified trait "+d.name);
     ensure(emit||d.items.every(fn=>fn.kind!=="fn"||fn.row.at(-1)!=="}"),"missing default method emitter");
-    return this.render(contract(d,scope),ident(d.name),t=>this.space.spelling(t),emit).code;
+    return this.render(contract(this.macros.declaration(d,scope),scope),ident(d.name),t=>this.space.spelling(t),emit).code;
   }
   private indexed(binding:RecordBinding,d:ImplItem){
     const item=this.reader.catalog.declaration(binding);
@@ -282,7 +285,7 @@ export class BodyTraits{
     env.set("Self",receiver);
     const params:Variables=new Map([["Self",receiver]]);
     item.params.forEach((p,i)=>params.set(parameterId(p),args[i]));
-    const api=contract(item,binding.owner);
+    const api=contract(this.macros.declaration(item,binding.owner),binding.owner);
     verifyMarkers(api.markers,receiver,this.reader);
     return {api,env,params};
   }
@@ -296,7 +299,7 @@ export class BodyTraits{
     ensure(!p.qualifier&&!p.call&&p.args.slice(0,-1).every(a=>!a.length)&&callableData(on.def),
       "unsupported trait receiver "+on.name);
     const {api,env,params}=this.indexed(b,d);
-    const {items,methods,defaults}=traitParts(api,d);
+    const {items,methods,defaults}=traitParts(api,this.macros.implementation(api.trait,d));
     traitTargets(items,env,t=>this.reader.resolve(t,env));
     traitTargets(items,vars,t=>this.space.resolve(t,vars));
     const associated=Array.from(api.associated.keys(),n=>{

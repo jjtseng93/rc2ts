@@ -201,6 +201,7 @@ import {collectionView} from "./collection-view";
 import {byteWrapper} from "./byte-wrapper";
 import {inherentBodies} from "./inherent-module";
 import {methodTables} from "./body-module";
+import {memberMacros} from "./macro-members";
 import {macroTranscribers} from "./macro-transcribers";
 import {macroFunctions} from "./macro-functions";
 import {collectionAliases} from "./collection-aliases";
@@ -642,6 +643,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(callbacks)return callbacks;
     const passes=passMacros(source,tokens,resolveUse.recordIndex);
     if(passes)return passes;
+    const members=memberMacros(source,tokens,resolveUse.recordIndex);
+    if(members)return members;
     const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
     const mixedMacros=macroFunctions(source,tokens,resolveUse.recordIndex,text=>

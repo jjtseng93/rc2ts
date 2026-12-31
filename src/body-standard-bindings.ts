@@ -279,7 +279,7 @@ export class StandardBindings extends BodyBindings{
     return this.paths.spelling(t)??this.io.spelling(t)??this.cow.spelling(t)??this.utf8.spelling(t)??this.indices.spelling(t)??this.hashes.spelling(t)??this.nonzero.spelling(t)??super.spelling(this.indices.nominal(t));
   }
   override publish(){
-    const lines=[...this.tracing.publish(),...super.publish()];
+    const lines=[...this.tracing.publish(),...this.traits.macros.publish(),...super.publish()];
     lines.unshift(...this.indices.publish());
     const nz=this.nonzero.publish();
     if(nz)lines.unshift(nz);
