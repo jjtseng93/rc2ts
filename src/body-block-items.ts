@@ -30,6 +30,7 @@ export class BlockItems{
     this.imports=new BlockImports(parent?.imports);
     this.macros=new BlockMacros(parent?.macros);
   }
+  snapshot(){return new BlockItems(this.declare,this.render,this.constant,this);}
   child(expr:BodyExpressions,list:Statement[]){
     if(!list.some(item=>item.kind==="item"))return this;
     const env=new BlockItems(this.declare,this.render,this.constant,this),declared=new Set<string>();

@@ -16,7 +16,7 @@ import {readPattern,readPatternParameter,type Pattern} from "./body-pattern";
 import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,expectInteger,integerLocal,rustLiteral,scalarBinary} from "./body-operators";
-import {coerceIterator,collectionHint,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
+import {coerceIterator,collectionHint,exact,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
@@ -87,6 +87,9 @@ function conditions(test:Expr){
   return items.some(x=>x.kind==="bind")?items:[test];
 }
 type Destination={name?:string;type?:Term};
+// A local closure may get its parameter types from a later direct call.
+// Forks share the same binding object, but shadowing creates a new one.
+const delayedClosures=new WeakMap<Value,(args:Term[])=>void>();
 export class BodyExpressions{
   private readonly order=new EvaluationOrder();
   items?:BlockItems;
@@ -291,6 +294,7 @@ export class BodyExpressions{
     ensure(!p.qualifier&&!p.args.some(a=>a.length),"unhandled value type arguments "+key);
     const local=this.locals.get(identifierName(key));
     if(local){
+      ensure(!delayedClosures.has(local),"need a direct call to infer closure "+key);
       if(want)expectInteger(local,want);
       readerMove(p,local,this.inside.loop,this.readerFrame);
       return local;
@@ -412,6 +416,14 @@ export class BodyExpressions{
     return substitute(param,new Map(Array.from(regions,k=>[k,{...term("$_"),region:true}])));
   }
   private invoke(callback:Value,args:Expr[],out:Row,name:string,local:boolean){
+    const infer=delayedClosures.get(callback);
+    if(infer&&callback.type.name==="closure"){
+      ensure(local,"non-local closure inference");
+      const initial=callback.type,actual=args.map(x=>this.expr(x,out));
+      ensure(callback.type===initial,"nested call to unresolved closure "+name);
+      infer(actual.map(v=>v.type));
+      return value(callback.type.args.at(-1)!,callback.ts+"("+actual.map(v=>v.ts).join(", ")+")");
+    }
     const type=callSignature(callback.type,this.vars)??boxedSignature(this.space,callback.type);
     ensure(type&&type.args.length===args.length+1,"non-callable "+name);
     if(type.callKind==="FnMut")ensure(callback.mutable&&callback.type.borrow!=="shared","immutable callback "+name);
@@ -425,6 +437,7 @@ export class BodyExpressions{
     const inputs=args.map((v,i)=>{
       const param=type.args[i],late=regions.size>0&&bound(param);
       const arg=late?coerceSlice(this.expr(v,out,this.callbackContext(v,param,regions)),param):this.expr(v,out,param);
+      if(infer)exact(arg.type,param);
       if(late)unify(inferred,param,arg.type,regions);
       ensure(param.borrow!=="mut"||arg.type.borrow==="mut","expected mutable callback argument "+i);
       return arg.ts;
@@ -628,7 +641,7 @@ export class BodyExpressions{
     }
     throw SyntaxError("unsupported macro "+name);
   }
-  private closure(x:Extract<Expr,{kind:"closure"}>,want?:Term):Value{
+  private closure(x:Extract<Expr,{kind:"closure"}>,want?:Term,annotate=false):Value{
     ensure(!Array.from(this.locals.values()).some(v=>v.lease||v.handle),"unverified guard capture");
     const fn=want?.name==="fn"?want:undefined;
     if(fn)ensure(x.params.length===fn.args.length-1,"closure arity");
@@ -675,7 +688,7 @@ export class BodyExpressions{
         n=sub.parameter(binding,value(ty,sub.fresh(),ty.borrow==="mut"),prologue);
       }
       types.push(ty);
-      return n+(p.annotation||fn?.callbackRegions?.length?": "+this.space.spelling(ty):"");
+      return n+(annotate||p.annotation||fn?.callbackRegions?.length?": "+this.space.spelling(ty):"");
     });
     const out=prologue;
     let ty:Term,code:string;
@@ -1284,6 +1297,31 @@ export class BodyExpressions{
         kind+" ["+names.join(", ")+"] = "+source.value.ts+";"];
     }
     if(!want&&!s.otherwise&&p.kind==="binding"&&!p.sub&&!p.byRef&&!p.pinned){
+      const init=s.value;
+      if(!hint&&!s.annotation&&!p.mutable&&init.kind==="closure"&&!init.move&&init.params.length&&
+        init.params.every(r=>{
+          const arg=readPatternParameter(r),b=arg.pattern;
+          return !arg.annotation&&!arg.attrs?.length&&b.kind==="binding"&&!b.byRef&&!b.sub&&!b.pinned;
+        })){
+        // Capture definition-site locals and textual macros now. Inference
+        // only delays type checking: the initializer stays at this let.
+        const scope=this.fork(),name=this.local(p.name);
+        scope.items=this.items?.snapshot();
+        const callback=value(term("closure"),name);
+        this.bind(p.name,callback);
+        let body:Value|undefined;
+        delayedClosures.set(callback,inputs=>{
+          ensure(inputs.length===init.params.length&&inputs.every(t=>!["!","_","closure"].includes(t.name)&&
+            !t.pointee&&t.borrow!=="mut"),"unverified closure argument "+name);
+          body=scope.closure(init,term("fn",...inputs,term("_")),true);
+          callback.type=body.type;
+          // Subsequent calls must keep the same parameter and borrow types.
+        });
+        return ()=>{
+          ensure(body,"E0282 unresolved closure "+name);
+          return ["let "+name+" = "+body.ts+";"];
+        };
+      }
       const context=this.emptyCollection(s.value,p.name===returned?this.expected():undefined,hint);
       if(context){
         const init=this.expr(s.value,out,context),id=this.local(p.name);

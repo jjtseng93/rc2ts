@@ -42,6 +42,15 @@ pub fn lazy(n:i32,log:&mut Vec<i32>)->Result<(),String>{
     macro_rules! check { ($ok:expr,$($msg:tt)*)=>{ if !$ok {return Err(format!($($msg)*));} } }
     check!(n>0,"{}",record(log,n));
     Ok(())
+}
+pub fn delayed(n:i32, log:&mut Vec<i32>)->Result<i32,String>{
+    let limit=n;
+    macro_rules! require_limit {
+        ($v:expr)=>{ if $v<=limit {return Err(format!("below {}",limit));} }
+    }
+    let validate=|v| -> Result<i32,String> { require_limit!(v); Ok(v) };
+    let limit=0i32;
+    if n>1 {validate(record(log,n+1))} else {validate(record(log,n-1))}
 }`;
 test("block macros group expression arguments and return from the selected branch",async()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-block-rule-"));
@@ -52,21 +61,24 @@ test("block macros group expression arguments and return from the selected branc
       expect(ts).toContain("return Err(");
       await Bun.write(target,ts);await idx.writePaths(new Map([[file,ts]]));
       const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
-      await Bun.write(main,`import {accept,lazy} from "./src/lib";
+      await Bun.write(main,`import {accept,lazy,delayed} from "./src/lib";
 function run(n:number,ok:boolean,value:number|null){
   const result=accept(n,ok,value);
   console.log(result.ok?result.value:result.error);
 }
 run(2,false,1);run(-1,true,1);run(3,true,null);run(5,true,2);run(6,true,1);
 const log:number[]=[];
-lazy(7,log);lazy(-9,log);console.log(log.join(","));`);
+lazy(7,log);lazy(-9,log);
+const passed=delayed(8,log),failed=delayed(1,log);
+console.log(passed.ok?passed.value:passed.error,failed.ok?failed.value:failed.error);
+console.log(log.join(","));`);
       expect(auditProbe(dir,target,cfg).causes).toBe(0);
       const {causes,probe,log}=buildProbe(dir,main,cfg);
       expect(causes,log).toBe(0);
       for(const cmd of [[process.execPath,main],[probe]]){
         const result=Bun.spawnSync(cmd,{cwd:out});
         expect(result.exitCode,result.stderr.toString()).toBe(0);
-        expect(result.stdout.toString()).toBe("denied 2\ndenied -1\nunsupported\ncollision\n6\n-9\n");
+        expect(result.stdout.toString()).toBe("denied 2\ndenied -1\nunsupported\ncollision\n6\n9 below 1\n-9,9,0\n");
       }
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
@@ -75,6 +87,12 @@ test("block rules reject later shadows, wrong fragments, nested declarations and
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-block-rule-negative-"));
   try{
     for(const bad of [
+      'fn bad(){let f=|x|x;f(1u8);f(2u16);}',
+      'fn bad(){let f=|x|x;f(&1u8);f(2u8);}',
+      'fn bad(){let f=|x|x;}',
+      'fn bad(){let f=|x|x;let g=f;g(2u8);}',
+      'fn bad(){let f=|x|x;f(f(2u8));}',
+      'fn bad(){let f=|x| -> u8 {later!(x)};macro_rules! later{($e:expr)=>{$e}}f(2u8);}',
       sample.replace("if n<10 {","if n<10 { let n=7;"),
       sample.replace("require!(n>0","let Err=3;require!(n>0"),
       sample.replace("require!(n>0 && allowed,","require!(n+,"),
