@@ -556,7 +556,7 @@ function result(c:Call){
 // Only slices (and a reversed view of one) support all three operations
 // len, rev and next_back in this adapter. Filtering loses that guarantee.
 export function rangeCursor(space:BodyValues,first:Value,last:Value){
-  return cursor(first.type,space.helper("Iter")+".range("+first.ts+", "+last.ts+")");
+  return cursor(first.type,space.helper("Iter")+".range("+first.ts+", "+last.ts+")",true);
 }
 export function cursor(item:Term,ts:string,doubleEnded=false,exactSize=doubleEnded){
   const type:Term={...term("Iterator",payload(item)),doubleEnded,exactSize};

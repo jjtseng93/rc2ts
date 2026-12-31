@@ -246,7 +246,7 @@ export class Iter<T extends {}> extends ArrayCursor<T>{
   next():T|null{return this.lo<this.hi?this.items[this.lo++]:null;}
   next_back():T|null{return this.lo<this.hi?this.items[--this.hi]:null;}
   static results<T,E>(values:readonly Result<T,E>[]){return new ResultItems(values);}
-  static range(first:number,end:number){return new NumberRange(first,end);}
+  static range(first:number,end:number){return new Range(first,end);}
   static from(source:Chars):Cursor<string>{return new Forward(source);}
   static option<T extends {}>(item:T|null){return new One(item);}
   static bytes(source:Chars){return new Bytes(source);}
@@ -295,18 +295,30 @@ class ReverseFilterMap<T extends {},U extends {}> extends Cursor<U>{
   constructor(private readonly source:Reverse<T>,private readonly fn:(v:T)=>U|null){super();}
   next(){return this.source.find_map(this.fn);}
 }
-class NumberRange extends Cursor<number>{
-  override map<U extends {}>(fn:(item:number)=>U){return new RangeMap(this,fn);}
-  constructor(private current:number,private readonly end:number){
+// A half-open ops::Range is the iterator itself. Its fields always reflect
+// what is still available, even after an interleaved next and next_back.
+export class Range<I extends number=number> extends ArrayCursor<I>{
+  override map<U extends {}>(fn:(item:I)=>U){return new RangeMap(this,fn);}
+  constructor(public start:I,public end:I){
     super();
-    if(!Number.isSafeInteger(current)||!Number.isSafeInteger(end))throw RangeError("invalid integer range");
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end))throw RangeError("invalid integer range");
   }
-  next(){return this.current<this.end?this.current++:null;}
+  next(){return this.start<this.end?this.start++ as I:null;}
+  next_back(){return this.start<this.end?--this.end as I:null;}
+  contains(item:I){return this.start<=item&&item<this.end;}
+  is_empty(){return this.start>=this.end;}
+  len(){
+    const n=this.end-this.start;
+    if(n<=0)return 0;
+    if(!Number.isSafeInteger(n))throw RangeError("range length exceeds safe integer precision");
+    return n;
+  }
+  clone(){return new Range(this.start,this.end);}
 }
 // Range mapping stays lazy. Keep the concrete number cursor visible to
 // native Bun when a module also maps over unrelated array element types.
-class RangeMap<U extends {}> extends Cursor<U>{
-  constructor(private readonly source:NumberRange,private readonly fn:(item:number)=>U){super();}
+class RangeMap<I extends number,U extends {}> extends Cursor<U>{
+  constructor(private readonly source:Range<I>,private readonly fn:(item:I)=>U){super();}
   next(){
     const v=this.source.next();
     return v===null?null:this.fn(v);

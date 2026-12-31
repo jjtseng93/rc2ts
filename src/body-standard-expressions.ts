@@ -1,6 +1,8 @@
 import {byteLiteral} from "./body-utf8";
 import {pathBound} from "./body-path";
 import {cowView} from "./body-cow";
+import {numericRange} from "./body-ranges";
+import {iteration} from "./body-iterator-bounds";
 import {BodyExpressions,parseArg} from "./body-expressions";
 import {defaultArguments} from "./body-bound-default";
 import type {Signature} from "./body-values";
@@ -32,6 +34,9 @@ export class StandardExpressions extends BodyExpressions{
     return this.space.io.constructorName(key,t)??super.constructorName(key,t);
   }
   protected override create(result:Term):BodyExpressions{return new StandardExpressions(this.space,this.vars,result);}
+  protected override range(first:Value,last:Value,want?:Term){
+    return this.space.ranges.literal(first,last,want)??super.range(first,last,want);
+  }
   protected override available(id:string){
     return super.available(id)&&!["Array","Number","Math","BigInt","String","Vec","Iter","IntoIterator","utf8","whileSome","File","BufReader","index","setIndex","pushIndexed",
       "format_str","format_args","debug_argument","write_fmt","FormatBuffer","usize","std","Ord","Debug","format","debug_assert_failed",
@@ -148,6 +153,18 @@ export class StandardExpressions extends BodyExpressions{
   }
   protected override method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {ts,type:t}=input;
+    if(numericRange(t)){
+      if(!args.length&&!typeArgs.length&&(name==="clone"||name==="is_empty")){
+        return value(name==="clone"?plain(t):bool,ts+"."+name+"()",true);
+      }
+      if(name==="contains"&&args.length===1&&!typeArgs.length){
+        const setup:Row=[],arg=this.expr(args[0],setup,t.args[0]);
+        ensure(!setup.length&&arg.type.borrow&&!arg.type.pointee,"expected borrowed Range element");
+        return value(bool,ts+".contains("+arg.ts+")");
+      }
+      ensure(t.borrow!=="shared"||name==="len","shared Range is not an iterator");
+      return super.method({...input,type:iteration(t)},name,args,typeArgs,out,want);
+    }
     if(t.binding?.symbolType){
       ensure(!args.length&&!typeArgs.length,"unexpected symbol arguments");
       return this.space.interned.method(input,name)!;

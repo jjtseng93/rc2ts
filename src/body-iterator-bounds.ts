@@ -4,6 +4,7 @@ import type {BodyBound,BodyType} from "./body-type";
 import type {RecordScope} from "./record-index";
 import {ensure} from "./body-inputs";
 import {containerIteration} from "./body-containers";
+import {numericRange} from "./body-ranges";
 import {borrowed,compatible,primitive,term,type Term,type Variables} from "./body-values";
 
 const standard=new Map([
@@ -64,6 +65,7 @@ export function iteratorPayload(t:Term):Term{
   return t;
 }
 export function iteration(t:Term):Term{
+  if(numericRange(t))return {...term("Iterator",t.args[0]),borrow:t.borrow,doubleEnded:true,exactSize:true};
   if(t.container?.kind==="SmallVec")return containerIteration(t);
   if(!t.parameter||!t.iteration)return t;
   return t.borrow?{...t.iteration,borrow:t.borrow}:t.iteration;

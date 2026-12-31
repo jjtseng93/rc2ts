@@ -18,6 +18,7 @@ import {parts,type Row} from "./item-syntax";
 import {ensure} from "./body-inputs";
 import {castNumber,compareInteger,expectInteger,integerLocal,pendingInteger,rustLiteral,scalarBinary} from "./body-operators";
 import {coerceIterator,collectionHint,exact,inferred,iteratorMethod,rangeCursor,textIndex} from "./body-iter";
+import {numericRange} from "./body-ranges";
 import {iteration} from "./body-iterator-bounds";
 import {boxed,construct,emptyVector,inferEmpty,noneValue,ownedString,unboxed,collectionDeclaration,vectorMacro} from "./body-construct";
 import {copy} from "./body-inference";
@@ -987,8 +988,8 @@ export class BodyExpressions{
       }
       case "range":{
         ensure(x.op==="..","unsupported inclusive cursor");
-        const {first,last}=this.bounds(x,out);
-        return rangeCursor(this.space,first,last);
+        const {first,last}=this.bounds(x,out,want&&numericRange(want)?want.args[0]:undefined);
+        return this.range(first,last,want);
       }
       case "cast":return castNumber(this.expr(x.value,out),this.space.annotation(x.target,this.vars));
       case "macro":return this.macro(x,out,want);
@@ -1152,20 +1153,21 @@ export class BodyExpressions{
     }
     return out;
   }
-  private bounds(range:Extract<Expr,{kind:"range"}>,out:Row){
+  protected range(first:Value,last:Value,want?:Term){return rangeCursor(this.space,first,last);}
+  private bounds(range:Extract<Expr,{kind:"range"}>,out:Row,expected?:Term){
     this.order.exits(range);
     ensure(range.start&&range.stop,"expected a bounded range");
     let first:Value,last:Value;
     // Unsuffixed literal starts are pure. Infer their width from the stop
     // expression while keeping both evaluations in Rust order at runtime.
     if(range.start.kind==="literal"&&/^\d[\d_]*$/.test(range.start.token)){
-      last=this.expr(range.stop,out);
+      last=this.expr(range.stop,out,expected);
       first=this.expr(range.start,out,last.type);
     }else{
-      first=this.expr(range.start,out);
+      first=this.expr(range.start,out,expected);
       last=this.expr(range.stop,out,first.type);
     }
-    ensure(integer(first.type.name)&&!big(first.type.name)&&!first.type.borrow&&!last.type.borrow&&
+    ensure(integer(first.type.name)&&!big(first.type.name)&&!first.type.word&&!first.type.borrow&&!last.type.borrow&&
       !first.type.def&&!first.type.binding&&!first.type.parameter,"range needs an integer type");
     return {first,last};
   }

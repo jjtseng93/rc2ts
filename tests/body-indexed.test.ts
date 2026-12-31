@@ -1,7 +1,8 @@
 import {expect,test} from "bun:test";
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join,resolve} from "node:path";
+import {join} from "node:path";
+import {standardLibrary} from "./body-standard-fixture";
 import {moduleIndex} from "../src/modules";
 import {bodyModule} from "../src/body-emitter";
 import {hostCfg,rustTokens} from "../src/rust";
@@ -142,10 +143,17 @@ test("verified rustc_index projections, key identity, mutable slices and checked
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-index-"));
   try{
     const base=join(dir,"compiler"),file=fixture(base);
+    const sys=await standardLibrary(dir,{modules:{
+      ops:`pub mod index { pub trait Index {} pub trait IndexMut {} }
+        pub mod deref { pub trait Deref {} pub trait DerefMut {} }
+        pub use index::{Index,IndexMut}; pub use deref::{Deref,DerefMut};
+        pub struct Range<I>{pub start:I,pub end:I,}`,
+      slice:"pub mod index {pub trait SliceIndex {}} pub use index::SliceIndex;",
+    }});
     let previous:string|undefined;
     for(const arch of ["arm64","x64"]){
       const out=join(dir,arch);
-      const idx=moduleIndex(base,out,hostCfg(arch,"linux"),new Map(),resolve("../rust/library"));
+      const idx=moduleIndex(base,out,hostCfg(arch,"linux"),new Map(),sys);
       const target=idx.target(file),r=idx.resolver(file,target,()=>undefined,true);
       const emit=(s:string)=>bodyModule(rustTokens(s,true),r.recordIndex!(),r);
       const ts=emit(source);
@@ -215,12 +223,12 @@ test("verified rustc_index projections, key identity, mutable slices and checked
       ["(I::new(n), t)","(I::new(1), t)"]
     ]){
       writeFileSync(slice,code.replace(expression,changed));
-      const idx=moduleIndex(base,join(dir,"remapped"),hostCfg(),new Map(),resolve("../rust/library"));
+      const idx=moduleIndex(base,join(dir,"remapped"),hostCfg(),new Map(),sys);
       const r=idx.resolver(file,idx.target(file),()=>undefined,true);
       expect(()=>bodyModule(rustTokens(source,true),r.recordIndex!(),r)).toThrow(/unverified index method/);
     }
     fixture(base,true);
-    const idx=moduleIndex(base,join(dir,"invalid"),hostCfg(),new Map(),resolve("../rust/library"));
+    const idx=moduleIndex(base,join(dir,"invalid"),hostCfg(),new Map(),sys);
     const r=idx.resolver(file,idx.target(file),()=>undefined,true);
     expect(()=>bodyModule(rustTokens(source,true),r.recordIndex!(),r)).toThrow(/unsupported index implementation/);
   }finally{rmSync(dir,{recursive:true,force:true});}

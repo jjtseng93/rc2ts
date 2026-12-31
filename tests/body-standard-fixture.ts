@@ -3,10 +3,13 @@ import {hostCfg,rustTokens} from "../src/rust";
 import {moduleIndex} from "../src/modules";
 import {bodyModule} from "../src/body-emitter";
 
-export async function standardFixture(dir:string,rs:string,arch:string,options:{
-  modules?:Record<string,string>;inputs?:string;prelude?:string
-}={}){
-  const sys=join(dir,"library"),root=join(dir,"caller"),out=join(dir,arch);
+type Options={modules?:Record<string,string>;inputs?:string;prelude?:string};
+async function crate(base:string,name:string,lib:string,deps=""){
+  await Bun.write(join(base,"Cargo.toml"),'[package]\nname="'+name+'"\nversion="0.1.0"\nedition="2024"\n'+deps);
+  await Bun.write(join(base,"src/lib.rs"),lib);
+}
+export async function standardLibrary(dir:string,options:Options={}){
+  const sys=join(dir,"library");
   const modules={
     marker:"pub trait Copy {} pub struct PhantomData<T>;",
     clone:"pub trait Clone {}",
@@ -16,16 +19,16 @@ export async function standardFixture(dir:string,rs:string,arch:string,options:{
   };
   const names=Object.keys(modules);
   for(const [module,source] of Object.entries(modules))await Bun.write(join(sys,"core/src/"+module+".rs"),source);
-  async function crate(base:string,name:string,lib:string,deps=""){
-    await Bun.write(join(base,"Cargo.toml"),'[package]\nname="'+name+'"\nversion="0.1.0"\nedition="2024"\n'+deps);
-    await Bun.write(join(base,"src/lib.rs"),lib);
-  }
   await crate(join(sys,"core"),"core",names.map(n=>"pub mod "+n+";").join("\n"));
   await crate(join(sys,"std"),"std",`pub use core::{${names.join(",")}};
 pub mod prelude { pub mod rust_2024 {
   pub use core::{marker::Copy,clone::Clone,default::Default,cmp::{PartialEq, Eq, PartialOrd, Ord}};
   ${options.prelude??""}
 }}`,'[dependencies]\ncore={path="../core"}\n');
+  return sys;
+}
+export async function standardFixture(dir:string,rs:string,arch:string,options:Options={}){
+  const sys=await standardLibrary(dir,options),root=join(dir,"caller"),out=join(dir,arch);
   await crate(root,"caller","pub mod inputs; pub mod subject;");
   await Bun.write(join(root,"src/inputs.rs"),options.inputs??"");
   const file=join(root,"src/subject.rs");
