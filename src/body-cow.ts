@@ -3,6 +3,7 @@
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {parseBodyType} from "./body-type";
+import {metadataAttribute} from "./item-attributes";
 import {borrowed,ident,same,str,term,value,type BodyValues,type Term,type Value,type Variables} from "./body-values";
 import type {Expr,Path} from "./body-syntax";
 import type {Row} from "./item-syntax";
@@ -59,6 +60,20 @@ export class CowValues{
     const t=args.at(-1)!;
     ensure(!t.borrow&&native(t)&&(same(t,str)||t.name==="slice"&&byteList(t)),"unverified Cow target "+t.name);
     return term(cow,t);
+  }
+  // Keep aliases in the caller's own signature. A field can expose the
+  // native representation only if the declaration itself fixes the target.
+  alias(t:Term,resolve:(v:Term)=>Term){
+    const b=t.binding,d=t.def;
+    if(!b||t.borrow||!d||d.kind!=="type"||d.target?.kind!=="path"||d.modifiers.length||
+      d.bounds.length||d.predicates.length||!d.attrs.every(a=>metadataAttribute(a))||
+      d.params.some(p=>p.kind!=="type"||p.default||p.attrs.length||p.bounds.length)||
+      t.args.some(a=>!same(a,str)||a.borrow||!native(a)))return;
+    const path=d.target.path,args=path.args.at(-1);
+    if(path.qualifier||path.call||keyOf(b.owner.find(path.segments))!=="Cow"||
+      args?.length!==2||args[0].kind!=="lifetime"||args[0].name!=="static")return;
+    const target=resolve(t);
+    if(cowTarget(target)?.name==="str")return target;
   }
   syntax(t:Term,from:RecordScope){
     const target=cowTarget(t);

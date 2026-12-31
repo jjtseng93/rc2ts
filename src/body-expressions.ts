@@ -607,7 +607,7 @@ export class BodyExpressions{
     if(name==="matches"){
       const [x,p,...extra]=parts(input,true);
       ensure(x&&p&&!extra.length,"expected matches! input");
-      const a=matchPattern(readPattern(p),this.expr(parseArg(x),out),this.ops());
+      const a=matchPattern(readPattern(p),this.expr(parseArg(x),out,undefined,"compare"),this.ops());
       ensure(!a.arms.some(v=>v.declarations.length),"unexpected guard bindings");
       const test=a.arms.map(v=>"("+v.condition+")").join(" || ");
       return value(bool,a.setup.length?"(() => "+brace([...a.setup,"return "+test+";"]) +")()":"("+test+")");
@@ -695,15 +695,17 @@ export class BodyExpressions{
     const saved=Array.from(snapshots,([name,source])=>"let "+name+" = "+source+";");
     return value(output,"((): "+this.space.spelling(output)+" => "+brace([...saved,"return "+arrow+";"])+")()");
   }
-  expr(x:Expr,out:Row,want?:Term,place=false,context?:ContainerContext,conversion?:RecordBinding):Value{
+  expr(x:Expr,out:Row,want?:Term,place:boolean|"compare"=false,context?:ContainerContext,conversion?:RecordBinding):Value{
     ensure(x.kind!=="macro"||!this.items?.macros.has(x),"value use of block macro");
     const before=out.length;
     this.order.exits(x);
     let v=coerceContainer(this.evaluate(x,out,want),want);
     if(x.kind==="macro"&&x.input.includes("?"))ensure(before===out.length,"try in a deferred macro argument");
-    if(x.kind==="index"&&x.index.kind==="range"&&v.type.name==="str")ensure(place,"cannot move an unsized str");
-    if(!place)v=leaseResult(v,context,before===out.length);
-    v=handleResult(this.space,v,place,context);
+    if(x.kind==="index"&&x.index.kind==="range"&&v.type.name==="str")ensure(place===true,"cannot move an unsized str");
+    // Comparisons borrow both operands implicitly. This does not extend
+    // a guard lifetime or permit a move from a Deref target.
+    if(place!==true)v=leaseResult(v,context,before===out.length);
+    v=handleResult(this.space,v,place===true,context);
     if(v.write&&!place)ensure(copy(v.type),"E0507 cannot move out of Deref");
     if(conversion&&want&&(v.type.borrow||!same(v.type,want))&&v.type.name!=="!"&&this.space.convertArgument)
       v=this.space.convertArgument({...v,ts:group(x,v.ts)},want,conversion);
@@ -860,7 +862,8 @@ export class BodyExpressions{
         const compare=["&&","||","==","!=","<","<=",">",">="].includes(x.op);
         const target=compare||want?.name==="()"?undefined:want;
         const assign=!compare&&x.op.endsWith("=");
-        let left=this.expr(x.lhs,out,target,assign);
+        const borrow=compare&&x.op!=="&&"&&x.op!=="||"?"compare":false;
+        let left=this.expr(x.lhs,out,target,assign||borrow);
         if(assign&&left.write)left={...left,ts:write(left)};
         if(x.op==="=="||x.op==="!="){
           const test=compareUnit(this.space,left.type,group(x.lhs,left.ts),x.rhs,x.op,p=>this.shadowed(p));
@@ -879,20 +882,28 @@ export class BodyExpressions{
           const rhs=this.expr(x.rhs,out,borrowed(term("str"),"shared"));
           return value(assign?unit:left.type,group(x.lhs,left.ts)+" "+x.op+" "+group(x.rhs,rhs.ts));
         }
-        const text=(t:Term)=>ownedString(t)||t.name==="str"&&!t.binding&&!t.def&&!t.parameter;
+        const cow=(t:Term)=>cowTarget(t)?.name==="str";
+        const text=(t:Term)=>ownedString(t)||t.name==="str"&&!t.binding&&!t.def&&!t.parameter||cow(t);
         const strings=(x.op==="=="||x.op==="!=")&&text(left.type);
-        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||strings||compare&&left.type.binding?.indexType?undefined:left.type);
+        const right=this.expr(x.rhs,out,x.op===">>"||x.op==="<<"||strings||compare&&left.type.binding?.indexType?undefined:left.type,borrow);
         if((x.op==="=="||x.op==="!=")&&this.space.numericCases?.(left.type)){
           const test=compareUnit(this.space,right.type,group(x.rhs,right.ts),x.lhs,x.op,p=>this.shadowed(p));
           if(test)return underLease(right,value(bool,test));
         }
         if(strings&&text(right.type)){
           const a=left.type,b=right.type;
-          if(a.name!==b.name){
+          if(cow(a)||cow(b)){
+            // alloc implements PartialEq on Cow<str>, String, str and
+            // &str. The blanket reference impl borrows both sides.
+            const literal=(t:Term)=>t.name==="str"&&t.borrow==="shared";
+            ensure(!a.pointee&&!b.pointee&&a.borrow!=="mut"&&b.borrow!=="mut"&&
+              (a.borrow===b.borrow||literal(a)||literal(b)),"unsupported Cow<str> comparison");
+          }else if(a.name!==b.name){
             const s=a.name==="str"?a:b;
             ensure(s.borrow==="shared"&&!s.pointee,"expected a shared str");
           }
-          const read=(e:Expr,v:Value)=>group(e,v.ts)+(ownedString(v.type)&&v.type.borrow==="mut"?".text":"");
+          const read=(e:Expr,v:Value)=>group(e,v.ts)+(cow(v.type)?".as_ref()":
+            ownedString(v.type)&&v.type.borrow==="mut"?".text":"");
           return underLease(left,value(bool,read(x.lhs,left)+" "+x.op+"= "+read(x.rhs,right)));
         }
         const operand=(e:Expr,v:Value):Value=>{

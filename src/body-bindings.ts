@@ -246,6 +246,7 @@ export class BodyBindings extends BodyValues{
     }
     return ("."+name+"()").repeat(steps.length);
   }
+  protected fieldType(t:Term):Term{return t;}
   override field(t:Term,key:string,fields?:Field[]){
     if(!t.binding)return super.field(t,key,fields);
     const found=this.deref.field(t,key,fields);
@@ -260,8 +261,11 @@ export class BodyBindings extends BodyValues{
       ensure(c&&v.variants&&v.variants.has(c)&&result.name!=="tag","unverified enum field "+key);
       slots=v.variants.get(c)!;
     }
-    put(slots,result.name,result.name+": "+this.internal(formal.type)+";");
-    return {name:result.name,type:result.type,path:this.project(steps,false),
+    const declaration=this.fieldType(formal.type);
+    const type=declaration===formal.type?result.type:this.fieldType(result.type);
+    ensure(declaration===formal.type||type!==result.type,"mismatched field projection "+key);
+    put(slots,result.name,result.name+": "+this.internal(declaration)+";");
+    return {name:result.name,type,path:this.project(steps,false),
       write:steps.length?()=>this.project(steps,true):undefined};
   }
   override numericCases(t:Term){

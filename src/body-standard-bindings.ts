@@ -53,6 +53,7 @@ export class StandardBindings extends BodyBindings{
   readonly debugging=new Set<string>();
   readonly displaying=new Set<string>();
   readonly fmtImports=new Map<string,string>();
+  private readonly standardSums=new Set<string>();
   readonly formatFns=new Map<FnItem,string>();
   readonly formatScopes=new WeakMap<Variables,string>();
   readonly defaultInputs=new WeakMap<Variables,ReadonlySet<string>>();
@@ -143,6 +144,20 @@ export class StandardBindings extends BodyBindings{
       if(u.local==="_"&&this.runtime(u.path)!=="std::fmt::Write")return true;
       if(this.paths.register(u)||this.io.register(u)||this.cow.register(u)||this.utf8.register(u)||this.tracing.register(u))return false;
       const key=u.path.at(-1)!;
+      if((key==="Result"||key==="Option")&&key===u.local&&
+        this.runtime(u.path)==="std::"+key.toLowerCase()+"::"+key){
+        const b=scope.find(u.path);
+        const clashes=this.items.some(d=>d.kind==="use"?d.uses.some(x=>x!==u&&x.local===key):
+          "name" in d&&d.name===key);
+        ensure(b&&sameBinding(scope.find([key]),b)&&!clashes&&!this.standardSums.has(key),
+          "conflicting standard import "+key);
+        // It is the same type imported by the library helper. Reserve it
+        // even when the first actual use of this annotation is later.
+        this.standardSums.add(key);
+        this.used.delete(key);
+        this.helper(key,false);
+        return false;
+      }
       if(["fmt","Debug","Display","Formatter","Result","Write"].includes(key)&&
           this.runtime(u.path)===(key==="fmt"?"std::fmt":"std::fmt::"+key)){
         const b=scope.find(u.path);
@@ -177,6 +192,7 @@ export class StandardBindings extends BodyBindings{
     if(!vars.has(id)&&!(scope===this.ctx.scope&&this.local.has(id))){
       const b=scope.find(path),t=b&&this.infer.runtime?.external(b,args);
       if(t)return t;
+      if(b&&scope===this.ctx.scope&&this.standardSums.has(id))return this.infer.external(b,args,scope);
     }
     const def=scope===this.ctx.scope&&!vars.has(id)&&this.local.get(id);
     if(def&&(def.kind==="struct"||def.kind==="enum"))args=this.parametersOf.complete(def,args);
@@ -234,6 +250,9 @@ export class StandardBindings extends BodyBindings{
       }
     }
     return super.resolve(t,vars,scope);
+  }
+  protected override fieldType(t:Term){
+    return this.cow.alias(t,v=>this.infer.representation(v))??super.fieldType(t);
   }
   override field(...input:Parameters<BodyBindings["field"]>):FieldAccess{
     return this.io.field(input[0],input[1])??super.field(...input);
