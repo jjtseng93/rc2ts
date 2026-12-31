@@ -299,3 +299,62 @@ pub struct Inputs {
     expect(auditProbe(dir,index.target(file),join(out,"tsconfig.json")).causes).toBe(0);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("source aliases of ThinVec retain the imported type and construct the checked element",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-vec-alias-"));
+  const model=`use thin_vec::ThinVec as Storage;
+pub type Buffer<T> = Storage<T>;
+pub type Text = Storage<char>;`;
+  const source=`use crate::model::{Buffer as Values, Text};
+pub fn start(raw:u32)->Values<u32>{
+    let mut words:Values<u32> = Values::new();
+    words.push(raw);
+    words
+}
+pub fn update(words:&mut Values<u32>, value:u32)->usize{
+    words.push(value);
+    words.len()
+}
+pub fn letters()->Text{
+    let mut text = Text::new();
+    text.push('🦀');
+    text.push('漢');
+    text
+}
+pub fn count(text:&Text)->usize{ text.len() }`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const input=arch==="arm64"?source:source.replace("use crate::model::{Buffer as Values, Text};","use crate::model as store;")
+        .replaceAll("Values","store::Buffer").replaceAll("Text","store::Text");
+      const rs=arch==="arm64"?input:"use crate::model::Text; "+input+
+        "pub fn direct()->store::Text{Text::new()}";
+      const {index,out,file,emit}=setup(dir,rs,arch,cell,vector,model);
+      const code=emit();
+      expect(code).toContain(arch==="arm64"?"Buffer as Values":"model as store");
+      expect(code).toContain(arch==="arm64"?"Values.new<u32>()":"store.Buffer.new<u32>()");
+      expect(code).toContain("Text.new<char>()");
+      if(arch==="x64")expect(code).toContain("return Text.new<char>()");
+      await Bun.write(index.target(file),code);
+      await index.writePaths(new Map([[file,code]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {start,update,letters,count} from "./src/consumer";
+const numbers=start(4),text=letters();
+console.log(update(numbers,9),numbers.as_slice().join(","),count(text),text.as_slice().join(""));`);
+      expect(auditProbe(dir,index.target(file),cfg).causes).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("2 4,9 2 🦀漢\n");
+      }
+    }
+    for(const [code,defs,storage] of [
+      [source.replace("text.push('漢')","text.push(4u32)"),model,vector],
+      [source.replace("&mut Values","&Values"),model,vector],
+      [source,model.replace("Buffer<T> = Storage<T>","Buffer<T> = Storage<Option<T>>"),vector],
+      [source,model.replace("use thin_vec::ThinVec as Storage;","pub struct Storage<T>(T);"),vector],
+      [source,model,vector.replace("new()->Self","new(x:T)->Self")],
+    ])expect(setup(dir,code,"arm64",cell,storage,defs).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120000);

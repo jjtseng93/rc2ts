@@ -492,6 +492,10 @@ export class BodyExpressions{
     let type:Term,variantName:string|undefined;
     if(names.length>1&&this.space.ctx.scope.find(names)?.kind!=="struct"){
       type=this.findType({segments:names.slice(0,-1),args:p.args.slice(0,-1)},want);
+      if(n==="new"&&!args.length&&!fish.length&&type.def?.kind==="type"){
+        const call=this.space.sequenceConstructor?.(type,names.slice(0,-1));
+        if(call)return value(type,call);
+      }
       const remote=type.binding&&!variant(type,n)?this.space.inputStatic(type,names.slice(0,-1),n):undefined;
       const method=type.binding?remote?.signature:this.space.methods.get(type.name)?.items.get(n);
       if(method){
@@ -515,6 +519,10 @@ export class BodyExpressions{
   }
   protected method(input:Value,name:string,args:Expr[],typeArgs:Row[],out:Row,want?:Term):Value{
     const {type,ts}=input;
+    if(type.def?.kind==="type"){
+      const target=this.space.sequenceAlias?.(type);
+      if(target)return this.method({...input,type:target},name,args,typeArgs,out,want);
+    }
     if(type.container){
       ensure(!typeArgs.length,"generic container operation "+name);
       const vector=containerVector(input,name);

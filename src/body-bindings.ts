@@ -8,6 +8,8 @@ import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations,sameRow} from "./body-obligations";
 import {specializeInput,instanceGuard} from "./body-specialized";
 import {BodyDeref,type DerefStep} from "./body-deref";
+import {container,requireOperation} from "./body-containers";
+import {metadataAttribute} from "./item-attributes";
 import {BodyNamespaces} from "./body-namespaces";
 import {numericCases,type NumericCases} from "./body-enum-input";
 import {BodyModules} from "./body-modules";
@@ -27,6 +29,7 @@ type Surface={
   name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
   staticInput?:()=>string;
+  sequence?:string;
   nominal?:boolean;
   instances?:Map<string,Map<string,string>>;
   trait?:string;
@@ -65,6 +68,7 @@ export class BodyBindings extends BodyValues{
   private views=new Map<string,Surface>();
   private symbols=new Set<string>();
   private routes=new Map<string,{name:string;local:string}>();
+  private sequences=new Map<string,string>();
   private dependencies=new Map<string,Link>();
   private importsOf=new Map<Use,RecordBinding>();
   private internalTypes=new Set<string>();
@@ -443,6 +447,42 @@ export class BodyBindings extends BodyValues{
     const local=dep.link();
     return variant?local+"."+variant.name:"new "+local;
   }
+  // Preserve a type alias at each use, including the constructor. Only
+  // its original declaration can select a native sequence implementation.
+  override sequenceAlias(t:Term){
+    const {def:d,binding:b}=t;
+    if(!b?.owner.local||d?.kind!=="type"||d.target?.kind!=="path"||d.bounds.length||
+       d.predicates.length||d.modifiers.length||!d.attrs.every(a=>metadataAttribute(a))||
+       d.params.some(p=>p.kind==="const"||p.bounds.length||p.attrs.length||p.kind==="type"&&p.default))return;
+    const p=d.target.path;
+    if(p.call||p.qualifier||p.args.slice(0,-1).some(x=>x.length)||
+        d.params.some(a=>a.name===p.segments[0])||container(b.owner.find(p.segments))?.kind!=="ThinVec")return;
+    const actual=this.infer.representation(t);
+    ensure(actual.container?.kind==="ThinVec"&&!t.pointee,"unverified sequence alias "+d.name);
+    const v=this.surface(t);
+    if(!v.sequence){
+      const formal=this.infer.representation(this.infer.generic(t));
+      ensure(formal.container?.kind==="ThinVec","invalid generic sequence alias "+d.name);
+      v.sequence=this.internal(formal);
+    }
+    return {...actual,borrow:t.borrow};
+  }
+  override sequenceConstructor(t:Term,path:Row){
+    const actual=this.sequenceAlias(t);
+    if(!actual?.container)return;
+    ensure(t.binding&&!t.borrow&&path.length<=2&&sameBinding(this.ctx.scope.find(path),t.binding)&&
+       (!actual.args[0].borrow||actual.args[0].borrow==="shared"),"unsupported alias constructor "+t.name);
+    requireOperation(actual.container,"new");
+    // The expected return type can be module-qualified while the
+    // constructor is imported directly. Keep each spelling independently.
+    if(t.qualifiedName&&path.length===1)t=this.external(t.binding,path,t.args);
+    const local=path.map(ident).join("."),host=this.containers.reference(actual.container,true);
+    ensure(local===(t.qualifiedName??ident(t.name))&&ident(path[0])!==host&&!this.dependencies.has(local)&&
+      (!this.sequences.has(local)||this.sequences.get(local)===host),"conflicting sequence import "+local);
+    this.spelling(t);
+    this.sequences.set(local,host);
+    return local+".new<"+this.spelling(actual.args[0])+">()";
+  }
   override inputStatic(t:Term,path:Row,key:string){
     const actual=this.infer.method(t,key,{static:true,strict:true});
     if(!actual)return;
@@ -532,7 +572,11 @@ export class BodyBindings extends BodyValues{
         const tag="readonly ["+[JSON.stringify(id(v.binding)),...params].join(", ")+"]";
         members.unshift("readonly [$rust]?: (args: "+tag+") => "+tag+";");
       }
-      if(v.staticInput){
+      if(v.sequence){
+        ensure(!v.staticInput&&!v.spec&&!members.length&&!v.variants&&!v.trait&&!v.instances&&!parents.length,
+          "conflicting sequence alias "+v.name);
+        lines.push("export type "+head+" = "+v.sequence+";");
+      }else if(v.staticInput){
         ensure(!v.spec&&!members.length&&!v.variants&&!v.trait,"unverified static input operation "+v.name);
         lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.staticInput())+";");
         if(v.used)lines.push("export type { "+v.name+" };");
@@ -669,6 +713,17 @@ export class BodyBindings extends BodyValues{
       const names=Array.from(types,([local,name])=>alias(name,local));
       lines.unshift("import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     }
+    const factories=new Map<string,Row>();
+    for(const [path,host] of this.sequences){
+      const [local,member]=path.split(".");
+      ensure(!this.dependencies.has(local)&&types.has(local),"missing sequence import "+path);
+      if(!member){lines.push("const "+local+" = "+host+";");continue;}
+      ensure(!this.sequences.has(local)&&member!=="__proto__","ambiguous sequence import "+path);
+      const fields=factories.get(local)??[];
+      fields.push(member+": "+host);
+      factories.set(local,fields);
+    }
+    for(const [name,fields] of factories)lines.push("const "+name+" = { "+fields.join(", ")+" };");
     return [...this.containers.publish(),...this.interned.publish(),...lines];
   }
 }

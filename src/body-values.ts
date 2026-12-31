@@ -199,6 +199,8 @@ export abstract class BodyValues{
   comparison(item:Value){return item;}
   convertArgument?(v:Value,target:Term,trait:RecordBinding):Value;
   parameterMethod?(t:Term,name:string):Signature|undefined;
+  sequenceAlias?(t:Term):Term|undefined;
+  sequenceConstructor?(t:Term,path:Row):string|undefined;
   abstract inputMethod(t:Term,key:string,mutable:boolean):Signature|undefined;
   inputConstant?(path:Row):Value|undefined;
   abstract inputFunction(path:Row):{signature:Signature;local:string}|undefined;
