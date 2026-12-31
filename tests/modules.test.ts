@@ -11324,7 +11324,13 @@ test("MIR local predicate providers check the query key conversion and lazy borr
       expect(()=>render(rs.replace(".can_unwind()",".nonexistent()"))).toThrow("結果方法");
       expect(()=>render(rs.replace("tcx.optimized_mir(def_id)","tcx.optimized_mir(other)"))).toThrow();
       expect(()=>render(rs.replace("query::Providers","query::ExternProviders"))).toThrow();
-      expect(()=>render(rs+"\nfn hidden() {}")).toThrow();
+      // The general function-table emitter also handles private siblings.
+      // It must translate their bodies and keep the provider's export surface.
+      const extended=render(rs+"\nfn hidden() {}");
+      expect(extended).toContain("function hidden() {}");
+      expect(new Bun.Transpiler({loader:"ts"}).scan(extended).exports).toEqual(["provide"]);
+      expect(extended).toContain("providers.body_is_nounwind = body_is_nounwind;");
+      expect(()=>render(rs+"\nfn hidden() { nonexistent(); }")).toThrow();
     }
   });
 });
