@@ -12,6 +12,21 @@ type Group={name:string;keys:Set<string>};
 type Extension={params:Row;on:Term;name:string;methods:Signature[];head?:string};
 type Trait={binding:RecordBinding;head:string;members:Item[]};
 
+// In impl<'x> Visit<'x> for Unit the region is bound by the trait, not
+// the receiver. Keep it local to each method, including its this type.
+export function traitRegions(d:ImplItem,on:Term):Row{
+  if(d.trait?.kind!=="path")return [];
+  const args=d.trait.path.args.at(-1)!;
+  const declared=new Set<string>();
+  function collect(t:Term){
+    if(t.region&&t.parameter)declared.add(t.name);
+    t.args.forEach(collect);
+  }
+  collect(on);
+  return d.params.filter(p=>p.kind==="lifetime"&&!p.bounds.length&&!declared.has(parameterId(p))&&
+    args.some(a=>a.kind==="lifetime"&&a.name===p.name)).map(parameterId);
+}
+
 // An extension owns a separate generic method, so its 'this' type can
 // retain the exact receiver, e.g. Pair<U, i32> or Pair<T, T>. Bind the
 // variables declared by the impl once, in declaration order. A projection
@@ -41,7 +56,8 @@ function extensionParameters(d:ImplItem,on:Term,params:Row,vars:Variables,why:st
       inspect(a);
     }
   }
-  ensure(params.every(k=>bound.has(k)),why);
+  const regions=traitRegions(d,on);
+  ensure(params.every(k=>bound.has(k)||regions.includes(k)),why);
   return names;
 }
 
@@ -54,6 +70,12 @@ export function receiverParameters(d:ImplItem,on:Term,params:Row,vars:Variables)
   const why=extension?"specialized out-of-line receiver "+on.name:"specialized receiver "+show(on);
   ensure(definition&&definition.length===on.args.length,why);
   if(extension)return extensionParameters(d,on,params,vars,why);
+  const regions=traitRegions(d,on);
+  if(regions.length){
+    ensure(!definition.some(p=>regions.includes(parameterId(p))),"shadowed trait region");
+    params=params.filter(p=>!regions.includes(p));
+    d={...d,params:d.params.filter(p=>!regions.includes(parameterId(p)))};
+  }
   const names:Row=[];
   let index=0;
   for(const [i,slot] of definition.entries()){

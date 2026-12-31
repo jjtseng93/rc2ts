@@ -9,7 +9,7 @@ import {BodyBindings} from "./body-bindings";
 import {inlineBounds,standardBounds} from "./body-bound-default";
 import {callableParameter} from "./body-callables";
 import {sharedOwner} from "./body-container-calls";
-import {BodyExtensions,receiverParameters} from "./body-extensions";
+import {BodyExtensions,receiverParameters,traitRegions} from "./body-extensions";
 import {sameRow} from "./body-obligations";
 import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
@@ -51,6 +51,8 @@ export class BodyEmitter {
   readonly docs=new Map<Item,Row>();
   readonly constants=new Set<string>();
   readonly globals=new Set<string>();
+  protected readonly regionHeads=new WeakMap<FnItem,string>();
+  private readonly methodHeads=new WeakMap<Signature,string>();
   private readonly extensions=new BodyExtensions();
   private readonly emittedExtensions=new Set<string>();
   constructor(readonly items:Item[],readonly ctx:RecordIndex,readonly opts:BodyOptions,space?:BodyBindings){
@@ -102,11 +104,19 @@ export class BodyEmitter {
     vars.set("Self",on);
     const methods=this.space.methods.get(on.name)??{on,vars,items:new Map<string,Signature>()};
     this.space.methods.set(on.name,methods);
+    const regions=traitRegions(d,on);
     for(const item of d.items)this.validate(item);
     for(const item of this.members(d,on,vars)){
       ensure(item.kind==="fn","unsupported associated item "+item.kind);
       ensure(!methods.items.has(item.name),"duplicate method "+item.name);
-      methods.items.set(item.name,this.space.signature(item,vars));
+      const sig=this.space.signature(item,vars);
+      if(regions.length){
+        const head=this.regionHeads.get(item)??(space instanceof StandardBindings?space.traits.regionHeads.get(item):undefined);
+        ensure(item.receiver&&head,"missing trait region contract "+item.name);
+        sig.inputRegions=[...regions,...sig.inputRegions??[]];
+        this.methodHeads.set(sig,head);
+      }
+      methods.items.set(item.name,sig);
     }
   }
   private collect(d:Item){
@@ -207,6 +217,12 @@ export class BodyEmitter {
     const name=on?fn.name:local??ident(fn.name);
     return prefix+name+types(generic)+"("+named.join(", ")+")"+ret+" "+brace([...prologue,...span?span(lines):lines]);
   }
+  protected parent(d:EnumItem|StructItem){
+    return this.space instanceof StandardBindings?this.space.traits.parent(d):undefined;
+  }
+  protected bases(d:EnumItem|StructItem){
+    return this.space instanceof StandardBindings?this.space.traits.bases(d):undefined;
+  }
   private data(d:EnumItem|StructItem){
     const scope=this.space instanceof StandardBindings?this.space.parametersOf.data(d):undefined;
     const defaults=this.space instanceof StandardBindings?this.space.parametersOf.defaults(d):undefined;
@@ -221,13 +237,16 @@ export class BodyEmitter {
       ensure(fields.some(f=>f.type.row.some((t,i)=>t==="'"&&f.type.row[i+1]===p.name)),
         "unused lifetime in "+d.name+" '"+p.name);
     const traits=this.space instanceof StandardBindings?this.space.traits:undefined;
-    const methods=ms?[...ms.items.values()].filter(sig=>!traits?.inherited.has(sig)).map(sig=>this.callable(sig,ms.on)):[];
+    const methods=ms?[...ms.items.values()].filter(sig=>!traits?.inherited.has(sig)).map(sig=>{
+      const head=this.methodHeads.get(sig);
+      return this.callable(sig,ms.on,head?{params:[],head}:undefined);
+    }):[];
     const self=term(d.name,...names.map(n=>vars.get(n)!));
     self.def=d;
     vars.set("Self",self);
     if(d.kind==="enum"&&methods.length)ensure(!this.space.used.has("Object"),"shadowed Object");
     return renderData(d,{exported:exported(d.vis),params,args:types(names),methods:this.generated(d,methods),
-      interfaces:traits?.bases(d),parent:traits?.parent(d),
+      interfaces:this.bases(d),parent:this.parent(d),
       methodNotes:name=>{
         const fn=ms?.items.get(name)?.fn;
         return fn?this.docs.get(fn)??[]:[];

@@ -342,3 +342,52 @@ console.log(run(state,8),state.get(),run(state,4),state.get());`);
     ])expect((await setup(dir,api+"\n"+source)).emit,source).toThrow(SyntaxError);
   }finally{rmSync(dir,{force:true,recursive:true});}
 },120000);
+
+test("a trait-only lifetime belongs to each method on the existing receiver",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-trait-region-"));
+  const model=`pub struct Context<'tcx> {pub label:&'tcx str}
+pub trait Render<'tcx> {fn display(&self,cx:&Context<'tcx>)->&'tcx str;}
+pub struct Outer {pub ready:bool}`;
+  const source=`use crate::model::{Context,Render,Outer};
+pub struct Visitor;
+impl<'ctx> Render<'ctx> for Visitor {
+    fn display(&self, cx:&Context<'ctx>)->&'ctx str {cx.label}
+}
+pub fn run<'a>(v:&Visitor, cx:&Context<'a>)->&'a str {v.display(cx)}
+impl<'ctx> Render<'ctx> for Outer {
+    fn display(&self, cx:&Context<'ctx>)->&'ctx str {
+        if self.ready {cx.label} else {""}
+    }
+}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,file,out,emit}=await setup(dir,source,model,arch),ts=emit();
+      expect(ts).toContain("export class Visitor {");
+      expect(ts).toContain("display<$ctx>(this: Visitor & Render<$ctx>, cx: Context<$ctx>)");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const main=join(out,"main.ts"),cfg=join(out,"tsconfig.json");
+      await Bun.write(main,`import {Visitor,run,implRenderForOuter} from "./src/consumer";
+const v=new Visitor();
+const outer={ready:true,...implRenderForOuter};
+console.log(v.display<"one">({label:"樹"}),v.display<"two">({label:"🌲"}),run(v,{label:"🌳"}),outer.display({label:"竹"}));`);
+      const audit=auditProbe(dir,index.target(file),cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("樹 🌲 🌳 竹\n");
+      }
+    }
+    for(const change of [
+      source.replace("Render<'ctx>","Render<'static>"),
+      source.replace("Render<'ctx>","Render<'ctx,'ctx>"),
+      source.replace("impl<'ctx>","impl<'ctx,'x>"),
+      source.replace("fn display(","fn display<'ctx>("),
+      source.replace("cx:&Context<'ctx>","cx:&Context<'static>"),
+      source.replace("cx.label","cx.missing"),
+    ])expect((await setup(dir,change,model)).emit,change).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

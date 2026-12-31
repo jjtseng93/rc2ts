@@ -14,6 +14,7 @@ import {indent} from "./record-code";
 import {ensure} from "./body-inputs";
 import {sameBinding} from "./input-shapes";
 import {markerBounds,verifyMarkers} from "./body-marker-bounds";
+import {traitRegions} from "./body-extensions";
 
 type Contract={trait:TraitItem;owner:RecordScope;associated:Map<string,TypeItem>;methods:Map<string,FnItem>;
   markers:ReturnType<typeof markerBounds>};
@@ -131,6 +132,7 @@ export class BodyTraits{
   private readonly implemented=new Map<Definition,{trait:RecordBinding;args:Term[]}[]>();
   private readonly parents=new Map<Definition,{trait:TraitItem;head:string}>();
   readonly inherited=new WeakSet<Signature>();
+  readonly regionHeads=new WeakMap<FnItem,string>();
   private readonly methods=new WeakMap<FnItem,{binding:RecordBinding;visible:boolean}>();
   constructor(private readonly space:StandardBindings){
     this.reader=new BodyInference(space.ctx.scope);
@@ -274,7 +276,11 @@ export class BodyTraits{
     const args=p.args.at(-1)!.map(a=>this.space.argument(a,vars));
     const head=b.owner===scope?ident(b.name)+types([...args,...associated].map(t=>this.space.spelling(t))):
       this.space.inputTrait(b,p.segments,args,associated,(name,print)=>this.render(api,name,print));
-    if(defaults.length){
+    const extra=!on.binding&&traitRegions(d,on).length;
+    if(extra){
+      ensure(!defaults.length&&!selfBound&&items.size===0,"unsupported generic trait defaults or associated values");
+      for(const fn of methods.values())this.regionHeads.set(fn,head);
+    }else if(defaults.length){
       const local=this.space.local.get(b.name);
       ensure(!on.binding&&b.owner===scope&&local?.kind==="trait"&&sameRow(local.row,api.trait.row)&&
         !this.parents.has(on.def)&&!needsSelf(api),"unavailable trait default implementation "+head);
