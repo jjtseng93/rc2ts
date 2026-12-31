@@ -302,6 +302,9 @@
       "@rc2ts/static": [
         "./../src/host-static.ts"
       ],
+      "@rc2ts/std-cases": [
+        "./../src/std-cases.ts"
+      ],
       "@rc2ts/std-iter": [
         "./../src/std-iter.ts"
       ],
@@ -6377,6 +6380,93 @@
       "rustc_type_ir::IncludeSizedImplicitBounds": [
         "./rustc_type_ir/src/interner.ts"
       ],
+      "rustc_type_ir::inherent": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::AdtDef": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::BoundExistentialPredicates": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::BoundVarKinds": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Clause": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Clauses": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::DefId": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::DefIdGetter": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::ExprConst": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Features": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::GenericArg": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::GenericArgs": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::GenericsOf": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::IntoKind": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::OpaqueTypeStorageEntries": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::ParamEnv": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::ParamLike": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Predicate": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::RegionName": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Safety": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::ScalarInt": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Span": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::SpecificDefId": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Symbol": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Term": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Ty": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::TypingEnv": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::Tys": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
+      "rustc_type_ir::inherent::ValueConst": [
+        "./rustc_type_ir/src/inherent.ts"
+      ],
       "rustc_type_ir::InherentAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
       ],
@@ -8026,6 +8116,9 @@
       ],
       "type:rustc_type_ir::inherent::@inputs": [
         "./rustc_type_ir/src/@inherent.d.ts"
+      ],
+      "type:rustc_type_ir::inherent::Ty::@input": [
+        "./rustc_type_ir/src/inherent.Ty.input.d.ts"
       ],
       "type:rustc_type_ir::interner::@inputs": [
         "./rustc_type_ir/src/@interner.d.ts"
@@ -12446,6 +12539,9 @@
       ],
       "./rustc_type_ir/src/generic_visit.ts": [
         "type:rustc_type_ir::generic_visit::@inputs"
+      ],
+      "./rustc_type_ir/src/inherent.ts": [
+        "type:rustc_type_ir::inherent::Ty::@input"
       ],
       "./rustc_type_ir/src/interner.ts": [
         "type:rustc_type_ir::interner::@inputs"
@@ -43868,6 +43964,7 @@
       "./rustc_type_ir/src/const_kind.ts",
       "./rustc_type_ir/src/fast_reject.ts",
       "./rustc_type_ir/src/generic_arg.ts",
+      "./rustc_type_ir/src/inherent.ts",
       "./rustc_type_ir/src/interner.ts",
       "./rustc_type_ir/src/opaque_ty.ts",
       "./rustc_type_ir/src/pattern.ts",
@@ -44308,7 +44405,11 @@
       "./rustc_target/src/spec/consistency.ts",
       "./rustc_type_ir/src/interner.ts"
     ],
+    "casesRuntimeUsers": [
+      "./rustc_type_ir/src/inherent.ts"
+    ],
     "pullRuntimeUsers": [
+      "./rustc_type_ir/src/inherent.ts",
       "./rustc_type_ir/src/interner.ts"
     ],
     "panicRuntimeUsers": [

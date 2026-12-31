@@ -302,6 +302,7 @@ import {blockCache} from "./block-cache";
 import {graphForwarding} from "./graph-forwarding";
 import {graphReferences} from "./graph-references";
 import {protocolModule} from "./protocol-module";
+import {familyModule} from "./family-module";
 import {graphExtension} from "./graph-extension";
 import {labelledGraphs} from "./labelled-graphs";
 import {graphTests} from "./labelled-graph-tests";
@@ -914,6 +915,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     const cachedBlocks=blockCache(tokens,resolveUse.recordIndex);if(cachedBlocks)return cachedBlocks;
     const protocol=protocolModule(tokens,resolveUse.recordIndex);
     if(protocol)return protocol;
+    const family=familyModule(tokens,resolveUse.recordIndex);
+    if(family)return family;
     const graphDelegate=graphForwarding(tokens,resolveUse.recordIndex);
     if(graphDelegate)return graphDelegate;
     const referenceGraph=graphReferences(tokens,resolveUse.recordIndex);

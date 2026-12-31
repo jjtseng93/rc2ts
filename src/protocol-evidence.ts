@@ -28,9 +28,9 @@ function listed(row:Row,name:string){
 }
 export class ProtocolEvidence{
   private readonly context:RecordBinding;
-  constructor(private readonly types:ProtocolTypes,private readonly self:string){
+  constructor(private readonly types:ProtocolTypes,private readonly self:string,imported?:RecordBinding){
     const b=types.scope.find([types.trait.name]);
-    ensure(b?.owner===types.scope&&b.kind==="trait","missing protocol declaration");
+    ensure(b?.kind==="trait"&&(imported?sameBinding(b,imported):b.owner===types.scope),"missing protocol declaration");
     this.context=b;
   }
   private required(s:RecordScope,b:BodyBound){

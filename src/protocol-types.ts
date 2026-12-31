@@ -49,14 +49,14 @@ export class ProtocolTypes{
   }
   private region(name:string,e:Env){
     ensure(e.regions.has(name),"unbound protocol lifetime "+name);
-    return "$"+name;
+    return name==="static"?'"static"':"$"+name;
   }
-  private arg(a:BodyArgument,e:Env){
+  protected arg(a:BodyArgument,e:Env){
     if(a.kind==="type")return this.type(a.type,e);
     if(a.kind==="lifetime")return this.region(a.name,e);
     throw SyntaxError("unexpected protocol argument "+a.row.join(""));
   }
-  private native(name:string,e:Env){
+  protected native(name:string,e:Env){
     ensure(e.scope.prelude(name),"shadowed protocol input "+name);
   }
   private slot(root:string,name:string,args:BodyArgument[],e:Env):string{
@@ -70,7 +70,7 @@ export class ProtocolTypes{
     ensure(args[0].kind===m.params[0].kind,"associated argument kind mismatch");
     return name+typeList([root,this.arg(args[0],e)]);
   }
-  private path(p:BodyPath,e:Env,bound:boolean):string{
+  protected path(p:BodyPath,e:Env,bound:boolean):string{
     const path=p.segments,id=path.join("::"),args=p.args.at(-1)!;
     ensure(path.length&&p.args.slice(0,-1).every(a=>!a.length),"unsupported generic qualifier "+id);
     if(p.qualifier){
@@ -130,9 +130,9 @@ export class ProtocolTypes{
     }
     const actual:string[]=[],slots:string[]=[],seen=new Set<string>();
     for(const a of args){
-      if(a.kind==="type"){
-        ensure(!slots.length&&actual.length<v.arity,"extra type argument "+id);
-        actual.push(this.type(a.type,e));
+      if(a.kind==="type"||a.kind==="lifetime"){
+        ensure(!slots.length&&actual.length<v.arity&&(v.params[actual.length]?.kind??"type")===a.kind,"extra type argument "+id);
+        actual.push(this.arg(a,e));
       }else{
         ensure((a.kind==="binding"||a.kind==="constraint")&&!a.args.length&&!seen.has(a.name)&&v.slots.includes(a.name),
           "unresolved associated constraint "+a.row.join(""));

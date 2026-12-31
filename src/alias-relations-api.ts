@@ -1,4 +1,5 @@
 import {basename,dirname,relative} from "node:path";
+import {mappedConstructor} from "./constructor-map";
 import {bind,inside,read} from "./choice-head";
 import {definition} from "./expansion-bridge";
 import {parts} from "./item-syntax";
@@ -67,8 +68,24 @@ function inherited(s:RecordScope,name:string,method:string){
   return found[0].join(" ");
 }
 
-function constructors(ctx:RecordIndex,owner:RecordScope,suffix:"Ty"|"Const",api:string){
+function projectedMethods(owner:RecordScope,suffix:"Ty"|"Const"){
   const name="Alias"+suffix,tag=name+"Kind",method=suffix==="Ty"?"new_from_args":"new";
+  const second=suffix==="Ty"?mappedConstructor(owner,{name,tag,context:"Interner",collect:"mk_args_from_iter",
+    item:"GenericArg",base:method,convert:"ty.From"+suffix}):undefined;
+  return {name,tag,method,second};
+}
+
+// Loading the executable conversion is necessary, but does not prove that
+// every associated method of its Rust input was part of the projection.
+export function projectedConstructor(owner:RecordScope,source:string,name:string,key:string){
+  const suffix=(["Ty","Const"] as const).find(id=>"Alias"+id===name);
+  if(!suffix)return false;
+  const {method,second}=projectedMethods(owner,suffix);
+  return source.includes("ty."+name+"."+method+"(")&&(method===key||second?.method===key);
+}
+
+function constructors(ctx:RecordIndex,owner:RecordScope,suffix:"Ty"|"Const",api:string){
+  const {name,tag,method,second}=projectedMethods(owner,suffix);
   const paths=suffix==="Ty"?"use crate::ty::AliasTy;use crate::{self as ty,Interner};":"use crate::{self as ty,AliasConst,Interner};";
   definition(owner,name,"type","rustc_type_ir::ty::alias");
   const item=owner.source().items.get(tag)!;
@@ -84,8 +101,8 @@ function constructors(ctx:RecordIndex,owner:RecordScope,suffix:"Ty"|"Const",api:
         if cfg!(debug_assertions){interner.debug_assert_alias_term_args_compatible(kind.into(),args);}
         ${name}{kind,args,_use_alias_new_instead:()}
   }`);
-  const rs=[paths,...row,`impl<I:Interner> ${name}<I>{`,body,"}"].join(" ");
-  const ts=`import {Interner,ty,debug_assertions} from "${api}"
+  const rs=[paths,...row,`impl<I:Interner> ${name}<I>{`,body,second?.source??"","}"].join(" ");
+  const ts=`import {Interner,ty,debug_assertions${second?",IntoIterator,Into":""}} from "${api}"
 export type ${tag}<I extends Interner>=
 ${fields.map(f=>{const [key,id]=f.split(":");return '    |{tag:"'+key+'",def_id:I["'+id+'"]}'}).join("\n")}
 export class ${name}{
@@ -93,7 +110,7 @@ export class ${name}{
         if(debug_assertions)interner.debug_assert_alias_term_args_compatible(into(kind),args)
         return {kind,args,_use_alias_new_instead:undefined}
     }
-}
+${second?.code??""}}
 `;
   checkSimilarity(owner.file+"#"+method,rs,ts);
   ctx.provide(owner,"construct",ts);
@@ -146,6 +163,7 @@ import type { AliasTyKind as T } from "${ty}"
 import type { AliasConstKind as C } from "${ct}"
 export const debug_assertions=${debug}
 export type Into<T>={into():T}
+export {IntoIterator} from ${JSON.stringify(ctx.runtimePath?.(s,"std-pull")??"@rc2ts/std-pull")}
 type Debug={debug():string}
 export type Args<T>={type_at(idx:number):T,iter():Sequence<Arg>}
 export interface Arg{into():this}
@@ -203,6 +221,7 @@ export namespace ty{
  export const AliasConstKind={Projection,InherentSelf:"InherentSelf",InherentImpl:"InherentImpl",Free,Anon:"Anon"} as const
 }
 export const Into={
+ into<T>(value:Into<T>){return value.into()},
  map<T>(values:Iterable<Into<T>>){const xs:T[]=[];for(const item of values)xs.push(item.into());return xs},
  chain<T>(head:T[],tail:Iterable<T>){return head.concat(Array.from(tail))}
 }

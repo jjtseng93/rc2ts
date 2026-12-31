@@ -11,7 +11,7 @@ import {decl} from "./receiver-types";
 import type {RecordBinding,RecordIndex,RecordScope} from "./record-index";
 import type {Use} from "./use";
 
-type View={identity:string;params:BodyParam[];kind:"trait"|"data"|"index";slots:string[];arity:number;
+export type View={identity:string;params:BodyParam[];kind:"trait"|"data"|"index";slots:string[];arity:number;
   owner?:RecordScope};
 type Builtin=[number,string?];
 const prelude=new Map<string,Builtin>([
@@ -25,21 +25,24 @@ const standard=new Map<string,Builtin>([
 function builtin(identity:string,[arity,slot]:Builtin):View{
   return {identity,arity,slots:slot?[slot]:[],kind:"trait",params:[]};
 }
-function data(b:RecordBinding):View{
+function data(b:RecordBinding,regions:boolean):View{
   const identity=b.owner.id+"::"+b.name;
   if(b.external){
     const spec=standard.get(b.external);
     ensure(spec&&b.kind==="trait","unsupported standard requirement "+b.external);
     return builtin(b.external,spec);
   }
-  ensure(b.owner.local&&["trait","type","struct","enum"].includes(b.kind),"non-type protocol input "+identity);
+  const parent=regions&&!b.owner.local&&b.kind==="struct"?b.owner.parent?.():undefined;
+  const inline=parent?.local?b.owner.inlineSource?.(parent)?.items.get(b.name):undefined;
+  ensure((b.owner.local||inline?.vis==="pub"&&inline.row[inline.start]===b.kind)&&
+    ["trait","type","struct","enum"].includes(b.kind),"non-type protocol input "+identity);
   if(b.indexType){
     ensure(b.kind==="struct"&&b.indexMax,"missing index declaration "+identity);
     return {identity,arity:0,kind:"index",params:[],slots:[]};
   }
-  const d=decl(b);
+  const d=inline??decl(b);
   const params=parametersAt(d.row,d.start+2).params.map(parseBodyParam);
-  ensure(params.every(p=>p.kind==="type"&&!p.attrs.length),"non-type protocol parameter "+identity);
+  ensure(params.every(p=>(p.kind==="type"||regions&&p.kind==="lifetime")&&!p.attrs.length),"non-type protocol parameter "+identity);
   const slots:string[]=[];
   if(b.kind==="trait"){
     const trait=bodyDeclaration(d,{signaturesOnly:true});
@@ -59,7 +62,7 @@ export class ProtocolInputs{
   private readonly groups=new Map<string,Map<string,string>>();
   private readonly views=new Map<string,View>();
   private readonly paths=new Map<string,Row>();
-  constructor(readonly ctx:RecordIndex,readonly uses:Use[]){
+  constructor(readonly ctx:RecordIndex,readonly uses:Use[],private readonly regions=false){
     this.scope=ctx.scope;
     for(const u of uses){
       ensure(!u.vis&&!u.extern,"external protocol import");
@@ -97,10 +100,10 @@ export class ProtocolInputs{
     if(scope===this.scope&&!["crate","self","super"].includes(path[0]))this.origin(path,b);
     const id=b.external??b.owner.id+"::"+b.name;
     let v=this.views.get(id);
-    if(!v){v=data(b);this.views.set(id,v);}
+    if(!v){v=data(b,this.regions);this.views.set(id,v);}
     return v;
   }
-  private record(path:Row,id:string,body:string){
+  protected record(path:Row,id:string,body:string){
     ensure(path.length===1||path.length===2,"deep protocol path");
     const [first]=path,group=path.length===2?first:"",name=path.at(-1)!;
     ensure(!this.local.has(first)&&path.every(k=>ident(k)===k)&&!first.startsWith("$"),"shadowed protocol type "+first);
@@ -134,6 +137,10 @@ export class ProtocolInputs{
   validate(){
     for(const u of this.uses)ensure(this.seen.has(u),"unused protocol import "+u.path.join("::"));
   }
+  protected declaration(_group:string,_name:string,body:string){return body;}
+  protected write(lines:string[]){
+    return this.ctx.inputs(this.scope,lines.join("\n")+"\n");
+  }
   emit(){
     this.validate();
     if(!this.names.size)return "";
@@ -146,10 +153,12 @@ export class ProtocolInputs{
     ];
     for(const [group,rows] of this.groups){
       if(group)lines.push("export namespace "+group+" {");
-      for(const row of rows.values())lines.push((group?"    ":"")+row);
+      for(const [name,row] of rows)lines.push((group?"    ":"")+this.declaration(group,name,row));
       if(group)lines.push("}");
     }
-    const spec=this.ctx.inputs(this.scope,lines.join("\n")+"\n");
-    return "import type { "+[...this.names.keys()].join(", ")+" } from "+JSON.stringify(spec)+";";
+    const spec=this.write(lines);
+    const names=new Set(this.uses.map(u=>u.local).filter(n=>this.names.has(n)));
+    for(const name of this.names.keys())names.add(name);
+    return "import type { "+[...names].join(", ")+" } from "+JSON.stringify(spec)+";";
   }
 }

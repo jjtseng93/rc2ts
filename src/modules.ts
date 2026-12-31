@@ -101,6 +101,7 @@ const tokenRuntimeSpecifier="@rc2ts/token-compat";
 const namedRuntimes=[
   {key:"pointerRuntimeUsers",spec:"@ptr",entry:"std-ptr.ts"},
   {key:"iterRuntimeUsers",spec:"@rc2ts/std-iter",entry:"std-iter.ts"},
+  {key:"casesRuntimeUsers",spec:"@rc2ts/std-cases",entry:"std-cases.ts"},
   {key:"pullRuntimeUsers",spec:"@rc2ts/std-pull",entry:"std-pull.ts"},
   {key:"scannerRuntimeUsers",spec:"@rc2ts/scanner-runtime",entry:"scanner-runtime.ts",parser:true},
   {key:"panicRuntimeUsers",spec:"@rc2ts/panic",entry:"panic.ts"},

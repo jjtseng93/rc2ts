@@ -12,6 +12,7 @@ import type { AliasTyKind as T } from "./ty_kind.construct"
 import type { AliasConstKind as C } from "./const_kind.construct"
 export const debug_assertions=true
 export type Into<T>={into():T}
+export {IntoIterator} from "../../../src/std-pull"
 type Debug={debug():string}
 export type Args<T>={type_at(idx:number):T,iter():Sequence<Arg>}
 export interface Arg{into():this}
@@ -69,6 +70,7 @@ export namespace ty{
  export const AliasConstKind={Projection,InherentSelf:"InherentSelf",InherentImpl:"InherentImpl",Free,Anon:"Anon"} as const
 }
 export const Into={
+ into<T>(value:Into<T>){return value.into()},
  map<T>(values:Iterable<Into<T>>){const xs:T[]=[];for(const item of values)xs.push(item.into());return xs},
  chain<T>(head:T[],tail:Iterable<T>){return head.concat(Array.from(tail))}
 }
