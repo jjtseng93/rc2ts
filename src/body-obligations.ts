@@ -1,6 +1,7 @@
 // Check an input method twice. The invoked signature is instantiated in
 // the caller. The published signature lives in the receiver's declaration
 // and can refer only to its parameters and its own remaining binders.
+import {specializeInput} from "./body-specialized";
 import type {Term,Variables,Definition} from "./body-values";
 import {BodyInference,type InferredMethod,type InferredTerm} from "./body-inference";
 import {bodyDeclaration,type Generics,type ImplItem} from "./body-declarations";
@@ -10,7 +11,7 @@ import {sameBinding} from "./input-shapes";
 import {tsName} from "./rust-tokens";
 import {sameContainer} from "./body-containers";
 
-export type MethodProjection={params:string[];args:Term[];result:Term};
+export type MethodProjection={params:string[];args:Term[];result:Term;on?:Term};
 type Bound={on:Term;source:RecordScope;trait:RecordBinding|string;args:Term[]};
 type Frame={impl:ImplItem;size:number};
 function check(ok:unknown,message:string):asserts ok{if(!ok)throw SyntaxError(message);}
@@ -40,6 +41,14 @@ function compatible(found:Term,want:Term){
 function equalBound(a:Bound,b:Bound){
   return (typeof a.trait==="string"||typeof b.trait==="string"?a.trait===b.trait:sameBinding(a.trait,b.trait))&&
     same(a.on,b.on)&&a.args.length===b.args.length&&a.args.every((t,i)=>same(t,b.args[i]));
+}
+// Only a witness tied to an enclosing lifetime can justify restricting
+// an otherwise generic method. Independent bounds must still follow from
+// the receiver declaration, even if one caller happens to satisfy them.
+function tied(receiver:Term,b:Bound){
+  const references=(a:Term):boolean=>a.region?receiver.args.some(p=>same(p,a)):a.args.some(references);
+  return typeof b.trait!=="string"&&b.on.parameter&&!b.on.region&&
+    receiver.args.some(p=>same(p,b.on))&&b.args.some(references);
 }
 function size(t:Term):number{return 1+t.args.reduce((n,v)=>n+size(v),0);}
 function anonymous(t:Term):boolean{return !!t.region&&t.name==="$_"||t.args.some(anonymous);}
@@ -202,15 +211,24 @@ export class BodyObligations{
     const facts=this.facts(receiver);
     for(const req of this.clauses(hit.impl,hit.vars,hit.owner))this.prove(req,facts,[]);
   }
-  private verify(receiver:Term,m:InferredMethod,vars:Variables){
-    if(!constrained(m.impl)&&!constrained(m.fn))return [];
+  private verify(receiver:Term,m:InferredMethod,vars:Variables,allowRestricted=false){
+    let restricted=false;
+    if(!constrained(m.impl)&&!constrained(m.fn))return {restricted,bounds:[] as Bound[]};
     const facts=this.facts(receiver);
-    for(const req of this.clauses(m.impl,vars,m.owner))this.prove(req,facts,[]);
+    const prove=(req:Bound)=>{
+      try{this.prove(req,facts,[]);}
+      catch(e){
+        if(!allowRestricted||!(e instanceof SyntaxError)||!tied(receiver,req))throw e;
+        restricted=true;
+      }
+    };
+    for(const req of this.clauses(m.impl,vars,m.owner))prove(req);
     const bounds=this.clauses(m.fn,vars,m.signatureOwner);
-    for(const req of bounds)this.prove(req,facts,[]);
-    return bounds;
+    for(const req of bounds)prove(req);
+    return {restricted,bounds};
   }
-  project(receiver:Term,actual:InferredMethod,formal:InferredMethod,concrete:Variables,provided?:Term[]):MethodProjection{
+  project(receiver:Term,actual:InferredMethod,formal:InferredMethod,concrete:Variables,provided?:Term[],
+          restrict?:{mutable:boolean}):MethodProjection{
     const generic=formal.vars.get("Self"),self=actual.vars.get("Self");
     check(generic&&self&&receiver.binding&&sameBinding(generic.binding,receiver.binding)&&
       same(self,{...receiver,borrow:undefined,pointee:undefined}),"wrong projection receiver");
@@ -234,7 +252,11 @@ export class BodyObligations{
         "mismatched argument "+i+" for "+actual.fn.name));
     }
     this.verify(receiver,actual,new Map([...actual.vars,...local]));
-    const bounds=this.verify(generic,formal,new Map([...formal.vars,...projected]));
+    const {bounds,restricted}=this.verify(generic,formal,new Map([...formal.vars,...projected]),!!restrict);
+    if(restricted){
+      check(restrict,"missing projection witness");
+      return specializeInput(this.infer,this,receiver,actual,restrict.mutable,concrete,provided);
+    }
     // Only the published TS parameter shares a spelling. The call above
     // and its return type retain the Rust argument and its borrow.
     const argument=(t:Term)=>{

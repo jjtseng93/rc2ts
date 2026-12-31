@@ -6,6 +6,7 @@ import {convertArgument} from "./body-conversion";
 import {constantProvider,scalarInput,type ConstantInput} from "./body-constant-input";
 import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations,sameRow} from "./body-obligations";
+import {specializeInput,instanceGuard} from "./body-specialized";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {BodyNamespaces} from "./body-namespaces";
 import {numericCases,type NumericCases} from "./body-enum-input";
@@ -25,6 +26,8 @@ type Surface={
   name:string;binding:RecordBinding;def:Definition;fields:Map<string,string>;
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
   staticInput?:()=>string;
+  nominal?:boolean;
+  instances?:Map<string,Map<string,string>>;
   trait?:string;
   traitParams?:string[];
   parameter?:boolean;
@@ -314,6 +317,12 @@ export class BodyBindings extends BodyValues{
     v.used=true;
     return entry;
   }
+  private identity(t:Term){
+    if(!t.binding)return;
+    const view=this.surface(t);
+    view.nominal=true;
+    for(const arg of t.args)this.identity(arg);
+  }
   protected traitInput?(receiver:Term,method:InferredMethod):string;
   override convertArgument(v:Value,target:Term,trait:RecordBinding){return convertArgument(this,v,target,trait);}
   override inputMethod(t:Term,key:string,mutable:boolean,expected?:{trait:RecordBinding;implementation:Row}):Signature|undefined{
@@ -325,15 +334,23 @@ export class BodyBindings extends BodyValues{
       sameRow(result.impl.row,expected.implementation),"ambiguous bound method "+key);
     const v=this.surface(receiver),generic=this.infer.generic(receiver);
     const method=this.infer.method(generic,key,{mutable,static:false,strict:true,trait:result.trait});
-    ensure(method&&method.owner===result.owner&&method.fn.receiver,"specialized method "+key);
-    const path=this.project(steps,method.fn.receiver.kind==="mut");
+    ensure(result.fn.receiver&&(!method||method.owner===result.owner&&method.fn.receiver),
+      "mismatched input method "+key);
+    const path=this.project(steps,result.fn.receiver.kind==="mut");
     const traitGuard=result.trait&&this.traitInput?.(receiver,result);
     ensure(!result.trait||traitGuard,"unverified trait call "+key);
     return {...result,path,traitGuard,verify:(concrete,provided)=>{
-      const signature=this.obligations.project(receiver,result,method,concrete,provided);
+      const signature=method?this.obligations.project(receiver,result,method,concrete,provided,
+        !result.trait&&!result.fn.params.length&&receiver.args.some(a=>a.binding)?{mutable}:undefined):
+        specializeInput(this.infer,this.obligations,receiver,result,mutable,concrete,provided);
       const args=signature.args.map((a,i)=>"x"+i+": "+this.internal(a));
-      const text=key+types(signature.params)+"("+args.join(", ")+"): "+this.internal(signature.result)+";";
-      put(v.methods,key,text);
+      const text=key+(signature.on?"":types(signature.params))+"("+args.join(", ")+"): "+this.internal(signature.result)+";";
+      if(!signature.on)return put(v.methods,key,text);
+      this.identity(signature.on);
+      const condition=instanceGuard(generic,signature.on,signature.params,t=>this.internal(t));
+      const methods=v.instances??=new Map(),group=methods.get(condition)??new Map<string,string>();
+      put(group,key,text);
+      methods.set(condition,group);
     }};
   }
   private dataProvider(t:Term,path:Row){
@@ -417,6 +434,7 @@ export class BodyBindings extends BodyValues{
   }
   private declarations(){
     const lines:Row=[];
+    const nominal=[...this.views.values()].some(v=>v.nominal);
     let opaque=false;
     for(const v of this.views.values()){
       const params=v.def.params.map(parameterId);
@@ -431,6 +449,14 @@ export class BodyBindings extends BodyValues{
         return bounds?"readonly "+key+": "+[...bounds.values()].join(" & ")+";":line;
       });
       const members=[...fields,...v.methods.values()];
+      if(v.nominal)ensure(!v.staticInput&&!v.spec&&!v.binding.symbolType&&!v.trait,"incompatible specialized input "+v.name);
+      if(nominal&&!v.spec&&!v.staticInput&&!v.binding.symbolType&&!v.trait&&(members.length||v.variants||v.instances)){
+        // Distinguish input identities and keep generic arguments
+        // invariant, even when their accessed fields are identical.
+        opaque=true;
+        const tag="readonly ["+[JSON.stringify(id(v.binding)),...params].join(", ")+"]";
+        members.unshift("readonly [$rust]?: (args: "+tag+") => "+tag+";");
+      }
       if(v.staticInput){
         ensure(!v.spec&&!members.length&&!v.variants&&!v.trait,"unverified static input operation "+v.name);
         lines.push("import type { "+alias(ident(v.binding.name),v.name)+" } from "+JSON.stringify(v.staticInput())+";");
@@ -444,6 +470,15 @@ export class BodyBindings extends BodyValues{
       }else if(v.trait){
         ensure(!members.length&&!v.variants,"overlapping trait contract "+v.name);
         lines.push("export "+v.trait);
+      }else if(v.instances){
+        ensure(!v.variants,"specialized input with variants "+v.name);
+        const base="{\n"+indent(members.join("\n"))+"\n}";
+        const arms=[...v.instances].map(([test,methods])=>{
+          for(const name of methods.keys())
+            ensure(!v.fields.has(name)&&!v.methods.has(name),"overlapping specialized method "+name);
+          return "("+test+" {\n"+indent([...methods.values()].join("\n"))+"\n} : {} : {})";
+        });
+        lines.push("export type "+head+" = "+[base,...arms].join(" & ")+";");
       }else if(v.variants){
         const parts=[...v.variants].map(([c,f])=>"{ readonly tag: "+JSON.stringify(c.name)+"; "+
           [...f.values()].join(" ")+" }");
