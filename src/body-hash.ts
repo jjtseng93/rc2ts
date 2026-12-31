@@ -3,6 +3,7 @@
 // every operation that does, including the borrowed argument to a lookup.
 import {directHashKey,hashCall} from "./body-hash-key";
 import {verifyHashBuilder} from "./collection-aliases";
+import {indexedAlias} from "./body-index-alias";
 import {emptySlot,inferEmpty,open} from "./body-construct";
 import {cursor,exact,inferred} from "./body-iter";
 import {hashMap as map,hashCollection as collection,orderedMap,standardCollection} from "./body-hash-type";
@@ -25,6 +26,7 @@ const known=(b?:RecordBinding)=>collection(b)||builder(b);
 // nominal type. It does not grant a constructor or a BuildHasher impl.
 const randomState=(b:RecordBinding)=>b.kind==="struct"&&b.external==="std::hash::random::RandomState";
 const typeInput=(b:RecordBinding)=>known(b)||randomState(b);
+const runtimeName=(b:RecordBinding)=>b.indexBuilder?b.hashMap?"FxIndexMap":"FxIndexSet":b.name;
 const option=(item:Term)=>term("Option",iteratorPayload(item));
 const text=(t:Term)=>!t.binding&&!t.def&&!t.parameter&&(t.name==="String"||t.name==="str");
 function argument(x:Expr,emit:Evaluate,want?:Term){
@@ -50,6 +52,7 @@ export class HashValues{
   private readonly pendingText=new Set<Term>();
   constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
   private verify(b:RecordBinding){
+    if(b.indexBuilder){this.verify(b.indexBuilder);return;}
     const owner=b.owner;
     if(randomState(b)||standardCollection(b)||this.checked.has(owner))return;
     verifyHashBuilder(owner,this.cfg);
@@ -60,13 +63,14 @@ export class HashValues{
   }
   private use(b:RecordBinding,needed=false){
     this.verify(b);
-    if(needed)this.values.add(b.name);
-    const local=this.names.get(b.name);
+    const name=runtimeName(b);
+    if(needed)this.values.add(name);
+    const local=this.names.get(name);
     if(local)return local;
-    ensure(!this.space.used.has(b.name),"shadowed hash runtime "+b.name);
-    this.space.used.add(b.name);
-    this.names.set(b.name,b.name);
-    return b.name;
+    ensure(!this.space.used.has(name),"shadowed hash runtime "+name);
+    this.space.used.add(name);
+    this.names.set(name,name);
+    return name;
   }
   hasher(key:"Hasher"|"Hash"="Hasher",runtime=false){
     if(runtime)this.values.add(key);
@@ -80,15 +84,17 @@ export class HashValues{
   }
   register(u:Use){
     if(u.vis||u.glob||u.extern||u.local==="_")return false;
-    const s=this.space.ctx.scope,b=s.find(u.path);
+    const s=this.space.ctx.scope,raw=s.find(u.path),b=raw&&indexedAlias(raw,s);
     if(!b||!typeInput(b))return false;
     this.verify(b);
-    ensure(!this.names.has(b.name)&&sameBinding(s.find([u.local]),b)&&!this.space.local.has(u.local),
+    const name=runtimeName(b);
+    ensure(!this.names.has(name)&&sameBinding(s.find([u.local]),b)&&!this.space.local.has(u.local),
       "invalid hash binding "+u.local);
-    this.names.set(b.name,ident(u.local));
+    this.names.set(name,ident(u.local));
     return true;
   }
   external(b:RecordBinding,args:Term[]):Term|undefined{
+    b=indexedAlias(b,this.space.ctx.scope);
     if(!typeInput(b))return;
     this.verify(b);
     ensure(args.length===(map(b)?2:collection(b)?1:0)&&!args.some(a=>a.region),"invalid hash arity "+b.name);
@@ -105,7 +111,7 @@ export class HashValues{
   projection(t:Term,args:Row){
     if(!t.binding||!typeInput(t.binding))return;
     this.use(t.binding);
-    return 'import("@rc2ts/hash").'+t.binding.name+types(args);
+    return 'import("@rc2ts/hash").'+runtimeName(t.binding)+types(args);
   }
   publish(){
     // A lookup borrows its key. It cannot choose between String and &str.
@@ -127,7 +133,7 @@ export class HashValues{
        vars.has(name)||this.space.local.has(name)||!["new","with_hasher","default","from","from_iter"].includes(op))return;
     const s=this.space.ctx.scope;
     if(name==="Default"&&op==="default"&&s.prelude("Default")&&!s.find(ns)&&known(want?.binding))return want?.binding;
-    const b=s.find(ns);
+    const raw=s.find(ns),b=raw&&indexedAlias(raw,s);
     if(b&&known(b)&&(!["new","from"].includes(op)||standardCollection(b)))return b;
   }
   private target(b:RecordBinding,p:Path,vars:Variables,want?:Term,allowOpen=false){
@@ -208,7 +214,7 @@ export class HashValues{
       return value(t,name+"()");
     }
     ensure(collection(b)&&!standardCollection(b)&&args.length===1,"invalid hash constructor");
-    const build=b.owner.find(["FxBuildHasher"])!;
+    const build=b.indexBuilder??b.owner.find(["FxBuildHasher"])!;
     const v=argument(args[0],emit,this.external(build,[])!);
     return value(t,name+"("+v.ts+")");
   }
@@ -248,6 +254,13 @@ export class HashValues{
     if(name==="len")return invoke(term("usize"),false);
     if(name==="is_empty")return invoke(bool,false);
     if(name==="clear")return invoke(unit,true);
+    if(b.indexBuilder&&name==="get_index"){
+      ensure(args.length===1,"invalid index arity");
+      const k=argument(args[0],emit,term("usize"));
+      const ref=(v:Term)=>borrowed(v,"shared");
+      const result=isMap?term("tuple",ref(key),ref(item)):ref(key);
+      return value(option(result),ts+".get_index("+k.ts+")");
+    }
     if(name==="iter"||name==="into_iter"||isMap&&(name==="keys"||name==="values")){
       ensure(!args.length&&(t.borrow!=="mut"||name!=="into_iter"),"invalid or mutable hash iteration");
       const ref=(element:Term)=>name==="into_iter"&&!t.borrow?element:borrowed(element,"shared");
@@ -263,7 +276,7 @@ export class HashValues{
     }
     if(name==="hasher"){
       ensure(!standardCollection(b),"std RandomState is not an explicit FxBuildHasher");
-      const build=b.owner.find(["FxBuildHasher"])!;
+      const build=b.indexBuilder??b.owner.find(["FxBuildHasher"])!;
       return invoke(borrowed(this.external(build,[])!,"shared"),false);
     }
     if(name==="extend"){
@@ -289,7 +302,7 @@ export class HashValues{
         // Both proven representations use the same scalar text key.
         return value(bool,hashCall(this.space,{...t,args:[q,...t.args.slice(1)]},ts,name,[v.ts]));
       }
-      if(name==="remove")return invoke(isMap?option(item):bool,true,lookup(key,args[0],emit));
+      if(name===(b.indexBuilder?"shift_remove":"remove"))return invoke(isMap?option(item):bool,true,lookup(key,args[0],emit));
       if(isMap&&name==="get")return invoke(option(borrowed(item,"shared")),false,lookup(key,args[0],emit));
     }
     throw SyntaxError("unsupported hash method "+name);

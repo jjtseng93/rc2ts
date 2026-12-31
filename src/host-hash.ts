@@ -206,6 +206,7 @@ class MapStorage<K,V>{
     if(old!==null)this.data.delete(token);
     return old;
   }
+  shift_remove(key:K,id?:Identity){return this.remove(key,id);}
   extend_iter(entries:Iterator<[K,V]>){
     for(let item=entries.next();item!==null;item=entries.next()){const [key,v]=item;this.insert(key,v);}
   }
@@ -248,6 +249,13 @@ class SetStorage<T>{
   remove(value:T,id?:Identity){
     this.verify(id);
     return id===undefined?this.data.delete(value):this.projected?.delete(id)??false;
+  }
+  shift_remove(value:T,id?:Identity){return this.remove(value,id);}
+  get_index(index:number){
+    let i=0;
+    if(this.projected)for(const item of this.projected.values())if(i++===index)return item;
+    for(const item of this.data)if(i++===index)return item;
+    return null;
   }
   extend_iter(items:Iterator<NonNullable<T>>){
     for(let item=items.next();item!==null;item=items.next())this.insert(item);
@@ -333,6 +341,14 @@ export const FxHashSet=class {
   }
   static with_hasher<T>(builder:FxBuildHasher){return new NativeSet<T,FxBuildHasher>(builder);}
 };
+
+// Map and Set keep insertion order when replacing an existing key.
+// shift_remove retains the order of the other keys. IndexMap::remove
+// uses swap removal and cannot be translated to ordinary delete().
+export type FxIndexMap<K,V>=NativeMap<K,V,FxBuildHasher>;
+export const FxIndexMap=FxHashMap;
+export type FxIndexSet<T>=NativeSet<T,FxBuildHasher>;
+export const FxIndexSet=FxHashSet;
 
 // Entries occur in type aliases. Keep the distinction between an occupied
 // slot and a borrowed vacant key, including the original borrowing lifetime.

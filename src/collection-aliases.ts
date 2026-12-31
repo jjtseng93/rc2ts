@@ -6,7 +6,7 @@ import {parts,type Row} from "./item-syntax";
 import {fixedTranscriber} from "./macro-transcribers";
 import {MethodSyntax} from "./method-syntax";
 import {pathAt,typeName} from "./record-fields";
-import {declaration,type RecordIndex,type RecordScope} from "./record-index";
+import {declaration,type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
 import {groupEnd,identifierToken,rustTokens,tsName} from "./rust";
 import {readDirective,type Directives} from "./use";
 
@@ -102,10 +102,17 @@ function dependency(scope:RecordScope,path:Row){
     return 0;
   }
   const map=key==="indexmap::IndexMap";
-  check((map||key==="indexmap::IndexSet")&&b.kind==="struct"&&b.owner.id==="indexmap::"+(map?"map":"set")&&
+  check(map||key==="indexmap::IndexSet",key);
+  return indexStorage(b,tokens);
+}
+
+export function indexStorage(b:RecordBinding,tokens:Row){
+  const map=b.name==="IndexMap";
+  check((map||b.name==="IndexSet")&&b.owner.registry==="indexmap-2.14.2"&&
+    b.kind==="struct"&&b.owner.id==="indexmap::"+(map?"map":"set")&&
     includes(tokens,map?"pub struct IndexMap<K,V,S=RandomState>{":"pub struct IndexSet<T,S=RandomState>{")&&
     includes(tokens,"pub const fn with_hasher(hash_builder:S)->Self{"+(map?
-      "IndexMap{core:Core::new(),hash_builder,}":"IndexSet{map:IndexMap::with_hasher(hash_builder),}")+"}"),key);
+      "IndexMap{core:Core::new(),hash_builder,}":"IndexSet{map:IndexMap::with_hasher(hash_builder),}")+"}"),b.name);
   return map?2:1;
 }
 
