@@ -1,26 +1,10 @@
-import {panic} from "./std-panic";
-
-// Rust checks MIN / -1 and MIN % -1 even without overflow checks.
-// JS can also produce negative zero for either number operation.
-export function divInt(a:number,b:number,min?:number){
-  if(b===0)panic("attempt to divide by zero");
-  if(b===-1&&typeof min==="number"&&a===min)panic("attempt to divide with overflow");
-  return Math.trunc(a/b)||0;
-}
-export function remInt(a:number,b:number,min?:number){
-  if(b===0)panic("attempt to calculate the remainder with a divisor of zero");
-  if(b===-1&&typeof min==="number"&&a===min)panic("attempt to calculate the remainder with overflow");
-  return a%b||0;
-}
-export function divBig(a:bigint,b:bigint,min?:bigint){
-  if(b===0n)panic("attempt to divide by zero");
-  if(b===-1n&&typeof min==="bigint"&&a===min)panic("attempt to divide with overflow");
-  return a/b;
-}
-export function remBig(a:bigint,b:bigint,min?:bigint){
-  if(b===0n)panic("attempt to calculate the remainder with a divisor of zero");
-  if(b===-1n&&typeof min==="bigint"&&a===min)panic("attempt to calculate the remainder with overflow");
-  return a%b;
+// Shared by the compiler and the self-contained checked-value prelude.
+// Keep the throw at the caller so Native AOT can eliminate its return edge.
+export const $rustPanics=new WeakMap<object,string>();
+export function $rustError(message:string,range=false){
+  const error=range?new RangeError(message):Error(message);
+  $rustPanics.set(error,message);
+  return error;
 }
 
 // Evaluate the argument once and read it through a native array slot.
@@ -97,7 +81,7 @@ class OptionMethods<T> {
   }
   constructor(readonly value:Option<T>){}
   unwrap():T {return unwrapOption(this.value);}
-  expect(message:string):T {if(this.value===null)panic(message);return this.value;}
+  expect(message:string):T {if(this.value===null)throw $rustError(message);return this.value;}
   map_or<U>(other:U,fn:(value:T)=>U):U{return this.value===null?other:fn(this.value);}
   map<U extends {}>(fn:(value:T)=>U):OptionMethods<U> {
     return new OptionMethods(this.value===null?null:fn(this.value));
@@ -108,7 +92,7 @@ class OptionMethods<T> {
 export function Option<T>(value:Option<T>){return new OptionMethods(value);}
 export const None = null;
 export function unwrapOption<T>(value:Option<T>):T {
-  if(value===null)panic("called Option::unwrap() on a None value");
+  if(value===null)throw $rustError("called Option::unwrap() on a None value");
   return value;
 }
 export function Some<T extends {}>(value:T): Option<T> { return value; }
@@ -124,5 +108,5 @@ export function assert_eq(value: unknown, expected: null | number | bigint | str
     case "boolean": if(typeof value==="boolean"&&value===expected)return;break;
     default: if(value===null&&expected===null)return;
   }
-  panic(message??(expected===null?"assertion failed: expected None":"assertion failed: values differ"));
+  throw $rustError(message??(expected===null?"assertion failed: expected None":"assertion failed: values differ"));
 }

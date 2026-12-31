@@ -8524,3 +8524,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - `&[char]`、字元陣列和空陣列在 split、搜尋、前後綴、trim 等操作中按單一 Unicode scalar 比對。索引結果仍是 UTF-8 位元組位置。進位 2 至 36 的 `to_digit` 保留 0 與 None 的差別，`is_digit` 在真正呼叫時才檢查基數。純常值 match 只在所有鍵與值皆無副作用且最後 default 分支為 return 時共用比對函式，保留先出現的分支。
 - 由 `session` 抽出的兩個局部函式和改名、改基數與條件的版本皆可依原 AST 翻譯。片段單列含匯入的實驗只有 45.79%，尚未計入整檔或發布為獨立的輔助模組。主檔用原始結構繼續處理。
 - 53 項、1,196 個斷言完畢，嚴格檢查與核心 AOT 皆過。額外以原版 Rust 對照 13 種文字和 13 種 pattern，共 169 組，含結合字、NUL、CRLF、膚色與 ZWJ emoji。11,236 bytes 的 JIT、AOT 結果相同，0 causes。兩種 Linux 目標仍為 1,161 份。
+
+### 獨立檔的 checked prelude 與 panic
+
+- 全量 Native AOT 稽核發現 `nonzero_div_ceil.rs` 和 `rpath/tests.rs` 各新增 1 個 cause。直接拋出帶有 Rust 標記的錯誤，保留 `should_panic` 對 JS 例外的區分，同時讓 Native AOT 可確認該路徑結束。兩檔重測均回到 0 causes。
+- `--emit ts` 的單檔模式會將 checked prelude 以文字嵌入，將共用錯誤標記放到該段內，除法和餘數搬到獨立的原生整數 API。增加禁止引入專案檔的回歸檢查。將同一份 nonzero 程式複製到專案外後，單檔 strict、JIT、Native AOT 皆通過，0 causes。

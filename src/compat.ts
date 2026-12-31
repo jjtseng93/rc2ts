@@ -1,5 +1,6 @@
 import {$fixed} from "./std-fixed";
-import {panic as rustPanic,rangePanic} from "./std-panic";
+import {$rustError} from "./std-checked";
+import {rangePanic} from "./std-panic";
 export {expect_panic} from "./std-panic";
 export {format_str} from "./std-format-str";
 export {$String,repeatVec,repeatRows,vecOps,replaceStr,pushIndexed} from "./std-construct";
@@ -16,7 +17,7 @@ import {formatText} from "./host-token-stream";
 export {none,CopyLock as OnceLock} from "./host-components";
 export {TokenStream,Span,proc_macro,quote,syn} from "./host-token-stream";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
-export {divInt,remInt,divBig,remBig} from "./std-checked";
+export {divInt,remInt,divBig,remBig} from "./std-integer";
 // Older incremental outputs still import these from the common runtime.
 export {libc,b,cast,index,setIndex,intrinsics,type $const,type $mut} from "./std-c";
 export {type FlagPairs,FlagSet8,FlagSet16,FlagSet32,matchFlags,parseFlags,schemars,serde} from "./payload-set-runtime";
@@ -314,11 +315,11 @@ export function panic(message:string):never;
 export function panic(message:string,value:object):never;
 export function panic(message:string,left:u64,right:u64):never;
 export function panic(message:string,left?:u64|object,right?:u64):never{
-  if(typeof left==="object")return rustPanic(message.replace("{self:?}",payloadField(left)));
-  if(left===undefined||right===undefined)return rustPanic(message);
+  if(typeof left==="object")throw $rustError(message.replace("{self:?}",payloadField(left)));
+  if(left===undefined||right===undefined)throw $rustError(message);
   const parts=message.split("{}");
   if(parts.length!==3)throw Error("invalid panic arguments");
-  return rustPanic(parts[0]+left+parts[1]+right+parts[2]);
+  throw $rustError(parts[0]+left+parts[1]+right+parts[2]);
 }
 export type isize = number;
 
@@ -1015,12 +1016,12 @@ export function loop(body:()=>boolean|null):boolean {
 }
 
 export function debug_assert(condition: bool, message = "Rust debug assertion failed"): void {
-  if (!condition) rustPanic(message);
+  if (!condition) throw $rustError(message);
 }
 
 export function unreachable(message?: string, debug?: number, names?: Record<number,string>): never {
   if(names&&debug!==undefined&&message)message=debugTag(message,debug,names);
-  return rustPanic("internal error: entered unreachable code" + (message === undefined ? "" : ": " + message));
+  throw $rustError("internal error: entered unreachable code" + (message === undefined ? "" : ": " + message));
 }
 
 // Keep the reverse enum lookup in the diagnostic branch. Inlining this

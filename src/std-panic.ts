@@ -1,20 +1,16 @@
 // Identify only Rust panics. A failed JS import, TypeError or an arbitrary
 // exception with matching text cannot satisfy a #[should_panic] test.
-const panics=new WeakMap<object,string>();
-function raise(error:Error,message:string):never{
-  panics.set(error,message);
-  throw error;
-}
+import {$rustError,$rustPanics} from "./std-checked";
 export function panic(message:string):never{
-  return raise(Error(message),message);
+  throw $rustError(message);
 }
 export function rangePanic(message:string):never{
-  return raise(new RangeError(message),message);
+  throw $rustError(message,true);
 }
 export function expect_panic(...args:[]|[unknown,string?]){
   if(args.length){
     const [e,expected]=args;
-    if(e instanceof Error&&panics.has(e)&&(expected===undefined||String(panics.get(e)).includes(expected)))return;
+    if(e instanceof Error&&$rustPanics.has(e)&&(expected===undefined||String($rustPanics.get(e)).includes(expected)))return;
     throw e;
   }
   throw Error("test did not panic as expected");

@@ -109,7 +109,7 @@ test("standalone translation uses the same checked methods without an external r
     const target=join(dir,"single.ts");
     const ts=translate(fixture,target);
     expect(ts).not.toContain("@rc2ts");
-    expect(ts).not.toMatch(/\bimport\s*\(\s*["']\./);
+    expect(ts).not.toMatch(/^\s*import\s+|\bimport\s*\(\s*["']\./m);
     expect(similarity(fixture,withoutNativeLibrary(ts))).toBeGreaterThanOrEqual(.6);
     await Bun.write(target,ts);
     const {probe,causes,log}=buildProbe(dir,target,null);
