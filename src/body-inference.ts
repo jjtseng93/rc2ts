@@ -3,7 +3,7 @@
 import {functionPointer,type Term,type Variables,type Signature,type Definition} from "./body-values";
 import {callType} from "./body-callables";
 import {iterationType,iteratorObject} from "./body-iterator-bounds";
-import {associatedFields} from "./body-associated-fields";
+import {associatedFields,associatedInput} from "./body-associated-fields";
 import {BodyCatalog,namedBodyType,type BodySubstitutions} from "./body-catalog";
 import type {BodyType,BodyArgument,BodyParam} from "./body-type";
 import {bodyDeclaration,type Field,type FnItem,type ImplItem} from "./body-declarations";
@@ -336,10 +336,16 @@ export class BodyInference{
       case "fn":return functionPointer(type,vars,(t,env)=>this.resolve(t,env,scope));
       case "path":{
         const p=type.path;
-        if(p.qualifier&&!p.call&&p.segments.length===1&&!p.args[0].length&&this.runtime?.associated){
+        if(p.qualifier&&!p.call&&p.segments.length===1&&!p.args[0].length){
           const on=this.resolve(p.qualifier.type,vars,scope);
-          if(on.parameter&&on.traitKey&&!on.borrow){
-            const path=p.qualifier.trait,trait=path&&scope.find(path.segments);
+          const path=p.qualifier.trait;
+          if(on.binding&&!on.borrow&&!on.parameter&&path&&!path.qualifier&&!path.call&&path.args.every(a=>!a.length)){
+            const trait=scope.find(path.segments);
+            if(trait?.kind==="trait"&&trait.owner.local)
+              return associatedInput(this,on,trait,scope,p.segments[0],type.row.join(""));
+          }
+          if(on.parameter&&on.traitKey&&!on.borrow&&this.runtime?.associated){
+            const trait=path&&scope.find(path.segments);
             check(!path||trait?.kind==="trait"&&!path.qualifier&&!path.call&&path.args.slice(0,-1).every(a=>!a.length),
               "unknown associated type qualifier");
             const slot=this.runtime.associated(on,p.segments[0],trait&&path&&{

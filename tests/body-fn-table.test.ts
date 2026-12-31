@@ -137,3 +137,33 @@ test("function pointer slots reject unproved receivers, captures and lifetime ch
     ])expect(()=>setup(dir,source,changed).emit()).toThrow();
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("qualified inline aliases select the actual impl and its lexical imports",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-fn-table-"));
+  const fields=model.replace("pub type Input<'r> = u32;","pub type Input<'r> = <super::Raw as super::Select>::Item;")+`
+pub struct Raw;
+pub trait Select { type Item; }
+impl Select for Raw { type Item = u32; }
+pub trait Other { type Item; }
+impl Other for Raw { type Item = u16; }
+`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,file,emit,out,target}=setup(dir,source,fields,arch);
+      const code=emit();
+      expect(code).toContain("table.increment = increment");
+      await Bun.write(target,code);
+      await index.writePaths(new Map([[file,code]]));
+      expect(auditProbe(dir,target,join(out,"tsconfig.json")).causes).toBe(0);
+    }
+    for(const invalid of [
+      fields.replace("as super::Select","as super::Other"),
+      fields.replace("Select for Raw","Select for u32"),
+      fields.replace("type Item = u32;",""),
+      fields.replace("type Item = u32;","type Item = <Raw as Select>::Item;"),
+      fields.replace("type Item = u32;","#[rewrite] type Item = u32;"),
+      fields.replace("type Item;","type Item; fn verify();"),
+      fields+"impl Select for Raw { type Item = u16; }",
+    ])expect(()=>setup(dir,source,invalid).emit()).toThrow();
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
