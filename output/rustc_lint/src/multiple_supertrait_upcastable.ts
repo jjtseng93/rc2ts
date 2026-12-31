@@ -2,7 +2,7 @@
 import { LangItem } from "rustc_attr_ir/lang_items/@LangItem";
 import { Lint, Level } from "rustc_lint_defs/@Lint.pass";
 import { declare_lint_pass, record, Some } from "@rc2ts/compat";
-import { IncludeSizedImplicitBounds } from "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds";
+import { IncludeSizedImplicitBounds } from "rustc_type_ir::interner::IncludeSizedImplicitBounds";
 import type { hir, LateContext, LateLintPass, diagnostics } from "./@multiple_supertrait_upcastable";
 
 /// The `multiple_supertrait_upcastable` lint detects when a dyn-compatible trait has multiple

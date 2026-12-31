@@ -17,7 +17,7 @@ export interface LateContext {
         is_dyn_compatible(id: DefId): boolean;
         explicit_super_clauses_of(id: DefId): { iter_identity_copied(): ReadonlyArray<{ skip_norm_wip(): readonly [Clause, Span] }> };
         is_lang_item(id: DefId, value: import("rustc_attr_ir/lang_items/@LangItem").LangItem): boolean;
-        is_implicit_trait(id: DefId, value: import("enum:rustc_type_ir::interner::IncludeSizedImplicitBounds").IncludeSizedImplicitBounds): boolean;
+        is_implicit_trait(id: DefId, value: import("rustc_type_ir::interner::IncludeSizedImplicitBounds").IncludeSizedImplicitBounds): boolean;
         def_span(id: DefId): Span;
     };
     emit_span_lint(lint: Lint, span: Span, diagnostic: diagnostics.MultipleSupertraitUpcastable): void;

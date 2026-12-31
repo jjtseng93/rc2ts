@@ -305,6 +305,9 @@
       "@rc2ts/std-iter": [
         "./../src/std-iter.ts"
       ],
+      "@rc2ts/std-pull": [
+        "./../src/std-pull.ts"
+      ],
       "@rc2ts/stdio": [
         "./../src/host-stdio.ts"
       ],
@@ -592,9 +595,6 @@
       ],
       "enum:rustc_type_ir::ClosureKind": [
         "./rustc_type_ir/src/lib.ClosureKind.enum.ts"
-      ],
-      "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds": [
-        "./rustc_type_ir/src/interner.IncludeSizedImplicitBounds.enum.ts"
       ],
       "enum:rustc_type_ir::predicate::ClausePolarity": [
         "./rustc_type_ir/src/predicate.ClausePolarity.enum.ts"
@@ -6359,8 +6359,14 @@
       "rustc_type_ir::GenericTypeVisitable": [
         "./rustc_type_ir/src/generic_visit.ts"
       ],
+      "rustc_type_ir::IncludeSizedImplicitBounds": [
+        "./rustc_type_ir/src/interner.ts"
+      ],
       "rustc_type_ir::InherentAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
+      ],
+      "rustc_type_ir::interner::IncludeSizedImplicitBounds": [
+        "./rustc_type_ir/src/interner.ts"
       ],
       "rustc_type_ir::ir_print": [
         "./rustc_type_ir/src/ir_print.ts"
@@ -8006,6 +8012,9 @@
       "type:rustc_type_ir::inherent::@inputs": [
         "./rustc_type_ir/src/@inherent.d.ts"
       ],
+      "type:rustc_type_ir::interner::@inputs": [
+        "./rustc_type_ir/src/@interner.d.ts"
+      ],
       "type:rustc_type_ir::interner::Interner::@input": [
         "./rustc_type_ir/src/interner.Interner.input.d.ts"
       ],
@@ -8480,6 +8489,7 @@
       "rustc_type_ir::ConstEvalResult": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::FreeAliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::GenericTypeVisitable": "./rustc_type_ir/src/lib.ts",
+      "rustc_type_ir::IncludeSizedImplicitBounds": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::InherentAliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::max_universe": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::max_universe_of_infer_vars": "./rustc_type_ir/src/lib.ts",
@@ -12421,6 +12431,9 @@
       ],
       "./rustc_type_ir/src/generic_visit.ts": [
         "type:rustc_type_ir::generic_visit::@inputs"
+      ],
+      "./rustc_type_ir/src/interner.ts": [
+        "type:rustc_type_ir::interner::@inputs"
       ],
       "./rustc_type_ir/src/macros.ts": [
         "type:rustc_type_ir::macros::@inputs"
@@ -37048,9 +37061,6 @@
         "enum:rustc_errors::Style",
         "enum:rustc_errors::Sublevel"
       ],
-      "./rustc_lint/src/multiple_supertrait_upcastable.ts": [
-        "enum:rustc_type_ir::interner::IncludeSizedImplicitBounds"
-      ],
       "./rustc_lint/src/utils.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
@@ -43840,6 +43850,7 @@
       "./rustc_type_ir/src/const_kind.ts",
       "./rustc_type_ir/src/fast_reject.ts",
       "./rustc_type_ir/src/generic_arg.ts",
+      "./rustc_type_ir/src/interner.ts",
       "./rustc_type_ir/src/opaque_ty.ts",
       "./rustc_type_ir/src/pattern.ts",
       "./rustc_type_ir/src/region_kind.ts",
@@ -44276,7 +44287,11 @@
     "iterRuntimeUsers": [
       "./rustc_codegen_gcc/build_system/src/unwinding_difftest/generator.ts",
       "./rustc_session/src/diagnostics.ts",
-      "./rustc_target/src/spec/consistency.ts"
+      "./rustc_target/src/spec/consistency.ts",
+      "./rustc_type_ir/src/interner.ts"
+    ],
+    "pullRuntimeUsers": [
+      "./rustc_type_ir/src/interner.ts"
     ],
     "panicRuntimeUsers": [
       "./rustc_span/src/fatal_error.ts"
