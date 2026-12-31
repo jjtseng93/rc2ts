@@ -447,15 +447,29 @@ test("mapped constructor discovers the sibling by shape and checks its delegatio
       const index=moduleIndex(root,out,hostCfg("arm64","linux"));
       const resolver=index.resolver(file,index.target(file),()=>undefined,true);
       return mappedConstructor(resolver.recordIndex!().scope,{
-        name:"Row",tag:"Label",context:"Store",collect:"gather",item:"Item",base:"attach",convert:"ty.FromLabel"
+        name:"Row",tag:"Label",context:"Store",collect:"gather",item:"Item",output:"List",base:"attach",convert:"ty.FromLabel"
       });
     }
     const r=await render(mapped);
     expect(r?.method).toBe("assemble");
     expect(r?.code).toContain("new IntoIterator(values).map(Into.into)");
     expect(r?.code).toContain("Row.attach(store,tag,values_,into)");
+    const projection=mapped.replace("fn gather<It: Iterator<Item=Self::Item>>(self, it: It)->Self::List;",
+      "fn gather<X,Y>(self, it:X)->Y::Final where X:Iterator<Item=Y>, Y:Pack<Self::Item, Self::List>;")+
+      "pub trait Pack<T,U>{type Final;} impl<A,R> Pack<A,R> for A {type Final=R;}";
+    expect((await render(projection))?.code).toBe(r?.code);
+    expect(await render(mapped.slice(0,mapped.indexOf("pub fn assemble"))+"}")).toBeUndefined();
     for(const s of [
+      projection.replace("type Final=R;", "type Final=A;"),
+      projection.replace("Pack<A,R> for A", "Pack<A,R> for R"),
+      projection.replace("Self::Item, Self::List", "Self::List, Self::Item"),
+      mapped.replace("input:Q::List)->Row", "input:Q::Item)->Row"),
+      mapped.replace("fn attach(", "fn other("),
       mapped.replace("store.gather","tag.gather"),
+      mapped.replace("Item=Self::Item","Item=Self::List"),
+      mapped.replace("->Self::List;","->Self::Item;"),
+      mapped.replace("self, it: It","self, it: usize"),
+      mapped.replace("type List;","type Other;"),
       mapped.replace("store.gather","store.unchecked"),
       mapped.replace("Into::into","Other::into"),
       mapped.replace("Self::attach","Self::assemble"),

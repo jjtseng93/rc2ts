@@ -71,7 +71,7 @@ function inherited(s:RecordScope,name:string,method:string){
 function projectedMethods(owner:RecordScope,suffix:"Ty"|"Const"){
   const name="Alias"+suffix,tag=name+"Kind",method=suffix==="Ty"?"new_from_args":"new";
   const second=suffix==="Ty"?mappedConstructor(owner,{name,tag,context:"Interner",collect:"mk_args_from_iter",
-    item:"GenericArg",base:method,convert:"ty.From"+suffix}):undefined;
+    item:"GenericArg",output:"GenericArgs",base:method,convert:"ty.From"+suffix}):undefined;
   return {name,tag,method,second};
 }
 
@@ -114,7 +114,7 @@ ${second?.code??""}}
 `;
   checkSimilarity(owner.file+"#"+method,rs,ts);
   ctx.provide(owner,"construct",ts);
-  return ctx.relative(owner,"construct");
+  return {path:ctx.relative(owner,"construct"),mapped:!!second};
 }
 
 function constFactory(ctx:RecordIndex,owner:RecordScope){
@@ -144,7 +144,9 @@ export function relationInputs(ctx:RecordIndex,resolve:ResolveUse,d:Directives){
   const s=ctx.scope,{tys,cts,consts}=imports(s,resolve,d);
   const debug=resolve.cfg?.has("debug_assertions")??true;
   need([tys,cts].every(owner=>dirname(owner.file)===dirname(s.file)),"sibling alias definitions");
-  const api=ctx.relative(s,"api"),ty=constructors(ctx,tys,"Ty",api),ct=constructors(ctx,cts,"Const",api);
+  const api=ctx.relative(s,"api"),{path:ty,mapped}=constructors(ctx,tys,"Ty",api),{path:ct}=constructors(ctx,cts,"Const",api);
+  const iterator=mapped?'export {IntoIterator} from '+JSON.stringify(ctx.runtimePath?.(s,"std-pull")??"@rc2ts/std-pull")+"\n":"";
+  const into=mapped?" into<T>(value:Into<T>){return value.into()},\n":"";
   const factory=constFactory(ctx,consts);
   // A re-exported generic enum keeps the nominal type used by its
   // previously translated clients, including the recursive Alias alias.
@@ -163,8 +165,7 @@ import type { AliasTyKind as T } from "${ty}"
 import type { AliasConstKind as C } from "${ct}"
 export const debug_assertions=${debug}
 export type Into<T>={into():T}
-export {IntoIterator} from ${JSON.stringify(ctx.runtimePath?.(s,"std-pull")??"@rc2ts/std-pull")}
-type Debug={debug():string}
+${iterator}type Debug={debug():string}
 export type Args<T>={type_at(idx:number):T,iter():Sequence<Arg>}
 export interface Arg{into():this}
 export interface Sequence<T> extends Iterable<T>{chain(xs:Iterable<T>):Iterable<T>,skip(n:number):Iterable<T>}
@@ -221,8 +222,7 @@ export namespace ty{
  export const AliasConstKind={Projection,InherentSelf:"InherentSelf",InherentImpl:"InherentImpl",Free,Anon:"Anon"} as const
 }
 export const Into={
- into<T>(value:Into<T>){return value.into()},
- map<T>(values:Iterable<Into<T>>){const xs:T[]=[];for(const item of values)xs.push(item.into());return xs},
+${into} map<T>(values:Iterable<Into<T>>){const xs:T[]=[];for(const item of values)xs.push(item.into());return xs},
  chain<T>(head:T[],tail:Iterable<T>){return head.concat(Array.from(tail))}
 }
 export function debug_assert_matches(kind:{tag:string},tags:string[],message="assertion failed"){

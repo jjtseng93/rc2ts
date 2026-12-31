@@ -8,8 +8,8 @@ import type {Expr} from "./body-syntax";
 import {ident} from "./body-values";
 import {metadataAttribute} from "./item-attributes";
 import type {Row} from "./item-syntax";
-import {members} from "./receiver-types";
-import type {RecordScope} from "./record-index";
+import {decl,members} from "./receiver-types";
+import type {RecordBinding,RecordScope} from "./record-index";
 
 function path(e:Expr,expected:Row){
   return e.kind==="path"&&!e.path.qualifier&&e.path.args.every(a=>!a.length)&&sameRow(e.path.segments,expected);
@@ -21,7 +21,44 @@ function value(m:FnItem,i:number){
   return p.name;
 }
 export type MappedConstructor={name:string;tag:string;context:string;collect:string;
-  item:string;base:string;convert:string};
+  item:string;output:string;base:string;convert:string};
+
+// The called method must consume the mapped items and return precisely the
+// slot passed to the sibling. A projected result requires the blanket
+// implementation on the item itself, not the fallible specialization.
+function collector(ctx:RecordBinding,spec:MappedConstructor){
+  const {collect,item,output}=spec,scope=ctx.owner;
+  const trait=bodyDeclaration(decl(ctx),{signaturesOnly:true,member:m=>[collect,item,output].includes(m.row[m.start+1])});
+  ensure(trait.kind==="trait"&&scope.prelude("Iterator")&&[item,output].every(key=>
+    trait.items.filter(q=>q.kind==="type"&&q.name===key&&!q.params.length).length===1),"missing collector slots");
+  const methods=trait.items.filter(q=>q.kind==="fn"&&q.name===collect),m=methods[0];
+  ensure(methods.length===1&&m.kind==="fn"&&m.receiver?.kind==="owned"&&!m.receiver.mutable&&!m.receiver.type&&
+    !m.modifiers.length&&!m.variadic&&m.row.at(-1)===";"&&m.result&&m.args.length===1&&
+    m.params.length>=1&&m.params.every(p=>p.kind==="type"&&!p.attrs.length&&!p.default),"unsupported collector method");
+  const [it,t]=m.params;
+  ensure(it.kind==="type"&&sameRow(m.args[0].type.row,[it.name]),"wrong iterator input");
+  if(m.params.length===1){
+    ensure(!m.predicates.length&&it.bounds.length===1&&sameRow(it.bounds[0].row,
+      ["Iterator","<","Item","=","Self","::",item,">"])&&sameRow(m.result.row,["Self","::",output]),
+      "incorrect collector item or output");
+    return;
+  }
+  ensure(m.params.length===2&&t.kind==="type"&&!t.bounds.length&&!it.bounds.length&&m.predicates.length===2&&
+    sameRow(m.predicates[0].row,[it.name,":","Iterator","<","Item","=",t.name,">"]),"wrong mapped collection");
+  const rule=m.predicates[1].row[2],slot=m.result.row[2],application=scope.find([rule]);
+  ensure(application?.kind==="trait"&&application.owner===scope&&application.name===rule&&
+    sameRow(m.predicates[1].row,[t.name,":",rule,"<","Self","::",item,",","Self","::",output,">"])&&
+    sameRow(m.result.row,[t.name,"::",slot]),"unverified collection projection");
+  const assoc=bodyDeclaration(decl(application),{signaturesOnly:true});
+  ensure(assoc.kind==="trait"&&assoc.params.length===2&&assoc.items.some(m=>m.kind==="type"&&sameRow(m.row,
+    ["type",slot,";"])),"missing collection output");
+  const found=scope.source().implementations.filter(d=>{
+    const r=d.row,i=r[2],v=r[4],start=r.indexOf("{");
+    return sameRow(r.slice(0,start),["impl","<",i,",",v,">",rule,"<",i,",",v,">","for",i])&&
+      [...members(r,start)].some(m=>sameRow(m.row,["type",slot,"=",v,";"]));
+  });
+  ensure(found.length===1,"missing blanket collection result");
+}
 function mapped(s:RecordScope,m:FnItem,spec:MappedConstructor,param:string){
   const {name,tag,context,collect,item,base,convert}=spec;
   ensure((ident(m.name)===m.name||m.name==="new")&&!["prototype","constructor","__proto__","name","length"].includes(m.name)&&
@@ -29,7 +66,8 @@ function mapped(s:RecordScope,m:FnItem,spec:MappedConstructor,param:string){
     m.attrs.every(a=>metadataAttribute(a))&&m.args.length===3&&m.result&&
     sameRow(m.args[0].type.row,[param])&&sameRow(m.args[1].type.row,[tag,"<",param,">"])&&
     sameRow(m.args[2].type.row,["impl","IntoIterator","<","Item",":","Into","<",param,"::",item,">",">"])&&
-    sameRow(m.result.row,[name,"<",param,">"])&&m.body?.length===2&&s.prelude("Into")&&s.prelude("IntoIterator"),
+    sameRow(m.result.row,[name,"<",param,">"])&&m.body?.length===2&&s.prelude("Into")&&s.prelude("IntoIterator")&&
+    s.prelude("Iterator"),
     "unverified constructor inputs");
   const cx=value(m,0),kind=value(m,1),args=value(m,2),[bind,tail]=m.body;
   ensure(new Set([cx,kind,args,args+"_","into",name,"IntoIterator","Into"]).size===8&&bind.kind==="let"&&
@@ -58,16 +96,33 @@ export function mappedConstructor(s:RecordScope,spec:MappedConstructor){
   const target=s.find([spec.name]),ctx=s.find([spec.context]);
   ensure(target&&ctx?.kind==="trait"&&s.find([spec.tag])?.kind==="enum","unresolved mapping inputs");
   let found:{method:string;source:string;code:string}|undefined;
+  const bases:{param:string;method:FnItem}[]=[];
   for(const d of s.source().implementations){
     const at=d.row.indexOf("{"),param=d.row[2];
     if(!sameRow(d.row.slice(0,at),["impl","<",param,":",spec.context,">",spec.name,"<",param,">"]))continue;
     for(const raw of members(d.row,at)){
       const header=raw.row.slice(raw.start,raw.row.indexOf("{"));
-      if(header[0]!=="fn"||header[1]===spec.base||!header.includes(spec.tag)||!header.includes("IntoIterator"))continue;
+      if(header[0]!=="fn")continue;
+      if(header[1]===spec.base){
+        const method=bodyDeclaration(raw,{signaturesOnly:true});
+        if(method.kind==="fn")bases.push({param,method});
+        continue;
+      }
+      if(!header.includes(spec.tag)||!header.includes("IntoIterator"))continue;
       const m=bodyDeclaration(raw);
       ensure(m.kind==="fn"&&!found,"overlapping mapped constructor");
+      collector(ctx,spec);
       found={method:m.name,source:m.row.join(" "),code:mapped(s,m,spec,param)};
     }
+  }
+  if(found){
+    ensure(bases.length===1,"missing or ambiguous sibling constructor");
+    const {param,method:m}=bases[0];
+    ensure(m.vis==="pub"&&!m.params.length&&!m.predicates.length&&!m.modifiers.length&&!m.variadic&&
+      !m.receiver&&m.args.length===3&&m.result&&m.row.at(-1)==="}"&&m.attrs.every(a=>metadataAttribute(a))&&
+      sameRow(m.args[0].type.row,[param])&&sameRow(m.args[1].type.row,[spec.tag,"<",param,">"])&&
+      sameRow(m.args[2].type.row,[param,"::",spec.output])&&sameRow(m.result.row,[spec.name,"<",param,">"]),
+      "invalid sibling constructor");
   }
   return found;
 }
