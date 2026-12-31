@@ -12,7 +12,7 @@ export class TestFunctions{
   private cases=new Map<FnItem,Case>();
   has(fn:FnItem){return this.cases.has(fn);}
   attribute(fn:FnItem,a:Row){return this.has(fn)&&attrs.has(a[0]);}
-  collect(fn:FnItem,space:BodyValues){
+  collect(fn:FnItem,space:Pick<BodyValues,"ctx">){
     if(!fn.attrs.some(a=>a[0]==="test"))return;
     ensure(fn.body&&!fn.args.length&&!fn.receiver&&!fn.variadic&&!fn.modifiers.length&&
       !fn.params.length&&!fn.predicates.length&&(!fn.result||fn.result.row.join("")==="()"),
@@ -39,7 +39,7 @@ export class TestFunctions{
     }
     this.cases.set(fn,c);
   }
-  main(space:BodyValues){
+  main(space:Pick<BodyValues,"helper">){
     const calls:Row=[];
     for(const [fn,c] of this.cases){
       if(c.ignore)continue;

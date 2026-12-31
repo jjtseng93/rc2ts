@@ -16,7 +16,11 @@ const routes=new Map<string,[string,string]>([
   ["Lit",["syn","enum"]],["LitInt",["syn","struct"]],["LitStr",["syn","struct"]],
   ["Ident",["syn","fn"]],["Token",["syn","macro"]],["braced",["syn","macro"]],
   ["parse_macro_input",["syn","macro"]],["quote",["quote","macro"]],
-  ["Span",["proc_macro2","struct"]],["TokenStream",["proc_macro2","struct"]]
+  ["Span",["proc_macro2","struct"]],["TokenStream",["proc_macro2","struct"]],
+  ["parse_file",["syn","fn"]],["parse2",["syn","fn"]],["parse_quote",["syn","macro"]],
+  ["Path",["syn","struct"]],["ItemMacro",["syn","struct"]],["File",["syn","struct"]],
+  ["Item",["syn","enum"]],["Error",["syn","struct"]],["Macro",["syn","struct"]],
+  ["custom_keyword",["syn","macro"]],["Punctuated",["syn::punctuated","struct"]]
 ]);
 const signatures=new Map<string,Row>([
   ["Parse",["pub trait Parse: Sized { fn parse(input:ParseStream)->Result<Self>;"]],
@@ -25,7 +29,13 @@ const signatures=new Map<string,Row>([
   ["Attribute",["pub fn parse_outer(input:ParseStream)->Result<Vec<Self>>","pub fn path(&self)->&Path"]],
   ["Meta",["NameValue(MetaNameValue)"]],["MetaNameValue",["pub value: Expr"]],
   ["Expr",["Lit(ExprLit)"]],["Lit",["Str(LitStr)","Int(LitInt)"]],
-  ["Span",["pub fn call_site()->Self"]]
+  ["Span",["pub fn call_site()->Self"]],
+  ["Macro",["pub fn parse_body<T:Parse>(&self)->Result<T>"]],
+  ["Punctuated",["pub fn parse_terminated(input:ParseStream)->Result<Self>"]],
+  ["parse2",["pub fn parse2<T:parse::Parse>(tokens:proc_macro2::TokenStream)->Result<T>"]],
+  ["parse_file",["pub fn parse_file(mut content:&str)->Result<File>"]],
+  ["Error",["pub fn new(span:Span,message:impl Display)->Self",
+    "pub fn new_spanned(tokens:impl ToTokens,message:impl Display)->Self","pub fn to_compile_error(&self)->TokenStream"]]
 ]);
 export class SynApi {
   readonly imports=new Set<string>();
@@ -41,6 +51,11 @@ export class SynApi {
       }else{
         need(u.local===u.path.at(-1),"renamed syntax import");
         if(path==="proc_macro::TokenStream")this.stream([u.local]);
+        else if(path==="syn::parse::Result"){
+          this.check("Result");
+          const b=this.scope.find(u.path);
+          need(b&&sameBinding(this.scope.find(["Result"]),b),"shadowed parser result");
+        }
         else{
           const def=routes.get(u.local);
           need(def&&def[0]+"::"+u.local===path,"unsupported syntax import "+path);
@@ -77,6 +92,8 @@ export class SynApi {
       if(key==="braced")need(calls("$@content:ident in $@input:expr","parse_braces","Err","return"),"invalid braced grammar");
       if(key==="parse_macro_input")need(calls("$@input:ident as $@ty:ty","parse","to_compile_error","return"),"invalid input grammar");
       if(key==="quote")need(calls("$($@word:tt)*","quote_each_token"),"invalid quote grammar");
+      if(key==="custom_keyword")need(calls("$@name:ident","impl_parse_for_custom_keyword","struct"),"invalid custom keyword grammar");
+      if(key==="parse_quote")need(calls("$($@word:tt)*","parse_quote","quote"),"invalid parse_quote grammar");
     }
     const pkg=def[0].split("::")[0],version=expected.owner.registry!;
     need(!this.packages.has(pkg)||this.packages.get(pkg)===version,"mixed syntax dependencies");

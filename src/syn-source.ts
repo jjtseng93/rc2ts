@@ -8,7 +8,8 @@ import {repeat,type Lookup} from "./syn-template";
 import {need} from "./traversal-model";
 
 type Comment={text:string;at:number;end:number};
-function literal(text:string){
+function literal(text:string,cooked=false){
+  if(cooked)return text.replaceAll("\\","\\\\").replaceAll("`","\\`").replaceAll("${","\\${").replaceAll("\r","\\r");
   // String.raw preserves backslashes. Escape JS's two template delimiters by
   // inserting their string values, never the contents as executable JS.
   if(text==="$"||/[\\\r\n]/.test(text))return "${"+JSON.stringify(text).replaceAll("`","\\u0060")+"}";
@@ -49,7 +50,7 @@ export class SynSource {
     need(this.words[offset-1]==="{","missing body offset");
     return offset;
   }
-  template(after:number,input:Row,lookup:Lookup){
+  template(after:number,input:Row,lookup:Lookup,stream=false,suffix?:(name:string)=>string){
     const start=after-input.length-1;
     need(input.every((t,i)=>this.words[start+i]===t),"inconsistent quotation source");
     let offset=this.positions[start-1]+1;
@@ -59,7 +60,7 @@ export class SynSource {
         fragments.push(this.source.slice(offset,note.at));
         const {text}=note;
         if(/^\/\/(?:\/(?!\/)|!)/.test(text)||/^\/\*(?:\*(?![*/])|!)/.test(text)){
-          fragments.push(literal(text));
+          fragments.push(literal(text,stream));
           this.quotedNotes.push(text);
         }
         offset=note.end;
@@ -74,7 +75,7 @@ export class SynSource {
         }
         fragments.push(operators(run));
       }else if(token!=="#"||input[i+1]==="["||input[i+1]==="!"&&input[i+2]==="["){
-        fragments.push(literal(token));
+        fragments.push(literal(token,stream));
       }else if(input[i+1]==="("){
         need(input[i+2]==="#"&&identifierToken(input[i+3])&&input[i+4]===")","unsupported repeated token grammar");
         const sub=repeat(input,i+1,lookup);
@@ -82,14 +83,16 @@ export class SynSource {
         i=sub.end;
       }else{
         need(identifierToken(input[i+1]),"missing quotation binding");
-        fragments.push("${"+lookup(identifierName(input[++i]))+"}");
+        const name=identifierName(input[++i]);
+        fragments.push("${"+lookup(name)+"}"+(suffix?.(name)??""));
       }
       offset=this.positions[start+i]+input[i].length;
     }
     const text=fragments.join("");
-    if(!text.includes("\n"))return "quote`"+text.trim()+"`";
+    const open=stream?"new TokenStream(`":"quote`",end=stream?"`)":"`";
+    if(!text.includes("\n"))return open+text.trim()+end;
     const lines=text.split("\n");
     const depth=Math.min(...lines.slice(1).filter(s=>s.trim()).map(s=>s.search(/\S/)));
-    return "quote`"+lines.map((line,i)=>i&&line.trim()?"    "+line.slice(depth):line.trimEnd()).join("\n")+"`";
+    return open+lines.map((line,i)=>i&&line.trim()?"    "+line.slice(depth):line.trimEnd()).join("\n")+end;
   }
 }

@@ -1,4 +1,5 @@
 import {recursiveChoiceHeader} from "./recursive-choices";
+import {syntaxHeader} from "./syn-header";
 import {metadataAttribute} from "./item-attributes";
 import {pointerProvider} from "./pointer-tables";
 import {layoutInterface} from "./layout-query-records";
@@ -106,6 +107,7 @@ const namedRuntimes=[
   {key:"scalarIntRuntimeUsers",spec:"@rc2ts/scalar-int",entry:"scalar-int.ts"},
   {key:"fluentSyntaxUsers",spec:"@rc2ts/ftl",entry:"host-fluent-tree.ts"},
   {key:"synParseUsers",spec:"@rc2ts/syn-parse",entry:"host-syn-parse.ts"},
+  {key:"synModelUsers",spec:"@rc2ts/syn-model",entry:"host-syn-model.ts"},
   {key:"threadRuntimeUsers",spec:"@rc2ts/thread",entry:"host-thread.ts"},
   {key:"streamRuntimeUsers",spec:"@rc2ts/stream",entry:"stream.ts",parser:true},
   {key:"sessionRuntimeUsers",spec:"@rc2ts/session",entry:"session.ts"},
@@ -7572,7 +7574,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
     }
-    function recordExport(dep:RecordScope,name:string,header:string,testClass=false){
+    function recordExport(dep:RecordScope,name:string,header:string,testClass=false,templates?:"quote"){
       if(!dep.local||dep.file===file)return false;
       const emitted=recordScope(locate(dep.file));
       if(dep!==emitted){
@@ -7580,7 +7582,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(a.length!==b.length||a.some((t,i)=>t!==b[i]))return false;
       }
       const ts=load(dep.file);
-      return !!ts&&hasRuntimeExport(ts,name)&&recordHeader(ts,header,testClass);
+      return !!ts&&hasRuntimeExport(ts,name)&&recordHeader(templates==="quote"?syntaxHeader(ts):ts,header,testClass);
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
@@ -7630,7 +7632,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},
       recordExport,
-      testExport:(dep,name,header)=>scopeAt([]).crate.cfg.has("test")&&recordExport(dep,name,header,header==="export class "+name+" {"),
+      testExport:(dep,name,header,templates)=>scopeAt([]).crate.cfg.has("test")&&recordExport(dep,name,header,header==="export class "+name+" {",templates),
       // Runtime code in a project may be imported through independent TS
       // configurations. Keep those imports relative when src/ is adjacent.
       // Standalone output uses its own managed alias for that dependency.

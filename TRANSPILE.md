@@ -8683,3 +8683,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 先檢查動態位移量，再用左運算元的位寬決定帶符號延伸、無符號右移或左移後截斷。支援不同位寬及 number / bigint 混合位移。先前 JS 會自行遮掉 number 位移量的高位，BigInt 負位移會改變方向。現在依 Rust checked 模式報錯，已知越界的常數提前拒絕。
 - 官方 rustc 以 overflow checks 開啟，測試 i8 到 i128 與 u8 到 u128，含符號邊界、完整合法位移區間和兩端非法值。269,152 筆共 5,414,612 bytes，兩架構設定的 JIT 和 Native 四份結果均與 rustc 完全相同。初版外部測試驅動的 `process.stdout.write` 產生 2 causes，改用 console.log 並扣掉其自帶換行後，驅動和模組都為 0。
 - ARM64、x64 全樹各 1,168 / 2,277，既有輸出無變更。12 檔 66 測、strict、編譯器核心 AOT 通過。
+
+### syn::Parse 的宣告、程序巨集及原始測試
+
+- 已依實際 syn、quote、proc_macro2 和 indexmap 宣告解析自訂關鍵字、分隔輸入、Punctuated、結構與 Parse 實作、匹配、quote! 插值和錯誤處理。由呼叫端登錄程序巨集使用的環境，測試可以從完整 `include_str!` 原文辨識巨集項目，檢查時以原始 UTF-8 byte offset 定位。模板只在已核實的測試匯出查找中處理。
+- 具異質回傳值的二元組做逐項綁定，改用具名的兩欄保存 TokenStream 及錯誤列表，避免 AOT 將兩個分量合併為同一組可能值。保留呼叫和各分量的求值次序。仍只支援實測的 Parse、項目和巨集子集，未涵蓋任意 syn::File 文法或全部 hygiene。
+- `rustc_macros/src/symbols.rs` 原始 60.45864%，`symbols/tests.rs` 67.85311%。ARM64、x64 各 1,170 / 2,277，原始門檻 1,169 份，既有核准 1 份，原有 TS 未變。`rustc_span/src/symbol.rs` 的 90,498 bytes 輸入檔逐位元組核對，沒有把輸入資料算成另一份翻譯。
+- 原始四項測試、真實 symbols! 及錯誤輸入對官方 Rust 共 35/35、48,940 筆正規化 token 與分隔資訊相同。合併後兩架構的非空 JIT 和 AOT 驅動各 409,999 bytes，與上述比對輸入完全一致。9 檔 30 測，5,546 檔 strict 通過，核心、兩份新檔、資料及混合入口 AOT 均為 0 causes。

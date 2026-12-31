@@ -5,6 +5,7 @@ import {quoted} from "./host-numbers";
 
 export class ParseFailure {
   #error="";
+  position=0;
   take(){const error=this.#error;this.#error="";return error;}
   fail(message:string):never{
     this.#error=message;
@@ -48,6 +49,8 @@ function blockComment(text:string,i:number,errors:ParseFailure){
 export class Buffer {
   readonly words:string[]=[];
   readonly pairs=new Map<number,number>();
+  readonly starts:number[]=[];
+  readonly ends:number[]=[];
   private readonly joint:boolean[]=[];
   constructor(text:string,readonly errors:ParseFailure){
     const stack:number[]=[],closers:string[]=[],words=this.words,pairs=this.pairs;
@@ -61,12 +64,14 @@ export class Buffer {
         const inner=text[i+2]==="!";
         if(inner||(line?text[i+2]==="/"&&text[i+3]!=="/":text[i+2]==="*"&&text[i+3]!=="*"&&text[i+3]!=="/")){
           const doc=quoted(text.slice(i+3,line?end:end-2));
+          const begin=words.length;
           const open=words.length+(inner?2:1);
           words.push("#");this.joint.push(false);
           if(inner){words.push("!");this.joint.push(true);}
           words.push("[","doc","=",doc,"]");
           this.joint.push(true,true,false,false,true);
           pairs.set(open,open+4);
+          for(let j=begin;j<words.length;j++){this.starts.push(i);this.ends.push(end);}
         }
         i=end;
         continue;
@@ -82,8 +87,10 @@ export class Buffer {
         pairs.set(at,words.length);
       }
       this.joint.push(previous===i);
+      this.starts.push(i);
       words.push(word);
       i+=word.length;
+      this.ends.push(i);
       previous=i;
     }
     if(stack.length)errors.fail("unclosed delimiter");
@@ -98,11 +105,12 @@ export class Buffer {
   }
 }
 export class Cursor {
-  constructor(readonly buffer:Buffer,public pos=0,readonly end=buffer.words.length){}
+  constructor(readonly buffer:Buffer,public pos=0,readonly end=buffer.words.length,private readonly interrupted=false){}
   is_empty(){return this.pos===this.end;}
   peek(ahead=0){return this.pos+ahead<this.end?this.buffer.words[this.pos+ahead]:"";}
-  error(message:string):never{
-    return this.buffer.errors.fail((this.is_empty()?"unexpected end of input, ":"")+message);
+  error(message:string,prefix=true):never{
+    this.buffer.errors.position=this.pos;
+    return this.buffer.errors.fail((prefix&&this.is_empty()&&!this.interrupted?"unexpected end of input, ":"")+message);
   }
   consume(word:string){
     if(this.peek()!==word)return false;

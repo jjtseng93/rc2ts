@@ -314,6 +314,9 @@
       "@rc2ts/syn": [
         "./../src/host-syn.ts"
       ],
+      "@rc2ts/syn-model": [
+        "./../src/host-syn-model.ts"
+      ],
       "@rc2ts/syn-parse": [
         "./../src/host-syn-parse.ts"
       ],
@@ -361,6 +364,9 @@
       ],
       "dep:text:rustc_errors/src/markdown/tests/input.md": [
         "./rustc_errors/src/markdown/tests/input.md.data.ts"
+      ],
+      "dep:text:rustc_span/src/symbol.rs": [
+        "./rustc_span/src/symbol.rs.data.ts"
       ],
       "dep:text:rustc_target/src/spec/targets/aarch64_nintendo_switch_freestanding_linker_script.ld": [
         "./rustc_target/src/spec/targets/aarch64_nintendo_switch_freestanding_linker_script.ld.data.ts"
@@ -39252,6 +39258,9 @@
         "rustc_macros/diagnostics/error/@span_err",
         "rustc_macros/diagnostics/message/@Message"
       ],
+      "./rustc_macros/src/symbols/tests.ts": [
+        "dep:text:rustc_span/src/symbol.rs"
+      ],
       "./rustc_metadata/src/diagnostics.ts": [
         "rustc_error_messages/@args",
         "rustc_error_messages/@labels",
@@ -44307,6 +44316,10 @@
     ],
     "synParseUsers": [
       "./rustc_index_macros/src/newtype.ts"
+    ],
+    "synModelUsers": [
+      "./rustc_macros/src/symbols.ts",
+      "./rustc_macros/src/symbols/tests.ts"
     ],
     "threadRuntimeUsers": [
       "./rustc_codegen_llvm/src/back/profiling.ts"
