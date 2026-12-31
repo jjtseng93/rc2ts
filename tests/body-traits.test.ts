@@ -434,3 +434,61 @@ console.log(r.lookup(left),r.merge(left,right));`);
     expect((await setup(dir,wrong,output)).emit).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("payload enums implement checked trait methods on all variants and preserve the associated output",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-trait-enum-"));
+  const model=`pub struct Label<'s> {pub text:&'s str}
+pub trait Show<'s> {type Text; fn show(&self,label:&Label<'s>)->Self::Text;}
+pub trait SizedValue {fn value(&self)->u32;}
+pub enum Other {None,Number(u32)}`;
+  const source=`use crate::model::{Show,SizedValue,Label,Other};
+pub enum Choice {Empty,Item(u32),Point {value_at:u32}}
+impl SizedValue for Choice {
+    fn value(&self)->u32 {
+        match self {Choice::Empty=>0,Choice::Item(x)=>*x,Choice::Point{value_at}=>*value_at}
+    }
+}
+impl<'ctx> Show<'ctx> for Choice {
+    type Text=&'ctx str;
+    fn show(&self, label:&Label<'ctx>)->Self::Text {label.text}
+}
+pub fn get<T:SizedValue>(x:&T)->u32 {x.value()}
+pub fn read(x:&Choice)->u32 {get(x)}
+pub fn show_generic<'s,T:Show<'s,Text=&'s str>>(x:&T,y:&Label<'s>)->&'s str {x.show(y)}
+pub fn text<'a>(x:&Choice,y:&Label<'a>)->&'a str {show_generic(x,y)}
+impl SizedValue for Other {
+    fn value(&self)->u32 {match self {Other::None=>0,Other::Number(x)=>*x}}
+}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,emit}=await setup(dir,source,model,arch),ts=emit();
+      expect(ts).toContain("class $Choice implements SizedValue");
+      expect(ts).toContain("this: Choice & Show<$ctx, str>");
+      expect(ts).toContain("implSizedValueForOther");
+      await Bun.write(index.target(file),ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const main=join(out,"main.ts"),cfg=join(out,"tsconfig.json");
+      await Bun.write(main,`import {Choice,read,text,implSizedValueForOther} from "./src/consumer";
+const p=Choice.Point({value_at:9}),other={tag:"Number" as const,_0:42,...implSizedValueForOther};
+console.log(Choice.Empty.value(),read(Choice.Item(7)),p.value(),p.show({text:"字🐆"}),other.value(),text(p,{text:"樹"}));`);
+      const audit=auditProbe(dir,index.target(file),cfg);
+      expect(audit.causes,audit.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("0 7 9 字🐆 42 樹\n");
+      }
+    }
+    for(const change of [
+      source.replace("type Text=&'ctx str","type Text=u32"),
+      source.replace("Text=&'s str","Text=u32").replace(">&'s str {x.show(y)}",">u32 {x.show(y)}"),
+      source.replace("=>*x","=>false"),
+      source.replace("fn value(&self)","fn value(&mut self)"),
+      source.replace("Choice::Empty","Choice::Other"),
+      "use crate::model::SizedValue;pub enum Choice{A,B} impl SizedValue for Choice{fn value(&self)->u32{0}}",
+      source.replace("Item(u32)","Item {value:u32}").replace("Item(x)","Item{value:x}"),
+    ])expect((await setup(dir,change,model)).emit,change).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

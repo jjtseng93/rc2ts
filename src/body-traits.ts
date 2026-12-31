@@ -21,6 +21,11 @@ type Contract={trait:TraitItem;owner:RecordScope;associated:Map<string,TypeItem>
   markers:ReturnType<typeof markerBounds>};
 type Print=(t:Term)=>string;
 type Emit=(sig:Signature,on:Term)=>string;
+// Payload variants share the prototype of the enum's receiver class.
+// Numeric discriminants have no place to attach a receiver method.
+function callableData(d:Definition|undefined):d is Extract<Definition,{kind:"struct"|"union"|"enum"}>{
+  return d?.kind==="struct"||d?.kind==="enum"&&d.cases.some(c=>c.form!=="unit");
+}
 function parameters(d:Generics){
   ensure(!d.predicates.length&&d.params.every(p=>p.kind!=="const"&&!p.attrs.length&&!p.bounds.length&&
     (p.kind==="lifetime"||!p.default)),"unsupported trait bounds");
@@ -151,7 +156,7 @@ export {contract as traitContract,match as matchTraitMethod,needsSelf as traitNe
 export class BodyTraits{
   private readonly reader:BodyInference;
   private readonly applied=new Map<Definition,string[]>();
-  private readonly implemented=new Map<Definition,{trait:RecordBinding;args:Term[]}[]>();
+  private readonly implemented=new Map<Definition,{trait:RecordBinding;args:Term[];regions:string[]}[]>();
   private readonly parents=new Map<Definition,{trait:TraitItem;head:string}>();
   readonly inherited=new WeakSet<Signature>();
   readonly regionHeads=new WeakMap<FnItem,string>();
@@ -161,10 +166,21 @@ export class BodyTraits{
   }
   bases(d:Definition){return this.applied.get(d);}
   implements(receiver:Term,trait:RecordBinding,args:Term[]){
-    if(receiver.binding||receiver.def?.kind!=="struct")return false;
-    const applied=this.implemented.get(receiver.def),vars=argumentsOf(receiver);
-    return applied?.some(b=>sameBinding(b.trait,trait)&&b.args.length===args.length&&
-      b.args.every((t,i)=>sameProjectedType(substitute(t,vars),args[i])))??false;
+    if(receiver.binding||!callableData(receiver.def))return false;
+    const applied=this.implemented.get(receiver.def);
+    return applied?.some(b=>{
+      if(!sameBinding(b.trait,trait)||b.args.length!==args.length)return false;
+      const vars=argumentsOf(receiver);
+      // A region introduced by the trait rather than the receiver is
+      // quantified at each use. Bind its first occurrence once, then
+      // verify every repetition and the associated result together.
+      for(const name of b.regions){
+        const i=b.args.findIndex(t=>t.parameter&&t.region&&t.name===name);
+        if(i<0||!args[i].region||args[i].name==="$_"||vars.has(name))return false;
+        vars.set(name,args[i]);
+      }
+      return b.args.every((t,i)=>sameProjectedType(substitute(t,vars),args[i]));
+    })??false;
   }
   parent(d:Definition){return this.parents.get(d)?.head;}
   ordered(items:Item[]){
@@ -184,7 +200,7 @@ export class BodyTraits{
     return entry;
   }
   call(receiver:Term,name:string){
-    if(receiver.binding||receiver.def?.kind!=="struct")return;
+    if(receiver.binding||!callableData(receiver.def))return;
     const method=this.space.methods.get(receiver.name)?.items.get(name)?.fn;
     const selected=method&&this.methods.get(method);
     if(!method||!selected)return;
@@ -277,7 +293,7 @@ export class BodyTraits{
     if(d.trait?.kind!=="path")return;
     const p=d.trait.path,scope=this.space.ctx.scope,b=scope.find(p.segments);
     if(b?.kind!=="trait"||!b.owner.local)return;
-    ensure(!p.qualifier&&!p.call&&p.args.slice(0,-1).every(a=>!a.length)&&on.def?.kind==="struct",
+    ensure(!p.qualifier&&!p.call&&p.args.slice(0,-1).every(a=>!a.length)&&callableData(on.def),
       "unsupported trait receiver "+on.name);
     const {api,env,params}=this.indexed(b,d);
     const {items,methods,defaults}=traitParts(api,d);
@@ -298,13 +314,13 @@ export class BodyTraits{
     const args=p.args.at(-1)!.map(a=>this.space.argument(a,vars));
     const head=b.owner===scope?ident(b.name)+types([...args,...associated].map(t=>this.space.spelling(t))):
       this.space.inputTrait(b,p.segments,args,associated,(name,print)=>this.render(api,name,print));
-    const extra=!on.binding&&traitRegions(d,on).length;
-    if(extra){
-      ensure(!defaults.length&&!selfBound&&items.size===0,"unsupported generic trait defaults or associated values");
+    const regions=on.binding?[]:traitRegions(d,on);
+    if(regions.length){
+      ensure(!defaults.length,"unsupported generic trait defaults");
       for(const fn of methods.values())this.regionHeads.set(fn,head);
     }else if(defaults.length){
       const local=this.space.local.get(b.name);
-      ensure(!on.binding&&b.owner===scope&&local?.kind==="trait"&&sameRow(local.row,api.trait.row)&&
+      ensure(!on.binding&&on.def.kind==="struct"&&b.owner===scope&&local?.kind==="trait"&&sameRow(local.row,api.trait.row)&&
         !this.parents.has(on.def)&&!needsSelf(api),"unavailable trait default implementation "+head);
       this.parents.set(on.def,{head,trait:local});
       const concrete:Variables=new Map([["Self",on]]);
@@ -325,7 +341,7 @@ export class BodyTraits{
     }
     if(!on.binding){
       const applied=this.implemented.get(on.def)??[];
-      applied.push({trait:b,args:[...args,...associated.slice(selfBound?1:0)]});
+      applied.push({trait:b,args:[...args,...associated.slice(selfBound?1:0)],regions});
       this.implemented.set(on.def,applied);
     }
     return {head,binding:b,members:[...methods.values()]};

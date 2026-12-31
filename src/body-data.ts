@@ -114,7 +114,8 @@ function mixed(d:EnumItem,opts:DataOptions,methods:Method[],prefix:string,name:s
     ensure(name!=="Object","enum shadows Object.assign");
     for(const m of receivers){
       const code=m.code.replace(/\s/g,""),receiver="(this:"+target.replace(/\s/g,"");
-      ensure(!["constructor","tag"].includes(m.name)&&(code.includes(receiver+",")||code.includes(receiver+")")),
+      ensure(!["constructor","tag"].includes(m.name)&&(code.includes(receiver+",")||code.includes(receiver+")")||
+        code.includes(receiver+"&")),
         "expected a typed enum receiver on "+m.name);
     }
   }
@@ -142,7 +143,10 @@ function mixed(d:EnumItem,opts:DataOptions,methods:Method[],prefix:string,name:s
   const union=indent(cases.join("\n| "));
   const lines=[prefix+"type "+name+opts.params+" ="+(receivers.length?" "+base+opts.args+" & (":"")+
     "\n"+union+(receivers.length?"\n)":"")+";"];
-  if(receivers.length)lines.push(block("class "+base+opts.params,receivers.map(m=>m.docs+m.code)));
+  if(receivers.length){
+    const traits=opts.interfaces?.length?" implements "+opts.interfaces.join(", "):"";
+    lines.push(block("class "+base+opts.params+traits,receivers.map(m=>m.docs+m.code)));
+  }
   lines.push(block(prefix+"const "+name+" =",[...body,...associated(methods)])+" as const;");
   return lines.join("\n");
 }

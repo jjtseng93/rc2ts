@@ -8408,3 +8408,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 由 tuple struct、`FnOnce<()>`、關聯型別 `Output`、`extern "rust-call"` 和實際呼叫點驗證一次性閉包。保留一次性取用、作用域、hook、`Result::is_err` 與原控制流程。只接受已解析的標準庫入口、無捕獲閉包。runtime 以私有訊號辨認 panic，同值的 JS 例外仍向外傳遞。
 - `rustc_codegen_gcc/tests/run/catch_unwind.rs` 在 ARM64、x64 都為 60.11%，JIT 與 AOT 均印出 `Caught` 並成功結束。整樹兩邊 1,157 / 2,277，新增一檔，無退出，該檔與編譯核心 0 causes。相關 11 測試 287 斷言通過。
 - `isize` 依目標寬度和 cfg 決定溢位檢查或回繞。`int_overflow.rs` 的 release 候選 60.48%、預設 debug 候選 45.45%，在預設整樹中仍由門檻擋下。沒有把不同 cfg 的通過數相加。
+
+### 帶資料 enum 和 trait 的接收者
+
+- 含資料的 enum 共用接收者 class。`impl SizedValue for Choice` 驗證同名 trait、可見性與整份簽名後，TS 保留 `class $Choice implements SizedValue` 與原位置的 `x.value()`。跨模組的 impl 由獨立的方法物件接收已檢查的 variant。純數字 enum 仍不接受這種接收者。
+- `impl<'a> Show<'a> for Choice` 的 `Self::Text` 按實際 impl 解出，將該 lifetime 限在方法本身。泛型呼叫端先從 trait 實參繫結該 lifetime，再核對每一次引用和關聯結果。錯誤的 receiver、variant、型別、同名欄位與方法均會被拒絕。
+- 兩架構的小型案例核對原版 Rust、JIT 和 AOT，包含單元、tuple 與具名 payload，UTF-8 和 emoji。35 個相關測試、690 個斷言、嚴格檢查與核心 AOT 通過。批次診斷減少 46 個 impl 宣告錯誤，方法仍需各自檢查，沒有依此增加整檔數。
