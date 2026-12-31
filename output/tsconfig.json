@@ -43606,7 +43606,8 @@
     ],
     "eventRuntimeUsers": [
       "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/main.ts",
-      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.ts"
+      "./rustc_codegen_gcc/build_system/src/unwinding_difftest/program/prelude.ts",
+      "./rustc_codegen_gcc/tests/run/catch_unwind.ts"
     ],
     "compiletestRuntimeUsers": [
       "./rustc_codegen_gcc/build_system/asm-tester/src/main.ts"

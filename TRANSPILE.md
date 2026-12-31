@@ -8402,3 +8402,9 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 上游 Markdown 快照的寫回只由明確的 `RUSTC_BLESS` 觸發。JIT 從模組目錄、AOT 從執行檔旁的 checkout 核對來源和 Cargo.toml 摘要。測試移動後的 checkout、缺少來源、符號連結、歧義與寫入失敗。套件無須內嵌主機絕對路徑。獨立的快照測試在缺少來源時拒絕寫回。
 - `rustc_lint/src/passes.rs` 60.29%。六個 callback 巨集共用有型別的實作，核對 4,704 個展開 token 及 Early/Late 的預設方法與覆寫。額外實驗若在同一個手寫 TS 消費端展開兩個物件後立即覆寫同名方法，Bun AOT 報 2 個 `many-functions`。實際輸出與有明確接收型別的混用測試均為 0，該實驗寫法不納入。
 - ARM64 和 x64 分別 1,156 / 2,277，新增三檔，無原有整檔退出。兩邊變動的六個可執行 TS 均為 0 causes，核心、嚴格檢查與改名測試通過。`.api.ts`、輸入宣告、測試資料與局部展開不另計。
+
+### 可解開的 panic 與 FnOnce
+
+- 由 tuple struct、`FnOnce<()>`、關聯型別 `Output`、`extern "rust-call"` 和實際呼叫點驗證一次性閉包。保留一次性取用、作用域、hook、`Result::is_err` 與原控制流程。只接受已解析的標準庫入口、無捕獲閉包。runtime 以私有訊號辨認 panic，同值的 JS 例外仍向外傳遞。
+- `rustc_codegen_gcc/tests/run/catch_unwind.rs` 在 ARM64、x64 都為 60.11%，JIT 與 AOT 均印出 `Caught` 並成功結束。整樹兩邊 1,157 / 2,277，新增一檔，無退出，該檔與編譯核心 0 causes。相關 11 測試 287 斷言通過。
+- `isize` 依目標寬度和 cfg 決定溢位檢查或回繞。`int_overflow.rs` 的 release 候選 60.48%、預設 debug 候選 45.45%，在預設整樹中仍由門檻擋下。沒有把不同 cfg 的通過數相加。

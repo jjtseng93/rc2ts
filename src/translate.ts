@@ -17,6 +17,7 @@ import {nestedEnumDisplay} from "./nested-enum-display";
 import {projectModule} from "./host-project";
 import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
+import {panicProgram} from "./panic-program";
 import {staticProgram} from "./static-program";
 import {eventProgram} from "./event-program";
 import {compiletestProgram} from "./compiletest-entry";
@@ -194,6 +195,13 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
       const linked=staticProgram(configured.tokens,resolveUse.recordIndex().scope,cfg);
       if(linked)return linked;
     }
+  }
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("set_hook")&&tokens.includes("main")){
+    const ready=configuredItems(tokens,resolveUse.cfg??hostCfg());
+    if(!ready.inactive)try{
+      const entry=panicProgram(ready.tokens,resolveUse);
+      if(entry)return entry;
+    }catch(e){if(!(e instanceof SyntaxError))throw e;}
   }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("Drop")&&tokens.includes("catch_unwind")&&tokens.includes("main")){
     const cfg=resolveUse.cfg??hostCfg(),configured=configuredItems(itemComments(tokens),cfg);
