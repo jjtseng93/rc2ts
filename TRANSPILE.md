@@ -8414,3 +8414,8 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 含資料的 enum 共用接收者 class。`impl SizedValue for Choice` 驗證同名 trait、可見性與整份簽名後，TS 保留 `class $Choice implements SizedValue` 與原位置的 `x.value()`。跨模組的 impl 由獨立的方法物件接收已檢查的 variant。純數字 enum 仍不接受這種接收者。
 - `impl<'a> Show<'a> for Choice` 的 `Self::Text` 按實際 impl 解出，將該 lifetime 限在方法本身。泛型呼叫端先從 trait 實參繫結該 lifetime，再核對每一次引用和關聯結果。錯誤的 receiver、variant、型別、同名欄位與方法均會被拒絕。
 - 兩架構的小型案例核對原版 Rust、JIT 和 AOT，包含單元、tuple 與具名 payload，UTF-8 和 emoji。35 個相關測試、690 個斷言、嚴格檢查與核心 AOT 通過。批次診斷減少 46 個 impl 宣告錯誤，方法仍需各自檢查，沒有依此增加整檔數。
+
+### 函式內定義的單條巨集規則
+
+- `macro_rules!` 從定義點起沿 block 作用域解析。沿用既有 matcher 與轉錄器，先分別驗證 expr、pat 和尾端 tt，再由呼叫端翻譯展開後的單一表達式。補上必要的括號，讓 `!$b` 仍否定整個條件。含 `return` 的錯誤分支會離開原函式，參數只在進入分支時求值。
+- definition site 讀取的區域變數必須仍是同一個繫結。遇到遮蔽、遞迴、未使用、多條規則及未能核對的輔助名稱先拒絕。兩架構皆驗 JIT、AOT、嚴格檢查和反例，相關 9 測試 165 斷言通過，核心 0 causes。整檔仍按未展開的 Rust 原文計分。

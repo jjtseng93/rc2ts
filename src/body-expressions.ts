@@ -696,6 +696,7 @@ export class BodyExpressions{
     return value(output,"((): "+this.space.spelling(output)+" => "+brace([...saved,"return "+arrow+";"])+")()");
   }
   expr(x:Expr,out:Row,want?:Term,place=false,context?:ContainerContext,conversion?:RecordBinding):Value{
+    ensure(x.kind!=="macro"||!this.items?.macros.has(x),"value use of block macro");
     const before=out.length;
     this.order.exits(x);
     let v=coerceContainer(this.evaluate(x,out,want),want);
@@ -1118,6 +1119,10 @@ export class BodyExpressions{
     return out;
   }
   private control(x:Expr,tail:boolean):Row{
+    if(x.kind==="macro"){
+      const code=this.items?.macros.expand(x,this,part=>this.control(part,tail));
+      if(code)return code;
+    }
     const lines:Row=[];
     if(x.kind==="block"){
       ensure(!x.modifier&&!x.label,"modified block");
@@ -1341,7 +1346,7 @@ export class BodyExpressions{
     }
     for(const [i,s] of list.entries()){
       if(s.kind==="item"&&this.items){
-        lines.push(...this.items.emit(s));
+        lines.push(...this.items.emit(s,this));
         continue;
       }
       ensure(!s.attrs.length,"attributed statement");
@@ -1357,6 +1362,7 @@ export class BodyExpressions{
         else lines.push(...stmt);
       }else throw SyntaxError("nested item "+s.row[0]);
     }
+    if(block&&block!==outer)block.macros.finish();
     return lines.flatMap(line=>typeof line==="function"?line():[line]);
   }
 }
