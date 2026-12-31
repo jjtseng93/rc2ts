@@ -111,13 +111,14 @@ export class BodyObligations{
   constructor(readonly infer:BodyInference){this.reader=new BodyInference(infer.scope);}
   private clauses(g:Generics,vars:Variables,owner:RecordScope){
     const out:Bound[]=[];
+    const relaxed=new Set<string>();
     const resolve=(t:BodyType)=>this.reader.resolve(t,vars,this.infer.catalog.scopeOf(t,owner));
-    const append=(on:Term,b:BodyBound)=>{
+    const append=(on:Term,b:BodyBound,parameter?:string)=>{
       if(b.kind==="lifetime"){
         out.push({on,source:owner,trait:"outlives",args:[lifetime(b.name,vars)]});
         return;
       }
-      check(b.kind==="trait"&&!b.negative&&!b.optional&&!b.constant&&!b.async&&!b.binders.length,
+      check(b.kind==="trait"&&!b.negative&&!b.constant&&!b.async&&!b.binders.length,
         "unsupported bound "+b.row.join(" "));
       const p=b.path,source=this.infer.catalog.scopeOf(p,owner);
       check(!p.call&&!p.qualifier&&p.args.slice(0,-1).every(args=>!args.length),
@@ -127,6 +128,15 @@ export class BodyObligations{
       const name=p.segments.join("::");
       const trait=builtin||(!symbol&&prelude.has(name)&&source.prelude(name)?name:symbol);
       check(trait&&(typeof trait==="string"||trait.kind==="trait"&&trait.owner.local),"unresolved trait "+name);
+      if(b.optional){
+        // ?Sized removes the implicit bound on a parameter of this item.
+        // It neither proves Sized nor relaxes any neighbouring requirement.
+        check(trait==="Sized"&&parameter&&!p.args.at(-1)!.length&&
+          g.params.some(v=>v.kind==="type"&&v.name===parameter),"invalid relaxed bound "+name);
+        check(!relaxed.has(parameter),"duplicate relaxed bound "+parameter);
+        relaxed.add(parameter);
+        return;
+      }
       const args=p.args.at(-1)!.map(a=>{
         if(a.kind==="lifetime")return lifetime(a.name,vars);
         check(a.kind==="type","unsupported associated constraint "+a.row.join(" "));
@@ -139,7 +149,7 @@ export class BodyObligations{
       if(!p.bounds.length)continue;
       const on=vars.get(key(p))??vars.get(p.name);
       check(on,"unbound parameter "+p.name);
-      for(const bound of p.bounds)append(on,bound);
+      for(const bound of p.bounds)append(on,bound,p.name);
     }
     for(const p of g.predicates){
       if(p.kind==="lifetime"){
@@ -149,7 +159,7 @@ export class BodyObligations{
         check(!p.binders.length,"unsupported higher-ranked constraint");
         const on=resolve(p.type);
         if(p.kind==="equal")check(same(on,resolve(p.value)),"unproven type equality");
-        else for(const bound of p.bounds)append(on,bound);
+        else for(const bound of p.bounds)append(on,bound,p.type.row.length===1?p.type.row[0]:undefined);
       }
     }
     return out;

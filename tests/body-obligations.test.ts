@@ -157,3 +157,35 @@ test("real cross-module trait witnesses require the same interner and lifetime",
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120000);
+
+test("relax only the declared parameter's real Sized bound and keep its other witnesses",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-bound-relax-"));
+  try{
+    const source=`use crate::model::{Context,Token,Table};
+pub fn read<'q>(cx:&Context<'q>,value:&Token<'q>,table:&Table<Token<'q>>)->u32 {
+    cx.inspect(value) + table.get().id
+}`;
+    const input=`
+pub struct Context<'a>(pub &'a u32);
+pub trait Check<C>{}
+pub struct Token<'a> {pub id:u32,pub name:&'a str}
+impl<'a> Check<Context<'a>> for Token<'a> {}
+impl<'a> Context<'a>{
+    pub fn inspect<T:?Sized>(&self,value:&T)->u32 where T:Check<Context<'a>> { *self.0 }
+}
+pub struct Table<I:?Sized> { pub first:I }
+impl<I:?Sized> Table<I> {
+    pub fn get(&self)->&I { &self.first }
+}`;
+    const emit=(rs:string,arch="x64")=>setup(dir,arch,source,rs).emit;
+    for(const arch of ["arm64","x64"]){
+      expect(emit(input,arch)()).toContain("cx.inspect(value)");
+      const moved=input.replace("inspect<T:?Sized>","inspect<T>").replace("where T:Check","where T:?Sized+Check");
+      expect(emit(moved,arch)()).toContain("table.get().id");
+      expect(emit(input.replace("T:?Sized","T:?Sized+?Sized"),arch)).toThrow("duplicate relaxed bound");
+      expect(emit(input.replace("T:?Sized","T:?Check"),arch)).toThrow("invalid relaxed bound");
+      expect(emit(input.replace("impl<'a> Check<Context<'a>> for Token<'a> {}",""),arch)).toThrow("missing implementation");
+      expect(emit("pub trait Sized {}"+input,arch)).toThrow("invalid relaxed bound");
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
