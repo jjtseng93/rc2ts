@@ -242,13 +242,28 @@ class One<T extends {}> extends Cursor<T>{
     return value===null?[]:[value];
   }
 }
+// A forward search and a backward search can occur in the same caller.
+// Keep the direction at the call site so native Bun specializes each
+// pull to its own source, including pulls delayed by filter_map.
 class Reverse<T extends {}> extends Cursor<T>{
+  override filter_map<U extends {}>(fn:(v:T)=>U|null):Cursor<U>{return new ReverseFilterMap(this,fn);}
+  override find_map<U extends {}>(fn:(v:T)=>U|null):U|null{
+    for(let v=this.source.next_back();v!==null;v=this.source.next_back()){
+      const result=fn(v);
+      if(result!==null)return result;
+    }
+    return null;
+  }
   override collect(){return this.source.collect().reverse();}
   constructor(private readonly source:ArrayCursor<T>){super();}
   len(){return this.source.len();}
   next(){return this.source.next_back();}
   next_back(){return this.source.next();}
   rev(){return this.source;}
+}
+class ReverseFilterMap<T extends {},U extends {}> extends Cursor<U>{
+  constructor(private readonly source:Reverse<T>,private readonly fn:(v:T)=>U|null){super();}
+  next(){return this.source.find_map(this.fn);}
 }
 class NumberRange extends Cursor<number>{
   override map<U extends {}>(fn:(item:number)=>U){return new RangeMap(this,fn);}

@@ -603,3 +603,55 @@ console.log(JSON.stringify([parts(Ok([5,6])),parts(Err(9)),lookup(Ok(0)),lookup(
     ])expect(()=>fixture(dir,bad),bad).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60000);
+
+test("forward and reverse searches share slices without running callbacks ahead of a pull",async()=>{
+  const xs=new Iter([1,2,3,4]),log:number[]=[];
+  const reverse=xs.rev(),events=reverse.filter_map(n=>{
+    log.push(n);
+    return n%2===1?false:null;
+  });
+  expect(log).toEqual([]);
+  expect(events.next()).toBeFalse();
+  expect(log).toEqual([4,3]);
+  expect(xs.next()).toBe(1);
+  expect(reverse.find_map(n=>n===2?0:null)).toBe(0);
+  expect(events.next()).toBeNull();
+  expect(log).toEqual([4,3]);
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-iter-directions-"));
+  const program=`
+pub fn last_removed(values:&[String])->Option<usize>{
+    values.iter().rev().find_map(|f| f.starts_with('-').then_some(f.len()))
+}
+pub fn additions(values:&[String])->Vec<String>{
+    let mut out=Vec::new();
+    for item in values.iter().filter_map(|f| f.strip_prefix('+')) {
+        out.push(item.to_string());
+    }
+    out
+}
+pub fn newest(values:&[String])->Option<&str>{
+    values.iter().rev().filter_map(|f| f.strip_prefix('+')).next()
+}`;
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {idx,out,file,target,ts}=fixture(dir,program,arch);
+      expect(ts).toContain(".rev().find_map(");
+      expect(ts).toContain(".rev().filter_map(");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {last_removed,additions,newest} from "./src/lib";
+const values=["-a","+🦀","-界","+z"];
+console.log(last_removed(values),additions(values).join("/"),newest(values));
+console.log(last_removed([]),additions([]).length,newest([]));`);
+      expect(auditProbe(dir,target,cfg).causes).toBe(0);
+      const {causes,probe,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const cmd of [[process.execPath,main],[probe]]){
+        const result=Bun.spawnSync(cmd,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toBe("4 🦀/z z\nnull 0 null\n");
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},45000);
