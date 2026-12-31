@@ -51,6 +51,7 @@ impl<T:?Sized> Clone for ${name}<T>{
 const vector=`
 use core::ops::{Deref,DerefMut};
 pub struct ThinVec<T>(Vec<T>);
+impl<T> Default for ThinVec<T>{fn default()->ThinVec<T>{ThinVec::new()}}
 impl<T> ThinVec<T>{
     pub const fn new()->Self{ThinVec(Vec::new())}
     pub fn push(&mut self,value:T){self.0.push(value)}
@@ -78,6 +79,7 @@ function setup(dir:string,source:string,arch="arm64",cells=cell,thin=vector,mode
 pub mod cell;
 pub mod clone { pub trait Clone {fn clone(&self)->Self;} }
 pub mod marker { pub trait Copy {} }
+pub mod default { pub trait Default {fn default()->Self;} }
 pub mod convert { pub trait AsRef<T:?Sized> {fn as_ref(&self)->&T;} }
 pub mod ops {
     pub trait Deref {type Target;fn deref(&self)->&Self::Target;}
@@ -92,7 +94,7 @@ pub mod ops {
 pub use core::{cell,clone,ops,convert};
 pub use alloc::{sync,rc};
 pub mod prelude { pub mod rust_2024 {
-    pub use core::{clone::Clone,marker::Copy,convert::AsRef};
+    pub use core::{clone::Clone,marker::Copy,convert::AsRef,default::Default};
 } }
 `,'[dependencies]\ncore={path="../core"}\nalloc={path="../alloc"}');
   crate(pkg,"thin-vec",thin);
@@ -135,6 +137,8 @@ pub fn read(t:&Local<Counter>)->u32{t.count}
 pub fn cloned(t:&Local<Counter>)->Local<Counter>{t.clone()}
 pub fn view(t:&Shared<Counter>)->&Counter {t.as_ref()}`,
 `use thin_vec::ThinVec as Bag;
+pub fn blank()->Bag<u32>{Bag::default()}
+pub fn initial()->Bag<char>{Default::default()}
 pub fn create(n:u32)->Bag<u32>{let mut v:Bag<u32>=Bag::new();v.push(n);v}
 pub fn read(v:&Bag<u32>)->usize{v.len()}
 pub fn add(v:&mut Bag<u32>,n:u32){v.push(n);}
@@ -160,7 +164,8 @@ console.log(Rc.ptr_eq(other,out),read(out));
 raw.release();
 other.release();
 out.release();`, "true true 4\ntrue 9\n"],
-  [`import {create,read,add,first,view} from "./src/consumer";
+  [`import {create,read,add,first,view,blank,initial} from "./src/consumer";
+if(blank().len()||initial().len()||blank()===blank())throw Error("default vector");
 const v=create(4);
 add(v,6);
 console.log(read(v),first(v),view(v)[1]);`, "2 4 6\n"]
@@ -306,6 +311,7 @@ test("source aliases of ThinVec retain the imported type and construct the check
 pub type Buffer<T> = Storage<T>;
 pub type Text = Storage<char>;`;
   const source=`use crate::model::{Buffer as Values, Text};
+pub fn fresh()->Text{Default::default()}
 pub fn start(raw:u32)->Values<u32>{
     let mut words:Values<u32> = Values::new();
     words.push(raw);
@@ -337,7 +343,8 @@ pub fn count(text:&Text)->usize{ text.len() }`;
       await Bun.write(index.target(file),code);
       await index.writePaths(new Map([[file,code]]));
       const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
-      await Bun.write(main,`import {start,update,letters,count} from "./src/consumer";
+      await Bun.write(main,`import {start,update,letters,count,fresh} from "./src/consumer";
+if(fresh().len()||fresh()===fresh())throw Error("default alias");
 const numbers=start(4),text=letters();
 console.log(update(numbers,9),numbers.as_slice().join(","),count(text),text.as_slice().join(""));`);
       expect(auditProbe(dir,index.target(file),cfg).causes).toBe(0);
@@ -355,6 +362,8 @@ console.log(update(numbers,9),numbers.as_slice().join(","),count(text),text.as_s
       [source,model.replace("Buffer<T> = Storage<T>","Buffer<T> = Storage<Option<T>>"),vector],
       [source,model.replace("use thin_vec::ThinVec as Storage;","pub struct Storage<T>(T);"),vector],
       [source,model,vector.replace("new()->Self","new(x:T)->Self")],
+      [source,model,vector.replace("fn default()","fn default(n:T)")],
+      [source,model,vector.replace("impl<T> Default","impl<T> Other")],
     ])expect(setup(dir,code,"arm64",cell,storage,defs).emit).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120000);

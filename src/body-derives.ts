@@ -12,6 +12,7 @@ import {types} from "./receiver-types";
 import type {RecordScope} from "./record-index";
 import {deriveHash} from "./body-hash-derive";
 import {phantom} from "./body-marker";
+import {sequenceDefault} from "./body-container-calls";
 import {derivesInput,standardDerive} from "./body-derive-input";
 
 export type DataItem=StructItem|EnumItem;
@@ -187,6 +188,10 @@ class OperationCode{
       ensure(op==="clone"||op==="eq"||op==="cmp"&&t.binding?.owner.orderedIndex?.([t.binding.name]),
         "unverified "+op+" on index "+t.name);
       return this.scalar(t,a,b);
+    }
+    if(op==="default"){
+      const seq=t.container?t:this.space.sequenceAlias(t);
+      if(seq)return sequenceDefault(this.space,seq);
     }
     if(t.binding)return this.external(t,a,b);
     if(t.def)return this.call(t,a,b);

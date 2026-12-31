@@ -51,7 +51,7 @@ export function containerCall(space:BodyValues,p:Path,args:Expr[],vars:Variables
   if(seg.length<2||!general&&!["with_capacity","default","from_vec","from_buf"].includes(name)||
     vars.has(seg[0])||space.local.has(seg[0]))return;
   const path=seg.slice(0,-1),source=container(space.ctx.scope.find(path));
-  if(!source||!general&&source.kind!=="SmallVec")return;
+  if(!source||!general&&source.kind!=="SmallVec"&&!(source.kind==="ThinVec"&&name==="default"))return;
   const c=space.containers.named(source,path);
   ensure(!p.qualifier&&!p.args.at(-1)?.length&&p.args.slice(0,-2).every(r=>!r.length),"invalid container path");
   const generic=p.args.at(-2)!;
@@ -60,9 +60,14 @@ export function containerCall(space:BodyValues,p:Path,args:Expr[],vars:Variables
   const expected=want?.container&&sameContainer(want,containerTerm(c,want.args))?want.args[0]:undefined;
   if(explicit&&expected)ensure(sameProjectedType(explicit,expected),"conflicting container arguments");
   const inner=explicit??expected;
+  if(name==="default"){
+    ensure(!args.length&&inner,"invalid default constructor");
+    const type=containerTerm(c,[inner]);
+    return value(type,sequenceDefault(space,type));
+  }
   requireOperation(c,name);
   if(c.kind==="SmallVec"){
-    const empty=name==="new"||name==="default";
+    const empty=name==="new";
     ensure(args.length===(empty?0:1),"incorrect SmallVec constructor arity");
     const buf=name==="from_buf"?exactArg(read,args[0],inner):undefined;
     const storage=inner??buf?.type;
@@ -92,6 +97,13 @@ export function containerCall(space:BodyValues,p:Path,args:Expr[],vars:Variables
   if(name==="clone")return clone(space,first);
   const second=exactArg(read,args[1],actual,true);
   return value(bool,space.containers.reference(c,true)+".ptr_eq("+first.ts+", "+second.ts+")");
+}
+export function sequenceDefault(space:BodyValues,t:Term){
+  const c=t.container;
+  ensure(!t.borrow&&c&&(c.kind==="SmallVec"||c.kind==="ThinVec"),"missing owned Default sequence");
+  requireOperation(c,"default");
+  const target=space.containers.reference(c,true),fish=space.containers.argument(c,t.args[0],v=>space.spelling(v));
+  return target+".default"+fish+"()";
 }
 function readOnly():never{throw SyntaxError("E0596 cannot write through a shared pointer");}
 export function pointerTarget(input:Value):Value|undefined{

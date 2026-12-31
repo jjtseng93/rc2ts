@@ -66,6 +66,7 @@ const source=`
 use smallvec::SmallVec as Bag;
 pub fn empty<T>()->Bag<[T;2]>{Bag::new()}
 pub fn blank()->Bag<[u32;4]>{Bag::default()}
+pub fn initial<T>()->Bag<[T;8]>{let v:Bag<[T;8]>=Default::default();v}
 pub fn owned(v:Bag<[i32;2]>)->Vec<i32>{v.into_vec()}
 pub fn take(v:Vec<i32>)->Bag<[i32;2]>{Bag::from_vec(v)}
 pub fn create(n:usize)->Bag<[i32;2]>{
@@ -131,13 +132,15 @@ test("verified array backing retains its inline count and uses the shared Vec an
       const code=emit();
       expect(code).toContain("SmallVec as Bag");
       expect(code).toContain("Bag.default<[u32, 4]>()");
+      expect(code).toContain("Bag.default<[T, 8]>()");
       expect(code).toContain("Bag<[T, 2]>");
       expect(code).toContain("Bag.with_capacity<[i32, 2]>(n)");
       await Bun.write(target,code);
       await index.writePaths(new Map([[file,code]]));
       const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
-      await Bun.write(main,`import {empty,blank,create,update,view,len,reverse,read,clear,take,owned} from "./src/caller";
+      await Bun.write(main,`import {empty,blank,initial,create,update,view,len,reverse,read,clear,take,owned} from "./src/caller";
 if(blank().length||blank()===blank())throw Error("SmallVec.default");
+if(initial<string>().length||initial<number>()===initial<number>())throw Error("Default.default");
 const v=create(1);
 console.log(len(v),update(v),view(v).join(","));
 reverse(v);
@@ -164,6 +167,10 @@ test("SmallVec backing, signature and borrow mismatches are rejected",()=>{
     const prefix="use smallvec::SmallVec as Bag;";
     const push=prefix+"pub fn add(v:&mut Bag<[i32;2]>){v.push(4);}";
     for(const input of [
+      prefix+"pub fn bad()->Bag<[u8;2]>{Default::default(3)}",
+      prefix+"pub fn bad()->Bag<[u8;2]>{Default::<u32>::default()}",
+      prefix+"pub fn bad()->&'static Bag<[u8;2]>{Default::default()}",
+      prefix+"struct Default;pub fn bad()->Bag<[u8;2]>{Default::default()}",
       push.replace("&mut Bag","&Bag"),
       push.replace("[i32;2]","i32"),
       push.replace("[i32;2]","&[i32;2]"),

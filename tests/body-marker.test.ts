@@ -14,6 +14,7 @@ pub fn mark<T>(label:char) -> Witness<T>{
     Witness { label, marker: Marker }
 }
 pub fn selected() -> Marker<u32>{Marker::<u32>}
+pub fn initial() -> Marker<u32>{Default::default()}
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Slot {
     pub index: u32,
@@ -31,9 +32,10 @@ test("unit markers keep generic signatures, aliases and the original zero-sized 
       const {out,ts,target,cfg,main}=await standardFixture(dir,input,arch);
       expect(ts).toContain(arch==="arm64"?"PhantomData as Marker":"import { PhantomData }");
       expect(ts).toContain("() => T");
-      await Bun.write(main,`import {mark,selected,slot,Slot} from "./src/subject";
+      await Bun.write(main,`import {mark,selected,initial,slot,Slot} from "./src/subject";
 import {PhantomData} from "@rc2ts/host";
 const item=mark<string>("🐧"),a=slot(3),b=a.clone();
+if(initial()!==PhantomData)throw Error("marker");
 console.log(item.label,item.marker===PhantomData,selected()===PhantomData);
 console.log(b.tag===a.tag,a.eq(b),a.eq(slot(4)),Slot.default().index);`);
       const typed=Bun.spawnSync([process.execPath,"check","--no-script","--strict","--no-follow-imports",target,main],{cwd:out});

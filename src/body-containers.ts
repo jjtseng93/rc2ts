@@ -135,6 +135,7 @@ function expected(kind:ContainerKind,name:string):Required|undefined{
   }
   if(kind==="ThinVec"){
     switch(name){
+      case "default":return {args:"",out:"ThinVec<T>",trait:"Default"};
       case "len":return {args:"shared",out:"usize"};
       case "is_empty":return {args:"shared",out:"bool"};
       case "push":return {args:"mut,T",out:"()"};

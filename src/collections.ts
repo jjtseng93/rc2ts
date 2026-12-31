@@ -136,6 +136,7 @@ export class ThinVec<T>{
     return new ThinIntoIter(values);
   }
   static new<T>(){return new ThinVec<T>();}
+  static default<T>(){return ThinVec.new<T>();}
   static collect<T>(items:readonly T[]){
     const out=ThinVec.new<T>();
     for(const item of items)out.push(item);

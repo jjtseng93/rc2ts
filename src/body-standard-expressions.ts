@@ -8,7 +8,8 @@ import {defaultArguments} from "./body-bound-default";
 import type {Signature} from "./body-values";
 import {standardMacro} from "./body-assertions";
 import {StandardBindings,word} from "./body-standard-bindings";
-import {canCopy,derivedCall} from "./body-derives";
+import {canCopy,defaultFor,derivedCall} from "./body-derives";
+import {phantom} from "./body-marker";
 import {ensure} from "./body-inputs";
 import {rustLiteral} from "./body-operators";
 import {term,value,unit,bool,str,plain,ident,same,integer,big,type Value,type Term,type Variables} from "./body-values";
@@ -108,13 +109,20 @@ export class StandardExpressions extends BodyExpressions{
       }
     }
     if(clean(p)&&name==="default"&&ns.length&&!args.length){
-      const generic=key==="Default"&&scope.prelude("Default")&&!scope.find(ns)?want:this.vars.get(key);
+      const inferred=key==="Default"&&!this.vars.has(key)&&!this.shadowed(p)&&scope.prelude("Default")&&!scope.find(ns);
+      const generic=inferred?want:this.vars.get(key);
       if(generic?.parameter&&generic.defaultBound&&this.space.defaultInputs.get(this.vars)?.has(generic.name))
         return value(generic,"$default"+generic.name+"()");
-      const type=key==="Self"?this.vars.get(key):key==="Default"&&scope.prelude("Default")&&!scope.find(ns)?
+      const type=key==="Self"?this.vars.get(key):inferred?
         want:want?.name===key?want:this.space.derives.has(key)?this.space.named(ns,[],this.vars):undefined;
       if(type&&!type.binding&&this.space.derives.get(type.name)?.has("Default"))
         return value(type,derivedCall(this.space,"default",type,""));
+      if(inferred&&type&&!type.parameter&&!type.word&&
+          (native(type)||phantom(type)||type.container||this.space.sequenceAlias(type))){
+        if(!type.borrow&&type.name==="Vec")
+          return value(type,this.space.helper("Vec")+".new<"+this.space.spelling(type.args[0])+">()",true);
+        return value(type,defaultFor(this.space,type),!type.borrow);
+      }
     }
     if(clean(p)&&key==="u64"&&scope.primitive(key)&&!this.vars.has(key)&&name==="from"&&scope.prelude("From")&&!scope.find(["From"])){
       ensure(args.length===1&&!this.space.used.has("BigInt"),"invalid u64 conversion");

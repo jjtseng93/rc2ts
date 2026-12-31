@@ -22,6 +22,14 @@ impl<O: Default+'static> Holder<O> {
 }
 pub fn make<T:Default>() -> T { Default::default() }
 pub fn number()->u32{ make() }
+pub fn defaults()->(bool,Option<i32>,[u8;3]){
+    (Default::default(),Default::default(),Default::default())
+}
+pub fn entries()->Vec<String>{
+    let mut items:Vec<String>=Default::default();
+    items.push(String::from("🌳"));
+    items
+}
 pub fn build()->Holder<Data>{Holder::fresh()}
 pub fn blank()->Data{make()}
 pub fn clear(h:&mut Holder<Data>){h.reset();}
@@ -37,6 +45,8 @@ pub fn next(a:String,b:String)->Option<String>{twice([a,b].into_iter())}
 const runner=`
 import * as api from "./lib";
 if(api.number()!==0)throw Error("number");
+const [flag,opt,zeros]=api.defaults();
+if(flag||opt!==null||zeros.join(",")!=="0,0,0"||api.entries().join()!=="🌳")throw Error("defaults");
 const t=api.build(),x=api.blank(),prev=t.value;
 t.value.total=91;t.value.word="狀態";
 if(x.total!==0||x.word!==""||api.update(t)!==t)throw Error("freshness");
