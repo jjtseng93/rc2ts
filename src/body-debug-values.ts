@@ -108,11 +108,16 @@ export class DebugValues{
       ensure(v&&/^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(name),"missing diagnostic argument "+name);
       return v;
     });
+    const lazy=new Set<number>();
     for(let i=0;i<slots.length;i++){
-      const t=args[slots[i]].type;
+      const slot=slots[i],t=args[slot].type;
+      if(specs[i]==="?"&&!scalar(t)&&(lazy.has(slot)||this.space.inputDebug(t))){
+        lazy.add(slot);
+        continue;
+      }
       ensure(scalar(t)&&(specs[i]==="?"||!specs[i]&&display(t)),"unsupported diagnostic argument");
     }
-    return args.map(v=>v.ts);
+    return args.map((v,i)=>lazy.has(i)?this.space.helper("debug_argument")+"("+v.ts+")":v.ts);
   }
   template(pattern:string,explicit:Value[],locals:ReadonlyMap<string,Value>){
     const projected=(v:Value)=>this.space.enumDisplay.projected(v);

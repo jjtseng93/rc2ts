@@ -4,12 +4,10 @@ import {ensure} from "./body-inputs";
 import {parts,type Row} from "./item-syntax";
 import {groupEnd,identifierName,identifierToken} from "./rust-tokens";
 import {stringToken} from "./record-code";
-import {plain,primitive,show,unit,value,type Signature,type Term,type Value} from "./body-values";
+import {primitive,show,unit,value,type Signature,type Term,type Value} from "./body-values";
 import {plainCopy} from "./body-container-calls";
-import {BodyObligations} from "./body-obligations";
-import {bodyDeclaration,type Item,type FnItem} from "./body-declarations";
-import type {BodyType} from "./body-type";
-import {metadataAttribute} from "./item-attributes";
+import {inputFormatter} from "./body-format-input";
+import type {Item,FnItem} from "./body-declarations";
 import {brace,parseArg,type BodyExpressions} from "./body-expressions";
 import type {StandardBindings} from "./body-standard-bindings";
 import type {Path} from "./body-syntax";
@@ -72,36 +70,12 @@ function derived(t:Term){
   return paths.filter(p=>same(p,["Debug"])).length===1&&owner.prelude("Debug")&&
     !owner.macro(["Debug"])&&!owner.find(["Debug"]);
 }
-function fmtType(owner:RecordScope,t:BodyType|undefined,name:"Formatter"|"Result"){
-  if(t?.kind!=="path"||t.path.qualifier||t.path.call||t.path.args.slice(0,-1).some(a=>a.length))return false;
-  const args=t.path.args.at(-1)!,b=owner.find(t.path.segments);
-  return b?.external==="core::fmt::"+name&&b.owner.id==="core::fmt"&&!b.owner.local&&
-    (name==="Formatter"?b.kind==="struct"&&(!args.length||args.length===1&&args[0].kind==="lifetime"&&
-      args[0].name==="_"):b.kind==="type"&&!args.length);
-}
-function formatting(input:Term,style:Style,space:StandardBindings){
-  const t=plain(input),name=style==="display"?"Display":"Debug";
-  const hit=space.infer.externalImplementation(t,b=>b.kind==="trait"&&!b.owner.local&&
-    b.owner.id==="core::fmt"&&b.external==="core::fmt::"+name);
-  if(!hit)return false;
-  new BodyObligations(space.infer).checkImplementation(t,hit);
-  const impl=bodyDeclaration(hit.impl,{signaturesOnly:true});
-  if(impl.kind!=="impl"||impl.modifiers.length||impl.vis||impl.items.length!==1||
-     !impl.attrs.every(a=>metadataAttribute(a)))return false;
-  const fn=impl.items[0];
-  if(fn.kind!=="fn"||fn.name!=="fmt"||fn.vis||fn.row.at(-1)!=="}"||fn.params.length||fn.predicates.length||
-     fn.modifiers.length||fn.variadic||fn.receiver?.kind!=="shared"||fn.receiver.type||fn.receiver.lifetime||
-     fn.args.length!==1||fn.args[0].attrs.length||!fn.attrs.every(a=>metadataAttribute(a)))return false;
-  const arg=fn.args[0].type;
-  return arg.kind==="reference"&&arg.mutable&&!arg.lifetime&&fmtType(hit.owner,arg.target,"Formatter")&&
-    fmtType(hit.owner,fn.result,"Result");
-}
 function accepts(t:Term,style:Style,space:StandardBindings):boolean{
   if(t.pointee)return accepts(t.pointee,style,space);
   if(t.parameter||t.region)return false;
   if(t.def||t.binding){
     if(style==="value")return false;
-    if(t.binding&&(style==="display"||!derived(t)))return formatting(t,style,space);
+    if(t.binding&&(style==="display"||!derived(t)))return inputFormatter(t,style==="debug"?"Debug":"Display",space.infer);
     if(style!=="debug"||!t.binding&&!space.debugging.has(t.name))return false;
     return t.args.every(a=>a.region||accepts(a,style,space));
   }

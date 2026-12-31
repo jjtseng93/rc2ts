@@ -6,6 +6,7 @@ import {convertArgument} from "./body-conversion";
 import {constantProvider,scalarInput,type ConstantInput} from "./body-constant-input";
 import {BodyInference,type InferredMethod} from "./body-inference";
 import {BodyObligations,sameRow} from "./body-obligations";
+import {inputFormatter} from "./body-format-input";
 import {specializeInput,instanceGuard} from "./body-specialized";
 import {BodyDeref,type DerefStep} from "./body-deref";
 import {container,requireOperation} from "./body-containers";
@@ -31,6 +32,7 @@ type Surface={
   staticInput?:()=>string;
   sequence?:string;
   nominal?:boolean;
+  formatter?:boolean;
   instances?:Map<string,Map<string,string>>;
   trait?:string;
   traitParams?:string[];
@@ -72,15 +74,24 @@ export class BodyBindings extends BodyValues{
   private dependencies=new Map<string,Link>();
   private importsOf=new Map<Use,RecordBinding>();
   private internalTypes=new Set<string>();
-  private localTypes=new Set<string>();
   constructor(ctx:RecordIndex,items:Item[]){
     super(ctx,items);
     this.infer=new BodyInference(ctx.scope,(b,d)=>this.view(b,d).name);
+    this.infer.localDefinition=(b,indexed)=>this.localDefinition(b,indexed);
     this.obligations=new BodyObligations(this.infer);
     this.deref=new BodyDeref(this.infer,this.obligations);
     this.namespaces=new BodyNamespaces(ctx.scope);
     this.modules=new BodyModules(ctx);
     this.records=new RecordEnums(ctx,this.infer);
+  }
+  private localDefinition(b:RecordBinding,indexed:Definition){
+    if(b.owner!==this.ctx.scope||b.kind!=="struct"&&b.kind!=="enum")return;
+    const item=this.local.get(b.name);
+    if(!item)return;
+    ensure(item.kind===b.kind&&indexed.kind===item.kind&&indexed.name===item.name&&
+      sameBinding(this.ctx.scope.find([b.name]),b)&&sameRow(item.row,indexed.row),
+      "unverified local declaration "+b.name);
+    return item;
   }
   register(d:Import){
     for(const u of d.uses){
@@ -246,9 +257,16 @@ export class BodyBindings extends BodyValues{
     if(runtime)return runtime;
     if(t.binding)return this.surface(t).name+types(args);
     if(t.def){
-      ensure(!!t.def.vis,"private type escapes module "+t.name);
-      this.localTypes.add(ident(t.name));
-      return ident(t.name)+types(args);
+      const {scope}=this.ctx,b=scope.find([t.name]);
+      ensure(t.def.vis&&t.def.vis!=="self"&&t.def.vis!=="in self","private type escapes module "+t.name);
+      ensure(b&&this.localDefinition(b,this.infer.catalog.declaration(b))===t.def&&
+        t.def.params.length===args.length,"unverified local input "+t.name);
+      // The input declaration sits next to the module it describes. A type
+      // query preserves the nominal export, even under a same-named parameter,
+      // without introducing a reverse runtime import.
+      const path=this.ctx.relative(scope);
+      ensure(/^\.\/[^/]+$/.test(path),"non-local input declaration "+t.name);
+      return "import("+JSON.stringify(path)+")."+ident(t.name)+types(args);
     }
     if(t.name==="()")return "void";
     if(t.name==="!")return "never";
@@ -379,6 +397,22 @@ export class BodyBindings extends BodyValues{
     for(const arg of t.args)this.identity(arg);
   }
   protected traitInput?(receiver:Term,method:InferredMethod):string;
+  // Keep the callable input in the same form as our handwritten Debug
+  // implementations. A second formatter would need a separate trait slot.
+  inputDebug(t:Term){
+    if(!t.binding||t.def?.kind!=="struct"||t.pointee||t.borrow==="mut"||t.args.length||
+       t.binding.symbolType||!inputFormatter(t,"Debug",this.infer))return false;
+    const object={...t,borrow:undefined};
+    ensure(!t.def.fields.some(f=>f.name==="fmt")&&
+      !this.infer.externalImplementation(object,b=>b.external==="core::fmt::Display")&&
+      !this.infer.method(object,"fmt",{from:t.binding.owner,strict:true}),
+      "conflicting input formatter "+t.name);
+    const v=this.surface(t);
+    v.formatter=true;
+    const fmt='import("@rc2ts/compat").fmt';
+    put(v.methods,"fmt","fmt(f: "+fmt+".Formatter): "+fmt+".Result;");
+    return true;
+  }
   override convertArgument(v:Value,target:Term,trait:RecordBinding){return convertArgument(this,v,target,trait);}
   override inputMethod(t:Term,key:string,mutable:boolean,expected?:{trait:RecordBinding;implementation:Row}):Signature|undefined{
     if(!t.binding)return;
@@ -534,6 +568,7 @@ export class BodyBindings extends BodyValues{
     const nominal=[...this.views.values()].some(v=>v.nominal);
     let opaque=false,proof=0;
     for(const v of this.views.values()){
+      if(v.formatter)ensure(!v.staticInput&&!v.spec&&!v.trait&&!v.sequence,"unsupported input formatter "+v.name);
       const params=v.def.params.map(parameterId);
       if(this.ownerParams.has(id(v.binding))){
         ensure(v.parameter&&v.slots?.size,"missing associated owner "+v.name);
@@ -616,7 +651,6 @@ export class BodyBindings extends BodyValues{
     }
     if(opaque)lines.unshift("declare const $rust: unique symbol;");
     lines.push(...this.namespaces.declarations(this.symbols));
-    ensure(!this.localTypes.size,"input refers to local type "+[...this.localTypes].join(", "));
     if(this.internalTypes.size)lines.unshift('import type { '+[...this.internalTypes].join(", ")+' } from "@rc2ts/compat";');
     return lines.join("\n")+"\n";
   }

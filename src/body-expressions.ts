@@ -177,6 +177,11 @@ export class BodyExpressions{
         {kind:"variant",tag:JSON.stringify(v.name),fields:spelled(v)};
       ensure(t.def.kind!=="enum"||names.length===1,"unverified external variant "+names.join("::"));
     }
+    if(t.binding&&t.def?.kind==="struct"&&(names.length>1||this.space.ctx.scope.find(names)?.kind==="struct")){
+      const resolved=this.space.named(names,t.args,this.vars);
+      compatible(plain(t),resolved);
+      return {kind:"struct",fields:spelled(t.def)};
+    }
     if(names.length===1){
       if(name==="None"||name==="Some"||name==="Ok"||name==="Err"){
         ensure(this.space.ctx.scope.prelude(name),"shadowed constructor "+name);
@@ -193,7 +198,7 @@ export class BodyExpressions{
         compatible(this.space.constants.get(name)!,t);
         return {kind:"constant",ts:ident(name)};
       }
-      if((t.name===name||name==="Self"&&this.vars.get(name)?.name===t.name)&&t.def?.kind==="struct")
+      if(!t.binding&&(t.name===name||name==="Self"&&this.vars.get(name)?.name===t.name)&&t.def?.kind==="struct")
         return {kind:"struct",fields:spelled(t.def)};
       const prior=this.space.ctx.scope.find(names);
       ensure(!prior||prior.kind==="mod"||prior.kind==="type"||prior.kind==="trait"||prior.kind==="enum",

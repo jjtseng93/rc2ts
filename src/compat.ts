@@ -1315,6 +1315,11 @@ export function debug_value(value:{fmt(f:fmt.Formatter):fmt.Result}):string {
   if(!result.ok)throw result.error;
   return text;
 }
+// format_args! borrows the value once but dispatches its formatter every
+// time the diagnostic consumer asks to render the argument.
+export function debug_argument(value:{fmt(f:fmt.Formatter):fmt.Result}){
+  return {debug(){return debug_value(value);}};
+}
 export function panic_debug(pattern:string,...args:string[]):never {
   const parts=pattern.split("{:?}");
   let text=parts[0];

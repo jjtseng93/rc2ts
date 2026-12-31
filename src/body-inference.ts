@@ -132,6 +132,10 @@ function checkConversion(b:RecordBinding,trait:Definition){
 
 export class BodyInference{
   readonly catalog:BodyCatalog;
+  // A declaration in this translation unit may come back as the field
+  // or return type of an imported item. Resolve it only after checking
+  // the access path, owner and actual generic arguments.
+  localDefinition?:(binding:RecordBinding,indexed:Definition)=>Definition|undefined;
   // Optional native types must be resolved identically in a local signature,
   // an input field and a generic argument sent back to the source catalog.
   runtime?:{
@@ -300,6 +304,8 @@ export class BodyInference{
           return target;
         }finally{this.aliases.delete(def);}
       }
+      const own=this.localDefinition?.(b,def);
+      if(own)return {name:own.name,args:actuals,def:own};
       return {name:this.name(b,def),args:actuals,binding:b,def};
     }finally{if(omitted)this.defaults.delete(def);}
   }
