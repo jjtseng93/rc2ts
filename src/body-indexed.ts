@@ -70,12 +70,16 @@ export class IndexValues{
   private trait=false;
   private readonly projected=new Set<string>();
   private readonly storage=new Set<string>();
+  private readonly projectedKeys=new Set<string>();
   constructor(readonly space:BodyBindings){}
   private numeric(b:RecordBinding){
     return namedKey(b)&&!hasMethods(b);
   }
+  private projectedKey(t:Term){
+    return !!t.binding&&this.projectedKeys.has(id(t.binding));
+  }
   ordinal(v:Value){
-    if(validKey(v.type))return v.ts;
+    if(validKey(v.type)||!v.type.borrow&&this.projectedKey(v.type))return v.ts;
     const {binding:b}=v.type;
     ensure(b&&namedKey(b)&&!v.type.borrow,"unsupported projected index");
     const sig=this.space.inputMethod(v.type,"index",false);
@@ -338,11 +342,11 @@ export class IndexValues{
     if(typeArgs.length)return;
     const {type:t,ts}=input;
     if(!args.length){
-      if(name==="index"&&(t.indexed==="Idx"||primitive(t)&&this.trait)){
+      if(name==="index"&&(t.indexed==="Idx"||this.projectedKey(t)||primitive(t)&&this.trait)){
         ensure(t.binding||t.parameter||this.trait,"missing Idx trait");
         return value(usize,ts);
       }
-      if(t.indexed==="Idx"&&t.binding&&(name==="as_usize"||name==="as_u32"))
+      if((t.indexed==="Idx"||this.projectedKey(t))&&t.binding&&(name==="as_usize"||name==="as_u32"))
         return value(name==="as_u32"?u32:usize,ts);
     }
     if(!table(t))return;
@@ -382,6 +386,14 @@ export class IndexValues{
   }
   coerce(v:Value,want?:Term){
     const t=v.type;
+    if(t.indexed==="Idx"&&t.binding&&!t.borrow&&want?.binding&&!want.indexed&&!want.borrow&&
+       sameBinding(t.binding,want.binding)&&namedKey(t.binding)&&hasMethods(t.binding)&&
+       t.binding.owner!==this.space.ctx.scope&&want.def?.kind==="struct"&&!t.args.length&&!want.args.length){
+      compatible({...t,indexed:undefined},want);
+      this.space.ordinalInput(want,this.projection(t,[])!);
+      this.projectedKeys.add(id(t.binding));
+      return {...v,type:want};
+    }
     if(t.indexed==="IndexVec"&&t.borrow&&want?.indexed==="IndexSlice"&&want.borrow){
       const slice=verifiedIndex(t.binding!).slice;
       const target=borrowed(this.external(slice,t.args)!,t.borrow);

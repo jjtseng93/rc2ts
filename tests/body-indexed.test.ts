@@ -244,3 +244,57 @@ test("verified rustc_index projections, key identity, mutable slices and checked
     expect(()=>bodyModule(rustTokens(source,true),r.recordIndex!(),r)).toThrow(/unsupported index implementation/);
   }finally{rmSync(dir,{recursive:true,force:true});}
 },90000);
+
+test("verified index constants in typed slots preserve nominal key identity without object methods",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-index-input-"));
+  try{
+    const base=join(dir,"compiler"),file=fixture(base);
+    const sys=await standardLibrary(dir);
+    const uses="use crate::keys::{Slot as S,LAST_SLOT as END,RowId};\n";
+    const fns=`
+      pub fn last()->S { END }
+      pub fn first()->S { S::ZERO }
+      pub struct Holder {pub value:S}
+      pub fn build()->Holder { Holder {value:END} }
+      pub fn read(a:S)->usize { a.index() }
+      pub fn matches(a:S)->bool { a==END }
+    `;
+    writeFileSync(file,uses+fns);
+    for(const arch of ["arm64","x64"]){
+      const out=join(dir,arch);
+      const idx=moduleIndex(base,out,hostCfg(arch,"linux"),new Map(),sys);
+      const target=idx.target(file),r=idx.resolver(file,target,()=>undefined,true);
+      const emit=(s:string)=>bodyModule(rustTokens(uses+s,true),r.recordIndex!(),r);
+      const ts=emit(fns);
+      expect(ts).toContain("return END;");
+      expect(ts).toContain("return $Slot.ZERO;");
+      expect(ts).toContain("return a;");
+      expect(ts).toContain("return a === END;");
+      await Bun.write(target,ts);
+      await idx.writePaths(new Map([[file,ts]]));
+      expect(readFileSync(join(out,"sample/src/@run.d.ts"),"utf8")).toContain("sample/keys/Slot");
+      const config=join(out,"tsconfig.json"),main=join(out,"sample/src/main.ts");
+      await Bun.write(main,`
+import {last,first,build,read,matches} from "./run";
+if(read(first())!==0||read(last())===0||!matches(build().value)||matches(first()))throw Error("bad ordinal");
+`);
+      expect(auditProbe(dir,target,config).causes).toBe(0);
+      const built=buildProbe(dir,main,config);
+      expect(built.causes).toBe(0);
+      for(const cmd of [[process.execPath,main],[built.probe]]){
+        const run=Bun.spawnSync(cmd,{cwd:out});
+        expect(run.stderr.toString()).toBe("");
+        expect(run.exitCode).toBe(0);
+      }
+      for(const bad of [
+        "fn bad(a:S)->usize{a.adjust(1)}",
+        "fn bad()->RowId{END}",
+        "fn bad()->S{RowId::MAX}",
+        "fn bad()->usize{END.adjust(2)}",
+      ]){
+        expect(()=>emit(bad+fns)).toThrow();
+        expect(()=>emit(fns+bad)).toThrow();
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);

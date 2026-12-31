@@ -31,6 +31,7 @@ type Surface={
   methods:Map<string,string>;used:boolean;numeric?:Row;spec?:string;
   staticInput?:()=>string;
   sequence?:string;
+  ordinal?:string;
   attribute?:boolean;
   nominal?:boolean;
   formatter?:boolean;
@@ -141,6 +142,14 @@ export class BodyBindings extends BodyValues{
     this.symbols.add(name);
     this.views.set(key,v={name,binding:b,def:d,fields:new Map(),methods:new Map(),used:false});
     return v;
+  }
+  // Generated index constants are branded numbers. Request that same
+  // representation for typed slots only when no object-only member is used.
+  ordinalInput(t:Term,repr:string){
+    const v=this.surface(t);
+    ensure(v.binding.indexType&&v.def.kind==="struct"&&!v.def.params.length&&
+      (!v.ordinal||v.ordinal===repr),"invalid ordinal input "+v.name);
+    v.ordinal=repr;
   }
   private surface(t:Term){
     ensure(t.binding&&t.def,"expected a named input");
@@ -657,7 +666,12 @@ export class BodyBindings extends BodyValues{
         const tag="readonly ["+[JSON.stringify(id(v.binding)),...params].join(", ")+"]";
         members.unshift("readonly [$rust]?: (args: "+tag+") => "+tag+";");
       }
-      if(v.attribute){
+      if(v.ordinal){
+        ensure(!v.nominal&&!v.formatter&&!v.equality&&!v.attribute&&!v.sequence&&!v.staticInput&&!v.spec&&
+          !members.length&&!v.variants&&!v.trait&&!v.instances&&!parents.length&&!v.record&&!v.mixed&&
+          !v.proofs&&!v.slots,"conflicting ordinal input "+v.name);
+        lines.push("export type "+head+" = "+v.ordinal+";");
+      }else if(v.attribute){
         ensure(!v.sequence&&!v.staticInput&&!v.spec&&!members.length&&!v.variants&&!v.trait&&!v.instances&&!parents.length,
           "overlapping attribute input "+v.name);
         lines.push("export type "+head+' = import("@rc2ts/compat").ParsedAttribute;');

@@ -83,7 +83,8 @@ export function attributes(row:Row,i=0){
   return {attrs,end:i};
 }
 
-export type Declaration={row:Row;vis:Visibility;start:number;attrs:Row[]};
+export type Declaration={row:Row;vis:Visibility;start:number;attrs:Row[];
+  localMacros?:ReadonlyMap<string,Row>};
 export function declaration(row:Row):Declaration{
   const {attrs,end}=attributes(row);
   const access=visibility(row,end);
@@ -138,6 +139,8 @@ export function recordDeclarations(tokens:Row){
   const items=new Map<string,Declaration>(),implementations:Declaration[]=[],uses:Row[]=[],macros=new Map<string,Row>();
   const modules=new Map<string,Declaration>();
   const calls:{row:Row;definition:Row}[]=[];
+  let localMacros:ReadonlyMap<string,Row>|undefined;
+  const visible=new Map<string,Row>();
   for(let i=0;i<tokens.length;){
     if(tokens[i]==="#"&&tokens[i+1]==="!"&&tokens[i+2]==="["){i=groupEnd(tokens,i+2);continue;}
     const k=visibility(tokens,attributes(tokens,i).end).end;
@@ -148,13 +151,22 @@ export function recordDeclarations(tokens:Row){
       items.set(identifierName(tokens[k+(kind==="const"?2:1)]),declaration(tokens.slice(i,end)));
     }else if(kind==="macro_rules"&&tokens[k+1]==="!"&&tokens[k+3]==="{"){
       macros.set(tokens[k+2],tokens.slice(k,end));
+      localMacros=undefined;
+      // An impl can contain calls to preceding textual macros. Record
+      // only definitions with understood attributes at that source point.
+      if(attributes(tokens,i).attrs.every(a=>metadataAttribute(a)))visible.set(tokens[k+2],macros.get(tokens[k+2])!);
+      else visible.delete(tokens[k+2]);
     }else if(kind==="mod"&&tokens[k+2]===";")modules.set(identifierName(tokens[k+1]),declaration(tokens.slice(i,end)));
     else if(tokens[k+1]==="!"&&tokens[k+2]==="{"){
       // macro_rules! is textual. A later definition can shadow this name
       // for subsequent calls, but not for the one we are looking at.
       const definition=macros.get(kind);
       if(definition)calls.push({row:tokens.slice(k,end),definition});
-    }else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));
+    }else if(kind==="impl"){
+      const impl=declaration(tokens.slice(i,end));
+      if(visible.size&&impl.row.includes("!"))impl.localMacros=localMacros??=new Map(visible);
+      implementations.push(impl);
+    }
     else if(kind==="use")uses.push(tokens.slice(i,end));
     i=end;
   }

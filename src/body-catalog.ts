@@ -1,6 +1,7 @@
 // A catalog describes source declarations. It neither executes a provider
 // nor claims a conditional impl's bounds have been proven by its caller.
 import {standardFrom} from "./body-into";
+import {memberExpansion} from "./body-member-macros";
 import {bodyDeclaration,type BodyDeclarationOptions,type EnumItem,type Field,type FnItem,
   type ImplItem,type Item,type StructItem,type TraitItem,type TypeItem} from "./body-declarations";
 import {parseBodyArgument,parseBodyType,type BodyArgument,type BodyBound,type BodyParam,type BodyPath,
@@ -530,7 +531,17 @@ export class BodyCatalog{
         if(path&&!sameBinding(owner.find(path),b))continue;
         let item=!key?implHeaders.get(d):undefined;
         if(!item){
-          item=bodyDeclaration(d,selected(key));
+          const options=selected(key),expanded:FnItem[]=[];
+          if(key&&!trait&&owner.local&&d.localMacros){
+            const direct=options.member!;
+            options.member=member=>{
+              if(direct(member))return true;
+              expanded.push(...memberExpansion(d,member,key));
+              return false;
+            };
+          }
+          item=bodyDeclaration(d,options);
+          if(item.kind==="impl"&&expanded.length)item.items.push(...expanded);
           if(!key)implHeaders.set(d,item);
         }
         if(item.kind!=="impl"||item.negative&&typeof trait!=="function"||!!item.trait!==!!trait)continue;
