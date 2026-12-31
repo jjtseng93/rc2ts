@@ -4,7 +4,7 @@
 import type {FnItem,ImplItem,Item} from "./body-declarations";
 import type {Expr} from "./body-syntax";
 import type {StandardBindings} from "./body-standard-bindings";
-import {StandardExpressions} from "./body-standard-expressions";
+import {ConstantCalls} from "./body-constant-calls";
 import {ensure} from "./body-inputs";
 import {formatter,written} from "./body-write";
 import {parameterId,same,term,type BodyValues,type Term,type Variables} from "./body-values";
@@ -86,9 +86,10 @@ export function traitMethods(space:BodyValues,d:ImplItem,on:Term,vars:Variables)
 }
 
 export class StandardImpls{
-  private associated=new Map<string,Row>();
+  private associated=new Map<string,{name:string;vars:Variables;type:Term;init:Expr}[]>();
   private first=new Map<string,ImplItem>();
-  constructor(readonly space:StandardBindings){}
+  readonly calls:ConstantCalls;
+  constructor(readonly space:StandardBindings){this.calls=new ConstantCalls(space);}
   attribute(d:Item,a:Row){
     if((d.kind!=="struct"&&d.kind!=="enum")||a[0]!=="derive")return metadataAttribute(a);
     const traits=derivedTraits(this.space.ctx.scope,d);
@@ -119,25 +120,24 @@ export class StandardImpls{
       if(item.kind!=="const")return true;
       const init=item.init;
       ensure(on.def?.kind==="struct"&&!on.def.params.length&&init&&!item.mutable,"unsupported associated const");
-      const scalar=(x:Expr)=>x.kind==="literal"||x.kind==="path"&&/^usize::(?:MAX|MIN)$/.test(x.path.segments.join("::"));
-      ensure(scalar(init)||init.kind==="call"&&init.callee.kind==="path"&&
-        [on.name,"Self"].includes(init.callee.path.segments.join("::"))&&init.args.every(scalar),
-        "associated constant requires evaluation");
-      // A getter constructs a fresh value on every read of an associated const.
-      const type=this.space.resolve(item.type,vars),out:Row=[];
-      const result=new StandardExpressions(this.space,vars,type).expr(init,out,type);
-      ensure(!out.length,"constant setup");
+      const type=this.space.resolve(item.type,vars);
       const names=this.space.constantsOf.get(on.name)??new Map<string,Term>();
       ensure(!names.has(item.name),"duplicate associated constant");
       this.space.constantsOf.set(on.name,names.set(item.name,type));
       const code=this.associated.get(on.name)??[];
-      code.push("static get "+item.name+"(): "+this.space.spelling(type)+" { return "+result.ts+"; }");
+      code.push({name:item.name,vars,type,init});
       this.associated.set(on.name,code);
       return false;
     });
   }
   generated(d:DataItem,methods:Row){
-    return [...this.associated.get(d.name)??[],...this.space.traits.macros.generated(d.name),...methods,...derivedMethods(this.space,d)];
+    // Resolve after collecting all method signatures, including later impls.
+    // Getter evaluation constructs a fresh value on every read.
+    const getters=(this.associated.get(d.name)??[]).map(({name,vars,type,init})=>{
+      const ts=this.calls.initialize(d.name+"::"+name,vars,type,init);
+      return "static get "+name+"(): "+this.space.spelling(type)+" { return "+ts+"; }";
+    });
+    return [...getters,...this.space.traits.macros.generated(d.name),...methods,...derivedMethods(this.space,d)];
   }
   ordered(){
     if(!this.space.derives.size&&!this.associated.size&&!this.space.debugging.size)return this.space.items;

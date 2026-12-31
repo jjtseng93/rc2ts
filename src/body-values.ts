@@ -159,6 +159,7 @@ export abstract class BodyValues{
   readonly functions=new Map<string,Signature>();
   readonly methods=new Map<string,MethodSet>();
   readonly constants=new Map<string,Term>();
+  readonly copiedConstants=new Set<string>();
   readonly helpers=new Set<string>();
   readonly helperValues=new Set<string>();
   readonly used=new Set<string>();

@@ -15,6 +15,7 @@ import {sameRow} from "./body-obligations";
 import {StandardBindings} from "./body-standard-bindings";
 import {StandardExpressions} from "./body-standard-expressions";
 import {StandardImpls} from "./body-trait-impls";
+import type {ConstantCalls} from "./body-constant-calls";
 import {ensure} from "./body-inputs";
 import {stringToken} from "./record-code";
 import {metadataAttribute,attributeError,attributeComment} from "./item-attributes";
@@ -49,6 +50,8 @@ function constraints(g:Generics,sig?:Signature,vars=sig?.vars,defaults?:Map<stri
 export type BodyOptions=Pick<ResolveUse,"visibilityLimit"|"binaryRoot"|"compatPath"|"cfg">;
 export class BodyEmitter {
   readonly space:BodyBindings;
+  protected constCalls?:ConstantCalls;
+  private anonymous=0;
   readonly docs=new Map<Item,Row>();
   readonly constants=new Set<string>();
   readonly globals=new Set<string>();
@@ -125,6 +128,11 @@ export class BodyEmitter {
     if(this.opts.cfg?.has("test")&&!this.opts.binaryRoot&&d.kind==="fn")this.tests.collect(d,this.space);
     this.validate(d);
     if(d.kind==="impl")return this.methodSet(d);
+    if(d.kind==="const"&&d.name==="_"){
+      ensure(this.constCalls&&!d.vis&&!d.mutable&&d.init&&this.space.resolve(d.type,new Map())===unit,
+        "expected an anonymous unit constant");
+      return;
+    }
     if("name" in d){
       const key=ident(d.name);
       ensure(!this.globals.has(key),"duplicate identifier "+key);
@@ -139,6 +147,8 @@ export class BodyEmitter {
       case "const":case "static":
         ensure(!d.mutable&&d.init,"unsupported static or const "+d.name);
         this.space.constants.set(d.name,this.space.resolve(d.type,new Map()));
+        if(d.kind==="const"&&this.space.constants.get(d.name)?.def?.kind==="struct")
+          this.space.copiedConstants.add(d.name);
         break;
       case "enum":case "struct":case "type":case "trait":break;
       default:throw SyntaxError("unsupported module declaration "+d.kind);
@@ -149,7 +159,8 @@ export class BodyEmitter {
     const {fn,vars,result}=sig,{receiver}=fn;
     ensure(fn.body&&!fn.variadic,"missing or variadic body "+fn.name);
     const generic=[...constraints(inlineBounds(fn),sig),...sig.inputRegions??[]];
-    const expr=this.expressions(vars,result);
+    const expr=this.constCalls&&fn.modifiers.join("")==="const"?
+      this.constCalls.callable(fn,vars,result):this.expressions(vars,result);
     expr.items=items??new BlockItems(d=>{
       this.validate(d);
       return this.space.signature(d);
@@ -281,6 +292,7 @@ export class BodyEmitter {
       case "fn":return this.callable(this.space.functions.get(d.name)!);
       case "struct":case "enum":{
         const ts=this.data(d);
+        this.constCalls?.ready.add(d.name);
         if(d.kind==="enum"&&d.cases.every(c=>c.form==="unit"))
           for(const c of d.cases)this.constants.add(d.name+"::"+c.name);
         return ts;
@@ -294,7 +306,12 @@ export class BodyEmitter {
         return pref+"type "+ident(d.name)+types(constraints(d))+" = "+this.space.spelling(t)+";";
       }
       case "const":case "static":{
+        if(d.kind==="const"&&d.name==="_"&&this.constCalls)
+          return this.constCalls.initialize("_#"+this.anonymous++,new Map(),unit,d.init!,true)+";";
         const t=this.space.constants.get(d.name)!;
+        if(this.space.copiedConstants.has(d.name))
+          ensure(!t.binding&&!t.borrow&&!t.args.length&&this.space instanceof StandardBindings&&
+            this.space.derives.get(t.name)?.has("Copy"),"constant requires Copy "+d.name);
         if(d.init?.kind==="macro"){
           const {path:p,input}=d.init,scope=this.ctx.scope;
           ensure(!p.qualifier&&p.segments.join("::")==="include_str"&&p.args.every(a=>!a.length)&&
@@ -305,7 +322,15 @@ export class BodyEmitter {
           this.constants.add(d.name);
           return "import "+name+" from "+JSON.stringify(this.ctx.includeText(file))+";"+(pref?"\nexport { "+name+" };":"");
         }
-        ensure(this.initializer(d.init!),"constant requires evaluation "+d.name);
+        if(!this.initializer(d.init!)){
+          ensure(this.constCalls&&d.kind==="const"&&d.init?.kind==="call"&&
+            (primitive(t.name)||t.def?.kind==="struct"&&!t.binding&&this.constCalls.ready.has(t.name)&&
+            this.space instanceof StandardBindings&&this.space.derives.get(t.name)?.has("Copy")),
+            "constant requires evaluation "+d.name);
+          const ts=this.constCalls.initialize(d.name,new Map(),t,d.init!,true);
+          this.constants.add(d.name);
+          return pref+"const "+ident(d.name)+": "+this.space.spelling(t)+" = "+ts+";";
+        }
         const expr=this.expressions(new Map(),t);
         const setup:Row=[];
         const v=expr.expr(d.init!,setup,t);
@@ -338,6 +363,7 @@ export class BodyEmitter {
       const code=[...this.docs.get(d)!,ts].join("\n").trimEnd();
       if(code)output.push(code);
     }
+    this.constCalls?.check();
     if(this.opts.binaryRoot){
       const entry=this.space.functions.get("main");
       ensure(entry&&!entry.args.length&&entry.result===unit&&!entry.fn.params.length,"missing binary main");
@@ -370,6 +396,7 @@ export class StandardEmitter extends BodyEmitter {
     const bindings=new StandardBindings(ctx,items,opts.cfg);
     super(items,ctx,opts,bindings);
     this.impls=new StandardImpls(bindings);
+    this.constCalls=this.impls.calls;
   }
   protected override expressions(vars:Variables,result:Term){return new StandardExpressions(this.impls.space,vars,result);}
   protected override attribute(d:Item,a:Row){return this.impls.space.tracing.attribute(d,a)||this.impls.attribute(d,a);}

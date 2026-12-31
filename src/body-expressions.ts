@@ -325,7 +325,7 @@ export class BodyExpressions{
       return value(term("fn",...block.sig.args,block.sig.result),block.local);
     }
     const constant=this.space.constants.get(key);
-    if(constant)return value(constant,ident(key));
+    if(constant)return value(constant,ident(key)+(this.space.copiedConstants.has(key)?".clone()":""));
     const fn=this.space.functions.get(key);
     if(want?.name==="fn"&&want.callbackRegions?.length&&!want.callKind&&!want.borrow){
       if(fn)return value(functionItem(fn,want),ident(key));
