@@ -2,7 +2,7 @@ import {inside,read} from "./choice-head";
 import {definition,distinct,sections} from "./expansion-bridge";
 import {hashSlots,type Slot} from "./hash-slots";
 import type {Row} from "./item-syntax";
-import {requireCode,source} from "./jit-lanes";
+import {stableSource,compactWord} from "./stable-hasher-input";
 import {signature} from "./lint-handler";
 import type {RecordScope} from "./record-index";
 import {need} from "./traversal-model";
@@ -61,16 +61,7 @@ function slots(owner:RecordScope,name:string,invocation:Row){
 }
 
 export function stableHashBackend(s:RecordScope){
-  const h=s.find(["StableHasher"]);
-  need(h?.owner.registry==="rustc-stable-hash-0.1.2"&&h.fixedAlias&&
-    h.owner.id==="rustc_stable_hash::hashers"&&h.name==="StableSipHasher128","stable hashing backend");
-  const pkg=h.owner.parent?.();
-  requireCode(source(pkg),"pub type StableSipHasher128=super::StableHasher<SipHasher128>;");
-  const ext=source(pkg?.child("stable_hasher"));
-  requireCode(ext,"fn write(&mut self,bytes:&[u8]){self.state.write(bytes);}");
-  requireCode(ext,"fn write_usize(&mut self,i:usize){self.state.short_write((i as u64).to_le_bytes());}");
-  requireCode(ext,"if value<0xFF{self.state.write_u8(value as u8);}else{hash_value(&mut self.state,value);}");
-  requireCode(ext,"state.write_u8(0xFF);state.short_write(value.to_le_bytes());");
+  compactWord(stableSource(s.find(["StableHasher"])));
 }
 
 export function hashEncoder(tokens:Row,resolve:ResolveUse){

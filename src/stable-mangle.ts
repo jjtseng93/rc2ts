@@ -6,26 +6,14 @@ import {checkSimilarity} from "./similarity";
 import {need} from "./traversal-model";
 import {internalSymbol} from "./internal-symbol";
 import {signature} from "./lint-handler";
-import {source,requireCode} from "./jit-lanes";
+import {stableConstructor} from "./stable-hasher-input";
 import {stringToken} from "./record-code";
 
 // The external stable hasher is a byte sink. Which bytes to feed it
 // (including the fixed-width length prefix) belongs to the local impls.
 function textHash(ctx:RecordIndex){
   const s=definition(ctx.scope,"StableHash","trait","rustc_data_structures::stable_hash");
-  const h=ctx.scope.find(["StableHasher"]);
-  need(h?.owner.registry==="rustc-stable-hash-0.1.2"&&h.fixedAlias&&h.owner.id==="rustc_stable_hash::hashers"&&
-    h.name==="StableSipHasher128","stable hashing backend");
-  const pkg=h.owner.parent?.();
-  requireCode(source(pkg),"pub type StableSipHasher128=super::StableHasher<SipHasher128>;");
-  const ext=source(pkg?.child("stable_hasher"));
-  requireCode(ext,"pub fn new()->Self{Default::default()}");
-  requireCode(ext,"pub fn finish<W:FromStableHash<Hash=H::Hash>>(self)->W{W::from(self.state.finish())}");
-  requireCode(ext,"fn write_usize(&mut self,i:usize){self.state.short_write((i as u64).to_le_bytes());}");
-  requireCode(ext,"fn write(&mut self,bytes:&[u8]){self.state.write(bytes);}");
-  const sip=source(pkg?.child("sip128"));
-  requireCode(sip,"fn c_rounds(state:&mut State){compress!(state);}");
-  requireCode(sip,"fn d_rounds(state:&mut State){compress!(state);compress!(state);compress!(state);}");
+  stableConstructor(ctx.scope.find(["StableHasher"]));
   signature(s,"use std::hash::{BuildHasher,Hasher};");
   signature(s,"pub use rustc_stable_hash::{FromStableHash,SipHasher128Hash as StableHasherHash,StableSipHasher128 as StableHasher,};");
   const data=s.source();

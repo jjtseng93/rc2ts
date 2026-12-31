@@ -29,6 +29,7 @@ export class StableHasher{
     this.d=k1^0x7465646279746573n;
   }
   static new(){return new StableHasher(0n,0n);}
+  static default(){return StableHasher.new();}
   static new_with_keys(k0:bigint,k1:bigint){return new StableHasher(k0,k1);}
   private round(){
     this.a=(this.a+this.b)&mask;
@@ -54,6 +55,15 @@ export class StableHasher{
   }
   write_u64(value:bigint){hashInteger(this,value,64,false,false);}
   write_u8(value:number){hashInteger(this,value,8,false,false);}
+  write_u16(value:number){hashInteger(this,value,16,false,false);}
+  write_u32(value:number){hashInteger(this,value,32,false,false);}
+  write_u128(value:bigint){hashInteger(this,value,128,false,false);}
+  write_i8(value:number){hashInteger(this,value,8,true,false);}
+  write_i16(value:number){hashInteger(this,value,16,true,false);}
+  write_i32(value:number){hashInteger(this,value,32,true,false);}
+  write_i64(value:bigint){hashInteger(this,value,64,true,false);}
+  write_i128(value:bigint){hashInteger(this,value,128,true,false);}
+  write_isize(value:number){hashInteger(this,value,64,true,true);}
   write_usize(value:usize){
     if(this.finished)throw Error("hasher already consumed");
     if(!Number.isSafeInteger(value)||value<0)throw RangeError("invalid length");

@@ -4,6 +4,8 @@
 import {directHashKey,hashCall} from "./body-hash-key";
 import {verifyHashBuilder} from "./collection-aliases";
 import {indexedAlias} from "./body-index-alias";
+import {StableInput} from "./body-stable-hasher";
+import {stableSink} from "./stable-hasher-input";
 import {emptySlot,inferEmpty,open} from "./body-construct";
 import {cursor,defaultValue,exact,inferred} from "./body-iter";
 import {hashMap as map,hashCollection as collection,orderedMap,standardCollection} from "./body-hash-type";
@@ -50,7 +52,10 @@ export class HashValues{
   private readonly values=new Set<string>();
   private readonly checked=new Set<RecordScope>();
   private readonly pendingText=new Set<Term>();
-  constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){}
+  private readonly stable:StableInput;
+  constructor(readonly space:BodyValues,readonly cfg:ReadonlySet<string>){
+    this.stable=new StableInput(space);
+  }
   private verify(b:RecordBinding){
     if(b.indexBuilder){this.verify(b.indexBuilder);return;}
     const owner=b.owner;
@@ -83,9 +88,10 @@ export class HashValues{
     return name;
   }
   register(u:Use){
-    if(u.vis||u.glob||u.extern||u.local==="_")return false;
+    if(u.vis||u.glob||u.extern)return false;
     const s=this.space.ctx.scope,raw=s.find(u.path),b=raw&&indexedAlias(raw,s);
-    if(!b||!typeInput(b))return false;
+    if(b&&this.stable.register(u,b))return true;
+    if(!b||!typeInput(b)||u.local==="_")return false;
     this.verify(b);
     const name=runtimeName(b);
     ensure(!this.names.has(name)&&sameBinding(s.find([u.local]),b)&&!this.space.local.has(u.local),
@@ -94,6 +100,7 @@ export class HashValues{
     return true;
   }
   external(b:RecordBinding,args:Term[]):Term|undefined{
+    if(stableSink(b))return this.stable.external(b,args);
     b=indexedAlias(b,this.space.ctx.scope);
     if(!typeInput(b))return;
     this.verify(b);
@@ -106,9 +113,11 @@ export class HashValues{
     return {...term(b.name,...args),binding:b};
   }
   spelling(t:Term){
+    if(stableSink(t.binding))return this.stable.spelling();
     if(t.binding&&typeInput(t.binding))return this.use(t.binding)+types(t.args.map(a=>this.space.spelling(a)));
   }
   projection(t:Term,args:Row){
+    if(stableSink(t.binding))return this.stable.projection();
     if(!t.binding||!typeInput(t.binding))return;
     this.use(t.binding);
     return 'import("@rc2ts/hash").'+runtimeName(t.binding)+types(args);
@@ -118,9 +127,10 @@ export class HashValues{
     // Require a separate constraint to resolve the empty collection.
     for(const k of this.pendingText)ensure(text(k)&&!k.pointee&&
       (k.name==="str"?k.borrow==="shared":!k.borrow),"unverified Borrow<str> key");
-    if(!this.names.size)return;
+    const stable=this.stable.publish();
+    if(!this.names.size)return stable;
     const list=Array.from(this.names,([key,id])=>(this.values.has(key)?"":"type ")+key+(key===id?"":" as "+id));
-    return 'import { '+list.join(", ")+' } from "@rc2ts/hash";';
+    return (stable?stable+"\n":"")+'import { '+list.join(", ")+' } from "@rc2ts/hash";';
   }
   constant(p:Path,vars:Variables){
     if(p.qualifier||p.args.some(a=>a.length)||vars.has(p.segments.join("::")))return;
@@ -191,6 +201,8 @@ export class HashValues{
     return {type:result,ts:v.ts,cursor};
   }
   call(p:Path,vars:Variables,args:Expr[],want:Term|undefined,emit:Evaluate){
+    const stable=this.stable.call(p,vars,args.length);
+    if(stable)return stable;
     const b=this.owner(p,vars,want);
     if(!b)return;
     const op=p.segments.at(-1)!;
@@ -238,6 +250,10 @@ export class HashValues{
   }
   method(input:Value,name:string,args:Expr[],fish:Row[],emit:Evaluate){
     const {type:t,ts}=input,b=t.binding;
+    if(stableSink(b)){
+      ensure(!fish.length,"unexpected writer type arguments");
+      return this.stable.method(input,name,args.length,t=>argument(args[0],emit,t));
+    }
     if(!b&&!t.def&&!t.parameter&&t.name==="std.collections.MapEntry"){
       const [item,map]=t.args;
       ensure(!t.borrow&&!fish.length&&!item.borrow&&(!orderedMap(map.binding)||name==="or_default"),
