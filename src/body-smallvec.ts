@@ -101,6 +101,22 @@ export function arrayIteration(owner:RecordScope,rows:readonly Declaration[],kin
 // In the selected package both storage branches push that same list.
 // Keep the repetition form out of this path: it additionally requires Clone.
 type Macro=NonNullable<ReturnType<RecordScope["macro"]>>;
+// The leading @UNIT rule discards its token tree. Capacity must be computed
+// without evaluating any element before the push sequence.
+export function thinLiteral(m:Macro){
+  if(m.attribute||m.rules.length!==5)return false;
+  const [unit,repeat,zero,list,comma]=m.rules;
+  if(unit.pattern.join(" ")!=="@ UNIT $ ( $ t : tt ) *"||unit.expansion.join(" ")!=="( )"||
+    repeat.pattern.join(" ")!=="$ elem : expr ; $ n : expr"||zero.pattern.length||
+    zero.expansion.join(" ")!=="$ crate :: ThinVec :: new ( )"||
+    list.pattern.join(" ")!=="$ ( $ x : expr ) , *"||comma.pattern.join(" ")!=="$ ( $ x : expr , ) *"||
+    comma.expansion.join(" ")!=="$ crate :: thin_vec ! [ $ ( $ x ) , * ]")return false;
+  const body=list.expansion,len=body[2],out=body[body.indexOf("mut")+1];
+  return identifierToken(len)&&identifierToken(out)&&len!==out&&body.join(" ")===
+    "{ let "+len+" = [ $ ( $ crate :: thin_vec ! ( @ UNIT $ x ) ) , * ] . len ( ) ; "+
+    "let mut "+out+" = $ crate :: ThinVec :: with_capacity ( "+len+" ) ; "+
+    "$ ( "+out+" . push ( $ x ) ; ) * "+out+" }";
+}
 export function arrayLiteral(m:Macro,empty:boolean){
   const [one,zero,repeat,list]=m.rules;
   if(m.attribute||m.rules.length!==4||one.pattern.join(" ")!=="@ one $ x : expr"||

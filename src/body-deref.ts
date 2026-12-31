@@ -12,7 +12,7 @@ import type {RecordBinding,RecordScope} from "./record-index";
 import {identifierName,identifierToken} from "./rust-tokens";
 
 type Hit={owner:RecordScope;impl:ImplItem;vars:Variables};
-type Projection={hit:Hit;keys:string[];target:Term};
+type Projection={hit:Hit;keys:string[];target:Term;optional:boolean};
 export type DerefStep={receiver:Term;target:Term;formal:Term;mutable:()=>void};
 function check(ok:unknown,message:string):asserts ok{if(!ok)throw SyntaxError(message);}
 export function derefTrait(mutable:boolean){
@@ -57,15 +57,18 @@ function path(row:string[]){
   const mutable=borrow&&row[i]==="mut";
   if(mutable)i++;
   check(row[i++]==="self","expected Deref field access");
+  const optional=!borrow&&row.length>=i+10&&row.at(-8)==="."&&
+    (row.at(-7)==="as_ref"||row.at(-7)==="as_mut")&&row.slice(-6).join("")==="().unwrap()";
+  const end=optional?row.length-8:row.length;
   const keys:string[]=[];
-  while(i<row.length){
+  while(i<end){
     const key=row[i+1];
     check(row[i]==="."&&(identifierToken(key)||/^(0|[1-9]\d*)$/.test(key)),"computed Deref accessor");
     keys.push(identifierName(key));
     i+=2;
   }
   check(keys.length,"empty Deref field path");
-  return {borrow,mutable,keys};
+  return {borrow,mutable:optional?row.at(-7)==="as_mut":mutable,keys,optional};
 }
 
 export class BodyDeref{
@@ -104,8 +107,8 @@ export class BodyDeref{
     const h=functionHeader(fn.row,fn.start);
     check(h&&fn.row[h.body]==="{"&&fn.row.at(-1)==="}","missing "+name+" accessor");
     const access=path(fn.row.slice(h.body+1,-1));
-    check(!access.borrow||access.mutable===mutable,"incorrect "+name+" borrow");
-    if(base)check(sameRow(base.keys,access.keys),"inconsistent DerefMut place");
+    check(!access.borrow&&!access.optional||access.mutable===mutable,"incorrect "+name+" borrow");
+    if(base)check(sameRow(base.keys,access.keys)&&base.optional===access.optional,"inconsistent DerefMut place");
     // Resolve storage as the impl author. The caller may only access
     // members of Target that are visible in its own module.
     const provider=new BodyInference(owner);
@@ -116,7 +119,13 @@ export class BodyDeref{
       check(field,"unknown "+name+" field "+key);
       stored=field.type;
     }
-    if(!access.borrow){
+    if(access.optional){
+      // The receiver supplies the unwrap, including its panic when the
+      // value was already taken. Only project the type of the live place.
+      check(stored.name==="Option"&&!stored.binding&&!stored.def&&!stored.parameter&&!stored.borrow&&
+        stored.args.length===1,"expected Option storage for "+name);
+      stored=stored.args[0];
+    }else if(!access.borrow){
       check(stored.borrow&&(!mutable||stored.borrow==="mut"),"expected borrowed "+name+" field");
       stored=plain(stored);
     }
@@ -138,7 +147,7 @@ export class BodyDeref{
         stored=nested.target;
       }
     }
-    return {hit,keys:access.keys,target};
+    return {hit,keys:access.keys,target,optional:access.optional};
   }
   step(t:Term):DerefStep|undefined{
     const entry=this.cache.get(t);

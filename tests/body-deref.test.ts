@@ -347,3 +347,68 @@ console.log(extend(raw,9),raw.reads,raw.writes,raw.target.values[0]);
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },45000);
+
+const optionalModel=`use std::ops::{Deref,DerefMut};
+pub struct Record { pub value:u32 }
+impl Record {pub fn set(&mut self,x:u32){self.value=x;}}
+pub struct Slot { private:Option<Box<Record>> }
+impl Deref for Slot {
+    type Target=Record;
+    fn deref(&self)->&Record {self.private.as_ref().unwrap()}
+}
+impl DerefMut for Slot {
+    fn deref_mut(&mut self)->&mut Record {self.private.as_mut().unwrap()}
+}`;
+const optionalCalls=`use crate::model::Slot;
+pub fn read(x:&Slot)->u32 {x.value}
+pub fn set(x:&mut Slot,v:u32){x.set(v);}
+`;
+test("Deref through a checked Option keeps the provider's unwrap and never leaks private storage",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-opt-deref-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {emit,index,out,file}=setup(dir,optionalCalls,optionalModel,arch);
+      const code=emit();
+      expect(code).toContain("x.deref().value");
+      expect(code).toContain("x.deref_mut().set(v)");
+      await Bun.write(index.target(file),code);
+      await index.writePaths(new Map([[file,code]]));
+      const input=await Bun.file(join(out,"src/@consumer.d.ts")).text();
+      expect(input).not.toContain("private");
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {read,set} from "./src/consumer";
+class Item {value=3;set(x:number){this.value=x;}}
+const empty=new Error("empty");
+class Slot {
+  reads=0;writes=0;item:Item|null=new Item();
+  deref(){this.reads++;if(!this.item)throw empty;return this.item;}
+  deref_mut(){this.writes++;if(!this.item)throw empty;return this.item;}
+}
+const slot=new Slot();
+console.log(read(slot));set(slot,42);console.log(read(slot));
+slot.item=null;
+try{read(slot);}catch(e){if(e!==empty)throw e;console.log("empty");}
+try{set(slot,7);}catch(e){if(e!==empty)throw e;console.log("empty");}
+console.log(slot.reads,slot.writes);`);
+      const typed=Bun.spawnSync([process.execPath,"check","--no-script","--strict","--no-follow-imports",index.target(file),main],{cwd:out});
+      expect(typed.exitCode,typed.stdout.toString()+typed.stderr.toString()).toBe(0);
+      const module=auditProbe(dir,index.target(file),cfg),mixed=buildProbe(dir,main,cfg);
+      expect(module.causes,module.log).toBe(0);
+      expect(mixed.causes,mixed.log).toBe(0);
+      for(const cmd of [[process.execPath,main],[mixed.probe]]){
+        const r=Bun.spawnSync(cmd,{cwd:out});
+        expect(r.exitCode,r.stderr.toString()).toBe(0);
+        expect(r.stdout.toString()).toBe("3\n42\nempty\nempty\n3 2\n");
+      }
+    }
+    for(const input of [
+      optionalModel.replace("as_mut","as_ref"),optionalModel.replace("as_ref","as_mut"),
+      optionalModel.replace("as_mut().unwrap()","take().unwrap()"),
+      optionalModel.replace("as_ref().unwrap()","as_ref().unwrap_or_default()"),
+      optionalModel.replace("Option<Box<Record>>","Box<Record>"),
+      optionalModel.replace("Option<Box<Record>>","Option<Box<u32>>"),
+      optionalModel+"pub struct Option<T>{x:T}",
+      optionalModel.replace("private:","backup:Option<Box<Record>>,private:").replace("private.as_mut","backup.as_mut")
+    ])expect(setup(dir,optionalCalls,input).emit).toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60000);

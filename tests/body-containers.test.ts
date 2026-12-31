@@ -467,3 +467,77 @@ test("ThinVec requires each concrete IntoIterator contract, method result and li
     expect(setup(dir,wrong).emit).toThrow(SyntaxError);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+const literalVector=vector.replace("pub const fn new()",`
+    pub fn with_capacity(cap:usize)->Self{ThinVec(Vec::with_capacity(cap))}
+    pub const fn new()`)+`
+#[macro_export]
+macro_rules! thin_vec {
+    (@UNIT $($t:tt)*) => (());
+    ($elem:expr; $n:expr) => ({let mut vec=$crate::ThinVec::new();vec.resize($n,$elem);vec});
+    () => {$crate::ThinVec::new()};
+    ($($x:expr),*) => ({
+        let len = [$($crate::thin_vec!(@UNIT $x)),*].len();
+        let mut vec = $crate::ThinVec::with_capacity(len);
+        $(vec.push($x);)*
+        vec
+    });
+    ($($x:expr,)*) => ($crate::thin_vec![$($x),*]);
+}`;
+const literalSource=`
+use thin_vec::{ThinVec as Bag,thin_vec as rows};
+pub fn build(mut next:impl FnMut()->i32)->Bag<i32> { rows![next(),next(),-1,] }
+pub fn empty()->Bag<i32>{rows![]}
+pub fn deferred(n:i32)->Bag<i32>{let mut items=rows![];items.push(n);items}
+pub fn inferred(n:i32)->i32 {let items=rows![n,n+2];items[1]}
+pub fn qualified(n:i32)->Bag<i32> {thin_vec::thin_vec![n]}
+pub fn shadow(rows:i32)->Bag<i32>{rows![rows]}
+pub fn later(n:i32)->i32{let mut v=rows![];v.push(n);v[0]}
+`;
+test("thin_vec! resolves its defining crate and evaluates each list element once",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-thin-lit-"));
+  try{
+    for(const arch of ["arm64","x64"]){
+      const {index,out,file,emit}=setup(dir,literalSource,arch,cell,literalVector);
+      const code=emit(),target=index.target(file);
+      expect(code).toContain("thin_vec as rows");
+      expect(code).toContain("rows(next(), next(), -1)");
+      expect(code).toContain("return rows<i32>();");
+      expect(code).toContain("let items = rows(n, n + 2);");
+      expect(code).toContain("return rows($rows);");
+      expect(code).toContain("let v: Bag<i32> = rows();");
+      await Bun.write(target,code);
+      await index.writePaths(new Map([[file,code]]));
+      const cfg=join(out,"tsconfig.json"),main=join(out,"main.ts");
+      await Bun.write(main,`import {build,empty,deferred,inferred,qualified,shadow,later} from "./src/consumer";
+let calls=0;
+function next(){return ++calls;}
+if(build(next).as_slice().join(",")!=="1,2,-1"||calls!==2)throw Error("order");
+if(empty()===empty()||empty().len()!==0)throw Error("fresh");
+if(later(9)!==9||shadow(10).as_slice()[0]!==10)throw Error("scope");
+if(deferred(5).as_slice()[0]!==5||inferred(8)!==10||qualified(11).as_slice()[0]!==11)throw Error("inference");`);
+      const a=auditProbe(dir,target,cfg);
+      expect(a.causes,a.log).toBe(0);
+      const {probe,causes,log}=buildProbe(dir,main,cfg);
+      expect(causes,log).toBe(0);
+      for(const command of [[process.execPath,main],[probe]]){
+        const result=Bun.spawnSync(command,{cwd:out});
+        expect(result.exitCode,result.stderr.toString()).toBe(0);
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},90000);
+
+test("thin_vec! rejects altered expansion, wrong methods, repetitions and mismatched elements",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-thin-invalid-"));
+  try{
+    for(const [from,to] of [
+      ["vec.push($x)","vec.push(0)"],["=> (());","=> ($($t)*);"],
+      ["let len = [","let len = [0,"],["with_capacity(cap:usize)","with_capacity(cap:i32)"],
+      ["self,value:T","self,value:i32"],["$($x),*]);","$($x),*,0]);"]
+    ])expect(setup(dir,literalSource,"arm64",cell,literalVector.replace(from,to)).emit).toThrow(SyntaxError);
+    for(const replacement of ["rows![1;3]","rows![1,true]","rows![true]"])
+      expect(setup(dir,literalSource.replace("rows![next(),next(),-1,]",replacement),"arm64",cell,literalVector).emit)
+        .toThrow(SyntaxError);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

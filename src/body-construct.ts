@@ -112,7 +112,13 @@ export function emptyInitializer(space:BodyValues,vars:Variables,x:Expr,context?
     return term("Option",emptySlot());
   }
   if(x.kind==="macro"){
-    if(x.input.length||!vectorMacroPath(space,x.path))return;
+    if(x.input.length||x.path.qualifier||x.path.args.some(a=>a.length))return;
+    const thin=space.containers.thin(x.path.segments);
+    if(thin){
+      const t=containerTerm(thin,[emptySlot()]);
+      return context&&!context.borrow&&sameContainer(t,context)&&!unresolved(context)?context:t;
+    }
+    if(!vectorMacroPath(space,x.path))return;
   }else if(x.kind==="call"&&x.callee.kind==="path"){
     const p=x.callee.path;
     if(p.segments.length>1&&p.segments.at(-1)==="new"&&!p.qualifier&&!vars.has(p.segments[0])&&
@@ -242,12 +248,21 @@ export function vectorMacro(space:BodyValues,x:Extract<Expr,{kind:"macro"}>,out:
     space.containers.literal(path.segments,want,!input.length):undefined;
   if(!literal&&!vectorMacroPath(space,path))return;
   ensure(literal||!want||native(want)&&want.name==="Vec"&&!want.borrow,"unexpected vec! target");
-  const item=literal?want!.args[0].args[0]:want?.args[0];
-  if(!input.length)return literal?value(want!,literal+"<"+space.spelling(item!)+">()"):vectorInit(space,item,"new","");
+  if(literal?.thin&&want){
+    const t=space.sequenceAlias?.(want)??want;
+    ensure(sameContainer(t,containerTerm(literal.thin,[term("_")])),"unexpected thin_vec! target");
+    want=t;
+  }
+  const item=literal&&!literal.thin?want!.args[0].args[0]:want?.args[0];
+  if(!input.length){
+    if(!literal)return vectorInit(space,item,"new","");
+    ensure(item&&want,"cannot infer empty container literal");
+    return value(want,literal.call+(open(item)?"":"<"+space.spelling(item)+">")+"()");
+  }
   for(let i=0;i<input.length;i++){
     if(["(","[","{"].includes(input[i])){i=groupEnd(input,i)-1;continue;}
     if(input[i]!==";")continue;
-    ensure(!literal,"unsupported smallvec! repetition");
+    ensure(!literal,"unsupported container repetition");
     const first=expr(parse(input.slice(0,i)),out,item),next:Row=[];
     const count=expr(parse(input.slice(i+1)),next,usize);
     ensure(!next.length,"vec! repeat setup would change evaluation order");
@@ -266,5 +281,8 @@ export function vectorMacro(space:BodyValues,x:Extract<Expr,{kind:"macro"}>,out:
   }
   ensure(values.length,"invalid vec! list");
   const list=values.map(v=>v.ts).join(", ");
-  return literal?value(want!,literal+"("+list+")"):value(term("Vec",item??values[0].type),"["+list+"]");
+  const element=item??values[0].type;
+  if(!literal)return value(term("Vec",element),"["+list+"]");
+  const type=literal.thin?containerTerm(literal.thin,[element]):want!;
+  return value(type,literal.call+"("+list+")");
 }

@@ -3,7 +3,7 @@
 // select the matching host implementation.
 import {bodyDeclaration,type FnItem,type ImplItem} from "./body-declarations";
 import type {Term} from "./body-values";
-import {arrayBacking,arrayIteration,arrayLiteral,storageType} from "./body-smallvec";
+import {arrayBacking,arrayIteration,arrayLiteral,storageType,thinLiteral} from "./body-smallvec";
 import {sameBinding} from "./input-shapes";
 import {recordDeclarations,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
 import {identifierName,tsName} from "./rust-tokens";
@@ -136,6 +136,7 @@ function expected(kind:ContainerKind,name:string):Required|undefined{
   if(kind==="ThinVec"){
     switch(name){
       case "default":return {args:"",out:"ThinVec<T>",trait:"Default"};
+      case "with_capacity":return {args:"usize",out:"ThinVec<T>"};
       case "len":return {args:"shared",out:"usize"};
       case "is_empty":return {args:"shared",out:"bool"};
       case "push":return {args:"mut,T",out:"()"};
@@ -229,8 +230,9 @@ export class BodyContainers{
   reserve(name:string){this.projections.add(name);}
   register(u:Use){
     const b=this.scope.find(u.path);
-    const macro=b?.kind==="macro"&&b.name==="smallvec"&&b.owner.id==="smallvec"&&!!b.owner.registry;
-    const c=container(macro?b.owner.find(["SmallVec"]):b);
+    const macro=b?.kind==="macro"&&!!b.owner.registry&&b.name===b.owner.id&&
+      (b.name==="smallvec"||b.name==="thin_vec");
+    const c=container(macro?b.owner.find([b.name==="thin_vec"?"ThinVec":"SmallVec"]):b);
     if(!c)return false;
     const local=tsName(u.local);
     check(!this.entries.has(local)&&sameBinding(this.scope.find([u.local]),macro?b:c.source),"shadowed import "+u.local);
@@ -246,23 +248,36 @@ export class BodyContainers{
     imp.used=true;
     return {...c,local};
   }
-  literal(path:Row,want:Term|undefined,empty:boolean){
-    const c=want?.container;
-    if(c?.kind!=="SmallVec"||want?.borrow)return;
+  thin(path:Row){
     const m=this.scope.macro(path);
-    if(m?.name!=="smallvec"||m.owner!==c.source.owner)return;
-    check(arrayLiteral(m,empty),"incompatible smallvec! definition");
-    requireOperation(c,"new");
-    if(!empty)for(const op of ["push","inline_size","from_vec"])requireOperation(c,op);
+    if(m?.name!=="thin_vec"||m.owner.id!=="thin_vec"||!m.owner.registry)return;
+    const c=container(m.owner.find(["ThinVec"]));
+    check(c?.kind==="ThinVec"&&c.source.owner===m.owner&&thinLiteral(m),"incompatible thin_vec! definition");
+    return c;
+  }
+  literal(path:Row,want:Term|undefined,empty:boolean){
+    const thin=this.thin(path),c=thin??want?.container;
+    if(!c||want?.borrow)return;
+    if(thin){
+      requireOperation(c,empty?"new":"with_capacity");
+      if(!empty)requireOperation(c,"push");
+    }else{
+      if(c.kind!=="SmallVec")return;
+      const m=this.scope.macro(path);
+      if(m?.name!=="smallvec"||m.owner!==c.source.owner)return;
+      check(arrayLiteral(m,empty),"incompatible smallvec! definition");
+      requireOperation(c,"new");
+      if(!empty)for(const op of ["push","inline_size","from_vec"])requireOperation(c,op);
+    }
     const key=path.length===1?tsName(path[0]):undefined;
     const local=key&&this.entries.has(key)?key:undefined;
-    return this.reference({...c,local},true,true);
+    return {call:this.reference({...c,local},true,true),thin};
   }
   reference(c:Container,asValue=false,macro?:true){
     let entry=c.local?this.entries.get(c.local):
       Array.from(this.entries.values()).find(i=>i.macro===macro&&sameBinding(i.container.source,c.source));
     if(!entry){
-      let local:string=macro?"smallvec":c.kind;
+      let local:string=macro?(c.kind==="ThinVec"?"thin_vec":"smallvec"):c.kind;
       while(this.used.has(local)||this.entries.has(local)||this.projections.has(local))local="$"+local;
       this.used.add(local);
       this.entries.set(local,entry={container:c,local,used:false,runtime:false,macro});
@@ -281,7 +296,7 @@ export class BodyContainers{
     for(const {container:{kind},local,used,runtime:asValue,macro} of this.entries.values()){
       check(used,"unconsumed library import "+local);
       const spec=runtime(kind),list=imports.get(spec)??[];
-      const name=macro?"smallvec_items":kind;
+      const name=macro?(kind==="ThinVec"?"thin_vec":"smallvec_items"):kind;
       list.push((asValue?"":"type ")+name+(name===local?"":" as "+local));
       imports.set(spec,list);
     }
